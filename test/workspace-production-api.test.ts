@@ -144,7 +144,7 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     const plan = (await json(production + "/runs/plan", { brief: "A paper boat floats.", profile: "build", sceneCount: 1, selectedApp: app, sceneIds: [sceneId] })).body.plan;
     plan.scenes[0].renderConfig.steps = 8;
     assert.equal((await json(production + "/runs", { runId, plan })).status, 201);
-    const missing = await control("no-preparation");
+    const missing = await control("no-preparation", "start", { use_riverfield_enhancer: false });
     assert.equal(missing.isError, true);
     assert.match(missing.data.error, /needs prompt preparation/);
     assert.equal((await read("no-preparation")).workspaceDispatch, undefined);

@@ -131,10 +131,30 @@ function stageList(): ObservationStage[] {
 
 // Each sampled-frame pass uses the ordinary observer and system prompt, with
 // only its own chronological shots and images.
-function sampledVisualBatches(bundle: ObservationEvidenceBundle, capacity: number, split: boolean) {
+function sampledVisualBatches(bundle: ObservationEvidenceBundle, capacity: number, split: boolean, workspacePassLimit?: number) {
   const selected = bundle.visualFrameIds.map(id => bundle.frames.find(frame => frame.id === id))
     .filter((frame): frame is ObservationEvidence => Boolean(frame));
   const covered = new Set(selected.map(frame => frame.shotId).filter(Boolean));
+  if (split && workspacePassLimit) {
+    // Keep the requested evidence budget. Use smaller chronological model calls
+    // and fill any uncovered shots from the already extracted evidence.
+    for (const shot of bundle.shots) {
+      if (covered.has(shot.id)) continue;
+      const frame = bundle.frames.find(item => item.shotId === shot.id && item.kind === "shot_frame") ??
+        bundle.frames.find(item => item.shotId === shot.id);
+      if (!frame) throw new ObservationError("OBSERVATION_VISUAL_COVERAGE", "A detected shot has no usable evidence frame");
+      selected.push(frame);
+    }
+    selected.sort((a, b) => (a.timestampSeconds ?? 0) - (b.timestampSeconds ?? 0));
+    const batches = [];
+    for (let offset = 0; offset < selected.length; offset += workspacePassLimit) {
+      const frames = selected.slice(offset, offset + workspacePassLimit);
+      const shotIds = new Set(frames.map(frame => frame.shotId));
+      const shots = bundle.shots.filter(shot => shotIds.has(shot.id));
+      if (shots.length) batches.push({ frames, shots });
+    }
+    return batches;
+  }
   if (covered.size === bundle.shots.length) return [{ frames: selected, shots: bundle.shots }];
   if (!split || bundle.shots.length <= capacity)
     throw new ObservationError("OBSERVATION_VISUAL_COVERAGE",
@@ -474,7 +494,8 @@ export class ObservationManager {
       job.artifactDir = artifactDir;
       this.save(job);
       const batches = job.options.visual ? sampledVisualBatches(bundle, job.options.visualFrames,
-        !job.options.nativeVideo && !job.options.nativeAudio) : [];
+        !job.options.nativeVideo && !job.options.nativeAudio,
+        workspace ? Math.min(job.options.visualFrames, Math.max(1, Math.min(4, 9 - job.options.referenceAssetIds.length))) : undefined) : [];
       const selectedFrames = batches.flatMap(batch => batch.frames);
       let analysisImages: AnalysisImage[] = [];
       const coveredShots = new Set(selectedFrames.map((frame) => frame.shotId).filter(Boolean));
@@ -537,7 +558,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? visualModel.file, clipType: visualModel.clipType, maxImages: 9, maxReferenceImages: Math.max(0, 9 - job.options.visualFrames),
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: visualModel.file, quantization: visualModel.quantization, clipType: visualModel.clipType, family: visualModel.family } }),
+          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: visualModel.file, quantization: visualModel.quantization, clipType: visualModel.clipType, family: visualModel.family } }),
         });
       const comparisonBackend: SceneComparator = this.comparator ??
         (this.observer?.compare ? this.observer as SceneComparator : undefined) ??
@@ -545,7 +566,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
 
       const nativeInputs: NonNullable<ObservationReport["observer"]["nativeInputs"]> = {};
@@ -666,6 +687,8 @@ export class ObservationManager {
                 visualErrors.push(`Pass ${index + 1}/${batches.length}: ${error.message}`);
                 return null;
               });
+              job.progress = { stage: "visual", percent: Math.round(57 + (index + 1) / batches.length * 13) };
+              this.save(job);
               if (!part) continue;
               parts.push(part);
               batch.shots.forEach(shot => reviewedShots.add(shot.id));
@@ -909,7 +932,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
       const intendedBrief = extractCandidateBrief(candidate, bindings, scene.summary);
       const dialogueAlignment = alignDialogue(intendedBrief.utterances, sourceReport.dialogue);

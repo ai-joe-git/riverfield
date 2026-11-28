@@ -1,6 +1,8 @@
 // Live adapters for the durable production-run engine. They delegate to the already-running
 // Riverfield HTTP service: the same app runner, prompt enhancer, History, candidate registration,
 // ObservationManager and inference queue. This module never implements a second workflow.
+import { directorRequestDefaults } from "./director-request.ts";
+import type { App } from "./registry.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -54,15 +56,17 @@ function stateFixture(map: Record<string, any[]>) {
   return { characters: [], ...(location ? { location } : {}), wetness, props, propStates };
 }
 
-export type LiveRunAdapterOptions = { baseUrl: string; fetchImpl?: typeof fetch; pollMs?: number; maxWaitMs?: number };
+export type LiveRunAdapterOptions = { baseUrl: string; apps?: ReadonlyMap<string, App>; fetchImpl?: typeof fetch; pollMs?: number; maxWaitMs?: number };
 
 export class LiveProductionRunAdapters implements RunAdapters {
   private readonly baseUrl: string;
+  private readonly apps?: ReadonlyMap<string, App>;
   private readonly doFetch: typeof fetch;
   private readonly pollMs: number;
   private readonly maxWaitMs: number;
   constructor(options: LiveRunAdapterOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
+    this.apps = options.apps;
     this.doFetch = options.fetchImpl ?? fetch;
     this.pollMs = options.pollMs ?? 800;
     this.maxWaitMs = options.maxWaitMs ?? productionJobTimeoutMs();
@@ -171,13 +175,13 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const values: Values = {
       ...scene.renderConfig,
       render_profile: scene.profile,
-      production_megapixels: scene.profile === "build" ? 0.1 : 0.3,
-      production_upscale: scene.profile === "build" ? "" : "x2",
+      ...(scene.renderConfig.production_upscale === "none" ? { production_upscale: "" } : {}),
       production_id: context.run.productionId,
       production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
     };
     const files = Object.fromEntries(refs.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
-    return {app:scene.selectedApp, values, files};
+    const app = this.apps?.get(scene.selectedApp);
+    return { app: scene.selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
   }
   async startRender(context: RunContext): Promise<RunHandle<RenderResult>> {
     const { app, values, files } = await this.renderRequest(context);

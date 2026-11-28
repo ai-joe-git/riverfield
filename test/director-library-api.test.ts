@@ -5,6 +5,7 @@ import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import {join} from "node:path";
+import {DIRECTOR_ENHANCER_MODEL, directorRequestDefaults} from "../server/director-request.ts";
 import {loadRegistry} from "../server/registry.ts";
 import {resolveNativeWriter} from "../server/workspace-writer.ts";
 import {StudioMcp,resultData} from "../server/agent-mcp.ts";
@@ -37,6 +38,33 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
   assert.ok(graph.rfplan.inputs.image12);assert.equal(uploads.length,12);assert.equal(JSON.parse(graph.rfplan.inputs.segment_windows).windows[5].last_frame,11);
   // Prompt-only requests exercise the real routing into the installed native systems.
   const registry=loadRegistry(process.cwd()).apps;
+  const flash = registry.find(app => app.id === "h3-studio-director-flash")!;
+  assert.deepEqual(directorRequestDefaults(flash, {}), {
+    render_profile:"build", steps:8, prompt_enhancer:true, enhancer_model:DIRECTOR_ENHANCER_MODEL,
+  });
+  const {production_megapixels,production_upscale} = directorRequestDefaults(flash, {render_profile:"production"});
+  assert.deepEqual([production_megapixels,production_upscale], [0.3,"x2"]);
+  const custom = {render_profile:"production",production_megapixels:0.6,production_upscale:"x4",steps:6,prompt_enhancer:false};
+  assert.deepEqual(directorRequestDefaults(flash, custom), {...custom,enhancer_model:DIRECTOR_ENHANCER_MODEL});
+  let nativeCapture!:(graph:any)=>void;
+  const nativeDispatch=new Promise<any>(resolve=>nativeCapture=resolve);
+  captured=nativeCapture;
+  const brief=await client.call("run_app",{app:flash.id,values:{flex_mode:"fl2va",global_prompt:"A paper boat floats."}});
+  assert.ok(!brief.isError,JSON.stringify(brief));
+  const jobId=resultData(brief).id;
+  const entry=await (await fetch(`http://127.0.0.1:${port}/api/history/${jobId}`)).json() as any;
+  assert.equal(entry.render.profile,"build");
+  assert.equal(entry.values.steps,8);
+  const nativeGraph=await nativeDispatch;
+  assert.ok(Object.values(nativeGraph).some((node:any)=>node.inputs?.clip_name===DIRECTOR_ENHANCER_MODEL));
+  const systemLink=nativeGraph.gen.inputs.system_prompt;
+  assert.equal(nativeGraph[systemLink[0]].inputs.value,resolveNativeWriter(registry.find(app=>app.id==="prompt-enhancer")!,"t2va").system);
+  // Let the backend's intentional failure release the job before exercising GUI prompt routes.
+  for(let attempt=0;attempt<100;attempt++){
+   const current=await (await fetch(`http://127.0.0.1:${port}/api/history/${jobId}`)).json() as any;
+   if(current.status==="failed")break;
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
   for(const [id,mode,endpoint] of [
     ["h3-studio-director-flash","t2va",{}],
     ["h3-studio-director-flash","i2va",{first_frame:0}],

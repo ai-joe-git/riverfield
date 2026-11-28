@@ -59,7 +59,7 @@ export function planProductionRun(snapshot: ProductionSnapshot, input: Productio
       locationIds: unique(locationIds), propIds: unique(propIds), targetDurationSeconds: input.targetDurationSeconds ?? 8,
       intendedTransition: transition, selectedApp: app, profile,
       referenceAssetIds: unique([...characterIds, ...locationIds, ...propIds]),
-      renderConfig: { render_profile: profile, production_megapixels: profile === "build" ? 0.1 : 0.3, production_upscale: profile === "build" ? "none" : "x2", prompt_enhancer: true },
+      renderConfig: { render_profile: profile, prompt_enhancer: true },
       observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
     });
   }
@@ -69,7 +69,7 @@ export function planProductionRun(snapshot: ProductionSnapshot, input: Productio
   return {
     brief, profile, ...(input.seasonId ? { seasonId: input.seasonId } : {}), ...(input.episodeId ? { episodeId: input.episodeId } : {}),
     selectedApplications: [app], referenceAssets: unique(scenes.flatMap((scene) => scene.referenceAssetIds)),
-    renderConfig: { render_profile: profile, production_megapixels: profile === "build" ? 0.1 : 0.3, production_upscale: profile === "build" ? "none" : "x2", prompt_enhancer: true },
+    renderConfig: { render_profile: profile, prompt_enhancer: true },
     scenes, unresolved, promptStrategy: "director-prompt-enhancer",
   };
 }

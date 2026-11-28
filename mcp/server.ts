@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {directorRequestDefaults} from "../server/director-request.ts";
 // @ts-ignore Shared mode-aware endpoint inputs.
 import {endpointInput} from "../web/js/director-mode.js";
 // RiverField MCP server: lets an agent drive the studio the way the web UI does.
@@ -152,7 +153,7 @@ export function build(base=BASE): McpServer {
       const saved = await call(`/api/director-batch-plans/${planId}/${index}`);
       if (saved.app !== canonical.id) throw new InputError("This batch belongs to another Director app.");
       const technicalSettings = ["render_profile", "build_megapixels", "steps", "production_megapixels",
-        "production_upscale", "production_upscale_detail", "seed", "aspect"];
+        "production_upscale", "production_upscale_detail", "seed", "aspect", "megapixels", "upscale"];
       const ownedFlags = ["prompt_enhancer", "production_id", "flex_mode"];
       if (Object.keys(input.files ?? {}).length || Object.keys(ids ?? {}).length ||
           Object.entries(values).some(([name, value]) => !technicalSettings.includes(name) &&
@@ -164,6 +165,7 @@ export function build(base=BASE): McpServer {
     }
     if (managed && canonical.id.startsWith("h3-") && canonical.inputs.some((field: Any) => field.id === "segment_windows"))
       values = { ...values, prompt_enhancer: true };
+    values = directorRequestDefaults(canonical as Parameters<typeof directorRequestDefaults>[0], values);
     if (canonical.id === "pika-studio-director" && values.advanced_timeline_json)
       throw new InputError("Automated Pika uses native Director segments; raw advanced_timeline_json is reserved for manual editing");
     const normalized = normalizeRunInputs(canonical as any, values, await registeredFiles(canonical, values, input.files ?? {}, ids));
@@ -288,7 +290,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For native enhancement supply creative briefs; BlackRiver prepares final prompts automatically.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
@@ -531,7 +533,7 @@ export function build(base=BASE): McpServer {
     description: "Promote a succeeded H3 Director Build & Test preview to a new Production generation. The preview's exact creative payload (timeline, prompts, references, seed, checkpoint, sampler, steps, aspect) is preserved; only rendering parameters change (default 0.3 MP and RelayVSR x2, with off/x4 optional). Both outputs stay in history and are linked. This is a new generation, NOT a pixel-identical reconstruction of the preview.",
     inputSchema: {
       id: z.string().describe("history entry id of the succeeded preview"),
-      production_megapixels: z.number().min(0.1).max(16).optional().describe("generation resolution in MP; defaults to the Director's saved production preference, or the app's production_megapixels default (0.3 on the current H3 directors)"),
+      production_megapixels: z.number().min(0.1).max(16).optional().describe("generation resolution in MP; defaults to 0.3 MP, or 0.4 MP on Directors with that native default"),
       production_upscale: z.enum(["off", "x2", "x4"]).optional().describe("RelayVSR factor; 'off' disables upscaling"),
       production_upscale_detail: z.number().min(0).max(1).optional().describe("RelayVSR decoder detail, when upscaling"),
       request_id: z.string().max(200).optional().describe("optional durable idempotency key"),
@@ -543,7 +545,7 @@ export function build(base=BASE): McpServer {
       if (production_upscale !== undefined) body.production_upscale = production_upscale === "off" ? "" : production_upscale;
       if (production_upscale_detail !== undefined) body.production_upscale_detail = production_upscale_detail;
       if (request_id) body.request_id = request_id;
-      const entry = await call(`/api/history/${encodeURIComponent(id)}/production`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const entry = await call(`/api/history/${encodeURIComponent(id)}/production`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) });
       return text({ id: entry.id, app: entry.app, status: entry.status, created: entry.created,
         preview: entry.preview ?? id, render: entry.render ?? null, lineage: entry.lineage ?? null });
     } catch (e) { return fail(e); }
@@ -718,10 +720,10 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("control_production_run", {
     title: "Start, pause, resume or cancel a production run",
-    description: "Durable run controls. A background start or resume of a fresh scene with enhancement enabled requires preparation_id from prepare_production_render, or explicit use_riverfield_enhancer. Resuming an existing job keeps its original prompts.",
+    description: "Durable run controls. A fresh scene uses the native ComfyUI enhancer by default. A supplied preparation_id reuses its saved prompts. Resuming an existing job keeps its original prompts.",
     inputSchema: { productionId: z.string(), runId: z.string(), action: z.enum(["start", "pause", "resume", "cancel"]), background:z.boolean().optional(), request_id:z.string().max(200).optional(), preparation_id:z.string().uuid().optional(), use_riverfield_enhancer:z.boolean().optional(), workspace_observation_mode:z.enum(["defer", "local"]).optional(), workspace_observer:z.unknown().optional() },
   }, async ({ productionId, runId, action, ...params }) => {
-    try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/${encodeURIComponent(runId)}/${action}`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(params) })); } catch (e) { return fail(e); }
+    try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/${encodeURIComponent(runId)}/${action}`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ ...params, use_riverfield_enhancer: params.use_riverfield_enhancer ?? true }) })); } catch (e) { return fail(e); }
   });
 
   server.registerTool("decide_production_run_scene", {

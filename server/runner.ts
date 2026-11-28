@@ -477,15 +477,10 @@ export class Runner {
    * Submit a text-writing app and return its generated text. Used by the
    * Director prompt preflight; the caller owns the GPU queue and cancellation.
    */
-  async generateText(app: App, rawValues: Values): Promise<string> {
-    const job = await this.submit(app, rawValues);
-    // No deadline: the user explicitly wants the writer to finish even when a
-    // full timeline takes longer than ten minutes.
-    await job.wait();
-    if (job.status !== "succeeded") throw new Error(`${app.id} ended ${job.status}`);
-    const output = job.outputs.find((o) => o.type === "text" || /\.txt$/i.test(o.name)) ?? job.outputs[0];
-    if (!output) throw new Error(`${app.id} returned no text output`);
-    return new TextDecoder().decode(await output.toBytes()).trim();
+  async generateText(app: App, rawValues: Values, signal?: AbortSignal): Promise<string> {
+    const { outputs } = await this.runTexts(app, rawValues, signal);
+    if (!outputs[0]?.text) throw new Error(`${app.id} returned no text output`);
+    return outputs[0].text;
   }
 
   /**
@@ -494,9 +489,11 @@ export class Runner {
    * local poll, and the caller can keep a durable stage status around it.
    */
   async runTexts(app: App, rawValues: Values, signal?: AbortSignal): Promise<{ job: Awaited<ReturnType<Runner["submit"]>>; outputs: { nodeId: string; name: string; text: string }[] }> {
+    signal?.throwIfAborted();
     const job = await this.submit(app, rawValues);
     const cancel = () => { void job.cancel().catch(() => undefined); };
     signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
     try {
       await job.wait(undefined, signal);
     } finally {

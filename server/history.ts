@@ -7,6 +7,8 @@
 // the UI shows it as "starting" right away instead of a spinner on a button.
 // On a hosted demo each run belongs to the visitor who started it (`owner`, from guard.ts): every read, file,
 // cancel and delete takes that visitor and sees only their runs. Locally there is no owner and nothing is filtered.
+// @ts-ignore Shared Director render slot resolver.
+import { endpointInput } from "../web/js/director-mode.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -291,6 +293,14 @@ export class History {
         shown[input.id] = v;
       }
     }
+    for (const [slot, value] of Object.entries(values)) {
+      if (app.inputs.some(input => input.id === slot) || !endpointInput(app, slot, values)) continue;
+      const image = value as FileValue | undefined;
+      if (!(image?.bytes instanceof Uint8Array)) continue;
+      const file = `input-${slot}${safeExt(image.name, image.type)}`;
+      writeFileSync(join(folder, file), image.bytes);
+      inputs.push({ id: slot, type: "image", file, name: image.name || file });
+    }
     const productionId = typeof values.production_id === "string" ? values.production_id.trim() : "";
     const productionSceneId = typeof values.production_scene_id === "string" ? values.production_scene_id.trim() : "";
     const entry: Entry = {
@@ -315,6 +325,11 @@ export class History {
     }
     entry.values = shown;
     this.save(entry);
+  }
+
+  setPreparationProgress(id: string, step: number, steps: number): void {
+    const live = this.live.get(id);
+    if (live) live.progress = { value: steps ? step / steps : 0, step, steps, node: "ComfyUI prompt enhancer" };
   }
 
   /** Position in RiverField's admission queue, before the backend receives a prompt. */

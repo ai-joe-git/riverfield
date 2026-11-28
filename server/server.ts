@@ -1,3 +1,4 @@
+import { directorRequestDefaults } from "./director-request.ts";
 import { assertTrustedReferences } from "./asset-audit.ts";
 // @ts-ignore Shared browser/server mode resolver.
 import { directorConditioningMode, endpointInput, libraryImageSlot } from "../web/js/director-mode.js";
@@ -129,7 +130,7 @@ const productions = new ProductionStore(outDir, { mediaRoots: productionMediaRoo
 let observationManager: ObservationManager | null = null;
 const snapshotAsset = (snap: ProductionSnapshot, assetId: string) => snap.assets[assetId];
 let productionRunEngine: ProductionRunEngine | null = null;
-const liveProductionRuns = () => new LiveProductionRunAdapters({ baseUrl: studioURL });
+const liveProductionRuns = () => new LiveProductionRunAdapters({ baseUrl: studioURL, apps: byId });
 const productionRuns = () => productionRunEngine ??= new ProductionRunEngine(productions, liveProductionRuns());
 const workspaceProduction = new WorkspaceProduction(outDir);
 const usesWorkspaceEnhancer = (app: App | undefined, value: unknown) =>
@@ -439,7 +440,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
         audit.segments.push(receipt);
         audit.checkpoint();
       } } } : {}),
-    }) : await runner!.generateText(enhancer, { ...media, prompt_mode: mode, model, prompt }));
+    }) : await runner!.generateText(enhancer, { ...media, prompt_mode: mode, model, prompt }, signal));
     if (!text) throw new Error(`Prompt enhancer returned an empty segment ${i + 1}`);
     target.prompts[i] = text;
     done.push(text);
@@ -577,13 +578,16 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         let runValues = values;
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
         if (enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && values.prompt_enhancer === true) {
-          runValues = await enhanceDirectorValues(app, values, getRunner(), enhancer);
+          history.setPreparationProgress(entry.id, 0, 0);
+          runValues = await enhanceDirectorValues(app, values, getRunner(), enhancer, undefined,
+            (done, total) => history.setPreparationProgress(entry.id, done, total), undefined, controller.signal);
           history.updateValues(entry, runValues);
         }
         // Verify the node inputs after native binding and preset application, before submission.
         const prepared = entry.render?.workspacePreparation as {
           preparationId: string; prompts: ReturnType<typeof workspacePromptHashes>;
         } | undefined;
+        controller.signal.throwIfAborted();
         const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset, prepared
           ? graph => verifyWorkspaceGraph(app, runValues, graph, prepared.prompts) : undefined);
         const following = history.follow(entry, job);
@@ -1409,7 +1413,8 @@ const server = createServer(async (req, res) => {
             batchAudit = { planId, index };
           }
           let preparedAudit: { preparationId: string; prompts: ReturnType<typeof workspacePromptHashes> } | undefined;
-          let resolved = resolveValues(app, values, { draftPrompt: Boolean(preparationId) });
+          const enhancement = values.prompt_enhancer ?? app.inputs.find(input => input.id === "prompt_enhancer")?.default;
+          let resolved = resolveValues(app, values, { draftPrompt: Boolean(preparationId) || enhancement === true || enhancement === "true" });
           if (typeof preparationId === "string") {
             const record = workspaceProduction.appPreparation(preparationId, me);
             if (!record || record.app !== app.id || record.requestKey !== requestKey || record.expiresAt < Date.now() ||
@@ -1507,10 +1512,10 @@ const server = createServer(async (req, res) => {
               return send(res, 202, { ...history.view(old), preview: id });
             }
           }
-          // The saved Director project owns the durable production preferences. An MCP
-          // request may override them explicitly, but it never changes the creative payload.
-          // Director projects are local-only, so a hosted demo always uses the preview payload.
-          const saved = guard.hosted ? {} : directors.view(app.id)?.values ?? {};
+          // The desktop preserves saved preferences. MCP supplies its own defaults.
+          const saved = req.headers["x-riverfield-actor"] === "agent"
+            ? directorRequestDefaults(app, { render_profile: "production" })
+            : guard.hosted ? {} : directors.view(app.id)?.values ?? {};
           const choices = {
             production_megapixels: raw?.production_megapixels ?? saved.production_megapixels,
             production_upscale: raw?.production_upscale ?? saved.production_upscale,

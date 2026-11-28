@@ -391,12 +391,12 @@ for (const missingPass of [false, true]) test(missingPass
       ...(missingPass ? { workspace: { chat: { baseUrl: "http://127.0.0.1:9000/v1", model: "local-vision", vision: true } } } : {})}, actor);
     const done = await finished(observations,job.id);
     assert.equal(done.status,"succeeded",done.error ?? "Observation did not succeed");
-    assert.deepEqual(passes.map(pass=>pass.length),[6,6,3]);
+    assert.deepEqual(passes.map(pass=>pass.length),missingPass ? [4,4,4,3] : [6,6,3]);
     assert.deepEqual(passes.flat(),Array.from({length:15},(_,index)=>`shot-${index+1}`));
     const report=store.snapshot("suite-404").observations[done.observationId!].report;
-    assert.equal(report?.evidenceBudget?.reviewedShots, missingPass ? 9 : 15);
-    assert.equal(report?.evidenceBudget?.visualFrames, missingPass ? 9 : 15);
-    assert.equal(report?.visual?.claims.length, missingPass ? 9 : 15);
+    assert.equal(report?.evidenceBudget?.reviewedShots, missingPass ? 11 : 15);
+    assert.equal(report?.evidenceBudget?.visualFrames, missingPass ? 11 : 15);
+    assert.equal(report?.visual?.claims.length, missingPass ? 11 : 15);
     assert.equal(done.stages.find(stage => stage.name === "visual")?.status, missingPass ? "failed" : "succeeded");
   } finally { rmSync(out,{recursive:true,force:true}); }
 });
