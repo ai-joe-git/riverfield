@@ -6,7 +6,7 @@ import { modal } from "./agent-controls.js";
 import { apps, layoutOf } from "./catalog.js";
 
 const LAST = "production.last";
-const ASSET_FOLDERS = [["characters", "Characters"], ["environments", "Environments"], ["props", "Props"], ["tests", "Tests"], ["references", "References"]];
+const ASSET_FOLDERS = [["characters", "Characters"], ["environments", "Environments"], ["props", "Props"], ["scene-frames", "Scene frames"], ["renders", "Renders"], ["tests", "Tests"], ["references", "References"]];
 const ASSET_FOLDER_LABEL = Object.fromEntries(ASSET_FOLDERS);
 const DIRECTOR_APPS = () => apps.filter((app) => layoutOf(app) === "director" && app.id !== "ltx-sequential-director");
 const statusLabel = (state) => state === "canon" ? "Canonical" : state === "alternate" ? "Alternate" : state === "rejected" ? "Rejected" : state === "proposed" ? "Proposed" : state === "observed" ? "Observed" : "Draft";
@@ -38,6 +38,8 @@ function attachBuild(f, productionId, build, category) {
   f.values.production_id = productionId;
   f.values.production_build_id = build.id;
   f.values.production_asset_folder = category;
+  if (["h3-image", "h3-image-edit"].includes(build.app)) f.values.resolution = 2;
+  if (build.app === "h3-image-edit") f.values.resize = true;
 }
 
 function proposalsFor(snapshot, sceneId) {

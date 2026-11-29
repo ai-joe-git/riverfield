@@ -23,11 +23,14 @@ const legacyBatch = {
 
 test("canonical assets are present with trusted registry names and no stale correction batch", () => {
   const audit = auditAssetCatalogue(snapshot);
-  assert.equal(audit.length, 44);
-  assert.equal(audit.filter((entry: any) => !entry.trusted).length, 0);
-  const heart = audit.find((entry: any) => entry.currentLabel === "Inflatable_Heart_Prop");
-  const key = audit.find((entry: any) => entry.currentLabel === "Suite_404_Key_Fob_Prop");
-  const momo = audit.find((entry: any) => entry.currentLabel === "Momo_Mascot_Character_Sheet");
+  // Generated renders live in the same snapshot; only the imported registry masters
+  // carry an official category. Keep this audit scoped to those canonical assets.
+  const canonical = audit.filter((entry) => entry.tags.some((tag) => tag.startsWith("official-category:")));
+  assert.equal(canonical.length, 44);
+  assert.equal(canonical.filter((entry) => !entry.trusted).length, 0);
+  const heart = canonical.find((entry) => entry.currentLabel === "Inflatable_Heart_Prop");
+  const key = canonical.find((entry) => entry.currentLabel === "Suite_404_Key_Fob_Prop");
+  const momo = canonical.find((entry) => entry.currentLabel === "Momo_Mascot_Character_Sheet");
   assert.ok(heart && key && momo);
   assert.equal(heart.proposedLabel, "Inflatable_Heart_Prop");
   assert.equal(key.proposedLabel, "Suite_404_Key_Fob_Prop");

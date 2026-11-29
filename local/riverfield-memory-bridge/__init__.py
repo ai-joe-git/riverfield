@@ -4,6 +4,7 @@ ComfyUI's /free is asynchronous. Never consume its worker flags here.
 """
 import hmac
 import os
+from types import SimpleNamespace
 
 from aiohttp import web
 from server import PromptServer
@@ -11,43 +12,43 @@ import comfy.model_management as memory
 import torch
 
 
-owner_token = os.environ.pop("RIVERFIELD_MEMORY_OWNER_TOKEN", "")
-retiring = False
-active_submissions = 0
+server = PromptServer.instance
+install = not hasattr(server, "_riverfield_handoff")
+if install:
+    server._riverfield_handoff = SimpleNamespace(
+        owner_token=os.environ.pop("RIVERFIELD_MEMORY_OWNER_TOKEN", ""),
+        retiring=False,
+        active_submissions=0,
+    )
+state = server._riverfield_handoff
 
 
 @web.middleware
 async def protect_retiring_worker(request, handler):
-    global active_submissions
     if request.method != "POST" or request.path.rstrip("/") not in ("/prompt", "/api/prompt"):
         return await handler(request)
-    if retiring:
+    if state.retiring:
         raise web.HTTPServiceUnavailable(text="Riverfield is parking this ComfyUI worker")
-    active_submissions += 1
+    state.active_submissions += 1
     try:
         return await handler(request)
     finally:
-        active_submissions -= 1
+        state.active_submissions -= 1
 
 
-if owner_token:
-    PromptServer.instance.app.middlewares.append(protect_retiring_worker)
-
-
-@PromptServer.instance.routes.post("/riverfield-memory/retire")
 async def retire(request):
-    global retiring
-    auth = request.headers.get("Authorization", "")
-    if request.remote not in ("127.0.0.1", "::1") or not owner_token or not hmac.compare_digest(auth, "Bearer " + owner_token):
+    token = request.headers.get("X-Riverfield-Worker-Token")
+    if token is None:
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    if request.remote not in ("127.0.0.1", "::1") or not state.owner_token or not hmac.compare_digest(token, state.owner_token):
         raise web.HTTPForbidden()
     queue = PromptServer.instance.prompt_queue
-    if active_submissions or queue.get_tasks_remaining():
+    if state.active_submissions or queue.get_tasks_remaining():
         raise web.HTTPConflict(text="ComfyUI still has active submissions or queued work")
-    retiring = True
+    state.retiring = True
     return web.json_response({"worker_pid": os.getpid()})
 
 
-@PromptServer.instance.routes.get("/riverfield-memory/status")
 async def status(request):
     if request.remote not in ("127.0.0.1", "::1"):
         raise web.HTTPForbidden()
@@ -60,9 +61,16 @@ async def status(request):
         "loaded_models": len(memory.current_loaded_models),
         "reserved_bytes": reserved,
         "allocated_bytes": allocated,
-        "busy": bool(active_submissions or queue.get_tasks_remaining()),
+        "busy": bool(state.active_submissions or queue.get_tasks_remaining()),
         "worker_pid": os.getpid(),
     })
+
+
+if install:
+    if state.owner_token:
+        server.app.middlewares.append(protect_retiring_worker)
+    server.routes.post("/riverfield-memory/retire")(retire)
+    server.routes.get("/riverfield-memory/status")(status)
 
 
 NODE_CLASS_MAPPINGS = {}

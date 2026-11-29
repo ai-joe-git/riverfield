@@ -1,7 +1,9 @@
+import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
+import { archiveProductionOutputs } from "./production-output.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { assertTrustedReferences } from "./asset-audit.ts";
 // @ts-ignore Shared browser/server mode resolver.
-import { directorConditioningMode, endpointInput, libraryImageSlot } from "../web/js/director-mode.js";
+import { H3_ENDPOINT_CAPACITY, directorConditioningMode, endpointInput, libraryImageSlot } from "../web/js/director-mode.js";
 import { directorWriterMedia, directorWriterMode } from "./director-writer-media.ts";
 import { validateWorkspaceObserver } from "./workspace-observer.ts";
 // Minimal HTTP API for the web UI. Node's built-in http plus the Fetch API types; no framework.
@@ -533,40 +535,27 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
   return job;
 }
 
-/** Index the outputs of a successful Production asset build. No canonical state changes. */
-async function completeProductionBuild(entry: import("./history.ts").Entry) {
-  const productionId = String(entry.values.production_id ?? "").trim();
-  const buildId = String(entry.values.production_build_id ?? "").trim();
-  if (!productionId || !buildId) return;
+/** Reconcile completed scoped output before returning its job receipt. */
+function indexProductionRun(entry: import("./history.ts").Entry, owner?: string) {
+  if (guard.hosted || entry.status !== "succeeded" || !entry.finished || !entry.production?.productionId) return {};
   try {
-    const snapshot = productions.snapshot(productionId);
-    const build = snapshot.assetBuilds?.[buildId];
-    if (!build || build.status !== "pending") return;
-    const assetIds: string[] = [];
-    for (const [index, output] of entry.outputs.entries()) {
-      if (!["image", "video", "audio"].includes(output.type)) continue;
-      const path = history.file(entry.id, output.file, entry.owner);
-      if (!path) continue;
-      const assetId = `build-${buildId}-${index + 1}`;
-      try {
-        productions.indexAsset(productionId, {
-          id: assetId, kind: output.type as "image" | "video" | "audio",
-          label: `${build.label}${entry.outputs.length > 1 ? ` — ${output.name}` : ""}`,
-          sourceRunId: entry.id, path, category: build.category, tags: [build.app],
-        }, { kind: "system", id: "asset-build" }, `asset:build:index:${buildId}:${index + 1}`);
-        assetIds.push(assetId);
-      } catch (error) {
-        console.error(`[asset-build] ${buildId} output ${output.file}: ${(error as Error).message}`);
-      }
+    const snapshot = productions.snapshot(entry.production.productionId);
+    const scope = checkedProductionScope(snapshot, entry.production);
+    let assets = entry.productionAssetIds?.map(id => snapshot.assets[id]).filter(Boolean);
+    if (!assets) {
+      const files = entry.outputs.map(output => ({ ...output, path: history.file(entry.id, output.file, owner ?? entry.owner) ?? "" }));
+      assets = archiveProductionOutputs(productions, outDir, scope, entry.id, entry.app, files,
+        String(entry.values.production_build_id ?? "") || undefined);
+      history.setProductionAssets(entry, assets.map(asset => asset.id));
     }
-    productions.completeAssetBuild(productionId, buildId, entry.id, assetIds, { kind: "system", id: "asset-build" });
+    return { production_assets: assets.map(({id, kind, label, category, tags, path}) => ({id, kind, label, category, tags, path})) };
   } catch (error) {
-    console.error(`[asset-build] ${buildId}: ${(error as Error).message}`);
+    return { asset_registration_error: (error as Error).message };
   }
 }
 
 /** Submit in the background; the entry tells the UI how it goes. */
-function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>}) {
+function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}) {
   if(requestKey){const old=history.findRequest(requestKey, owner);if(old){if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");return history.view(old);}}
   const entry = history.start(app, values, preset, requestKey, owner, meta);
   const controller = new AbortController();
@@ -596,7 +585,7 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         contact();
         await following;
         const done=history.get(entry.id);
-        if(done?.status==="succeeded") await completeProductionBuild(done);
+        if(done?.status==="succeeded") indexProductionRun(done, owner);
         if(done?.status==="failed")throw new Error(done.error?.message||"Workflow failed");
       },controller.signal,position=>history.setQueue(entry.id,position));
     } catch (e) {
@@ -1296,9 +1285,12 @@ const server = createServer(async (req, res) => {
           const app = byId.get("h3-studio-director-flash");
           if (!app) throw new InputError("Flash H3 Director is unavailable.");
           const snapshot = productions.snapshot(raw.data.productionId);
+          const scope = checkedProductionScope(snapshot, raw.data);
           const checked = new Set<string>();
           for (const segment of raw.data.segments) for (const kind of ["image", "audio"] as const) {
-            for (const assetId of segment[kind === "image" ? "imageAssetIds" : "audioAssetIds"]) {
+            const ids = kind === "image" ? [...segment.imageAssetIds, segment.firstFrameAssetId, segment.lastFrameAssetId] : segment.audioAssetIds;
+            for (const assetId of ids) {
+              if (!assetId) continue;
               const asset = Object.hasOwn(snapshot.assets, assetId) ? snapshot.assets[assetId] : undefined;
               if (asset?.kind !== kind) throw new InputError(`Unknown registered ${kind} asset ${assetId} in this production.`);
               if (checked.has(assetId)) continue;
@@ -1308,8 +1300,9 @@ const server = createServer(async (req, res) => {
               checked.add(assetId);
             }
           }
-          assertTrustedReferences(snapshot, [...new Set(raw.data.segments.flatMap(segment => [...segment.imageAssetIds, ...segment.audioAssetIds]))]);
-          const plan = planDirectorBatches(raw.data, {
+          assertTrustedReferences(snapshot, [...checked]);
+          const plan = planDirectorBatches({ ...raw.data, episodeId: scope.episodeId }, {
+            endpoint: H3_ENDPOINT_CAPACITY,
             image: app.inputs.filter(field => /^image[1-9]$/.test(field.id)).length,
             audio: app.inputs.filter(field => /^audio[1-3]$/.test(field.id)).length,
           });
@@ -1387,7 +1380,26 @@ const server = createServer(async (req, res) => {
         try {
           const request = await toRequest(req);
           const form = await request.formData();
-          const { values, preset, requestKey } = await readValues(app, request, form);
+          const requestValues = await readValues(app, request, form);
+          let { values } = requestValues;
+          const { preset, requestKey } = requestValues;
+          const scopedAsset = form.get("production_asset");
+          let production: RenderProductionScope | undefined;
+          if (scopedAsset !== null) {
+            localAccess(req);
+            if (guard.hosted || typeof scopedAsset !== "string") throw new InputError("Production asset generation requires a local production scope.");
+            let raw: unknown;
+            try { raw = JSON.parse(scopedAsset); } catch { throw new InputError("Invalid production_asset object."); }
+            const parsed = productionAssetInput.safeParse(raw);
+            if (!parsed.success) throw new InputError("Invalid production_asset scope.");
+            const asset = parsed.data;
+            if (values.production_id && values.production_id !== asset.productionId)
+              throw new InputError("Production scope must agree with values.production_id.");
+            production = checkedProductionScope(productions.snapshot(asset.productionId), { productionId: asset.productionId, episodeId: asset.episodeId, sceneId: asset.sceneId, asset });
+            if (asset.category === "scene-frames" && !values.image)
+              throw new InputError("Supply the image input (Picture 1) as the scene composition or identity reference.");
+            values = productionImageValues(app.id, values, asset);
+          }
           const workspaceManaged = form.get("workspace_managed") === "1";
           const preparationId = form.get("workspace_preparation_id");
           const productionPreparationId = form.get("workspace_production_preparation");
@@ -1398,19 +1410,24 @@ const server = createServer(async (req, res) => {
           }
           const prior = requestKey ? history.findRequest(requestKey, me) : undefined;
           if (prior) {
-            if (prior.app !== app.id) throw new InputError("Idempotency key belongs to another app");
+            if (prior.app !== app.id || production && (
+                prior.production?.productionId !== production.productionId ||
+                JSON.stringify(prior.production.asset) !== JSON.stringify(production.asset)))
+              throw new InputError("Idempotency key belongs to another app or production asset.");
             return send(res, 202, history.view(prior));
           }
           let batchAudit: { planId: string; index: number } | undefined;
           if (typeof batchHandle === "string") {
             const [planId, segment] = batchHandle.split(":");
             const index = Number(segment);
-            const planned = workspaceProduction.batchPlan(planId)?.batches.find(batch => batch.index === index);
+            const plan = workspaceProduction.batchPlan(planId);
+            const planned = plan?.batches.find(batch => batch.index === index);
             if (!planned || planned.app !== app.id || values.production_id !== planned.values.production_id ||
                 values.flex_mode !== planned.values.flex_mode || values.segment_windows !== JSON.stringify(planned.values.segment_windows) ||
                 JSON.stringify(workspaceAssetIds(form)) !== JSON.stringify(planned.asset_ids))
               throw new InputError("Render inputs do not match the saved Director batch.");
             batchAudit = { planId, index };
+            production = { productionId: planned.values.production_id, episodeId: plan?.episodeId, sceneId: plan?.sceneId };
           }
           let preparedAudit: { preparationId: string; prompts: ReturnType<typeof workspacePromptHashes> } | undefined;
           const enhancement = values.prompt_enhancer ?? app.inputs.find(input => input.id === "prompt_enhancer")?.default;
@@ -1440,7 +1457,7 @@ const server = createServer(async (req, res) => {
             return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
-          view = startRun(app, resolved, preset, requestKey, me, { render: preparedAudit || batchAudit ? { ...render,
+          view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...render,
             ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : render });
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
         } finally {
@@ -1473,7 +1490,13 @@ const server = createServer(async (req, res) => {
           if (!file) throw new InputError(`segment ${s.id}: unknown video ${s.file}`);
           return file;
         });
-        if (plan) return send(res, 200, await media.concatMany(paths, plan.batches.map(batch => batch.frames)));
+        if (plan) {
+          const output = await media.concatMany(paths, plan.batches.map(batch => batch.frames));
+          const productionId = plan.batches[0].values.production_id;
+          const scope = { productionId, episodeId: plan.episodeId, sceneId: plan.sceneId };
+          const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Director assembly", output.outputs);
+          return send(res, 200, { ...output, production_assets: assets.map(({id, kind, label, category}) => ({id, kind, label, category})) });
+        }
         try {
           return send(res, 200, await media.concatMany(paths));
         } catch (e) {
@@ -1487,7 +1510,7 @@ const server = createServer(async (req, res) => {
         if (req.method === "GET" && !id) {const key=url.searchParams.get("request_id"),entry=key?history.findRequest(key, me):undefined;return send(res,200,{entries:key?(entry?[history.view(entry)]:[]):history.list(url.searchParams.get("app")||undefined, 300, me)});}
         if (req.method === "GET" && id && !sub) {
           const e = history.get(id, me);
-          return e ? send(res, 200, e) : send(res, 404, { error: "unknown run" });
+          return e ? send(res, 200, { ...e, ...indexProductionRun(e, me) }) : send(res, 404, { error: "unknown run" });
         }
         if (req.method === "POST" && id && sub === "production") {
           const preview = history.get(id, me);
@@ -1534,6 +1557,7 @@ const server = createServer(async (req, res) => {
           } | undefined;
           if (prepared) workspacePromptHashes(resolved, prepared.prompts);
           const entry = startRun(app, resolved, preview.preset ?? undefined, requestKey, me, {
+            production: preview.production,
             render: { ...renderMetadataFor(app, resolved), ...(prepared ? { workspacePreparation: prepared } : {}),
               ...(preview.render?.directorBatch ? { directorBatch: preview.render.directorBatch } : {}) },
             lineage: {

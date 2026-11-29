@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { productionAssetInput, productionImageValues, type ProductionAssetScope } from "../server/production-assets.ts";
 import {directorRequestDefaults} from "../server/director-request.ts";
 // @ts-ignore Shared mode-aware endpoint inputs.
 import {endpointInput} from "../web/js/director-mode.js";
@@ -143,11 +144,18 @@ export function build(base=BASE): McpServer {
     return resolved;
   }
   async function renderForm(input: { app: string; values?: Any; files?: Record<string, string>; asset_ids?: Record<string, string>;
-    preset?: string; director_batch?: z.infer<typeof batchHandle> }, managed = false) {
+    preset?: string; director_batch?: z.infer<typeof batchHandle>; production_asset?: ProductionAssetScope }, managed = false) {
     const canonical = await manifest(input.app, base);
     let values = input.values ?? {};
     let ids = input.asset_ids;
     let key: string | undefined;
+    if (input.production_asset) {
+      if (input.director_batch) throw new InputError("A saved Director batch already carries its production scope.");
+      if (values.production_id && values.production_id !== input.production_asset.productionId)
+        throw new InputError("Production scope must agree with values.production_id.");
+      values = { ...values, production_id: input.production_asset.productionId };
+    }
+    if (values.production_id) values = productionImageValues(canonical.id, values);
     if (input.director_batch) {
       const { planId, index } = input.director_batch;
       const saved = await call(`/api/director-batch-plans/${planId}/${index}`);
@@ -170,9 +178,12 @@ export function build(base=BASE): McpServer {
     if (canonical.id === "pika-studio-director" && values.advanced_timeline_json)
       throw new InputError("Automated Pika uses native Director segments; raw advanced_timeline_json is reserved for manual editing");
     const normalized = normalizeRunInputs(canonical as any, values, await registeredFiles(canonical, values, input.files ?? {}, ids));
+    if (input.production_asset && !canonical.inputs.some((field: Any) => field.id === "production_id"))
+      delete normalized.values.production_id;
     const fd = await form(canonical.id, canonical.id === "pika-studio-director" ? directorValues(normalized.values, normalized.files) : normalized.values,
       normalized.files, input.preset, base);
     if (ids) fd.append("workspace_asset_ids", JSON.stringify(ids));
+    if (input.production_asset) fd.append("production_asset", JSON.stringify(input.production_asset));
     if (input.director_batch) fd.append("workspace_batch", `${input.director_batch.planId}:${input.director_batch.index}`);
     return { canonical, fd, key };
   }
@@ -262,10 +273,10 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("plan_director_batches", {
     title: "Plan a long Flash H3 Director sequence",
-    description: "Save hard-cut batches with each segment's seconds, plain brief with exact dialogue, and ordered reference asset IDs. Riverfield aligns native frames and handles prompt writing at preparation. Returns batch handles and request IDs without rendering.",
+    description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. Use episodeId and sceneId when known. Returns batch handles without rendering.",
     inputSchema: { ...directorBatchInput.shape,
       segments: z.union([directorBatchInput.shape.segments, z.string().max(600000)])
-        .describe("Ordered segments with seconds, brief and imageAssetIds.") },
+        .describe("Ordered segments with seconds and brief. Pass firstFrameAssetId/lastFrameAssetId for FL2VA or imageAssetIds for Ref2VA.") },
   }, async input => {
     try {
       let segments: unknown = input.segments;
@@ -291,13 +302,14 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render. MiniMax H3 defaults to the INT8 ConvRot checkpoint matching its conditioning mode, the projected Qwen3.8 Heretic CLIP, and Lynnreal where a video VAE is used.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render. MiniMax H3 defaults to the INT8 ConvRot checkpoint matching its conditioning mode, the projected Qwen3.8 Heretic CLIP, and Lynnreal where a video VAE is used. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
       files: z.record(z.string(), z.string()).optional().describe("file inputs, by input id: absolute path"),
       asset_ids: z.record(z.string(), z.string()).optional().describe("Exact production asset IDs from production_scope by input slot, e.g. image1. Requires values.production_id. Omit those slots from files."),
       director_batch: batchHandle.optional(),
+      production_asset: productionAssetInput.optional().describe("Archive this output in the Production Asset Manager. Use characters for a consistent full-body turnaround sheet, environments for an empty location, props for a clean reusable object, or scene-frames plus frameRole first/last for an h3-image-edit endpoint."),
       preset: z.string().optional().describe("preset id, when the app has presets"),
       request_id: z.string().max(200).optional().describe("Durable idempotency key. Retry returns the original job."),
       workspace_preparation_id: z.string().uuid().optional(), workspace_managed: z.boolean().optional(),
@@ -353,7 +365,7 @@ export function build(base=BASE): McpServer {
       if (assetsOnly === true || assetsOnly === "true") return text({
         production,
         assets: assets.slice(offset, offset + 12).map(row => ({
-          id: row.id, label: row.label, kind: row.kind, category: row.category, path: row.path,
+          id: row.id, label: row.label, kind: row.kind, category: row.category, tags: row.tags, path: row.path,
         })),
         assetCount: assets.length, ...(assets.length > offset + 12 ? { nextOffset: offset + 12 } : {}),
       }, true);
@@ -363,7 +375,7 @@ export function build(base=BASE): McpServer {
         seasons: compact(snap.seasons ?? [], "productionId"), episodes: compact(snap.episodes ?? [], "seasonId"),
         scenes: compact(scenes, "episodeId"), sceneCount: scenes.length,
         assets: assets.slice(offset, offset + 24).map(row => ({
-          id: row.id, label: row.label, kind: row.kind, category: row.category, ...(terms.length || category ? { path: row.path } : {}),
+          id: row.id, label: row.label, kind: row.kind, category: row.category, ...(terms.length || category ? {tags: row.tags} : {}), ...(terms.length || category ? { path: row.path } : {}),
         })),
         assetCount: assets.length, ...(assets.length > offset + 24 ? { nextOffset: offset + 24 } : {}),
       }, true);
@@ -563,6 +575,8 @@ export function build(base=BASE): McpServer {
       return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
         progress: v.progress ?? null, queue: v.queue ?? null,
         render: v.render ?? null, lineage: v.lineage ?? null,
+        ...(v.production_assets ? { production_assets: v.production_assets } : {}),
+        ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
         outputs: v.outputs.map((o: Any) => ({ type: o.type, path: o.path, url: o.url, file: o.file })) });
     } catch (e) { return fail(e); }
   });
@@ -587,6 +601,8 @@ export function build(base=BASE): McpServer {
           return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
             seconds: v.seconds ?? null,
             render: v.render ?? null, lineage: v.lineage ?? null,
+            ...(v.production_assets ? { production_assets: v.production_assets } : {}),
+            ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
             outputs: v.outputs.map((o: Any) => ({ type: o.type, path: o.path, file: o.file })) });
         }
         if (Date.now() > deadline) {

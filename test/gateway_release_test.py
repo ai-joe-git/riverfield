@@ -114,6 +114,7 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
                 sys.modules["comfy.model_management"] = sys.modules["comfy"].model_management
                 sys.modules["torch"] = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
                 runpy.run_path(Path("bridge.py"))
+                runpy.run_path(Path("bridge.py"))
 
                 async def queue_status(request):
                     return web.json_response({"queue_running": [], "queue_pending": []})

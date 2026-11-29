@@ -1,3 +1,4 @@
+import type { RenderProductionScope } from "./production-assets.ts";
 // The history: every run started from the web UI, kept on disk so results outlive the backend's
 // retention, a closed tab and a server restart.
 //   out/history/<id>/meta.json        what ran: app, values, preset, status, timings, outputs, error
@@ -71,7 +72,8 @@ export type Entry = {
   /** preview/production relationship; both outputs stay in the history */
   lineage?: Lineage;
   /** Optional Production Engine association; the canonical decision is never stored here. */
-  production?: { productionId: string; sceneId?: string };
+  production?: RenderProductionScope;
+  productionAssetIds?: string[];
   error: { message: string; class_type?: string | null; node?: string | null } | null;
   /** the visitor who started it, on a hosted demo; never sent to the browser */
   owner?: string;
@@ -275,7 +277,7 @@ export class History {
   }
 
   /** Record a run before it is submitted. `values` are the resolved values (defaults filled, seed picked). */
-  start(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: { render?: RenderMeta; lineage?: Lineage }): Entry {
+  start(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: { render?: RenderMeta; lineage?: Lineage; production?: RenderProductionScope }): Entry {
     const id = newId();
     const folder = join(this.dir, id);
     mkdirSync(folder);
@@ -308,12 +310,19 @@ export class History {
       seconds: null, total: null, values: shown, preset: preset ?? null, inputs, outputs: [], error: null,
       ...(meta?.render ? { render: meta.render } : {}),
       ...(meta?.lineage ? { lineage: meta.lineage } : {}),
-      ...(productionId ? { production: { productionId, ...(productionSceneId ? { sceneId: productionSceneId } : {}) } } : {}),
+      ...(meta?.production ? { production: meta.production } : productionId ? { production: { productionId, ...(productionSceneId ? { sceneId: productionSceneId } : {}) } } : {}),
       ...(owner ? { owner } : {}),
     };
     this.save(entry);
     this.live.set(id, { progress: null, queue: null, preview: null });
     return entry;
+  }
+
+  setProductionAssets(entry: Entry, assetIds: string[]): void {
+    const current = this.read(entry.id);
+    if (!current || current.status !== "succeeded") return;
+    current.productionAssetIds = assetIds;
+    this.save(current);
   }
 
   /** Replace the recorded non-file values after a prompt preflight enhances a director timeline. */

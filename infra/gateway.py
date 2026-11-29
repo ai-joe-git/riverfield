@@ -106,7 +106,7 @@ class ComfyWorker:
     async def park(self) -> dict:
         if self.process and self.process.returncode is None and self.ready:
             async with self.session.post(f"{COMFYUI_URL}/riverfield-memory/retire",
-                                         headers={"Authorization": f"Bearer {self.token}"},
+                                         headers={"X-Riverfield-Worker-Token": self.token},
                                          timeout=ClientTimeout(total=5)) as response:
                 if response.status == 409:
                     raise web.HTTPConflict(text="ComfyUI has an active submission or queued work")

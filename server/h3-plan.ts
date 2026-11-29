@@ -92,18 +92,22 @@ export function directorPromptMode(input: { flexMode?: string; hasVisual: boolea
 const stableIds = (max: number) => z.array(z.string().min(1).max(160)).max(max).default([]);
 export const directorBatchInput = z.object({
   productionId: z.string().min(1).max(160),
+  episodeId: z.string().min(1).max(160).optional(),
+  sceneId: z.string().min(1).max(160).optional(),
   segments: z.array(z.object({
     seconds: z.number().min(5 / 24).max(150).optional().describe("Approximate segment duration in seconds. Riverfield aligns it."),
     frames: z.number().int().min(5).max(3592).optional().describe("Use only to preserve an existing native frame count."),
     brief: z.string().trim().min(1).max(10000).describe('One or two plain sentences, for example Daichi opens the window and says "It is cold."'),
     dialogue: z.array(z.string().min(1).max(700)).max(24).default([]).describe("Optional plain dialogue lines. You can put them in the brief instead."),
     imageAssetIds: stableIds(9), audioAssetIds: stableIds(3),
+    firstFrameAssetId: z.string().min(1).max(160).optional().describe("Registered opening image for FL2VA. Use h3-image-edit with production references to create it."),
+    lastFrameAssetId: z.string().min(1).max(160).optional().describe("Optional registered closing image for FL2VA."),
   })).min(1).max(64),
 });
 
 /** Partition an ordered, hard-cut Flash timeline only where the manifest caps or render mode require it. */
-export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, capacity: { image: number; audio: number }) {
-  type Window = { start: number; end: number; prompt: string; images: number[]; audios: number[]; dialogue?: string[] };
+export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, capacity: { image: number; audio: number; endpoint?: number }) {
+  type Window = { start: number; end: number; prompt: string; images: number[]; audios: number[]; dialogue?: string[]; first_frame?: number; last_frame?: number };
   type Batch = { mode: "ref2va" | "fl2va"; images: string[]; audios: string[]; windows: Window[]; sourceStart: number };
   const groups: Batch[] = [];
   const episodeFrames: { segment: number; start: number; end: number }[] = [];
@@ -113,30 +117,38 @@ export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, cap
       throw new InputError(`Segment ${index + 1}: supply seconds, or frames for an existing native duration.`);
     const frames = segment.frames ?? nativeFrames(segment.seconds!);
     if (!legal(frames)) throw new InputError(`Segment ${index + 1}: frames must be 5 + 17*n. Supply seconds for automatic timing.`);
-    const { imageAssetIds, audioAssetIds } = segment;
+    const { imageAssetIds, audioAssetIds, firstFrameAssetId, lastFrameAssetId } = segment;
+    const endpoints = [...new Set([firstFrameAssetId, lastFrameAssetId].filter((id): id is string => Boolean(id)))];
+    if (endpoints.length && imageAssetIds.length)
+      throw new InputError(`Segment ${index + 1}: use first/last frames for FL2VA or ordered pictures for Ref2VA.`);
+    const imageIds = endpoints.length ? endpoints : imageAssetIds;
     if (imageAssetIds.length > capacity.image || audioAssetIds.length > capacity.audio ||
         new Set(imageAssetIds).size !== imageAssetIds.length || new Set(audioAssetIds).size !== audioAssetIds.length)
       throw new InputError(`Segment ${index + 1} has duplicate references or exceeds the native media slots.`);
     if (segment.dialogue.some(line => /<\/?d>/i.test(line))) throw new InputError("Supply dialogue lines without wrapper tags.");
     const mode = imageAssetIds.length ? "ref2va" : "fl2va";
+    const imageCapacity = mode === "fl2va" ? capacity.endpoint ?? capacity.image : capacity.image;
     const missing = (from: string[], used: string[]) => from.filter(id => !used.includes(id));
     let batch = groups.at(-1);
-    if (!batch || batch.mode !== mode || batch.images.length + missing(imageAssetIds, batch.images).length > capacity.image ||
+    if (!batch || batch.mode !== mode || batch.images.length + missing(imageIds, batch.images).length > imageCapacity ||
         batch.audios.length + missing(audioAssetIds, batch.audios).length > capacity.audio) {
       batch = { mode, images: [], audios: [], windows: [], sourceStart: position };
       groups.push(batch);
     }
-    batch.images.push(...missing(imageAssetIds, batch.images));
+    batch.images.push(...missing(imageIds, batch.images));
     batch.audios.push(...missing(audioAssetIds, batch.audios));
     const start = position - batch.sourceStart;
     const prompt = segment.dialogue.length ? `${segment.brief}\nDialogue:\n${segment.dialogue.join("\n")}` : segment.brief;
     if (prompt.length > 12000) throw new InputError(`Segment ${index + 1} exceeds the 12,000-character brief and dialogue limit.`);
     batch.windows.push({ start, end: start + frames, prompt, ...(segment.dialogue.length ? { dialogue:segment.dialogue } : {}),
+      ...(firstFrameAssetId ? { first_frame: batch.images.indexOf(firstFrameAssetId) } : {}),
+      ...(lastFrameAssetId ? { last_frame: batch.images.indexOf(lastFrameAssetId) } : {}),
       images: imageAssetIds.map(id => batch.images.indexOf(id)), audios: audioAssetIds.map(id => batch.audios.indexOf(id)) });
     episodeFrames.push({ segment: index + 1, start: position, end: position + frames });
     position += frames;
   }
-  return { fps: 24, frames: position, seconds: position / 24, episodeFrames,
+  return { ...(raw.episodeId ? { episodeId: raw.episodeId } : {}), ...(raw.sceneId ? { sceneId: raw.sceneId } : {}),
+    fps: 24, frames: position, seconds: position / 24, episodeFrames,
     batches: groups.map((batch, index) => ({ index: index + 1, sourceStart: batch.sourceStart,
       frames: batch.windows.at(-1)!.end, app: "h3-studio-director-flash",
       values: { production_id: raw.productionId, prompt_enhancer: true, flex_mode: batch.mode,
