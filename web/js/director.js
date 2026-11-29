@@ -1,3 +1,4 @@
+import {migrateH3Clip} from "./h3-text-encoder.js";
 // Studio Director — the Material Planner panel.
 //
 // A real director surface, not a form: a media bin on the left, a frame-accurate timeline in the
@@ -365,9 +366,11 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       return await res.json();
     } catch { return null; }
   }
+  const clipInput = app.inputs.find(input => input.id === "clip_name");
   function applyServerValues(values) {
     if (!values || typeof values !== "object" || Array.isArray(values)) return false;
-    for (const [key, value] of Object.entries(values)) if (valueInputs.has(key)) f.values[key] = value;
+    for (const [key, value] of Object.entries(values)) if (valueInputs.has(key))
+      f.values[key] = key === "clip_name" ? migrateH3Clip(clipInput, value) : value;
     const next = parseState(f);
     st.windows = next.windows;
     st.videos = next.videos;

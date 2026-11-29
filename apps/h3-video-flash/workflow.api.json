@@ -1,20 +1,17 @@
 {
   "1": {
     "inputs": {
-      "unet_name": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors",
-      "patcher": "legacy"
+      "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
     },
-    "class_type": "HyperFlowINT8Loader",
+    "class_type": "UNETLoader",
     "_meta": {
-      "title": "HyperFlow INT8 Loader",
-      "cnr_id": "comfyui-hyperflow-int8-nodes",
-      "aux_id": "BennyDaBall930/comfyui_hyperflow_int8_nodes",
-      "ver": "0.1.3"
+      "title": "Load MiniMax H3 diffusion model"
     }
   },
   "2": {
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -63,7 +60,7 @@
         1
       ],
       "clip": [
-        "2",
+        "h3_platos_key",
         0
       ],
       "vae": [
@@ -80,18 +77,17 @@
   },
   "6": {
     "inputs": {
-      "steps": 6,
+      "steps": 8,
       "model": [
         "16",
         0
-      ]
+      ],
+      "alpha": 0.5,
+      "beta": 0.7
     },
-    "class_type": "HyperFlowSigmas",
+    "class_type": "BetaSamplingScheduler",
     "_meta": {
-      "title": "HyperFlow Sigmas (4 / 6 / 8 steps)",
-      "cnr_id": "comfyui-hyperflow-flash",
-      "aux_id": "Video-Rebirth/ComfyUI-HyperFlow-Flash",
-      "ver": "1.1.1"
+      "title": "MiniMax H3 native beta schedule"
     }
   },
   "7": {
@@ -256,7 +252,7 @@
       "h3_cache": false,
       "reference_protection": false,
       "model": [
-        "1",
+        "h3_w6_shift",
         0
       ]
     },
@@ -282,7 +278,7 @@
       "h3_cache": false,
       "reference_protection": false,
       "model": [
-        "1",
+        "h3_w6_shift",
         0
       ]
     },
@@ -416,6 +412,34 @@
     },
     "_meta": {
       "title": "VSR Decode"
+    }
+  },
+  "h3_platos_key": {
+    "class_type": "PlatosKeyPatchCLIP",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "strength": 1.0,
+      "key_path_override": "",
+      "apply_to_pooled": false,
+      "inject_token0_sink": true
+    },
+    "_meta": {
+      "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
+    }
+  },
+  "h3_w6_shift": {
+    "class_type": "MiniMaxH3SigmaShift",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "shift_video": 12.0,
+      "shift_audio": 3.0
     }
   }
 }

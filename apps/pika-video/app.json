@@ -161,6 +161,10 @@
           "label": "MiniMax H3 FL2VA int8 — default, matches this graph"
         },
         {
+          "value": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+          "label": "MiniMax H3 FL2VA W6A8 (16 GB)"
+        },
+        {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 Ref2VA int8 — reference-to-video, not this graph"
         },
@@ -181,8 +185,12 @@
       "id": "vae_name",
       "type": "select",
       "label": "Video VAE",
-      "default": "minimax_h3_video_vae_int8_convrot.safetensors",
+      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+          "label": "Lynnreal light INT8"
+        },
         {
           "value": "minimax_h3_video_vae_int8_convrot.safetensors",
           "label": "H3 video VAE int8 — default, 3.2 GB"
@@ -190,10 +198,6 @@
         {
           "value": "minimax_h3_video_vae_fp16.safetensors",
           "label": "H3 video VAE fp16 — 5.2 GB, higher precision"
-        },
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "H3 LynnReal Light VAE int8 — 2.1 GB, lighter/faster"
         }
       ],
       "help": "The video VAE that decodes the sampled latent. int8 is the default on this GPU; fp16 is heavier and higher precision; LynnReal Light is the smallest and fastest.",
@@ -440,26 +444,18 @@
       "id": "clip_name",
       "type": "select",
       "label": "Text encoder",
-      "default": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
         {
-          "value": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B int8 — native on gfx1151"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-          "label": "Qwen3-VL 32B nvfp4 — emulated, slower"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B heretic int8"
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
           "label": "p-h3-image text encoder INT8 — 4.8 GB"
         }
       ],
-      "help": "int8 runs natively on gfx1151; nvfp4 is emulated here and encodes slower.",
+      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
       "bind": [
         {
           "node": "140:128",
@@ -848,21 +844,20 @@
       "license": "MiniMax H3 Community License"
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 27.14,
-      "phase": "encode",
-      "license": "MiniMax H3 Community License"
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "phase": "encode"
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "dir": "text_encoders",
-      "gb": 15.69,
+      "gb": 18.0,
       "phase": "encode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
+      "license": "Apache-2.0",
+      "local": true
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -870,7 +865,8 @@
       "dir": "vae",
       "gb": 3.17,
       "phase": "decode",
-      "license": "MiniMax H3 Community License"
+      "license": "MiniMax H3 Community License",
+      "optional": true
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -937,8 +933,22 @@
       "dir": "vae",
       "gb": 2.14,
       "phase": "decode",
-      "license": "MiniMax H3 Community License",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
       "optional": true
+    }
+  ],
+  "custom_nodes": [
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
     }
   ]
 }

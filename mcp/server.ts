@@ -153,7 +153,8 @@ export function build(base=BASE): McpServer {
       const saved = await call(`/api/director-batch-plans/${planId}/${index}`);
       if (saved.app !== canonical.id) throw new InputError("This batch belongs to another Director app.");
       const technicalSettings = ["render_profile", "build_megapixels", "steps", "production_megapixels",
-        "production_upscale", "production_upscale_detail", "seed", "aspect", "megapixels", "upscale"];
+        "production_upscale", "production_upscale_detail", "seed", "aspect", "megapixels", "upscale",
+        "unet_name", "checkpoint_family", "clip_name", "vae_name"];
       const ownedFlags = ["prompt_enhancer", "production_id", "flex_mode"];
       if (Object.keys(input.files ?? {}).length || Object.keys(ids ?? {}).length ||
           Object.entries(values).some(([name, value]) => !technicalSettings.includes(name) &&
@@ -290,7 +291,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render. MiniMax H3 defaults to the INT8 ConvRot checkpoint matching its conditioning mode, the projected Qwen3.8 Heretic CLIP, and Lynnreal where a video VAE is used.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),

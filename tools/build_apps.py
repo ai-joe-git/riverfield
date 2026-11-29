@@ -102,14 +102,40 @@ def prefix_outputs(api: Api, app_id: str) -> None:
 
 
 # ---------------------------------------------------------------- MiniMax H3 specifics
+H3_PLATOS_DONOR = "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"
+H3_PLATOS_KEY = "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors"
+H3_PLATOS_NODE = "h3_platos_key"
+
+
+def h3_platos_key(api: Api, clip: str, default: str) -> list[dict]:
+    """Install the calibrated CLIP projection. Return links for the donor select option."""
+    put(api, clip, "clip_name", default)
+    links = [{"node": nid, "field": field, "value": [H3_PLATOS_NODE, 0]}
+             for nid, node in api.items() for field, value in node["inputs"].items()
+             if value == [clip, 0]]
+    if default == H3_PLATOS_DONOR:
+        rewire(api, [clip, 0], [H3_PLATOS_NODE, 0])
+    api[H3_PLATOS_NODE] = {
+        "class_type": "PlatosKeyPatchCLIP",
+        "inputs": {
+            "clip": [clip, 0],
+            "key_file": H3_PLATOS_KEY,
+            "strength": 1.0,
+            "key_path_override": "",
+            "apply_to_pooled": False,
+            "inject_token0_sink": True,
+        },
+        "_meta": {"title": "Plato's Key Patch CLIP (H3 Plug & Play)"},
+    }
+    return links
+
+
 def h3_local(api: Api) -> None:
     """Comfy's MiniMax H3 templates on RiverField's weights, without the turbo LoRA.
 
-    The templates load an NVFP4 text encoder (it needs a Blackwell GPU); the int8 one reshoot already uses goes
-    in its place. Their turbo switch (a PrimitiveBoolean, off by default) picks lightx2v's 8-step LoRA or the
+    The final build stage replaces the legacy text encoder. The templates' turbo switch (a PrimitiveBoolean, off by default) picks lightx2v's 8-step LoRA or the
     plain 20 steps; the plain branch is wired straight in and the LoRA goes, since its model card states no
     license."""
-    swap_files(api, {"qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"})
     turbo = find(api, "PrimitiveBoolean")
     switches = [i for i, n in api.items() if n["class_type"] == "ComfySwitchNode" and n["inputs"].get("switch") == [turbo, 0]]
     assert len(switches) == 2, switches
@@ -800,6 +826,14 @@ def recipes(templates: Path, ltx: Path, info: dict, reshoot: Path | None = None)
         # Comfy's own reference app (Comfy-Org/comfy-reshoot, MIT), already in API format
         out["reshoot"] = json.loads((reshoot / "generate.api.json").read_text(encoding="utf-8"))
     for app_id, api in out.items():
+        for nid, node in list(api.items()):
+            clip = str(node["inputs"].get("clip_name", ""))
+            if node["class_type"] == "CLIPLoader" and node["inputs"].get("type") == "minimax" and clip.startswith("qwen3vl_32b_minimax_h3_"):
+                h3_platos_key(api, nid, H3_PLATOS_DONOR)
+            if node["class_type"] == "VAELoader" and node["inputs"].get("vae_name") in (
+                "minimax_h3_video_vae_int8_convrot.safetensors", "minimax_h3_video_vae_fp16.safetensors",
+            ):
+                node["inputs"]["vae_name"] = "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
         prefix_outputs(api, app_id)
         for n in [i for i, node in api.items() if node["class_type"] == "PreviewAny"]:
             drop_preview(api, n)

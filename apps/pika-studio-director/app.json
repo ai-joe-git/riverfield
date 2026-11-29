@@ -10,7 +10,7 @@
   "source": {
     "template": "RiverField_Director_studio.json (Pika-locked variant)",
     "comfyui": "0.43.0",
-    "notes": "Same graph as studio-director, with the recipe the Pika Flex LoRA is distilled for: sampler lcm, ManualSigmas 1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0, the Pika Flex adapter at 1.0, minimax_h3 int8 + p-H3 image int8 encoder + lynnreal light VAE, SLA on Sol-Attn. The only model choice is the adapter: ref2va (minimax_h3_ref2va + pika_h3_flex_ref2va) for reference material, fl2va (minimax_h3_fl2va + pika_h3_flex_fl2va) for plain text-to-video — each LoRA moves with the H3 model it was distilled for, on the same lcm + 6-step schedule. Sampler and sigma choices are not exposed: this app cannot be broken by a wrong preset. Use studio-director when you want to experiment with other models or schedules. SelfLift two-stage requires the Euler sampler; the Pika LoRA is lcm-distilled and collapses with euler (measured), so two-stage is not offered here. Use studio-director with a non-LCM model for two-stage."
+    "notes": "Pika Flex uses its matching FL2VA or Ref2VA LoRA at strength 1.0, LCM, the original six-step sigmas and SLA. The checkpoint follows the conditioning mode. MiniMax H3 INT8 ConvRot, projected Qwen3.8 and Lynnreal are the render defaults. The W6A8 checkpoint is available as an alternative."
   },
   "inputs": [
     {
@@ -603,6 +603,30 @@
       "help": "Ref2VA uses ordered references per segment. FL2VA uses optional first and last frames per segment; leave both empty for text-to-video. Auto uses endpoint assignments when present, otherwise follows the reference bin. Model and sampler settings remain paired with the selected mode."
     },
     {
+      "id": "checkpoint_family",
+      "type": "select",
+      "label": "Render checkpoint",
+      "default": "int8",
+      "options": [
+        {
+          "value": "int8",
+          "label": "MiniMax H3 INT8 ConvRot"
+        },
+        {
+          "value": "w6a8",
+          "label": "MiniMax H3 W6A8",
+          "sets": [
+            {
+              "node": "1",
+              "field": "unet_name",
+              "value": "minimax_h3_{flex_mode}_pruned_w6a8.safetensors"
+            }
+          ]
+        }
+      ],
+      "help": "The checkpoint follows the conditioning mode."
+    },
+    {
       "id": "aspect",
       "type": "select",
       "label": "Aspect ratio",
@@ -867,30 +891,48 @@
       "id": "clip_name",
       "type": "select",
       "label": "Text encoder",
-      "default": "p-h3-image_text_encoder_int8_convrot.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
         {
-          "value": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
           "label": "p-h3-image text encoder INT8 — 4.8 GB"
         }
       ],
-      "help": "int8 runs natively on gfx1151; nvfp4 is emulated here (dequant per layer) and encodes slower.",
+      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
       "bind": [
         {
           "node": "2",
           "field": "clip_name"
+        }
+      ]
+    },
+    {
+      "id": "vae_name",
+      "type": "select",
+      "label": "Video VAE",
+      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+      "options": [
+        {
+          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+          "label": "Lynnreal light INT8"
+        },
+        {
+          "value": "minimax_h3_video_vae_int8_convrot.safetensors",
+          "label": "MiniMax H3 video INT8"
+        },
+        {
+          "value": "minimax_h3_video_vae_fp16.safetensors",
+          "label": "MiniMax H3 video FP16"
+        }
+      ],
+      "bind": [
+        {
+          "node": "3",
+          "field": "vae_name"
         }
       ]
     },
@@ -1216,16 +1258,15 @@
       "dir": "text_encoders",
       "gb": 4.8,
       "phase": "encode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 14.61,
-      "phase": "encode",
       "license": "MiniMax H3 Community License",
       "optional": true
+    },
+    {
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "phase": "encode"
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -1320,11 +1361,52 @@
       "gb": 18.0,
       "phase": "encode",
       "license": "Apache-2.0",
+      "local": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
       "local": true,
+      "optional": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "dir": "vae",
+      "gb": 2.81,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "dir": "vae",
+      "gb": 5.21,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License",
       "optional": true
     }
   ],
   "workflow": "workflow.api.json",
   "layout": "director",
-  "notes": " The Pika Director now follows the latest Director shell: Build & Test / Production profiles, optional RelayVSR x2/x4 on the final clip, auto adapter selection for an empty bin, and the shared advanced H3 attention/cache controls. The lcm sampler and six-step sigma ladder remain locked. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order with the matching Pika Ref2VA/FL2VA writer guide, feeding previous scenes as context and using each segment's ordered pictures/clips."
+  "notes": " The Pika Director now follows the latest Director shell: Build & Test / Production profiles, optional RelayVSR x2/x4 on the final clip, auto adapter selection for an empty bin, and the shared advanced H3 attention/cache controls. The lcm sampler and six-step sigma ladder remain locked. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order with the matching Pika Ref2VA/FL2VA writer guide, feeding previous scenes as context and using each segment's ordered pictures/clips.",
+  "custom_nodes": [
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+    }
+  ]
 }

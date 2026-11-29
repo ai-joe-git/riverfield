@@ -17,12 +17,16 @@
     "reshoot-turbo",
     "studio-director"
   ],
-  "download_gb": 160.92,
+  "download_gb": 92.64,
   "needs_hf_token": false,
   "custom_nodes": [
     {
       "repo": "https://github.com/comfyrob/ComfyUI-CrossViewWarp",
       "commit": "fbb1e93c7193329ff3ce7c17f95166b539687876"
+    },
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
     }
   ],
   "models": [
@@ -44,7 +48,8 @@
         "h3-video-turbo",
         "pika-studio-director",
         "pika-text-to-video",
-        "pika-video"
+        "pika-video",
+        "studio-director"
       ]
     },
     {
@@ -204,35 +209,16 @@
       ]
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 27.14,
-      "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "name": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
       "gated": false,
-      "license": "MiniMax H3 Community License",
+      "license": null,
       "used_by": [
         "extend-video",
         "extend-video-turbo",
-        "h3-photo",
-        "h3-photo-turbo",
-        "h3-video",
-        "h3-video-turbo",
-        "pika-text-to-video",
-        "pika-video",
-        "reshoot",
-        "reshoot-turbo"
-      ]
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 17.0,
-      "name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "gated": false,
-      "license": "Apache-2.0",
-      "used_by": [
         "h3-long-shot",
         "h3-photo",
         "h3-photo-turbo",
@@ -243,20 +229,9 @@
         "pika-studio-director",
         "pika-text-to-video",
         "pika-video",
+        "reshoot",
+        "reshoot-turbo",
         "studio-director"
-      ]
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 25.0,
-      "name": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-      "gated": false,
-      "license": "MiniMax H3 Community License",
-      "used_by": [
-        "h3-photo",
-        "h3-video"
       ]
     },
     {
@@ -294,15 +269,20 @@
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
+        "extend-video",
+        "extend-video-turbo",
         "h3-long-shot",
         "h3-photo",
         "h3-photo-turbo",
         "h3-r2v",
+        "h3-r2v-flex",
         "h3-video",
         "h3-video-turbo",
         "pika-studio-director",
         "pika-text-to-video",
         "pika-video",
+        "reshoot",
+        "reshoot-turbo",
         "studio-director"
       ]
     },
@@ -315,12 +295,20 @@
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
+        "extend-video",
+        "extend-video-turbo",
         "h3-photo",
         "h3-photo-turbo",
+        "h3-r2v",
+        "h3-r2v-flex",
         "h3-video",
         "h3-video-turbo",
+        "pika-studio-director",
         "pika-text-to-video",
-        "pika-video"
+        "pika-video",
+        "reshoot",
+        "reshoot-turbo",
+        "studio-director"
       ]
     },
     {
@@ -336,13 +324,16 @@
         "extend-video-turbo",
         "h3-photo",
         "h3-photo-turbo",
+        "h3-r2v",
         "h3-r2v-flex",
         "h3-video",
         "h3-video-turbo",
+        "pika-studio-director",
         "pika-text-to-video",
         "pika-video",
         "reshoot",
-        "reshoot-turbo"
+        "reshoot-turbo",
+        "studio-director"
       ]
     },
     {

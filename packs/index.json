@@ -117,7 +117,7 @@
       "h3-image-edit-minimax",
       "h3-image-character-swap"
     ],
-    "download_gb": 66.58,
+    "download_gb": 75.83,
     "needs_hf_token": false
   },
   "image-krea2": {
@@ -205,7 +205,7 @@
       "reshoot-turbo",
       "studio-director"
     ],
-    "download_gb": 160.92,
+    "download_gb": 92.64,
     "needs_hf_token": false
   },
   "video-h3-flash": {
@@ -216,7 +216,7 @@
       "h3-studio-director-flash",
       "h3-video-flash"
     ],
-    "download_gb": 97.02,
+    "download_gb": 96.99,
     "needs_hf_token": false
   },
   "video-h3-piflow": {
@@ -227,7 +227,7 @@
       "h3-piflow-r2v",
       "h3-piflow-t2v"
     ],
-    "download_gb": 134.91,
+    "download_gb": 69.02,
     "needs_hf_token": false
   },
   "video-ltx": {

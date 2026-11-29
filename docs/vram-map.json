@@ -2296,9 +2296,9 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 39.41,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 15.69,
+        "encode": 18.86,
         "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
@@ -2306,7 +2306,7 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 20.97,
-      "optional_gb": 10.58,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
@@ -3362,9 +3362,9 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 42.27,
+      "whole_gb": 44.13,
       "phases_gb": {
-        "encode": 17.0,
+        "encode": 18.86,
         "denoise": 22.87,
         "denoise2": 0.0,
         "decode": 2.4,
@@ -3372,7 +3372,7 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 22.87,
-      "optional_gb": 10.58,
+      "optional_gb": 26.56,
       "biggest_file": {
         "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
@@ -3388,17 +3388,17 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 40.9,
+      "whole_gb": 44.48,
       "phases_gb": {
-        "encode": 14.61,
+        "encode": 18.86,
         "denoise": 22.87,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.0
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 22.87,
-      "optional_gb": 10.58,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
@@ -3414,9 +3414,9 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 40.72,
+      "whole_gb": 44.97,
       "phases_gb": {
-        "encode": 14.61,
+        "encode": 18.86,
         "denoise": 22.87,
         "denoise2": 0.0,
         "decode": 2.6,
@@ -3424,7 +3424,7 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 22.87,
-      "optional_gb": 22.87,
+      "optional_gb": 95.52,
       "biggest_file": {
         "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
@@ -3440,9 +3440,9 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 40.72,
+      "whole_gb": 44.97,
       "phases_gb": {
-        "encode": 14.61,
+        "encode": 18.86,
         "denoise": 22.87,
         "denoise2": 0.0,
         "decode": 2.6,
@@ -3450,7 +3450,7 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 22.87,
-      "optional_gb": 0,
+      "optional_gb": 93.62,
       "biggest_file": {
         "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
@@ -3492,9 +3492,9 @@
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
-      "whole_gb": 43.2,
+      "whole_gb": 47.45,
       "phases_gb": {
-        "encode": 14.61,
+        "encode": 18.86,
         "denoise": 25.35,
         "denoise2": 0.0,
         "decode": 2.6,
@@ -3502,13 +3502,13 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 25.35,
-      "optional_gb": 0,
+      "optional_gb": 56.67,
       "biggest_file": {
-        "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), whole",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3518,9 +3518,9 @@
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
-      "whole_gb": 43.79,
+      "whole_gb": 46.96,
       "phases_gb": {
-        "encode": 15.69,
+        "encode": 18.86,
         "denoise": 25.35,
         "denoise2": 0.0,
         "decode": 2.75,
@@ -3528,13 +3528,13 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 25.35,
-      "optional_gb": 70.74,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), whole",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3544,9 +3544,9 @@
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
-      "whole_gb": 43.79,
+      "whole_gb": 46.96,
       "phases_gb": {
-        "encode": 15.69,
+        "encode": 18.86,
         "denoise": 25.35,
         "denoise2": 0.0,
         "decode": 2.75,
@@ -3554,13 +3554,13 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 25.35,
-      "optional_gb": 70.74,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), whole",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3570,9 +3570,9 @@
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
-      "whole_gb": 43.79,
+      "whole_gb": 46.96,
       "phases_gb": {
-        "encode": 15.69,
+        "encode": 18.86,
         "denoise": 25.35,
         "denoise2": 0.0,
         "decode": 2.75,
@@ -3580,13 +3580,13 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 25.35,
-      "optional_gb": 70.74,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), whole",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3596,9 +3596,9 @@
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
-      "whole_gb": 43.79,
+      "whole_gb": 46.96,
       "phases_gb": {
-        "encode": 15.69,
+        "encode": 18.86,
         "denoise": 25.35,
         "denoise2": 0.0,
         "decode": 2.75,
@@ -3606,13 +3606,13 @@
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 25.35,
-      "optional_gb": 70.74,
+      "optional_gb": 34.58,
       "biggest_file": {
         "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), whole",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3622,23 +3622,23 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 51.53,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 20.97,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 0,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 24.0,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": 50.54,
       "measured_on": "H100 · 20261024-172353-h100"
     },
@@ -3648,23 +3648,23 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 51.53,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 20.97,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 0,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 24.0,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3674,23 +3674,23 @@
       "section": "video",
       "pack": "video-h3-flash",
       "status": "ready",
-      "whole_gb": 45.79,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
-        "denoise": 15.9,
+        "encode": 18.86,
+        "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 34.29,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 50.48,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3700,23 +3700,23 @@
       "section": "video",
       "pack": "video-h3-flash",
       "status": "ready",
-      "whole_gb": 45.79,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
-        "denoise": 15.9,
+        "encode": 18.86,
+        "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 34.29,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 50.48,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3726,23 +3726,23 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 51.53,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 20.97,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 100.56,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 76.52,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": 49.46,
       "measured_on": "H100 · 20261024-172353-h100"
     },
@@ -3752,20 +3752,20 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 56.82,
+      "whole_gb": 47.87,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 26.13,
         "denoise2": 0.0,
-        "decode": 3.55,
+        "decode": 2.88,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 28.33,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 26.13,
+      "optional_gb": 29.29,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
       "modal_gpu": "L40S (48 GB), by phases",
@@ -3778,23 +3778,23 @@
       "section": "video",
       "pack": "video-h3-flash",
       "status": "ready",
-      "whole_gb": 46.19,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
-        "denoise": 16.3,
+        "encode": 18.86,
+        "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 34.29,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 50.88,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3804,23 +3804,23 @@
       "section": "video",
       "pack": "video-h3-flash",
       "status": "ready",
-      "whole_gb": 46.19,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
-        "denoise": 16.3,
+        "encode": 18.86,
+        "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 50.83,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 126.46,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3830,23 +3830,23 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 51.53,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 20.97,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 100.56,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 76.52,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": 48.33,
       "measured_on": "H100 · 20261024-172353-h100"
     },
@@ -3856,23 +3856,23 @@
       "section": "video",
       "pack": "video-h3-flash",
       "status": "ready",
-      "whole_gb": 45.79,
+      "whole_gb": 42.58,
       "phases_gb": {
-        "encode": 27.14,
-        "denoise": 15.9,
+        "encode": 18.86,
+        "denoise": 20.97,
         "denoise2": 0.0,
         "decode": 2.75,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 34.29,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 20.97,
+      "optional_gb": 50.48,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3882,20 +3882,20 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 56.82,
+      "whole_gb": 47.87,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 26.13,
         "denoise2": 0.0,
-        "decode": 3.55,
+        "decode": 2.88,
         "aux": 0.0
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 28.33,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 26.13,
+      "optional_gb": 29.29,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
       "modal_gpu": "L40S (48 GB), by phases",
@@ -3908,20 +3908,20 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 54.75,
+      "whole_gb": 45.8,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 23.53,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.66
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 0,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 23.53,
+      "optional_gb": 24.0,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
       "modal_gpu": "L40S (48 GB), by phases",
@@ -3934,23 +3934,23 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 52.79,
+      "whole_gb": 43.84,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 21.57,
         "denoise2": 0.0,
-        "decode": 3.42,
+        "decode": 2.75,
         "aux": 0.66
       },
-      "largest_phase": "encode",
-      "largest_phase_gb": 27.14,
-      "optional_gb": 0,
+      "largest_phase": "denoise",
+      "largest_phase_gb": 21.57,
+      "optional_gb": 24.0,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
-      "verdict_24gb": "needs Modal",
-      "modal_gpu": "L40S (48 GB), by phases",
+      "verdict_24gb": "tight (by phases)",
+      "modal_gpu": "test on L4 / A10G; L40S (48 GB) is comfortable",
       "measured_peak_gb": null,
       "measured_on": null
     },
@@ -3986,20 +3986,20 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 59.14,
+      "whole_gb": 49.83,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 28.09,
         "denoise2": 0.0,
-        "decode": 3.91,
+        "decode": 2.88,
         "aux": 0.0
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 28.09,
-      "optional_gb": 28.33,
+      "optional_gb": 29.65,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
       "modal_gpu": "L40S (48 GB), by phases",
@@ -4012,20 +4012,20 @@
       "section": "video",
       "pack": "video-h3",
       "status": "ready",
-      "whole_gb": 59.14,
+      "whole_gb": 49.83,
       "phases_gb": {
-        "encode": 27.14,
+        "encode": 18.86,
         "denoise": 28.09,
         "denoise2": 0.0,
-        "decode": 3.91,
+        "decode": 2.88,
         "aux": 0.0
       },
       "largest_phase": "denoise",
       "largest_phase_gb": 28.09,
-      "optional_gb": 28.33,
+      "optional_gb": 29.65,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 20.97
       },
       "verdict_24gb": "needs Modal",
       "modal_gpu": "L40S (48 GB), by phases",
@@ -4038,49 +4038,49 @@
       "section": "image",
       "pack": "image-h3",
       "status": "ready",
-      "whole_gb": 66.58,
+      "whole_gb": 58.3,
       "phases_gb": {
-        "encode": 44.43,
+        "encode": 36.15,
         "denoise": 20.98,
         "denoise2": 0.0,
         "decode": 1.17,
         "aux": 0.0
       },
       "largest_phase": "encode",
-      "largest_phase_gb": 44.43,
+      "largest_phase_gb": 36.15,
       "optional_gb": 0,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "gb": 20.98
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "A100 80GB / H100",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },
     {
       "id": "h3-image-edit",
-      "name": "H3 Image Edit",
+      "name": "p-H3 Image Edit",
       "section": "image",
       "pack": "image-h3",
       "status": "ready",
-      "whole_gb": 66.58,
+      "whole_gb": 49.59,
       "phases_gb": {
-        "encode": 44.43,
-        "denoise": 20.98,
+        "encode": 25.16,
+        "denoise": 21.43,
         "denoise2": 0.0,
-        "decode": 1.17,
+        "decode": 3.0,
         "aux": 0.0
       },
       "largest_phase": "encode",
-      "largest_phase_gb": 44.43,
-      "optional_gb": 0,
+      "largest_phase_gb": 25.16,
+      "optional_gb": 20.78,
       "biggest_file": {
-        "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "gb": 27.14
+        "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "gb": 19.53
       },
       "verdict_24gb": "needs Modal",
-      "modal_gpu": "A100 80GB / H100",
+      "modal_gpu": "L40S (48 GB), by phases",
       "measured_peak_gb": null,
       "measured_on": null
     },

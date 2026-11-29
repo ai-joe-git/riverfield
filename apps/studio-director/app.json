@@ -902,8 +902,12 @@
       "id": "clip_name",
       "type": "select",
       "label": "Text encoder",
-      "default": "p-h3-image_text_encoder_int8_convrot.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
+        {
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+        },
         {
           "value": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
           "label": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
@@ -957,24 +961,8 @@
           "label": "qwen3.5_9b_w4a8_gptq.safetensors"
         },
         {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"
-        },
-        {
           "value": "qwen3.8_27b_w4a8.safetensors",
           "label": "qwen3.8_27b_w4a8.safetensors"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-          "label": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors"
         },
         {
           "value": "qwen3vl_4b_fp8_scaled.safetensors",
@@ -1018,7 +1006,8 @@
           "node": "2",
           "field": "clip_name"
         }
-      ]
+      ],
+      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
     },
     {
       "id": "clip_type",
@@ -1160,7 +1149,11 @@
           "node": "2",
           "field": "type"
         }
-      ]
+      ],
+      "show_if": {
+        "input": "clip_name",
+        "not_equals": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"
+      }
     },
     {
       "id": "clip_device",
@@ -1190,6 +1183,10 @@
       "label": "Video VAE",
       "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+          "label": "Lynnreal light INT8"
+        },
         {
           "value": "Wan2_1_VAE_bf16.safetensors",
           "label": "Wan2_1_VAE_bf16.safetensors"
@@ -1225,10 +1222,6 @@
         {
           "value": "minimax_h3_audio_vae_fp32.safetensors",
           "label": "minimax_h3_audio_vae_fp32.safetensors"
-        },
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
         },
         {
           "value": "minimax_h3_video_vae_fp16.safetensors",
@@ -1400,6 +1393,18 @@
       "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "options": [
         {
+          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+          "label": "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+        },
+        {
+          "value": "minimax_h3_ref2va_pruned_w6a8.safetensors",
+          "label": "MiniMax H3 REF2VA W6A8 (16 GB)"
+        },
+        {
+          "value": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+          "label": "MiniMax H3 FL2VA W6A8 (16 GB)"
+        },
+        {
           "value": "flux3-image-klein-int8-convrot.safetensors",
           "label": "flux3-image-klein-int8-convrot.safetensors"
         },
@@ -1430,10 +1435,6 @@
         {
           "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
           "label": "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
-        },
-        {
-          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-          "label": "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
         },
         {
           "value": "minimax_music3_dit_fp16.safetensors",
@@ -2636,16 +2637,15 @@
       "dir": "text_encoders",
       "gb": 4.8,
       "phase": "encode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 14.61,
-      "phase": "encode",
       "license": "MiniMax H3 Community License",
       "optional": true
+    },
+    {
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "phase": "encode"
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -2695,8 +2695,7 @@
       "gb": 18.0,
       "phase": "encode",
       "license": "Apache-2.0",
-      "local": true,
-      "optional": true
+      "local": true
     },
     {
       "repo": "Comfy-Org/RelayVSR",
@@ -2733,9 +2732,60 @@
       "phase": "decode",
       "license": "Apache-2.0",
       "optional": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
+      "optional": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_video_vae_fp16.safetensors",
+      "dir": "vae",
+      "gb": 5.21,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "dir": "vae",
+      "gb": 2.81,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License",
+      "optional": true
     }
   ],
   "higgsfield_feature": "AI Director",
   "notes": "Agent notes. Every input is optional: an empty media slot is ignored. Two ways to drive the Material Planner. (1) Simple: global_prompt + duration (seconds per segment) + segment_count + optional segment_prompts (one prompt per line); the builder splits the duration into equal H3-legal windows and assigns every picture/audio to every segment. (2) Exact: segment_windows, a JSON string {\"windows\":[{\"start\":0,\"end\":192,\"prompt\":\"shot\",\"images\":[0],\"audios\":[0]}],\"videos\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0,\"referenceMode\":\"guide\"}],\"audios\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0}]}. Frames are 24 fps, each window length should be 5+17n, windows may overlap (default 39-frame seam). images/audios are 0-based indices into image1..image9 / audio1..audio3; videos are timeline clips indexed into video1..video3 and are sliced per segment by their time window. Files go through run_app.files (absolute paths) under the ids image1..image9, video1..video3, audio1..audio3. audio_mode=locked keeps the source waveform, video_audio carries the videos' sound. two_stage + upscaler + high_steps enable SelfLift. detail is the sparse-attention sparsity (0.9 fast … 0.5 detailed). With an empty media bin, leave images/audios empty in every window: the graph then runs pure text-to-video. Pair the FL2VA DiT with the Pika Flex FL2VA LoRA; the Pika app's flex_mode select does this pairing for you.\n\nH3 merged variants: Sulphur3/10ErosMax/TriPRISM and PRISM DMAD/PDMD are merged checkpoints that do not need a turbo LoRA. Selecting either disables the optional LoRA; the director defaults are 8 steps, Euler, beta57 scheduler and 12/3 H3 sigma shift, which remain user-adjustable. Beta57 is ComfyUI BetaSamplingScheduler with alpha=0.5, beta=0.7. The optional LoRA toggle remains available for style/character LoRAs; it is not turbo-specific. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order, feeding previous scenes as context and using each segment's ordered pictures/clips. RelayVSR x2/x4 is available in Production on the final clip, using the matching RelayVSR DIT and Flash VAE.",
-  "layout": "director"
+  "layout": "director",
+  "custom_nodes": [
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+    }
+  ]
 }

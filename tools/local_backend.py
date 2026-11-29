@@ -159,7 +159,7 @@ def find_proxy() -> str | None:
     return str(here) if here.exists() else shutil.which("comfy-api-proxy")
 
 
-def serve(comfy: Path, comfy_args: list[str], port: int) -> None:
+def serve(comfy: Path, models: Path, comfy_args: list[str], port: int) -> None:
     token = env_token()
     proxy = find_proxy()
 
@@ -174,7 +174,7 @@ def serve(comfy: Path, comfy_args: list[str], port: int) -> None:
     procs = []
     try:
         # ComfyUI reads extra_model_paths.yaml next to its main.py by itself: passing it again listed every path twice
-        cmd = [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", *comfy_args]
+        cmd = [sys.executable, "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--models-directory", str(models), *comfy_args]
         procs.append(subprocess.Popen(cmd, cwd=comfy))
         wait_http("http://127.0.0.1:8188/system_stats", procs[-1])
         procs.append(subprocess.Popen([proxy, "--comfyui", "http://127.0.0.1:8188", "--port", "8189",
@@ -225,7 +225,7 @@ def main() -> None:
     elif a.cmd == "download":
         download(models, a.packs, a.dry_run)
     else:
-        serve(comfy, [x for x in a.comfy_args if x != "--"], a.port)
+        serve(comfy, models, [x for x in a.comfy_args if x != "--"], a.port)
 
 
 if __name__ == "__main__":

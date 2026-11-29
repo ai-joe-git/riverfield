@@ -785,3 +785,21 @@ cd ~/freefield && ./download-packs.sh video-ltx25
 Sans ça : `vfx-*`, `reframe`, `genjutsu`, `mixed-media`, `sdr-hdr`, `dub`,
 `camera-copy` restent indisponibles ; `video`, `speak`, `talking`, `morph`,
 `transitions` fonctionnent.
+
+
+## Encodeur des workflows MiniMax H3
+
+Les apps qui utilisaient Qwen3-VL 32B utilisent maintenant
+`text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors` avec
+`clip_projections/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors`.
+Le checkpoint Heretic est un fichier local à placer dans le répertoire de modèles
+ComfyUI. Les packs MiniMax H3 déclarent la projection et installent
+`ComfyUI-H3-Text-Encoders` via la procédure habituelle de préparation du backend.
+Les choix p-H3 natifs passent directement du chargeur CLIP au modèle, et les
+anciens réglages Qwen3-VL 32B se résolvent vers le nouveau couple.
+
+Les applications H3 vidéo utilisent par défaut les poids INT8 ConvRot FL2VA
+ou Ref2VA selon leur mode. Les poids W6A8 installés dans `diffusion_models/`
+restent sélectionnables. Lynnreal est le VAE vidéo par défaut, y compris dans
+les profils Build & Test et Production. Les VAE image et audio, RelayVSR et le
+décodage DWD conservent leurs rôles spécialisés.

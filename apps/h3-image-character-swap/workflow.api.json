@@ -28,7 +28,7 @@
   },
   "30": {
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -227,7 +227,7 @@
         1
       ],
       "clip": [
-        "30",
+        "h3_platos_key",
         0
       ],
       "vae": [
@@ -248,6 +248,23 @@
       "title": "MiniMax H3 Image Conditioning",
       "cnr_id": "comfy-core",
       "ver": "0.46.0"
+    }
+  },
+  "h3_platos_key": {
+    "class_type": "PlatosKeyPatchCLIP",
+    "inputs": {
+      "clip": [
+        "30",
+        0
+      ],
+      "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "strength": 1.0,
+      "key_path_override": "",
+      "apply_to_pooled": false,
+      "inject_token0_sink": true
+    },
+    "_meta": {
+      "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
     }
   }
 }

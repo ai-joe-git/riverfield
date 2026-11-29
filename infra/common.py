@@ -28,7 +28,7 @@ COMFYUI_COMMIT = "63e5bf594339f676b4b15e072529873e3448409e"
 COMFY_API_PROXY = "comfy-api-proxy==0.1.6"
 COMFY_DIR = "/comfyui"
 MODELS_DIR = "/models"
-MODEL_DIRS = ["tts", "omnivoice", "diffusion_models", "text_encoders", "vae", "loras", "checkpoints", "clip_vision",
+MODEL_DIRS = ["tts", "omnivoice", "diffusion_models", "text_encoders", "clip_projections", "vae", "loras", "checkpoints", "clip_vision",
               "latent_upscale_models", "upscale_models", "model_patches", "geometry_estimation",
               "background_removal", "frame_interpolation", "audio_encoders", "embeddings", "detection"]
 
@@ -120,7 +120,7 @@ def ensure_models(models: list[dict], token: str | None = None) -> tuple[list[st
 
 def start_comfyui(port: int = 8188, extra_args: str = "") -> subprocess.Popen:
     cmd = ["python", "main.py", "--listen", "127.0.0.1", "--port", str(port), "--disable-auto-launch",
-           "--extra-model-paths-config", f"{COMFY_DIR}/extra_model_paths.yaml"] + extra_args.split()
+           "--models-directory", MODELS_DIR, "--extra-model-paths-config", f"{COMFY_DIR}/extra_model_paths.yaml"] + extra_args.split()
     proc = subprocess.Popen(cmd, cwd=COMFY_DIR)
     wait_http(f"http://127.0.0.1:{port}/system_stats", proc=proc)
     return proc

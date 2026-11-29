@@ -93,6 +93,10 @@
           "label": "H3 FL2VA pruned INT8"
         },
         {
+          "value": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+          "label": "MiniMax H3 FL2VA W6A8 (16 GB)"
+        },
+        {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "H3 Ref2VA pruned INT8"
         },
@@ -112,15 +116,15 @@
       "id": "vae_name",
       "type": "select",
       "label": "Video VAE",
-      "default": "minimax_h3_video_vae_int8_convrot.safetensors",
+      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+          "label": "Lynnreal light INT8"
+        },
         {
           "value": "minimax_h3_video_vae_int8_convrot.safetensors",
           "label": "Video VAE INT8 (2.8 GB)"
-        },
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "Lynnreal light INT8 (2.1 GB)"
         },
         {
           "value": "minimax_h3_video_vae_fp16.safetensors",
@@ -271,19 +275,11 @@
       "id": "clip_name",
       "type": "select",
       "label": "Text encoder",
-      "default": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
         {
-          "value": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B INT8 (27.1 GB)"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-          "label": "Qwen3-VL 32B NVFP4 (15.7 GB)"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B Heretic INT8 (25 GB)"
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
@@ -295,7 +291,8 @@
           "node": "140:128",
           "field": "clip_name"
         }
-      ]
+      ],
+      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
     },
     {
       "id": "sla",
@@ -699,12 +696,20 @@
       "license": "MiniMax H3 Community License"
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "phase": "encode"
+    },
+    {
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "dir": "text_encoders",
-      "gb": 27.14,
+      "gb": 18.0,
       "phase": "encode",
-      "license": "MiniMax H3 Community License"
+      "license": "Apache-2.0",
+      "local": true
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -712,7 +717,8 @@
       "dir": "vae",
       "gb": 2.81,
       "phase": "decode",
-      "license": "MiniMax H3 Community License"
+      "license": "MiniMax H3 Community License",
+      "optional": true
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -778,30 +784,11 @@
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 15.69,
-      "phase": "encode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 25.0,
-      "phase": "encode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
       "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
       "dir": "vae",
       "gb": 2.14,
       "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
+      "license": "MiniMax H3 Community License"
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
@@ -811,6 +798,15 @@
       "phase": "decode",
       "license": "MiniMax H3 Community License",
       "optional": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
+      "optional": true
     }
   ],
   "credits": [
@@ -819,5 +815,11 @@
   "test": {
     "prompt": "a cat yawns on a sunny windowsill",
     "duration": 2
-  }
+  },
+  "custom_nodes": [
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+    }
+  ]
 }

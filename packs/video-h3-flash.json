@@ -7,12 +7,16 @@
     "h3-studio-director-flash",
     "h3-video-flash"
   ],
-  "download_gb": 97.02,
+  "download_gb": 96.99,
   "needs_hf_token": false,
   "custom_nodes": [
     {
       "repo": "https://github.com/BennyDaBall930/comfyui_hyperflow_int8_nodes",
       "commit": "71d37c6948acc25631d347ca54eb7e8a0b60ed76"
+    },
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
     }
   ],
   "models": [
@@ -89,29 +93,13 @@
       ]
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 27.14,
-      "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "name": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
       "gated": false,
-      "license": "MiniMax H3 Community License",
-      "used_by": [
-        "h3-flf2v-flash",
-        "h3-i2v-flash",
-        "h3-r2v-flash",
-        "h3-studio-director-flash",
-        "h3-video-flash"
-      ]
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 15.69,
-      "name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "gated": false,
-      "license": "MiniMax H3 Community License",
+      "license": null,
       "used_by": [
         "h3-flf2v-flash",
         "h3-i2v-flash",
@@ -214,6 +202,34 @@
         "h3-r2v-flash",
         "h3-studio-director-flash",
         "h3-video-flash"
+      ]
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "gated": false,
+      "license": "MiniMax H3 Community License",
+      "used_by": [
+        "h3-flf2v-flash",
+        "h3-i2v-flash",
+        "h3-studio-director-flash",
+        "h3-video-flash"
+      ]
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "gated": false,
+      "license": "MiniMax H3 Community License",
+      "used_by": [
+        "h3-r2v-flash",
+        "h3-studio-director-flash"
       ]
     }
   ]

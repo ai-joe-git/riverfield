@@ -1,3 +1,4 @@
+import {migrateH3Clip} from "./h3-text-encoder.js";
 import {compactEndpointLibrary,isH3Director,endpointInput} from "./director-mode.js";
 // An app's workspace. Two layouts, both built from app.json alone:
 //   composer: prompt-first apps (image, audio): results fill the page, a floating prompt bar sits at the bottom
@@ -19,8 +20,9 @@ const ratingTag = (app) => (app.rating ? el("span", { class: "tag red", title: a
 // ------------------------------------------------------------------ form state (per app, kept while the page is open)
 const forms = new Map();
 
-/** A multiple select's value from older saves or examples, where it was one string. */
+/** Migrate option values and single picks from older saves and examples. */
 function asPicks(inp, v) {
+  v = migrateH3Clip(inp, v);
   return inp.multiple && !Array.isArray(v) && v !== undefined && v !== null ? (v === "" ? [] : [v]) : v;
 }
 

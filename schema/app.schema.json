@@ -510,6 +510,7 @@
           "enum": [
             "diffusion_models",
             "text_encoders",
+            "clip_projections",
             "vae",
             "loras",
             "checkpoints",

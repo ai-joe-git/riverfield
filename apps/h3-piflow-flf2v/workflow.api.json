@@ -12,7 +12,7 @@
   "3": {
     "class_type": "CLIPLoader",
     "inputs": {
-      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -42,7 +42,7 @@
     "class_type": "MiniMaxH3ImageToVideo",
     "inputs": {
       "clip": [
-        "3",
+        "h3_platos_key",
         0
       ],
       "vae": [
@@ -540,6 +540,23 @@
     },
     "_meta": {
       "title": "RelayVSR decode"
+    }
+  },
+  "h3_platos_key": {
+    "class_type": "PlatosKeyPatchCLIP",
+    "inputs": {
+      "clip": [
+        "3",
+        0
+      ],
+      "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "strength": 1.0,
+      "key_path_override": "",
+      "apply_to_pooled": false,
+      "inject_token0_sink": true
+    },
+    "_meta": {
+      "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
     }
   }
 }

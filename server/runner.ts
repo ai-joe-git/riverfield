@@ -1,3 +1,6 @@
+import { migrateH3Clip } from "../web/js/h3-text-encoder.js";
+import { wireH3TextEncoder } from "./h3-text-encoder.ts";
+import { wireHyperFlowAlternative } from "./h3-render-model.ts";
 // The waiter: turns form values into a filled workflow using only what app.json says,
 // asks the gateway to clear the GPU when the app's models change, and submits with the Comfy SDK.
 import { Comfy } from "@comfyorg/sdk";
@@ -104,7 +107,7 @@ export function resolveValues(app: App, values: Values, { draftPrompt = false } 
   }
   let out: Values = {};
   for (const input of app.inputs) {
-    let v = values[input.id];
+    let v = migrateH3Clip(input, values[input.id]);
     // "" is a choice when a select offers it ("Any" in a builder writes nothing); elsewhere it means "use the default"
     const emptyIsOption = input.type === "select" && (Boolean(input.multiple) || (input.options ?? []).some((o) => o.value === ""));
     const emptyIsValue = input.allow_empty === true;
@@ -276,6 +279,10 @@ export function applyInputs(
       for (const dependent of Object.values(graph)) for (const [field, value] of Object.entries(dependent.inputs ?? {}))
         if (Array.isArray(value) && value[0] === id && value[1] === 0) dependent.inputs[field] = source;
     }
+  }
+  if (graph) {
+    wireH3TextEncoder(graph);
+    wireHyperFlowAlternative(graph);
   }
   pruneGraph(wf, app.outputs.map((o) => o.node));
 }

@@ -7,12 +7,16 @@
     "h3-piflow-r2v",
     "h3-piflow-t2v"
   ],
-  "download_gb": 134.91,
+  "download_gb": 69.02,
   "needs_hf_token": false,
   "custom_nodes": [
     {
       "repo": "https://github.com/Lakonik/ComfyUI-piFlow",
       "commit": "bcb6ffb"
+    },
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
     }
   ],
   "models": [
@@ -25,6 +29,7 @@
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
+        "h3-piflow-director",
         "h3-piflow-flf2v",
         "h3-piflow-i2v",
         "h3-piflow-t2v"
@@ -120,45 +125,15 @@
       ]
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 27.14,
-      "name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "name": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
       "gated": false,
-      "license": "MiniMax H3 Community License",
-      "used_by": [
-        "h3-piflow-flf2v",
-        "h3-piflow-i2v",
-        "h3-piflow-r2v",
-        "h3-piflow-t2v"
-      ]
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "dir": "text_encoders",
-      "gb": 14.61,
-      "name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "gated": false,
-      "license": "MiniMax H3 Community License",
+      "license": null,
       "used_by": [
         "h3-piflow-director",
-        "h3-piflow-flf2v",
-        "h3-piflow-i2v",
-        "h3-piflow-r2v",
-        "h3-piflow-t2v"
-      ]
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 25.0,
-      "name": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-      "gated": false,
-      "license": "MiniMax H3 Community License",
-      "used_by": [
         "h3-piflow-flf2v",
         "h3-piflow-i2v",
         "h3-piflow-r2v",
@@ -206,6 +181,7 @@
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
+        "h3-piflow-director",
         "h3-piflow-flf2v",
         "h3-piflow-i2v",
         "h3-piflow-r2v",
@@ -221,6 +197,7 @@
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
+        "h3-piflow-director",
         "h3-piflow-flf2v",
         "h3-piflow-i2v",
         "h3-piflow-r2v",

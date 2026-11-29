@@ -100,7 +100,7 @@ is not the least the app needs.
 | `effects` | ready | 25.0 GB (+9.0 optional) | denoise 16.8 GB | wan2.1_i2v_480p_14B_fp8_scaled.safetensors (16.4) | fits by phases | L4 / A10G (24 GB) | 41.9 GB (H100) |
 | `recast` | ready | 28.6 GB | denoise 18.6 GB | wan2.1_14B_SCAIL_2_int8_convrot.safetensors (16.6) | fits by phases | L4 / A10G (24 GB) | 30.6 GB (L40S) |
 | `character-angles` | ready | 28.3 GB | denoise 20.0 GB | qwen_image_2.1_int8_convrot.safetensors (20.0) | fits by phases | L4 / A10G (24 GB) | not measured |
-| `h3-r2v` | ready | 39.4 GB (+10.6 optional) | denoise 21.0 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-r2v` | ready | 42.6 GB (+34.6 optional) | denoise 21.0 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
 | `asmr-host` | ready | 39.7 GB (+15.8 optional) | denoise 21.5 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 46.3 GB (H100) |
 | `asmr-product` | ready | 39.7 GB (+15.8 optional) | denoise 21.5 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 46.6 GB (H100) |
 | `asmr-whisper` | ready | 39.7 GB (+15.8 optional) | denoise 21.5 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 46.2 GB (H100) |
@@ -141,34 +141,34 @@ is not the least the app needs.
 | `genjutsu` | ready | 40.0 GB | denoise 22.8 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 40.9 GB (H100 NVL) |
 | `reframe` | ready | 40.0 GB | denoise 22.8 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 44.1 GB (H100) |
 | `sdr-hdr` | ready | 24.6 GB | denoise 22.8 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 37.3 GB (H100 NVL) |
-| `h3-long-shot` | ready | 42.3 GB (+10.6 optional) | denoise 22.9 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
-| `h3-r2v-flex` | ready | 40.9 GB (+10.6 optional) | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
-| `pika-studio-director` | ready | 40.7 GB (+22.9 optional) | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
-| `studio-director` | ready | 40.7 GB | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-long-shot` | ready | 44.1 GB (+26.6 optional) | denoise 22.9 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-r2v-flex` | ready | 44.5 GB (+34.6 optional) | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `pika-studio-director` | ready | 45.0 GB (+95.5 optional) | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `studio-director` | ready | 45.0 GB (+93.6 optional) | denoise 22.9 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
 | `dub` | ready | 41.2 GB (+5.2 optional) | denoise 24.0 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | needs Modal | L40S (48 GB), whole | 40.9 GB (H100) |
-| `h3-piflow-director` | ready | 43.2 GB | denoise 25.4 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), whole | not measured |
-| `h3-piflow-flf2v` | ready | 43.8 GB (+70.7 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), whole | not measured |
-| `h3-piflow-i2v` | ready | 43.8 GB (+70.7 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), whole | not measured |
-| `h3-piflow-r2v` | ready | 43.8 GB (+70.7 optional) | denoise 25.4 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), whole | not measured |
-| `h3-piflow-t2v` | ready | 43.8 GB (+70.7 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), whole | not measured |
-| `extend-video` | ready | 51.5 GB | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | 50.5 GB (H100) |
-| `extend-video-turbo` | ready | 51.5 GB | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-flf2v-flash` | ready | 45.8 GB (+34.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-i2v-flash` | ready | 45.8 GB (+34.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-photo` | ready | 51.5 GB (+100.6 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | 49.5 GB (H100) |
-| `h3-photo-turbo` | ready | 56.8 GB (+28.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-r2v-flash` | ready | 46.2 GB (+34.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-studio-director-flash` | ready | 46.2 GB (+50.8 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-video` | ready | 51.5 GB (+100.6 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | 48.3 GB (H100) |
-| `h3-video-flash` | ready | 45.8 GB (+34.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-video-turbo` | ready | 56.8 GB (+28.3 optional) | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `reshoot` | ready | 54.8 GB | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | 44.1 GB (L40S) |
-| `reshoot-turbo` | ready | 52.8 GB | encode 27.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-piflow-director` | ready | 47.5 GB (+56.7 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-piflow-flf2v` | ready | 47.0 GB (+34.6 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-piflow-i2v` | ready | 47.0 GB (+34.6 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-piflow-r2v` | ready | 47.0 GB (+34.6 optional) | denoise 25.4 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-piflow-t2v` | ready | 47.0 GB (+34.6 optional) | denoise 25.4 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `extend-video` | ready | 42.6 GB (+24.0 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 50.5 GB (H100) |
+| `extend-video-turbo` | ready | 42.6 GB (+24.0 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-flf2v-flash` | ready | 42.6 GB (+50.5 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-i2v-flash` | ready | 42.6 GB (+50.5 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-photo` | ready | 42.6 GB (+76.5 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 49.5 GB (H100) |
+| `h3-photo-turbo` | ready | 47.9 GB (+29.3 optional) | denoise 26.1 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-r2v-flash` | ready | 42.6 GB (+50.9 optional) | denoise 21.0 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-studio-director-flash` | ready | 42.6 GB (+126.5 optional) | denoise 21.0 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-video` | ready | 42.6 GB (+76.5 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | 48.3 GB (H100) |
+| `h3-video-flash` | ready | 42.6 GB (+50.5 optional) | denoise 21.0 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
+| `h3-video-turbo` | ready | 47.9 GB (+29.3 optional) | denoise 26.1 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `reshoot` | ready | 45.8 GB (+24.0 optional) | denoise 23.5 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | 44.1 GB (L40S) |
+| `reshoot-turbo` | ready | 43.8 GB (+24.0 optional) | denoise 21.6 GB | minimax_h3_ref2va_pruned_int8_convrot.safetensors (21.0) | tight (by phases) | test on L4 / A10G; L40S (48 GB) is comfortable | not measured |
 | `cinema-video` | ready | 50.7 GB (+15.8 optional) | denoise 27.3 GB | ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors (21.5) | needs Modal | L40S (48 GB), by phases | 44.3 GB (L40S) |
-| `pika-text-to-video` | ready | 59.1 GB (+28.3 optional) | denoise 28.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `pika-video` | ready | 59.1 GB (+28.3 optional) | denoise 28.1 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | L40S (48 GB), by phases | not measured |
-| `h3-image` | ready | 66.6 GB | encode 44.4 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | A100 80GB / H100 | not measured |
-| `h3-image-edit` | ready | 66.6 GB | encode 44.4 GB | qwen3vl_32b_minimax_h3_int8_convrot.safetensors (27.1) | needs Modal | A100 80GB / H100 | not measured |
+| `pika-text-to-video` | ready | 49.8 GB (+29.6 optional) | denoise 28.1 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `pika-video` | ready | 49.8 GB (+29.6 optional) | denoise 28.1 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-image` | ready | 58.3 GB | encode 36.1 GB | minimax_h3_image_pruned_int8_convrot.safetensors (21.0) | needs Modal | L40S (48 GB), by phases | not measured |
+| `h3-image-edit` | ready | 49.6 GB (+20.8 optional) | encode 25.2 GB | minimax_h3_fl2va_pruned_int8_convrot.safetensors (19.5) | needs Modal | L40S (48 GB), by phases | not measured |
 | `smoke` | ready | 0.0 GB | encode 0.0 GB | — | no models | any | not measured |
 | `smoke-invert` | ready | 0.0 GB | encode 0.0 GB | — | no models | any | not measured |
 | `tts` | ready | 0.0 GB (+5.3 optional) | encode 0.0 GB | — | no models | any | not measured |

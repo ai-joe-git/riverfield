@@ -269,26 +269,18 @@
       "id": "clip_name",
       "type": "select",
       "label": "Text encoder",
-      "default": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
         {
-          "value": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B int8 — default"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-          "label": "Qwen3-VL 32B NVFP4 — Blackwell GPU only"
-        },
-        {
-          "value": "qwen3vl_32b_minimax_h3_ultra_uncensored_heretic_int8_convrot.safetensors",
-          "label": "Qwen3-VL 32B Ultra Heretic int8 — community"
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
           "label": "p-h3-image text encoder INT8 — 4.8 GB"
         }
       ],
-      "help": "The H3 text encoder. The int8 file is the default; NVFP4 needs a Blackwell GPU; the heretic file is an uncensored community variant.",
+      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
       "bind": [
         {
           "node": "23:2",
@@ -411,12 +403,20 @@
       "license": "MiniMax H3 Community License"
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "clip_projections",
+      "gb": 0.86,
+      "phase": "encode"
+    },
+    {
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "dir": "text_encoders",
-      "gb": 27.14,
+      "gb": 18.0,
       "phase": "encode",
-      "license": "MiniMax H3 Community License"
+      "license": "Apache-2.0",
+      "local": true
     },
     {
       "repo": "Comfy-Org/Qwen3.8-27B",
@@ -445,5 +445,11 @@
     "resolution": 4,
     "steps": 6,
     "seed": 42
-  }
+  },
+  "custom_nodes": [
+    {
+      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+    }
+  ]
 }

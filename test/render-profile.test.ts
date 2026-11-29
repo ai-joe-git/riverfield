@@ -154,7 +154,7 @@ test("FL2VA director mode keeps the same Production recipe and auto-selects for 
   assert.equal(empty.flex_mode, "fl2va", "empty bin -> FL2VA");
   assert.equal(empty.steps, 8);
   assert.equal(empty.detail, 0.8);
-  assert.equal(empty.clip_name, "p-h3-image_text_encoder_int8_convrot.safetensors");
+  assert.equal(empty.clip_name, "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors");
   assert.equal(empty.megapixels, 0.3);
   assert.equal(empty.upscale, "x2");
   assert.equal(empty.prompt_enhancer, true);
@@ -167,7 +167,7 @@ test("FL2VA director mode keeps the same Production recipe and auto-selects for 
   const pikaEmpty = resolveValues(pika, { render_profile: "production", flex_mode: "auto", global_prompt: pikaText }) as Record<string, any>;
   assert.equal(pikaEmpty.flex_mode, "fl2va", "Pika empty bin -> FL2VA");
   assert.equal(pikaEmpty.detail, 0.8);
-  assert.equal(pikaEmpty.clip_name, "p-h3-image_text_encoder_int8_convrot.safetensors");
+  assert.equal(pikaEmpty.clip_name, "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors");
   assert.equal(pikaEmpty.production_megapixels, 0.3);
   assert.equal(pikaEmpty.upscale, "x2");
   assert.equal(pikaEmpty.prompt_enhancer, true);

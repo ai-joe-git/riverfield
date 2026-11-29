@@ -1,18 +1,18 @@
 {
   "1": {
-    "class_type": "HyperFlowINT8Loader",
+    "class_type": "UNETLoader",
     "inputs": {
-      "unet_name": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
-      "patcher": "legacy"
+      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
     },
     "_meta": {
-      "title": "Load HyperFlow H3 Flash INT8"
+      "title": "Load MiniMax H3 diffusion model"
     }
   },
   "2": {
     "class_type": "CLIPLoader",
     "inputs": {
-      "clip_name": "p-h3-image_text_encoder_int8_convrot.safetensors",
+      "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -93,7 +93,7 @@
         0
       ],
       "clip": [
-        "2",
+        "h3_platos_key",
         0
       ],
       "vae": [
@@ -139,7 +139,7 @@
     "class_type": "H3SLAAttentionROCM",
     "inputs": {
       "model": [
-        "1",
+        "h3_w6_shift",
         0
       ],
       "sparsity_ratio": 0.8,
@@ -199,16 +199,18 @@
     }
   },
   "50": {
-    "class_type": "HyperFlowSigmas",
+    "class_type": "BetaSamplingScheduler",
     "inputs": {
-      "steps": 6,
+      "steps": 8,
       "model": [
         "42",
         0
-      ]
+      ],
+      "alpha": 0.5,
+      "beta": 0.7
     },
     "_meta": {
-      "title": "HyperFlow 6-step sigmas"
+      "title": "MiniMax H3 native beta schedule"
     }
   },
   "vsr_unet": {
@@ -565,6 +567,34 @@
     },
     "_meta": {
       "title": "Prompt video frames 3"
+    }
+  },
+  "h3_platos_key": {
+    "class_type": "PlatosKeyPatchCLIP",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "strength": 1.0,
+      "key_path_override": "",
+      "apply_to_pooled": false,
+      "inject_token0_sink": true
+    },
+    "_meta": {
+      "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
+    }
+  },
+  "h3_w6_shift": {
+    "class_type": "MiniMaxH3SigmaShift",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "shift_video": 12.0,
+      "shift_audio": 3.0
     }
   }
 }
