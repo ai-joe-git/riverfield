@@ -22,11 +22,11 @@ function graphFor(app: App, settings: Record<string, unknown>) {
   return graph;
 }
 
-test("all 26 MiniMax video DiT workflows default to the compatible INT8 ConvRot model", () => {
+test("all 25 generic MiniMax video DiT workflows default to the compatible INT8 ConvRot model", () => {
   const affected = apps.flatMap(app => Object.values(app.graph ?? {})
     .filter(node => node.class_type === "UNETLoader" &&
       [convrot("fl2va"),convrot("ref2va")].includes(String(node.inputs.unet_name))).map(node => ({app,node})));
-  assert.equal(affected.length,26);
+  assert.equal(affected.length,25);
   for (const {app,node} of affected) {
     assert.ok(app.models.some(m => m.file.endsWith(String(node.inputs.unet_name)) && !m.optional), app.id);
     const mode = String(node.inputs.unet_name).includes("fl2va") ? "fl2va" : "ref2va";
@@ -46,7 +46,7 @@ test("all 26 MiniMax video DiT workflows default to the compatible INT8 ConvRot 
   }
 });
 
-test("Director render profiles use the same matched INT8 ConvRot, CLIP projection and video VAE", () => {
+test("Director render profiles use the matched DiT, CLIP projection and video VAE", () => {
   for (const id of ["h3-studio-director-flash","pika-studio-director","h3-piflow-director","studio-director"]) {
     const app=byId(id);
     for (const profile of ["build","production"]) {
@@ -54,8 +54,9 @@ test("Director render profiles use the same matched INT8 ConvRot, CLIP projectio
       for (const mode of modes) {
         const selection = id === "studio-director" ? {unet_name:convrot(mode)} : {flex_mode:mode};
         const graph=graphFor(app,directorRequestDefaults(app,{...selection,render_profile:profile,prompt_enhancer:false}));
-        assert.equal(graph["1"].inputs.unet_name,convrot(mode),`${id} ${profile}`);
-        assert.equal(graph["1"].class_type,"UNETLoader",id);
+        const flash = id === "h3-studio-director-flash";
+        assert.equal(graph["1"].inputs.unet_name, flash ? `minimax_h3_${mode}_hyperflow_flash_int8_convrot.safetensors` : convrot(mode), `${id} ${profile}`);
+        assert.equal(graph["1"].class_type, flash ? "HyperFlowINT8Loader" : "UNETLoader", id);
         assert.deepEqual(graph["30"].inputs.clip,["h3_platos_key",0],id);
         assert.equal(graph["3"].inputs.vae_name,lynnreal,id);
       }
@@ -63,27 +64,52 @@ test("Director render profiles use the same matched INT8 ConvRot, CLIP projectio
   }
 });
 
-test("Flash loads HyperFlow only when explicitly selected and preserves its native schedule", () => {
-  const director=byId("h3-studio-director-flash");
-  const native=graphFor(director,{flex_mode:"ref2va",steps:8,render_profile:"build"});
-  assert.equal(native["50"].class_type,"BetaSamplingScheduler");
-  assert.deepEqual(native.h3_w6_shift.inputs,{model:["1",0],shift_video:12,shift_audio:3});
-  for (const mode of ["fl2va","ref2va"]) {
-    const graph=graphFor(director,{flex_mode:mode,checkpoint_family:"hyperflow",steps:6,render_profile:"production"});
-    assert.equal(graph["1"].class_type,"HyperFlowINT8Loader");
-    assert.equal(graph["1"].inputs.unet_name,`minimax_h3_${mode}_hyperflow_flash_int8_convrot.safetensors`);
-    assert.equal(graph["50"].class_type,"HyperFlowSigmas");
-    assert.equal(graph["50"].inputs.steps,6);
-    assert.equal(graph.h3_w6_shift,undefined);
+test("Flash Director fixes its mode-specific HyperFlow checkpoint and the 4/6/8-step schedule", () => {
+  const director = byId("h3-studio-director-flash");
+  assert.ok(!director.inputs.some(input => ["unet_name", "checkpoint_family"].includes(input.id)));
+  for (const mode of ["fl2va", "ref2va"]) for (const steps of [4, 6, 8]) {
+    const graph = graphFor(director, {flex_mode:mode, checkpoint_family:"w6a8", unet_name:w6a8(mode), steps, render_profile:"production"});
+    assert.equal(graph["1"].class_type, "HyperFlowINT8Loader");
+    assert.equal(graph["1"].inputs.unet_name, `minimax_h3_${mode}_hyperflow_flash_int8_convrot.safetensors`);
+    assert.equal(graph["50"].class_type, "HyperFlowSigmas");
+    assert.equal(graph["50"].inputs.steps, steps);
+    assert.ok(!Object.values(graph).some(node => /LoraLoader|SigmaShift|BetaSamplingScheduler/.test(node.class_type)));
   }
-  const clip=byId("h3-video-flash");
-  const clipGraph=graphFor(clip,{unet_name:"minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors"});
-  assert.equal(clipGraph["6"].class_type,"HyperFlowSigmas");
-  assert.equal(clipGraph.h3_w6_shift,undefined);
-  const w6Flash=graphFor(director,{flex_mode:"fl2va",checkpoint_family:"w6a8"});
-  assert.equal(w6Flash["1"].inputs.unet_name,w6a8("fl2va"));
-  assert.equal(w6Flash["50"].class_type,"BetaSamplingScheduler");
+  const clip = byId("h3-video-flash");
+  const clipGraph = graphFor(clip, {unet_name:"minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors"});
+  assert.equal(clipGraph["6"].class_type, "HyperFlowSigmas");
+  assert.equal(clipGraph.h3_w6_shift, undefined);
   const pika=graphFor(byId("pika-studio-director"),{flex_mode:"ref2va",checkpoint_family:"w6a8"});
   assert.equal(pika["1"].inputs.unet_name,w6a8("ref2va"));
   assert.equal(pika["40"].inputs.lora_name,"pika_h3_flex_ref2va_v1_bf16.safetensors");
+});
+
+test("pi-H3 profiles default to native 0.5 MP/2 steps and 0.97 MP/4 steps with overrides", () => {
+  for (const id of ["h3-piflow-director", "h3-piflow-flf2v", "h3-piflow-i2v", "h3-piflow-t2v"]) {
+    const app = byId(id);
+    const size = id.endsWith("-director") ? "41" : "30";
+    const defaults = graphFor(app, directorRequestDefaults(app, {}));
+    assert.equal(defaults[size].inputs.megapixels, .5);
+    assert.equal(defaults["39:36"].inputs.value, 2);
+    assert.equal(defaults.vsr_unet, undefined);
+    const production = graphFor(app, directorRequestDefaults(app, {render_profile:"production"}));
+    assert.equal(production[size].inputs.megapixels, .97);
+    assert.equal(production["39:36"].inputs.value, 4);
+    assert.equal(production.vsr_unet, undefined);
+    const custom = graphFor(app, directorRequestDefaults(app, {render_profile:"production", production_megapixels:1.12, steps:2, production_upscale:"x2"}));
+    assert.equal(custom[size].inputs.megapixels, 1.12);
+    assert.equal(custom["39:36"].inputs.value, 2);
+    assert.ok(custom.vsr_unet, id);
+    const build = graphFor(app, {render_profile:"build", build_megapixels:.25, build_steps:4});
+    assert.equal(build[size].inputs.megapixels, .25);
+    assert.equal(build["39:36"].inputs.value, 4);
+    // A saved Director project also persists the graph's generic `steps` (2). The profile
+    // select must win, or Production silently renders two steps whatever the UI shows.
+    const savedProduction = graphFor(app, directorRequestDefaults(app, {render_profile:"production", production_steps:4, steps:2}));
+    assert.equal(savedProduction["39:36"].inputs.value, 4);
+    const savedBuild = graphFor(app, directorRequestDefaults(app, {render_profile:"build", build_steps:4, steps:2}));
+    assert.equal(savedBuild["39:36"].inputs.value, 4);
+    // ... and the profile field still wins when it is the smaller number.
+    assert.equal(graphFor(app, directorRequestDefaults(app, {render_profile:"production", production_steps:2, steps:4}))["39:36"].inputs.value, 2);
+  }
 });

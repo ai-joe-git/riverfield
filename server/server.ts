@@ -1283,7 +1283,8 @@ const server = createServer(async (req, res) => {
           const raw = directorBatchInput.safeParse(await (await toRequest(req, 2)).json());
           if (!raw.success) throw new InputError(raw.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; "));
           const app = byId.get("h3-studio-director-flash");
-          if (!app) throw new InputError("Flash H3 Director is unavailable.");
+          const pi = byId.get("h3-piflow-director");
+          if (!app || !pi) throw new InputError("The H3 Director presets are unavailable.");
           const snapshot = productions.snapshot(raw.data.productionId);
           const scope = checkedProductionScope(snapshot, raw.data);
           const checked = new Set<string>();
@@ -1304,7 +1305,7 @@ const server = createServer(async (req, res) => {
           const plan = planDirectorBatches({ ...raw.data, episodeId: scope.episodeId }, {
             endpoint: H3_ENDPOINT_CAPACITY,
             image: app.inputs.filter(field => /^image[1-9]$/.test(field.id)).length,
-            audio: app.inputs.filter(field => /^audio[1-3]$/.test(field.id)).length,
+            audio: Math.min(...[app, pi].map(director => director.inputs.filter(field => /^audio[1-3]$/.test(field.id)).length)),
           });
           const planId = workspaceProduction.saveBatchPlan(plan);
           return send(res, 200, { planId, frames: plan.frames, seconds: plan.seconds, fps: plan.fps, episodeFrames: plan.episodeFrames,
@@ -1540,6 +1541,7 @@ const server = createServer(async (req, res) => {
             ? directorRequestDefaults(app, { render_profile: "production" })
             : guard.hosted ? {} : directors.view(app.id)?.values ?? {};
           const choices = {
+            steps: raw?.steps ?? saved.production_steps,
             production_megapixels: raw?.production_megapixels ?? saved.production_megapixels,
             production_upscale: raw?.production_upscale ?? saved.production_upscale,
             production_upscale_detail: raw?.production_upscale_detail ?? saved.production_upscale_detail,

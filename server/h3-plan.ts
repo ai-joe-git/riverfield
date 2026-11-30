@@ -89,6 +89,11 @@ export function directorPromptMode(input: { flexMode?: string; hasVisual: boolea
   return input.hasVisual && input.flexMode !== "fl2va" ? "ref2va" : "t2va";
 }
 
+export const H3DirectorForMode = {
+  fl2va: "h3-piflow-director",
+  ref2va: "h3-studio-director-flash",
+} as const;
+
 const stableIds = (max: number) => z.array(z.string().min(1).max(160)).max(max).default([]);
 export const directorBatchInput = z.object({
   productionId: z.string().min(1).max(160),
@@ -105,7 +110,7 @@ export const directorBatchInput = z.object({
   })).min(1).max(64),
 });
 
-/** Partition an ordered, hard-cut Flash timeline only where the manifest caps or render mode require it. */
+/** Partition an ordered, hard-cut H3 timeline only where the manifest caps or render mode require it. */
 export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, capacity: { image: number; audio: number; endpoint?: number }) {
   type Window = { start: number; end: number; prompt: string; images: number[]; audios: number[]; dialogue?: string[]; first_frame?: number; last_frame?: number };
   type Batch = { mode: "ref2va" | "fl2va"; images: string[]; audios: string[]; windows: Window[]; sourceStart: number };
@@ -150,7 +155,7 @@ export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, cap
   return { ...(raw.episodeId ? { episodeId: raw.episodeId } : {}), ...(raw.sceneId ? { sceneId: raw.sceneId } : {}),
     fps: 24, frames: position, seconds: position / 24, episodeFrames,
     batches: groups.map((batch, index) => ({ index: index + 1, sourceStart: batch.sourceStart,
-      frames: batch.windows.at(-1)!.end, app: "h3-studio-director-flash",
+      frames: batch.windows.at(-1)!.end, app: H3DirectorForMode[batch.mode],
       values: { production_id: raw.productionId, prompt_enhancer: true, flex_mode: batch.mode,
         segment_windows: { windows: batch.windows, videos: [], audios: [] } },
       asset_ids: Object.fromEntries([...batch.images.map((id, i) => [`image${i + 1}`, id]),

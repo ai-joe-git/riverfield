@@ -230,6 +230,11 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal(planned.isError,false,JSON.stringify(planned.data));
     assert.deepEqual(planned.data.batches.map((batch: any) => [batch.frames,batch.refs,batch.mode]),[[367,9,"ref2va"],[209,2,"ref2va"],[226,0,"fl2va"]]);
     assert.equal(planned.data.frames,802);
+    assert.deepEqual(planned.data.batches.map((batch: any) => batch.app), [app, app, "h3-piflow-director"]);
+    for (const mode of ["fl2va", "i2v", "t2v", "ref2va"]) {
+      const route = await tool("plan_segments", {mode,prompts:["An empty room."]});
+      assert.equal(route.data.app, mode === "ref2va" ? app : "h3-piflow-director");
+    }
     const batch = { app, director_batch:{planId:planned.data.planId,index:1}, values:{render_profile:"build",steps:8} };
     const invalid = await tool("run_app",{...batch,workspace_managed:true});
     assert.match(invalid.data.error,/requires native prompt preparation/);

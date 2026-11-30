@@ -68,7 +68,8 @@ const roundHalfEven = (x) => {
 export function renderProfileCapability(app) {
   const profileInput = input(app, "render_profile");
   const megapixelsInput = input(app, "megapixels");
-  if (!profileInput || !megapixelsInput || !input(app, "segment_windows")) return null;
+  const buildInput = input(app, "build_megapixels");
+  if (!profileInput || !megapixelsInput || (!buildInput && !input(app, "segment_windows"))) return null;
   const productionInput = input(app, "production_megapixels") || megapixelsInput;
   const productionDefault = number(productionInput.default, PRODUCTION_DEFAULT_MEGAPIXELS);
   const min = number(productionInput.min ?? megapixelsInput.min, BUILD_MEGAPIXELS);
@@ -89,7 +90,13 @@ export function renderProfileCapability(app) {
   });
   return {
     supported: true,
-    build_megapixels: clamp(BUILD_MEGAPIXELS, min, max),
+    build_megapixels: clamp(number(buildInput?.default, BUILD_MEGAPIXELS), min, max),
+    buildAdjustable: Boolean(buildInput),
+    production_default_upscale: input(app, "production_upscale")?.default ?? upscaleInput?.default ?? "",
+    profileSteps: input(app, "build_steps") && input(app, "production_steps") ? {
+      build: input(app, "build_steps").default,
+      production: input(app, "production_steps").default,
+    } : null,
     production_default_megapixels: clamp(productionDefault, min, max),
     generation: { min, max, step },
     upscale: upscaleInput ? { options, relay_vsr: options.some((option) => Boolean(option.checkpoint_pair)) } : null,
@@ -206,7 +213,11 @@ export function resolveRenderProfile(app, rawValues = {}) {
   }
   const errors = [];
   if (profile === "build") {
-    values.megapixels = capability.build_megapixels;
+    const megapixels = capability.buildAdjustable ? number(values.build_megapixels, capability.build_megapixels) : capability.build_megapixels;
+    if (capability.buildAdjustable && (megapixels < capability.generation.min || megapixels > capability.generation.max)) {
+      errors.push({ code: "BUILD_RESOLUTION", field: "build_megapixels", message: `Build resolution must be between ${capability.generation.min} and ${capability.generation.max} MP for this app` });
+    }
+    values.megapixels = megapixels;
     // Build & Test never upscales. Production preferences stay in production_* for later.
     if (capability.upscale) values.upscale = "";
   } else {
@@ -230,7 +241,7 @@ export function resolveRenderProfile(app, rawValues = {}) {
     if (capability.upscale) {
       let upscale = values.production_upscale;
       if (upscale === undefined) upscale = values.upscale;
-      if (upscale === undefined || upscale === null) upscale = "";
+      if (upscale === undefined || upscale === null) upscale = capability.production_default_upscale;
       const chosen = String(upscale) === "off" ? "" : String(upscale);
       if (!capability.upscale.options.some((option) => option.value === chosen)) {
         errors.push({ code: "PRODUCTION_UPSCALE", field: "production_upscale", message: "Production upscale must be off, x2 or x4" });
@@ -348,6 +359,8 @@ export function productionValuesFromPreview(app, previewValues = {}, choices = {
     };
   }
   const next = { ...previewValues, render_profile: "production" };
+  if (capability.profileSteps) delete next.steps;
+  if (choices.steps !== undefined) next.steps = choices.steps;
   const megapixels = choices.production_megapixels;
   const previewMegapixels = previewValues.production_megapixels;
   next.production_megapixels =

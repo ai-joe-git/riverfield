@@ -16,7 +16,9 @@ server = PromptServer.instance
 install = not hasattr(server, "_riverfield_handoff")
 if install:
     server._riverfield_handoff = SimpleNamespace(
-        owner_token=os.environ.pop("RIVERFIELD_MEMORY_OWNER_TOKEN", ""),
+        # ComfyUI Manager can exec a new interpreter in the same owned PID.
+        # Preserve the credential in the worker environment for that restart.
+        owner_token=os.environ.get("RIVERFIELD_MEMORY_OWNER_TOKEN", ""),
         retiring=False,
         active_submissions=0,
     )

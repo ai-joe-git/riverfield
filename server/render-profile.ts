@@ -13,6 +13,7 @@ import {
 } from "../web/js/render-profile.js";
 
 export type ProductionChoices = {
+  steps?: unknown;
   production_megapixels?: unknown;
   production_upscale?: unknown;
   production_upscale_detail?: unknown;

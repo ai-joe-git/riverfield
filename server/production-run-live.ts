@@ -9,7 +9,7 @@ import { basename } from "node:path";
 import type { RunAdapters, RunContext, RunHandle, RenderResult, ObservationResult, ValidationResult } from "./production-run.ts";
 import type { ObservationReport } from "./production-types.ts";
 import type { FileValue, Values } from "./runner.ts";
-import { planH3 } from "./h3-plan.ts";
+import { H3DirectorForMode, planH3 } from "./h3-plan.ts";
 import { deriveObservedState, propFamily, propState } from "./observed-state.ts";
 import { classifyContinuityTransition } from "./continuity-analysis.ts";
 
@@ -171,7 +171,17 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const prompt = String(scene.renderConfig.global_prompt ?? this.scenePrompt(context, snapshot));
     const targetFrames = Number(scene.renderConfig.target_frames);
     const targetSeconds = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames / 24 : scene.targetDurationSeconds;
-    const windows = scene.renderConfig.segment_windows ?? planH3({ seconds: targetSeconds, prompts: [prompt], images: refs.map((_, index) => index) }).segment_windows;
+    const isPi = scene.selectedApp === H3DirectorForMode.fl2va;
+    const attached = isPi && !scene.renderConfig.segment_windows ? [] : refs;
+    const windows = scene.renderConfig.segment_windows ?? planH3({
+      seconds: targetSeconds, prompts: [prompt], images: attached.map((_, index) => index),
+    }).segment_windows;
+    if (isPi && scene.renderConfig.requireOpeningFrame) {
+      const spec = typeof windows === "string" ? JSON.parse(windows) : windows;
+      if (!spec || typeof spec !== "object" || !("windows" in spec) || !Array.isArray(spec.windows) ||
+          !spec.windows.length || spec.windows.some((window: { first_frame?: number } | null) => !Number.isInteger(window?.first_frame)))
+        throw new Error("Assign an opening frame to every I2V window before rendering.");
+    }
     const values: Values = {
       ...scene.renderConfig,
       render_profile: scene.profile,
@@ -179,7 +189,7 @@ export class LiveProductionRunAdapters implements RunAdapters {
       production_id: context.run.productionId,
       production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
     };
-    const files = Object.fromEntries(refs.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
+    const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
     const app = this.apps?.get(scene.selectedApp);
     return { app: scene.selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
   }

@@ -50,11 +50,32 @@ test("extra library images remain durable across a reload without expanding Ref2
  }finally{rmSync(out,{recursive:true,force:true});}
 });
 
-test("pi-H3 Director is FL2VA-only and preserves the installed DWD recipe",()=>{
+test("pi-H3 Director exposes REF2VA and lets either DiT family run in either mode",()=>{
  const pi=apps.find(a=>a.id==="h3-piflow-director")!;
  assert.equal(pi.graph!['1'].inputs.unet_name,"minimax_h3_fl2va_pruned_int8_convrot.safetensors");
- const mode=pi.inputs.find(i=>i.id==="flex_mode")!;assert.deepEqual(mode.options!.map(o=>o.value),["fl2va"]);
+ const mode=pi.inputs.find(i=>i.id==="flex_mode")!;
+ assert.deepEqual(mode.options!.map(o=>o.value),["fl2va","ref2va"]);
+ assert.equal(mode.default,"fl2va");
+ // The mode never writes the DiT: both families stay selectable and independent.
+ for(const option of mode.options!) assert.ok(!option.sets?.some((s:any)=>s.node==="1"),"the mode must not own the checkpoint");
+ const unet=pi.inputs.find(i=>i.id==="unet_name")!;
+ const files=unet.options!.map(o=>String(o.value));
+ for(const f of ["minimax_h3_fl2va_pruned_int8_convrot.safetensors","minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+                 "minimax_h3_fl2va_pruned_w6a8.safetensors","minimax_h3_ref2va_pruned_w6a8.safetensors"]) assert.ok(files.includes(f),f);
  assert.equal(directorConditioningMode(resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false})),"fl2va");
+ // REF2VA flips the conditioning and the writer, and leaves the FL2VA DiT in place.
+ const ref=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:true,flex_mode:"ref2va",unet_name:"minimax_h3_fl2va_pruned_int8_convrot.safetensors"});
+ assert.equal(directorConditioningMode(ref),"ref2va");
+ const graph=structuredClone(pi.graph!);
+ applyInputs(pi,ref,{json:graph,setInput:(id:string,field:string,value:unknown)=>{graph[id].inputs[field]=value;}},()=>"fixture");
+ assert.equal(graph["1"].inputs.unet_name,"minimax_h3_fl2va_pruned_int8_convrot.safetensors");
+ assert.equal(graph.enh_ref.inputs.value,true);
+ assert.deepEqual(graph.enh_gen.inputs.system_prompt,["enh_sys_switch",0]);
+ assert.deepEqual(graph.enh_sys_switch.inputs.switch,["enh_ref",0]);
+ assert.match(String(graph.enh_sys_ref.inputs.value),/REF2VA mode/);
+ // ... and the ref2va DiT is reachable in FL2VA mode as well.
+ const both=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false,unet_name:"minimax_h3_ref2va_pruned_int8_convrot.safetensors"});
+ assert.equal(directorConditioningMode(both),"fl2va");
  assert.deepEqual(pi.inputs.find(i=>i.id==="steps")!.options!.map(o=>o.value),[2,4,6]);
 });
 

@@ -10,22 +10,39 @@
   "source": {
     "template": "studio-director + pi-H3 DWD adapters",
     "comfyui": "0.46.0",
-    "notes": "The FL2VA-only Material Planner and pi-Flow DWD adapter ladder use MiniMax H3 INT8 ConvRot, projected Qwen3.8 and Lynnreal by default. The finite segment sampler decodes each segment with the video VAE. The single-shot pi-H3 apps provide the native DWD decoder."
+    "notes": "The FL2VA-only Material Planner and pi-Flow DWD adapter ladder use MiniMax H3 INT8 ConvRot, projected Qwen3.8 and Lynnreal by default. The finite segment sampler uses DWD to decode the generated video in single-stage mode. The video VAE encodes frame endpoints and supports optional two-stage refinement."
   },
   "inputs": [
     {
       "id": "flex_mode",
       "type": "select",
       "label": "Conditioning mode",
-      "hidden": true,
       "default": "fl2va",
       "options": [
         {
           "value": "fl2va",
-          "label": "FL2VA — optional first / last frames"
+          "label": "FL2VA — optional first / last frames",
+          "sets": [
+            {
+              "node": "enh_ref",
+              "field": "value",
+              "value": false
+            }
+          ]
+        },
+        {
+          "value": "ref2va",
+          "label": "REF2VA — ordered reference pictures, video and audio",
+          "sets": [
+            {
+              "node": "enh_ref",
+              "field": "value",
+              "value": true
+            }
+          ]
         }
       ],
-      "derived": true
+      "help": "REF2VA keeps the people, places, sounds and voices you attach as <Picture N> / <Video N> / <Audio N> references and switches the prompt writer to the reference format; FL2VA uses the optional first and last frame of each segment. The mode never changes the DiT: pick it in Render checkpoint, both FL2VA and REF2VA checkpoints work in either mode. Same DWD 2/4-step adapters, timeline and audio in both."
     },
     {
       "id": "segment_windows",
@@ -667,40 +684,58 @@
       ]
     },
     {
-      "id": "megapixels",
-      "type": "slider",
-      "label": "Resolution (MP)",
-      "min": 0.1,
-      "max": 2.0,
-      "step": 0.1,
-      "default": 0.3,
-      "hidden": true,
-      "help": "Rounded to the dimension multiple below. Owned by the Director's Render profile strip.",
-      "bind": [
-        {
-          "node": "41",
-          "field": "megapixels"
-        }
-      ]
-    },
-    {
       "id": "render_profile",
       "type": "select",
       "label": "Render profile",
+      "default": "build",
       "options": [
         {
           "value": "build",
-          "label": "Build & Test — 0.1 MP, no upscale"
+          "label": "Build & Test"
         },
         {
           "value": "production",
-          "label": "Production — 0.3 MP, RelayVSR x2 by default"
+          "label": "Production"
         }
       ],
-      "help": "Explicit Build & Test or Production request. Omitting it uses the manifest's declared starting profile, or the historical legacy settings when the app declares none. Production uses 0.3 MP and RelayVSR x2 by default.",
-      "hidden": true,
       "derived": true,
-      "default": "production"
+      "hidden": true
+    },
+    {
+      "id": "build_megapixels",
+      "type": "slider",
+      "label": "Build & Test resolution (MP)",
+      "min": 0.1,
+      "max": 2.0,
+      "step": 0.01,
+      "default": 0.5,
+      "derived": true,
+      "hidden": true
+    },
+    {
+      "id": "build_steps",
+      "type": "select",
+      "label": "Build & Test steps",
+      "default": 2,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        },
+        {
+          "value": 6,
+          "label": "6 steps"
+        }
+      ],
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "build"
+      }
     },
     {
       "id": "production_megapixels",
@@ -708,17 +743,41 @@
       "label": "Production resolution (MP)",
       "min": 0.1,
       "max": 2.0,
-      "step": 0.1,
-      "default": 0.3,
-      "help": "Remembered Production generation resolution. Build & Test never reads it and never changes it.",
-      "hidden": true,
-      "derived": true
+      "step": 0.01,
+      "default": 0.97,
+      "derived": true,
+      "hidden": true
+    },
+    {
+      "id": "production_steps",
+      "type": "select",
+      "label": "Production steps",
+      "default": 4,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        },
+        {
+          "value": 6,
+          "label": "6 steps"
+        }
+      ],
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "production"
+      }
     },
     {
       "id": "production_upscale",
       "type": "select",
       "label": "Production upscale",
-      "default": "x2",
+      "default": "",
       "options": [
         {
           "value": "",
@@ -733,9 +792,25 @@
           "label": "X4 — 4× linear, 16× pixel area"
         }
       ],
-      "help": "Remembered Production RelayVSR choice. Build & Test always disables upscaling without changing this preference.",
       "hidden": true,
       "derived": true
+    },
+    {
+      "id": "megapixels",
+      "type": "slider",
+      "label": "Resolution (MP)",
+      "min": 0.1,
+      "max": 2.0,
+      "step": 0.01,
+      "default": 0.5,
+      "hidden": true,
+      "help": "Rounded to the dimension multiple below. Owned by the Director's Render profile strip.",
+      "bind": [
+        {
+          "node": "41",
+          "field": "megapixels"
+        }
+      ]
     },
     {
       "id": "production_upscale_detail",
@@ -753,7 +828,7 @@
       "id": "upscale",
       "type": "select",
       "label": "Upscale",
-      "default": "x2",
+      "default": "",
       "hidden": true,
       "options": [
         {
@@ -858,11 +933,19 @@
       "options": [
         {
           "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 INT8 ConvRot"
+          "label": "MiniMax H3 FL2VA INT8 ConvRot"
+        },
+        {
+          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+          "label": "MiniMax H3 REF2VA INT8 ConvRot"
         },
         {
           "value": "minimax_h3_fl2va_pruned_w6a8.safetensors",
           "label": "MiniMax H3 FL2VA W6A8 (16 GB)"
+        },
+        {
+          "value": "minimax_h3_ref2va_pruned_w6a8.safetensors",
+          "label": "MiniMax H3 REF2VA W6A8 (16 GB)"
         }
       ],
       "bind": [
@@ -870,7 +953,8 @@
           "node": "1",
           "field": "unet_name"
         }
-      ]
+      ],
+      "help": "The DiT is independent of the conditioning mode: any listed checkpoint can run in either FL2VA or REF2VA mode, including the FL2VA DiT with REF2VA references."
     },
     {
       "id": "clip_name",
@@ -1370,19 +1454,18 @@
       "id": "steps",
       "type": "select",
       "label": "Steps",
-      "default": 6,
       "options": [
         {
           "value": 2,
-          "label": "2 (fastest)"
+          "label": "2 steps"
         },
         {
           "value": 4,
-          "label": "4 (more detail)"
+          "label": "4 steps"
         },
         {
           "value": 6,
-          "label": "6 (extra detail)"
+          "label": "6 steps"
         }
       ],
       "help": "Switches the pi-H3 adapter and the pi-Flow schedule: 2 steps uses max_raw_t 0.93; 4 and 6 steps use 0.96 with the 4-step adapter (the 4-step adapter works at any step count >= 4).",
@@ -1391,7 +1474,8 @@
           "node": "39:36",
           "field": "value"
         }
-      ]
+      ],
+      "hidden": true
     },
     {
       "id": "seed",
@@ -1865,6 +1949,24 @@
     },
     {
       "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License",
+      "optional": true
+    },
+    {
+      "repo": "local/MiniMax-H3-W6A8",
+      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
+      "dir": "diffusion_models",
+      "gb": 15.98,
+      "phase": "denoise",
+      "local": true,
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
       "file": "vae/minimax_h3_video_vae_fp16.safetensors",
       "dir": "vae",
       "gb": 5.21,
@@ -1883,7 +1985,7 @@
     }
   ],
   "higgsfield_feature": "AI Director",
-  "notes": "FL2VA-only pi-H3 Director. Each scene has optional first_frame and last_frame indices into the picture library. Leave both empty for text-to-video. The library is for access and reuse; only selected endpoints condition a scene. Ref2VA reference assignment is not used in this app. New scenes use zero-overlap hard cuts; any continuation overlap must be explicitly requested.\n\nThe installed minimax_h3_fl2va_pruned_int8_convrot DiT is paired with the existing pi-H3 DWD adapters: 2 steps uses the 2-step adapter and max_raw_t 0.93; 4 or 6 steps uses the 4-step adapter and max_raw_t 0.96. This Director retains its normal per-segment video VAE decode, native audio, optional RelayVSR and existing sampler controls. No Pika Flex adapter is added.\n\nThe native H3 prompt enhancer remains enabled by default. T2VA, I2VA, L2VA and FL2VA presets are selected from each scene's actual endpoint assignments. Native system prompts and sampling are preserved. segment_windows accepts independent windows, prompts, endpoint indices and existing audio assignments. plan_segments supports this app for native timing; rendering still requires explicit submission.",
+  "notes": "FL2VA-only pi-H3 Director. Each scene has optional first_frame and last_frame indices into the picture library. Leave both empty for text-to-video. The library is for access and reuse; only selected endpoints condition a scene. Ref2VA reference assignment is not used in this app. New scenes use zero-overlap hard cuts; any continuation overlap must be explicitly requested.\n\nThe installed minimax_h3_fl2va_pruned_int8_convrot DiT is paired with the existing pi-H3 DWD adapters: 2 steps uses the 2-step adapter and max_raw_t 0.93; 4 or 6 steps uses the 4-step adapter and max_raw_t 0.96. This Director retains its normal per-segment video VAE decode, native audio, optional RelayVSR and existing sampler controls. No Pika Flex adapter is added.\n\nThe native H3 prompt enhancer remains enabled by default. T2VA, I2VA, L2VA and FL2VA presets are selected from each scene's actual endpoint assignments. Native system prompts and sampling are preserved. segment_windows accepts independent windows, prompts, endpoint indices and existing audio assignments. plan_segments supports this app for native timing; rendering still requires explicit submission. DWD produces video frames in the single-stage path. The VAE encodes image endpoints and is used by the optional two-stage render.",
   "layout": "director",
   "custom_nodes": [
     {

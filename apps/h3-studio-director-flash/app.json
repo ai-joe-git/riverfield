@@ -550,7 +550,7 @@
     {
       "id": "flex_mode",
       "type": "select",
-      "label": "H3 Flash model",
+      "label": "Conditioning mode",
       "default": "auto",
       "options": [
         {
@@ -564,7 +564,7 @@
             {
               "node": "1",
               "field": "unet_name",
-              "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+              "value": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors"
             }
           ]
         },
@@ -575,47 +575,12 @@
             {
               "node": "1",
               "field": "unet_name",
-              "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+              "value": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors"
             }
           ]
         }
       ],
-      "help": "Ref2VA uses ordered references per segment. FL2VA uses optional first and last frames per segment; leave both empty for text-to-video. Auto uses endpoint assignments when present, otherwise follows the reference bin. Model and sampler settings remain paired with the selected mode."
-    },
-    {
-      "id": "checkpoint_family",
-      "type": "select",
-      "label": "Render checkpoint",
-      "default": "int8",
-      "options": [
-        {
-          "value": "int8",
-          "label": "MiniMax H3 INT8 ConvRot"
-        },
-        {
-          "value": "w6a8",
-          "label": "MiniMax H3 W6A8",
-          "sets": [
-            {
-              "node": "1",
-              "field": "unet_name",
-              "value": "minimax_h3_{flex_mode}_pruned_w6a8.safetensors"
-            }
-          ]
-        },
-        {
-          "value": "hyperflow",
-          "label": "HyperFlow Flash INT8",
-          "sets": [
-            {
-              "node": "1",
-              "field": "unet_name",
-              "value": "minimax_h3_{flex_mode}_hyperflow_flash_int8_convrot.safetensors"
-            }
-          ]
-        }
-      ],
-      "help": "The checkpoint follows the conditioning mode."
+      "help": "Auto uses Ref2VA when a picture or video is assigned and FL2VA for text or frame endpoints. Each mode uses its own HyperFlow Flash INT8 checkpoint and 4, 6 or 8 steps."
     },
     {
       "id": "aspect",
@@ -1061,21 +1026,19 @@
   "models": [
     {
       "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
-      "file": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 16.3,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
       "file": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors",
       "dir": "diffusion_models",
       "gb": 15.9,
       "phase": "denoise",
-      "license": "MiniMax H3 Community License",
-      "optional": true
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
+      "file": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 16.3,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
     },
     {
       "repo": "PrunaAI/p-h3-image-comfy",
@@ -1189,47 +1152,12 @@
       "phase": "encode",
       "license": "Apache-2.0",
       "local": true
-    },
-    {
-      "repo": "local/MiniMax-H3-W6A8",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.98,
-      "phase": "denoise",
-      "local": true,
-      "optional": true
-    },
-    {
-      "repo": "local/MiniMax-H3-W6A8",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.98,
-      "phase": "denoise",
-      "local": true,
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
     }
   ],
   "workflow": "workflow.api.json",
   "layout": "director",
   "panel_title": "Flash H3 Director",
-  "notes": "The panel builds a native H3 timeline: each window has its own prompt and ordered reference pictures/audio. ref2va uses the reference model (give it at least one picture or clip); fl2va uses the text/first-last model (leave both endpoint assignments empty for plain text-to-video). Each FL2VA window accepts first_frame and last_frame as optional zero-based Picture bin slots; they condition the endpoints and are not Ref2VA references. 8 steps, euler, SLA 0.80 and multiple 32 are studio-managed. The Production recipe has been rendered; start with one 7.3 s segment. Build & Test runs at 0.1 MP with RelayVSR off; Production defaults to 0.3 MP with its own remembered resolution and RelayVSR x2. Switching profiles never changes the timeline, prompts, references or seed, and never starts a render. A succeeded preview can be promoted to Production from the history; the production request keeps the preview's exact creative payload, and both jobs stay linked in the history. The published gallery example is a single 15 s segment from the measured h3-video-flash run (same Flash H3 model stack), not a multi-segment director render. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order, feeding previous scenes as context and using each segment's ordered pictures/clips.",
+  "notes": "Each conditioning mode uses its dedicated HyperFlow Flash INT8 ConvRot checkpoint with the learned 4, 6 or 8-step sigma schedule.",
   "custom_nodes": [
     {
       "repo": "https://github.com/BennyDaBall930/comfyui_hyperflow_int8_nodes",

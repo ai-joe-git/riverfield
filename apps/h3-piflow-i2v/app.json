@@ -47,15 +47,14 @@
       "id": "steps",
       "type": "select",
       "label": "Steps",
-      "default": 2,
       "options": [
         {
           "value": 2,
-          "label": "2 (fastest)"
+          "label": "2 steps"
         },
         {
           "value": 4,
-          "label": "4 (more detail)"
+          "label": "4 steps"
         }
       ],
       "help": "pi-H3 switches the DWD adapter and the pi-Flow schedule automatically: 2 steps uses max_raw_t 0.93, 4 steps 0.96.",
@@ -64,7 +63,8 @@
           "node": "39:36",
           "field": "value"
         }
-      ]
+      ],
+      "hidden": true
     },
     {
       "id": "duration",
@@ -121,20 +121,108 @@
       ]
     },
     {
+      "id": "render_profile",
+      "type": "select",
+      "label": "Render profile",
+      "default": "build",
+      "options": [
+        {
+          "value": "build",
+          "label": "Build & Test"
+        },
+        {
+          "value": "production",
+          "label": "Production"
+        }
+      ],
+      "derived": true
+    },
+    {
+      "id": "build_megapixels",
+      "type": "slider",
+      "label": "Build & Test resolution (MP)",
+      "min": 0.2,
+      "max": 2.0,
+      "step": 0.01,
+      "default": 0.5,
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "build"
+      }
+    },
+    {
+      "id": "build_steps",
+      "type": "select",
+      "label": "Build & Test steps",
+      "default": 2,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        }
+      ],
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "build"
+      }
+    },
+    {
+      "id": "production_megapixels",
+      "type": "slider",
+      "label": "Production resolution (MP)",
+      "min": 0.2,
+      "max": 2.0,
+      "step": 0.01,
+      "default": 0.97,
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "production"
+      }
+    },
+    {
+      "id": "production_steps",
+      "type": "select",
+      "label": "Production steps",
+      "default": 4,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        }
+      ],
+      "derived": true,
+      "show_if": {
+        "input": "render_profile",
+        "equals": "production"
+      }
+    },
+    {
       "id": "megapixels",
       "type": "slider",
       "label": "Resolution (MP)",
       "min": 0.2,
       "max": 2.0,
-      "step": 0.1,
-      "default": 0.97,
+      "step": 0.01,
+      "default": 0.5,
       "help": "0.97 MP is 1344x768 in 16:9; 0.4 MP is the fast draft size. The DWD head predicts the frames, so there is no video VAE decode.",
       "bind": [
         {
           "node": "30",
           "field": "megapixels"
         }
-      ]
+      ],
+      "hidden": true
     },
     {
       "id": "multiple",
@@ -216,7 +304,11 @@
           "node": "vsr_decode",
           "field": "images"
         }
-      ]
+      ],
+      "show_if": {
+        "input": "render_profile",
+        "equals": "production"
+      }
     },
     {
       "id": "upscale_detail",

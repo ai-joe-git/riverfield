@@ -1,9 +1,9 @@
 {
   "1": {
-    "class_type": "UNETLoader",
+    "class_type": "HyperFlowINT8Loader",
     "inputs": {
-      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "weight_dtype": "default"
+      "unet_name": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
+      "patcher": "legacy"
     },
     "_meta": {
       "title": "Load MiniMax H3 diffusion model"
@@ -139,7 +139,7 @@
     "class_type": "H3SLAAttentionROCM",
     "inputs": {
       "model": [
-        "h3_w6_shift",
+        "1",
         0
       ],
       "sparsity_ratio": 0.8,
@@ -199,18 +199,16 @@
     }
   },
   "50": {
-    "class_type": "BetaSamplingScheduler",
+    "class_type": "HyperFlowSigmas",
     "inputs": {
       "steps": 8,
       "model": [
         "42",
         0
-      ],
-      "alpha": 0.5,
-      "beta": 0.7
+      ]
     },
     "_meta": {
-      "title": "MiniMax H3 native beta schedule"
+      "title": "HyperFlow Flash sigmas"
     }
   },
   "vsr_unet": {
@@ -584,17 +582,6 @@
     },
     "_meta": {
       "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
-    }
-  },
-  "h3_w6_shift": {
-    "class_type": "MiniMaxH3SigmaShift",
-    "inputs": {
-      "model": [
-        "1",
-        0
-      ],
-      "shift_video": 12.0,
-      "shift_audio": 3.0
     }
   }
 }

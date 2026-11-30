@@ -23,7 +23,7 @@ import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { promptGuidance } from "./prompt-guidance.ts";
-import {directorBatchInput,planH3,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
+import {H3DirectorForMode,directorBatchInput,planH3,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
 import {resolveApp} from "../server/app-reference.ts";
 import {InputError,inputErrorBody} from "../server/input-error.ts";
 import {normalizeRunInputs} from "../server/run-inputs.ts";
@@ -160,7 +160,7 @@ export function build(base=BASE): McpServer {
       const { planId, index } = input.director_batch;
       const saved = await call(`/api/director-batch-plans/${planId}/${index}`);
       if (saved.app !== canonical.id) throw new InputError("This batch belongs to another Director app.");
-      const technicalSettings = ["render_profile", "build_megapixels", "steps", "production_megapixels",
+      const technicalSettings = ["render_profile", "build_megapixels", "steps", "build_steps", "production_steps", "production_megapixels",
         "production_upscale", "production_upscale_detail", "seed", "aspect", "megapixels", "upscale",
         "unet_name", "checkpoint_family", "clip_name", "vae_name"];
       const ownedFlags = ["prompt_enhancer", "production_id", "flex_mode"];
@@ -191,13 +191,16 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("plan_segments", {
     title:"Plan Director windows with the selected app",
-    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Pika uses fixed native windows. Scenes use hard cuts by default. H3 Studio Director Flash accepts segment_seconds and an explicit overlap_frames only for a continuous camera take, for example beyond 15 seconds. Pass the exact app ID. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
+    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Scenes use hard cuts by default. With no app, FL2VA, I2V and T2V use pi-H3 Director and Ref2VA uses Flash H3 Director. Infer the mode from frame endpoints or ordered picture slots when omitted. Set overlap_frames only for a continuous camera take, for example beyond 15 seconds. An explicit Pika app uses fixed native windows. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
     inputSchema:{ ...directorRequest.shape, app:z.enum(["pika-studio-director","h3-studio-director-flash","h3-piflow-director","studio-director"]).optional(),
+      mode:z.enum(["fl2va","i2v","t2v","ref2va"]).optional(),
       segment_seconds:z.number().min(.5).max(60).optional(), overlap_frames:z.number().int().min(0).max(3591).optional().describe("Native H3 Directors except Pika. Defaults to 0 (hard cuts). Explicit overlap is reserved for extending the same continuous camera take, for example beyond 15 seconds.") },
     annotations:{readOnlyHint:true},
-  },async ({app,segment_seconds,overlap_frames,...args})=>{
+  },async ({app: selectedApp,mode,segment_seconds,overlap_frames,...args})=>{
     try {
-      if(!app||app==="pika-studio-director"){
+      const referencePictures = args.images.length || args.segment_images?.some(images => images.length);
+      const app = selectedApp ?? H3DirectorForMode[mode === "ref2va" || (!mode && referencePictures) ? "ref2va" : "fl2va"];
+      if(app==="pika-studio-director"){
         if(segment_seconds!==undefined||overlap_frames!==undefined)throw new InputError("Pika uses fixed native windows. Select a native H3 Director for custom segment lengths and overlap.");
         return text(planDirectorSegments(args));
       }
@@ -272,8 +275,8 @@ export function build(base=BASE): McpServer {
   });
 
   server.registerTool("plan_director_batches", {
-    title: "Plan a long Flash H3 Director sequence",
-    description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. Use episodeId and sceneId when known. Returns batch handles without rendering.",
+    title: "Plan a hard-cut H3 Director sequence",
+    description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. FL2VA (including I2V and T2V) uses pi-H3 Director. Ref2VA uses Flash H3 Director. Use episodeId and sceneId when known. Returns batch handles with their exact app IDs, without rendering.",
     inputSchema: { ...directorBatchInput.shape,
       segments: z.union([directorBatchInput.shape.segments, z.string().max(600000)])
         .describe("Ordered segments with seconds and brief. Pass firstFrameAssetId/lastFrameAssetId for FL2VA or imageAssetIds for Ref2VA.") },
@@ -302,7 +305,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Omit render settings for Build & Test (0.1 MP, no upscale, 8 steps where supported). Use render_profile production for a Production render. MiniMax H3 defaults to the INT8 ConvRot checkpoint matching its conditioning mode, the projected Qwen3.8 Heretic CLIP, and Lynnreal where a video VAE is used. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 defaults to 0.5 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
@@ -546,14 +549,16 @@ export function build(base=BASE): McpServer {
     description: "Promote a succeeded H3 Director Build & Test preview to a new Production generation. The preview's exact creative payload (timeline, prompts, references, seed, checkpoint, sampler, steps, aspect) is preserved; only rendering parameters change (default 0.3 MP and RelayVSR x2, with off/x4 optional). Both outputs stay in history and are linked. This is a new generation, NOT a pixel-identical reconstruction of the preview.",
     inputSchema: {
       id: z.string().describe("history entry id of the succeeded preview"),
-      production_megapixels: z.number().min(0.1).max(16).optional().describe("generation resolution in MP; defaults to 0.3 MP, or 0.4 MP on Directors with that native default"),
+      steps: z.number().int().min(1).optional().describe("Optional sampling steps supported by the selected app"),
+      production_megapixels: z.number().min(0.1).max(16).optional().describe("Generation resolution in MP. Defaults to the app’s Production preset."),
       production_upscale: z.enum(["off", "x2", "x4"]).optional().describe("RelayVSR factor; 'off' disables upscaling"),
       production_upscale_detail: z.number().min(0).max(1).optional().describe("RelayVSR decoder detail, when upscaling"),
       request_id: z.string().max(200).optional().describe("optional durable idempotency key"),
     },
-  }, async ({ id, production_megapixels, production_upscale, production_upscale_detail, request_id }) => {
+  }, async ({ id, steps, production_megapixels, production_upscale, production_upscale_detail, request_id }) => {
     try {
       const body: Any = {};
+      if (steps !== undefined) body.steps = steps;
       if (production_megapixels !== undefined) body.production_megapixels = production_megapixels;
       if (production_upscale !== undefined) body.production_upscale = production_upscale === "off" ? "" : production_upscale;
       if (production_upscale_detail !== undefined) body.production_upscale_detail = production_upscale_detail;

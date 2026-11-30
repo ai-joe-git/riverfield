@@ -4,6 +4,9 @@ export type Resolution = { width: number; height: number; megapixels: number };
 export type RenderProfileCapability = {
   supported: boolean;
   build_megapixels: number;
+  buildAdjustable: boolean;
+  production_default_upscale: unknown;
+  profileSteps: { build: unknown; production: unknown } | null;
   production_default_megapixels: number;
   generation: { min: number; max: number; step: number };
   upscale: {

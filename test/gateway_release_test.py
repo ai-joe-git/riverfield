@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import os
 from pathlib import Path
@@ -96,6 +97,8 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
             root = Path(folder)
             (root / "main.py").write_text(dedent("""
                 import argparse
+                import asyncio
+                import os
                 import runpy
                 import sys
                 from pathlib import Path
@@ -116,6 +119,17 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
                 runpy.run_path(Path("bridge.py"))
                 runpy.run_path(Path("bridge.py"))
 
+                if Path("reboot-requested").exists():
+                    Path("reboot-requested").unlink()
+                    Path("rebooted").touch()
+
+                async def reboot(request):
+                    Path("reboot-requested").touch()
+                    asyncio.get_running_loop().call_later(
+                        0.1, os.execv, sys.executable, [sys.executable, *sys.argv]
+                    )
+                    return web.json_response({"restarting": True})
+
                 async def queue_status(request):
                     return web.json_response({"queue_running": [], "queue_pending": []})
 
@@ -124,6 +138,7 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
 
                 app.add_routes(routes)
                 app.router.add_get("/queue", queue_status)
+                app.router.add_post("/reboot", reboot)
                 app.router.add_post("/prompt", submit)
                 web.run_app(app, host="127.0.0.1", port=parsed.port, print=None)
             """))
@@ -147,6 +162,17 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual((await pantry.workspace(False))["comfyui"]["worker_pid"], pid)
                         async with session.post(f"http://127.0.0.1:{port}/riverfield-memory/retire") as response:
                             self.assertEqual(response.status, 403)
+                        async with session.post(f"http://127.0.0.1:{port}/reboot") as response:
+                            self.assertEqual(response.status, 200)
+                        async with asyncio.timeout(10):
+                            while True:
+                                await asyncio.sleep(0.05)
+                                if (root / "rebooted").exists():
+                                    try:
+                                        self.assertEqual((await worker.bridge())["worker_pid"], pid)
+                                        break
+                                    except OSError:
+                                        continue
                         (root / "busy").touch()
                         with self.assertRaises(web.HTTPConflict):
                             await pantry.workspace(True)

@@ -48,6 +48,12 @@ export function formFor(app) {
     const useSaved = validValue(inp, chosen) && !(inp.prefill && isText && chosen === "");
     values[inp.id] = useSaved ? chosen : fallback;
   }
+  if (app.renderProfile?.profileSteps) {
+    const profileSteps = `${values.render_profile}_steps`;
+    if (saved[profileSteps] === undefined && [2, 4, 6].includes(values.steps))
+      values[profileSteps] = values.steps;
+    delete values.steps;
+  }
   // a select option can recommend settings (the step count of a model); fill them only where the user has no saved value
   for (const inp of app.inputs) {
     if (inp.type !== "select" || !inp.options) continue;

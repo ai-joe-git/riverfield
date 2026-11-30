@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { h3EncoderOptions } from "./h3-text-encoder.ts";
 
 export type Bind = { node: string; field: string; template?: string };
 export type SetField = { node: string; field: string; value: unknown };
@@ -188,6 +189,8 @@ function checkGraph(app: App, problems: Problem[], severity: Problem["severity"]
   // every model file the manifest declares should be referenced by some loader in the graph
   const referenced = new Set<string>();
   for (const n of Object.values(g)) for (const v of Object.values(n.inputs)) if (typeof v === "string") referenced.add(v);
+  for (const input of app.inputs) for (const option of input.options ?? [])
+    for (const binding of option.sets ?? []) if (typeof binding.value === "string") referenced.add(binding.value);
   for (const m of app.models) {
     if (!m.optional && !referenced.has(basename(m.file))) {
       problems.push({ app: app.id, severity: "warning", message: `model ${basename(m.file)} is declared but no node loads it` });
@@ -243,7 +246,10 @@ export function loadRegistry(root = repoRoot()): { apps: App[]; problems: Proble
     } else if (manifest.status === "ready") {
       problems.push({ app: folder, severity: "error", message: "ready apps need a workflow" });
     }
-    if (app.graph) checkGraph(app, problems, severity);
+    if (app.graph) {
+      checkGraph(app, problems, severity);
+      h3EncoderOptions(app);
+    }
     apps.push(app);
   }
   // Every video app gets a generic post-processing switch. It is injected after the

@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { h3EncoderOptions } from "../server/h3-text-encoder.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { H3_PLATOS_DONOR, migrateH3Clip } from "../web/js/h3-text-encoder.js";
@@ -64,4 +68,34 @@ test("existing H3 requests carrying a retired CLIP filename still resolve", () =
   assert.equal(pi.inputs.find(input => input.id === "clip_name")?.default, H3_PLATOS_DONOR);
   assert.equal(compile(pi, H3_PLATOS_DONOR, "sd3")[2].inputs.type, "minimax");
   assert.equal(migrateH3Clip({ id: "enhancer_model", options: [{value: H3_PLATOS_DONOR}] }, retired[0]), retired[0]);
+});
+
+test("installed Plato Vision keys are paired with the right donors across H3 variants", () => {
+  const directory = mkdtempSync(join(tmpdir(), "riverfield-plato-"));
+  try {
+    mkdirSync(join(directory,"text_encoders"));
+    mkdirSync(join(directory,"clip_projections"));
+    const qwen = "qwen3.5_9b_uncensored_w4a8.safetensors";
+    const gemma = "gemma4_e2b_it_int8_convrot.safetensors";
+    const missingKey = "qwen3.5_2b_bf16.safetensors";
+    const wrongGemma = "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors";
+    for (const filename of [qwen,gemma,missingKey,wrongGemma]) writeFileSync(join(directory,"text_encoders",filename),"");
+    const vision = (family: string) => `minimax_h3_32b_pk_lora_vision_${family}.safetensors`;
+    for (const family of ["qwen3.5_9b","gemma4_e2b","gemma4_12b"]) writeFileSync(join(directory,"clip_projections",vision(family)),"");
+    for (const registered of apps.filter(app => app.graph?.h3_platos_key)) {
+      const app = structuredClone(registered);
+      h3EncoderOptions(app,directory);
+      const options = app.inputs.find(field => field.id === "clip_name")!.options!.map(option => option.value);
+      assert.ok(options.includes(qwen) && options.includes(gemma),app.id);
+      assert.ok(!options.includes(missingKey) && !options.includes(wrongGemma),app.id);
+      for (const [donor, family] of [[qwen,"qwen3.5_9b"],[gemma,"gemma4_e2b"]]) {
+        const graph = compile(app,donor);
+        assert.equal(graph.h3_platos_key.inputs.key_file,vision(family),app.id);
+        const connection = graph.h3_platos_key.inputs.clip as [string, number];
+        assert.equal(graph[connection[0]].inputs.type,"minimax");
+      }
+    }
+  } finally {
+    rmSync(directory,{recursive:true,force:true});
+  }
 });

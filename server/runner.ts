@@ -140,6 +140,17 @@ export function resolveValues(app: App, values: Values, { draftPrompt = false } 
     out[slot]=file;
   }
   out = applyRenderProfile(app, out);
+  if (out.render_profile === "build" || out.render_profile === "production") {
+    const profileKey = `${out.render_profile}_steps`;
+    const profileSteps = out[profileKey];
+    // A profile app owns its step count. The profile's own select wins as soon as the
+    // caller sent it, because a Director project also persists a generic `steps` value
+    // (the graph's original 2) and that used to pin Production at 2 whatever the
+    // selector said. An explicit `steps` from an API caller still wins when the
+    // profile field itself was not part of the request.
+    if (profileSteps !== undefined && (values[profileKey] !== undefined || out.steps === undefined))
+      out.steps = profileSteps;
+  }
   // The video app exposes a hidden "Use last frame" switch. Derive it from the optional
   // file so the UI only has to show a last-frame dropzone: upload it and it is used,
   // leave it empty and the original first-frame-only graph stays untouched.

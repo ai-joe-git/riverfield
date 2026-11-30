@@ -518,8 +518,8 @@ test("the pi-H3 director and reference apps switch the 2/4-step adapters; the di
     }
   }
   const director = byId("h3-piflow-director").graph as Record<string, any>;
-  assert.equal(director["30"].class_type, "MiniMaxH3FiniteSegmentVideoSampler");
-  assert.ok(!Object.values(director).some((n: any) => n.class_type === "DWD Decode"), "the multi-segment sampler decodes with the VAE");
+  assert.equal(director["30"].class_type, "RiverFieldH3DWDVideoSampler");
+  assert.deepEqual(director["30"].inputs.vae, ["3", 0], "endpoint encoding still receives the VAE");
   assert.equal(director["29"].inputs.video?.[0], "vsr_switch", "the director's final clip goes through the RelayVSR switch");
   assert.equal(director["vsr_components"].inputs.video?.[0], "30");
   assert.equal(director["vsr_cond"].inputs.images?.[0], "vsr_components");

@@ -126,9 +126,19 @@ timeline clips indexed into `video1..video3` and are sliced per segment by their
 
 
 For H3 Studio Director Flash hard cuts, call `plan_segments` with
-`app: "h3-studio-director-flash"`; `overlap_frames` defaults to `0`. Request timing
+`app: "h3-studio-director-flash"` for Ref2VA or `app: "h3-piflow-director"` for FL2VA, I2V or T2V. `overlap_frames` defaults to `0`. Request timing
 without prompts first, then send the completed timeline object in
 `run_app.values.segment_windows` together with the ordered file slots. The MCP
 server serializes the timeline. The existing JSON string form also works.
 `register_candidate` returns the exact `candidate_id` and scene bindings for
 `analyze_scene` in a compact receipt.
+
+
+### H3 mode defaults
+
+Use the app returned by `plan_segments` or each entry of `plan_director_batches`.
+FL2VA uses pi-H3 Director. This covers text-only windows and windows with optional opening
+and closing images. Ref2VA uses Flash H3 Director with ordered reference pictures.
+Explicit app IDs still select that app. Single shots can use `h3-piflow-flf2v`,
+`h3-piflow-i2v` or `h3-piflow-t2v`. Their Build & Test preset is 0.5 MP and two steps.
+Production is 0.97 MP and four steps. Both start without upscaling.

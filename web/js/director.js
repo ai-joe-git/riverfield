@@ -246,7 +246,11 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   }
   function projectValues() {
     const values = {};
-    for (const [key, value] of Object.entries(f.values)) if (valueInputs.has(key)) values[key] = value;
+    // A profile app owns its step count through build_steps / production_steps; a generic
+    // `steps` left over from an older project must not travel with the request and pin
+    // the graph at its original 2.
+    for (const [key, value] of Object.entries(f.values))
+      if (valueInputs.has(key) && !(profiles?.profileSteps && key === "steps")) values[key] = value;
     return values;
   }
   const enhancerAvailable = app.inputs.some((input) => input.id === "prompt_enhancer");
@@ -369,8 +373,15 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   const clipInput = app.inputs.find(input => input.id === "clip_name");
   function applyServerValues(values) {
     if (!values || typeof values !== "object" || Array.isArray(values)) return false;
-    for (const [key, value] of Object.entries(values)) if (valueInputs.has(key))
+    if (profiles?.profileSteps && [2, 4, 6].includes(values.steps)) {
+      const profileSteps = `${values.render_profile ?? f.values.render_profile}_steps`;
+      if (values[profileSteps] === undefined && valueInputs.has(profileSteps)) f.values[profileSteps] = values.steps;
+    }
+    for (const [key, value] of Object.entries(values)) if (valueInputs.has(key) && !(profiles?.profileSteps && key === "steps"))
       f.values[key] = key === "clip_name" ? migrateH3Clip(clipInput, value) : value;
+    // An old project may still carry the generic `steps`: it was already folded into the
+    // profile field above, so drop it instead of letting it override the profile later.
+    if (profiles?.profileSteps) delete f.values.steps;
     const next = parseState(f);
     st.windows = next.windows;
     st.videos = next.videos;
@@ -1316,11 +1327,40 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       const prefMp = Number(f.values.production_megapixels);
       const prefFactor = UPSCALE_FACTORS[String(f.values.production_upscale || "")] || UPSCALE_FACTORS[""];
       const kept = Number.isFinite(prefMp) && (prefFactor.linear > 1 || Math.abs(prefMp - profiles.production_default_megapixels) > 1e-6);
+      const buildMp = Number(f.values.build_megapixels ?? profiles.build_megapixels);
+      const buildValue = el("b", {}, fmtMp(buildMp));
       const note = el("span", { class: "dir-render-note" },
-        el("b", {}, fmtMp(profiles.build_megapixels)), " · native, no upscale",
+        buildValue, " · native, no upscale",
         kept ? el("small", {}, `Production kept: ${fmtMp(prefMp)} · ${prefFactor.label}`) : null);
       const native = meta?.generation?.width ? `${meta.generation.width} × ${meta.generation.height} · ${meta.generation.megapixels.toFixed(2)} MP` : "native resolution";
-      renderEl.replaceChildren(group, note, el("span", { class: "dir-render-res single" }, el("small", {}, "Preview"), el("b", {}, native)));
+      const previewValue = el("b", {}, native);
+      // The Build slider reports its value while the thumb moves: the readout, the native
+      // window and the Preview line all follow `input`, and only the persisted choice is
+      // committed on `change`. Previously the label only refreshed once the drag ended.
+      const slider = profiles.buildAdjustable ? el("input", {
+        type: "range", min: profiles.generation.min, max: profiles.generation.max, step: profiles.generation.step,
+        value: buildMp, "aria-label": "Build resolution",
+      }) : null;
+      if (slider) {
+        slider.addEventListener("input", () => {
+          const value = Number(slider.value);
+          f.values.build_megapixels = value;
+          f.values.megapixels = value;
+          buildValue.textContent = fmtMp(value);
+          const next = renderMetadata(app, { ...f.values, megapixels: value, build_megapixels: value });
+          previewValue.textContent = next?.generation?.width
+            ? `${next.generation.width} × ${next.generation.height} · ${next.generation.megapixels.toFixed(2)} MP`
+            : "native resolution";
+        });
+        slider.addEventListener("change", () => {
+          const result = resolveRenderProfile(app, { ...f.values, build_megapixels: Number(slider.value) });
+          if (result.errors.length) { toast(result.errors[0].message, { error: true }); return; }
+          if (adoptProfile(result.values)) saveDirty();
+          draw();
+        });
+      }
+      const resolution = slider ? el("label", { class: "dir-render-note" }, "Resolution", slider) : null;
+      renderEl.replaceChildren(group, ...(resolution ? [resolution] : []), note, el("span", { class: "dir-render-res single" }, el("small", {}, "Preview"), previewValue));
       return;
     }
     const gen = profiles.generation;
