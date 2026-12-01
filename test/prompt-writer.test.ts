@@ -4,6 +4,7 @@ import { loadRegistry } from "../server/registry.ts";
 import { WRITER_MODES, writerModes, writerSystemPrompt } from "../server/prompt-writer.ts";
 import { reviewPlan } from "../server/review-plan.ts";
 import { H3DirectorForMode } from "../server/h3-plan.ts";
+import { plainBatchValues } from "../server/director-request.ts";
 
 const { apps } = loadRegistry(process.cwd());
 const byId = (id: string) => apps.find((app) => app.id === id)!;
@@ -43,4 +44,18 @@ test("review plans are systematic when quick and complete when deep", () => {
 test("automation routes both conditioning modes to the pi-H3 DWD Director", () => {
   assert.equal(H3DirectorForMode.fl2va, "h3-piflow-director");
   assert.equal(H3DirectorForMode.ref2va, "h3-piflow-director");
+});
+
+test("a plain batch run writes its own prompts unless the caller restates the enhancer", () => {
+  const saved = { production_id: "suite-404", prompt_enhancer: true, flex_mode: "fl2va", segment_windows: "{}" };
+  // Nothing supplied: the plan's audited value must not switch the inline writer back on.
+  assert.equal("prompt_enhancer" in plainBatchValues(saved, {}, {}), false);
+  // An explicit choice is kept in both directions.
+  assert.equal(plainBatchValues(saved, { prompt_enhancer: false }, { prompt_enhancer: false }).prompt_enhancer, false);
+  assert.equal(plainBatchValues(saved, { prompt_enhancer: true }, { prompt_enhancer: true }).prompt_enhancer, true);
+  // Everything else the plan carries still wins.
+  const merged = plainBatchValues(saved, { render_profile: "build" }, {});
+  assert.equal(merged.production_id, "suite-404");
+  assert.equal(merged.flex_mode, "fl2va");
+  assert.equal(merged.render_profile, "build");
 });

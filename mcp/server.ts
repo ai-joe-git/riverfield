@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { productionAssetInput, productionImageValues, type ProductionAssetScope } from "../server/production-assets.ts";
-import {directorRequestDefaults} from "../server/director-request.ts";
+import {directorRequestDefaults, plainBatchValues} from "../server/director-request.ts";
 // @ts-ignore Shared mode-aware endpoint inputs.
 import {endpointInput} from "../web/js/director-mode.js";
 // RiverField MCP server: lets an agent drive the studio the way the web UI does.
@@ -184,8 +184,8 @@ export function build(base=BASE): McpServer {
               !(ownedFlags.includes(name) && (value === saved.values[name] || (name === "prompt_enhancer" && value === false)))))
           throw new InputError("Submit the saved director_batch with only the requested render settings (resolution, steps, seed, aspect, checkpoints). It supplies the timeline, prompts, media and conditioning mode.");
         const overrides = Object.fromEntries(supplied.filter(([name]) => technicalSettings.includes(name)));
-        if (values.prompt_enhancer === false) overrides.prompt_enhancer = false;
-        values = { ...saved.values, ...overrides };
+        if (values.prompt_enhancer !== undefined) overrides.prompt_enhancer = values.prompt_enhancer;
+        values = plainBatchValues(saved.values, overrides, values);
       }
       ids = saved.asset_ids;
       key = `director-batch:${planId}:${index}`;

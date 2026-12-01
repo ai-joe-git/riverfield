@@ -6,6 +6,21 @@ export const DIRECTOR_ENHANCER_MODEL = "qwen3.8_27b_uncensored_heretic_w4a8_conv
 /** The default video pipeline: pi-H3 DWD, FL2VA, 0.4 MP, 2 steps, no upscale, no enhancer. */
 export const PI_H3_PIPELINE = Object.freeze({ megapixels: 0.4, steps: 2, upscale: "", prompt_enhancer: false });
 
+/**
+ * A saved Director batch records the enhancer state the Workspace preparation approved. A
+ * plain (unmanaged) run owns its own prompts, so that recorded value only survives when the
+ * caller restated it; otherwise the app and the pipeline decides (pi-H3 runs without it).
+ */
+export function plainBatchValues(
+  saved: Record<string, unknown>,
+  overrides: Record<string, unknown>,
+  supplied: Record<string, unknown>,
+) {
+  const values = { ...saved, ...overrides };
+  if (supplied.prompt_enhancer === undefined) delete values.prompt_enhancer;
+  return values;
+}
+
 type DirectorApp = Pick<App, "id" | "inputs">;
 
 /** MCP render defaults belong at the Riverfield boundary, independent of the calling harness. */
