@@ -315,6 +315,27 @@ export function build(base=BASE): McpServer {
     catch (e) { return fail(e); }
   });
 
+  server.registerTool("south_park_assets", {
+    title: "South Park show assets",
+    description: "The installed South Park reference library: character models and location models imported from southpark.wiki.gg (reference use only, never training). Use it to pick an exact character or location name for a prompt, then describe that asset precisely. Returns compact rows; the pictures live behind /api/south-park.",
+    inputSchema: {
+      query: z.string().max(120).optional().describe("match a character or location name"),
+      category: z.enum(["character-models","location-models","all"]).optional().describe("default all"),
+      limit: z.number().int().min(1).max(100).optional().describe("rows to return (default 25)"),
+    },
+  }, async ({ query, category, limit }) => {
+    try {
+      const index = await call("/api/south-park") as Any;
+      const needle = (query ?? "").trim().toLowerCase();
+      const rows = (index.assets ?? []).filter((a: Any) =>
+        ((category ?? "all") === "all" || a.folder === category) &&
+        (!needle || String(a.name).toLowerCase().includes(needle)));
+      return text({ total: rows.length, returned: Math.min(rows.length, limit ?? 25),
+        counts: (index.assets ?? []).reduce((acc: Record<string, number>, a: Any) => ({ ...acc, [a.folder]: (acc[a.folder] ?? 0) + 1 }), {}),
+        assets: rows.slice(0, limit ?? 25).map((a: Any) => ({ name: a.name, category: a.folder, width: a.width, height: a.height })) });
+    } catch (e) { return fail(e); }
+  });
+
   server.registerTool("known_characters", {
     title: "MiniMax-H3 known characters",
     description: "The installed MiniMax-H3 character corpus: which named characters and real actors H3 actually renders recognizably, with their actor, franchise and a prompt scaffold. Use it before promising a likeness in a prompt: status good means the name renders, onthefence is borderline, bad is a known failure. Returns compact rows; the clips and face posters live behind /api/known-characters.",
