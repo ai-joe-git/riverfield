@@ -1269,6 +1269,25 @@ const server = createServer(async (req, res) => {
         if (!found) return send(res, 400, { error: `unknown prompt mode ${requested}`, modes: writerModes(writer) });
         return send(res, 200, found);
       }
+      if (area === "known-characters") {
+        // The imported MiniMax-H3 character corpus: one JSON index plus the clips and posters
+        // under out/known-characters/media. Local only, never shipped with the repo.
+        localAccess(req);
+        const base = join(outDir, "known-characters");
+        if (req.method === "GET" && !id) {
+          const file = join(base, "index.json");
+          if (!existsSync(file)) return send(res, 404, { error: "the character library is not imported yet: run scripts/import-known-characters.py" });
+          return sendFile(req, res, file, "private, no-cache");
+        }
+        if ((req.method === "GET" || req.method === "HEAD") && id === "media" && sub && arg) {
+          if (!["good", "onthefence", "bad"].includes(sub) || !/^[A-Za-z0-9_.-]+\.(mp4|jpg)$/.test(arg))
+            return send(res, 400, { error: "invalid media path" });
+          const file = join(base, "media", sub, arg);
+          if (!existsSync(file)) return send(res, 404, { error: "not found" });
+          return sendFile(req, res, file, "private, max-age=86400");
+        }
+        return send(res, 404, { error: "not found" });
+      }
       if (req.method === "GET" && area === "apps" && parts.length === 2) {
         // Newly added app folders are discoverable by every MCP client without an agent schema rewrite.
         for(const a of loadRegistry(root).apps)if(!byId.has(a.id)){apps.push(a);byId.set(a.id,a);}

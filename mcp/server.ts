@@ -315,6 +315,29 @@ export function build(base=BASE): McpServer {
     catch (e) { return fail(e); }
   });
 
+  server.registerTool("known_characters", {
+    title: "MiniMax-H3 known characters",
+    description: "The installed MiniMax-H3 character corpus: which named characters and real actors H3 actually renders recognizably, with their actor, franchise and a prompt scaffold. Use it before promising a likeness in a prompt: status good means the name renders, onthefence is borderline, bad is a known failure. Returns compact rows; the clips and face posters live behind /api/known-characters.",
+    inputSchema: {
+      query: z.string().max(120).optional().describe("match a character, actor or franchise"),
+      status: z.enum(["good","onthefence","bad","all"]).optional().describe("default all"),
+      limit: z.number().int().min(1).max(100).optional().describe("rows to return (default 25)"),
+    },
+  }, async ({ query, status, limit }) => {
+    try {
+      const index = await call("/api/known-characters") as Any;
+      const needle = (query ?? "").trim().toLowerCase();
+      const rows = (index.characters ?? []).filter((c: Any) =>
+        (status ?? "all") === "all" || c.status === status)
+        .filter((c: Any) => !needle || `${c.name} ${c.actor} ${c.franchise}`.toLowerCase().includes(needle));
+      const take = rows.slice(0, limit ?? 25);
+      return text({ total: rows.length, returned: take.length,
+        counts: (index.characters ?? []).reduce((acc: Record<string, number>, c: Any) => ({ ...acc, [c.status]: (acc[c.status] ?? 0) + 1 }), {}),
+        characters: take.map((c: Any) => ({ name: c.name, actor: c.actor, franchise: c.franchise, status: c.status,
+          clips: (c.media ?? []).length, prompt: c.prompt })) });
+    } catch (e) { return fail(e); }
+  });
+
   server.registerTool("plan_director_batches", {
     title: "Plan a hard-cut H3 Director sequence",
     description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. FL2VA (including I2V and T2V) uses pi-H3 Director. Ref2VA uses Flash H3 Director. Use episodeId and sceneId when known. Returns batch handles with their exact app IDs, without rendering.",
