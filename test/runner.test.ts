@@ -265,9 +265,11 @@ test("h3-long-shot follows the LoRA: Pika keeps its ladder, turbo LoRAs get thei
 });
 
 test("the extra Qwen3.8 uncensored prompt models are selectable wherever Qwen3.8-27B is", () => {
+  // The installed uncensored 27B W4A8. Huihui-Qwen3.8-27B-abliterated_int8_convrot was dropped
+  // once that file left the box: the registry only lists encoders it can actually load.
   const files = [
-    "Huihui-Qwen3.8-27B-abliterated_int8_convrot.safetensors",
     "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+    "qwen3.8_27b_w4a8.safetensors",
   ];
   const pe = byId("h3-image").inputs.find((i) => i.id === "pe_model")!;
   for (const file of files) assert.ok(pe.options?.some((o) => o.value === file), `h3-image: pe_model lacks ${file}`);
