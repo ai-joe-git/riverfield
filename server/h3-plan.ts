@@ -89,9 +89,14 @@ export function directorPromptMode(input: { flexMode?: string; hasVisual: boolea
   return input.hasVisual && input.flexMode !== "fl2va" ? "ref2va" : "t2va";
 }
 
+/**
+ * Both conditioning modes run on the pi-H3 DWD Director: it exposes REF2VA next to FL2VA and
+ * lets either DiT family run in either mode. Flash H3 Director is still reachable by naming it
+ * explicitly; automation never picks it on its own any more.
+ */
 export const H3DirectorForMode = {
   fl2va: "h3-piflow-director",
-  ref2va: "h3-studio-director-flash",
+  ref2va: "h3-piflow-director",
 } as const;
 
 const stableIds = (max: number) => z.array(z.string().min(1).max(160)).max(max).default([]);

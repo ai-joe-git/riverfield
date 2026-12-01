@@ -127,6 +127,9 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal((await park({ "x-riverfield-workspace": "1" })).status, 200);
     assert.equal(parkRequests, 1);
     const app = "h3-studio-director-flash";
+    // Automation now plans every conditioning mode on the pi-H3 DWD Director, so the batch
+    // fixture follows the plan rather than the standalone writer check above.
+    const batchApp = "h3-piflow-director";
     const standalone = await tool("prepare_app_run", { app, writer, values: { prompt_enhancer: false, global_prompt: "A paper boat floats.", steps: 8 } });
     assert.equal(standalone.isError, false, JSON.stringify(standalone.data));
     assert.equal(standalone.data.values.global_prompt, rewritten);
@@ -230,12 +233,13 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal(planned.isError,false,JSON.stringify(planned.data));
     assert.deepEqual(planned.data.batches.map((batch: any) => [batch.frames,batch.refs,batch.mode]),[[367,9,"ref2va"],[209,2,"ref2va"],[226,0,"fl2va"]]);
     assert.equal(planned.data.frames,802);
-    assert.deepEqual(planned.data.batches.map((batch: any) => batch.app), [app, app, "h3-piflow-director"]);
+    assert.deepEqual(planned.data.batches.map((batch: any) => batch.app), ["h3-piflow-director", "h3-piflow-director", "h3-piflow-director"]);
     for (const mode of ["fl2va", "i2v", "t2v", "ref2va"]) {
       const route = await tool("plan_segments", {mode,prompts:["An empty room."]});
-      assert.equal(route.data.app, mode === "ref2va" ? app : "h3-piflow-director");
+      // Every automation mode now lands on the pi-H3 DWD Director, REF2VA included.
+      assert.equal(route.data.app, "h3-piflow-director");
     }
-    const batch = { app, director_batch:{planId:planned.data.planId,index:1}, values:{render_profile:"build",steps:8} };
+    const batch = { app: batchApp, director_batch:{planId:planned.data.planId,index:1}, values:{render_profile:"build",steps:4} };
     const invalid = await tool("run_app",{...batch,workspace_managed:true});
     assert.match(invalid.data.error,/requires native prompt preparation/);
     const unavailable = await tool("prepare_app_run",batch);

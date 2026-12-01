@@ -104,9 +104,9 @@ test("pi-H3 profiles default to the 0.4 MP / 2 step pipeline and 0.97 MP / 4 ste
     assert.equal(build[size].inputs.megapixels, .25);
     // The default pipeline writes its own prompts: no inline enhancer.
     if (app.inputs.some(i => i.id === "prompt_enhancer")) {
+      // The GUI keeps the built-in writer on; only the MCP path writes the prompts itself.
+      assert.equal(app.inputs.find(i => i.id === "prompt_enhancer")!.default, true);
       assert.equal(directorRequestDefaults(app, {}).prompt_enhancer, false);
-      assert.equal(app.inputs.find(i => i.id === "prompt_enhancer")!.default, false);
-      // With the enhancer off the inline writer is pruned from the graph entirely.
       assert.equal(graphFor(app, directorRequestDefaults(app, {})).enh_gen, undefined);
     }
     assert.equal(build["39:36"].inputs.value, 4);

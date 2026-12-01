@@ -39,6 +39,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
+import { writerModes, writerSystemPrompt } from "./prompt-writer.ts";
 import { History } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
 import { Flags } from "./flags.ts";
@@ -1256,6 +1257,17 @@ const server = createServer(async (req, res) => {
         localAccess(req);if(guard.hosted)throw new InputError("Local media tools are disabled on hosted demos");
         if(req.method==="POST"&&!id)return send(res,200,await media.run(await (await toRequest(req,1)).json()));
         if(req.method==="GET"&&sub==="files"&&arg)return sendFile(req,res,media.file(id,arg));
+      }
+      if (req.method === "GET" && area === "prompt-writer") {
+        // The built-in writer's own instructions, per mode, for a client that writes the prompts
+        // itself (pi-H3 runs with the inline enhancer off). Same text the GUI writer uses.
+        const writer = byId.get("prompt-enhancer");
+        if (!writer) return send(res, 404, { error: "the prompt-enhancer app is not installed" });
+        const requested = url.searchParams.get("mode");
+        if (!requested) return send(res, 200, { modes: writerModes(writer) });
+        const found = writerSystemPrompt(writer, requested);
+        if (!found) return send(res, 400, { error: `unknown prompt mode ${requested}`, modes: writerModes(writer) });
+        return send(res, 200, found);
       }
       if (req.method === "GET" && area === "apps" && parts.length === 2) {
         // Newly added app folders are discoverable by every MCP client without an agent schema rewrite.

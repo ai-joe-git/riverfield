@@ -24,6 +24,7 @@ import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { promptGuidance } from "./prompt-guidance.ts";
 import {H3DirectorForMode,directorBatchInput,planH3,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
+import { reviewPlan } from "../server/review-plan.ts";
 import {resolveApp} from "../server/app-reference.ts";
 import {InputError,inputErrorBody} from "../server/input-error.ts";
 import {normalizeRunInputs} from "../server/run-inputs.ts";
@@ -204,11 +205,25 @@ export function build(base=BASE): McpServer {
     if (input.director_batch) fd.append("workspace_batch", `${input.director_batch.planId}:${input.director_batch.index}`);
     return { canonical, fd, key };
   }
+  /** Resolve the run a caller submitted with an idempotency key, without resubmitting it. */
+  async function runForRequest(request_id: string) {
+    const raw = await call(`/api/history?request_id=${encodeURIComponent(request_id)}`);
+    const list = (Array.isArray(raw) ? raw : (raw?.entries ?? [])) as Any[];
+    const first = list[0];
+    if (!first?.id) throw new InputError(`No run matches request_id ${request_id}. Call history to list recent runs.`);
+    return String(first.id);
+  }
+  /** A missing run is almost always a guessed id: say how to get the real one. */
+  const unknownRun = (e: unknown, runId: string) =>
+    (e as Any)?.status === 404
+      ? fail(new InputError(`Unknown run ${runId}. Use the id run_app returned, pass the request_id you submitted with, or call history to list recent runs.`))
+      : fail(e);
+
   const server = new McpServer({ name: "riverfield", version: "1.0.0" });
 
   server.registerTool("plan_segments", {
     title:"Plan Director windows with the selected app",
-    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Scenes use hard cuts by default. With no app, FL2VA, I2V and T2V use pi-H3 Director and Ref2VA uses Flash H3 Director. Infer the mode from frame endpoints or ordered picture slots when omitted. Set overlap_frames only for a continuous camera take, for example beyond 15 seconds. An explicit Pika app uses fixed native windows. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
+    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Scenes use hard cuts by default. With no app, all four modes (FL2VA, I2V, T2V, Ref2VA) use the pi-H3 DWD Director. Infer the mode from frame endpoints or ordered picture slots when omitted. Set overlap_frames only for a continuous camera take, for example beyond 15 seconds. An explicit Pika app uses fixed native windows. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
     inputSchema:{ ...directorRequest.shape, app:z.enum(["pika-studio-director","h3-studio-director-flash","h3-piflow-director","studio-director"]).optional(),
       mode:z.enum(["fl2va","i2v","t2v","ref2va"]).optional(),
       segment_seconds:z.number().min(.5).max(60).optional(), overlap_frames:z.number().int().min(0).max(3591).optional().describe("Native H3 Directors except Pika. Defaults to 0 (hard cuts). Explicit overlap is reserved for extending the same continuous camera take, for example beyond 15 seconds.") },
@@ -291,6 +306,15 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
+  server.registerTool("prompt_writer", {
+    title: "Native prompt-writer instructions",
+    description: "The system prompt Riverfield's own writer uses for a mode (t2va, i2va, fl2va, l2va, ref2va). pi-H3 runs with the inline enhancer off, so the calling agent writes the prompts: fetch this first and follow it exactly instead of inventing a format. Call with no mode to list the installed modes.",
+    inputSchema: { mode: z.enum(["t2va","i2va","fl2va","l2va","ref2va"]).optional().describe("the authoring mode; fl2va for text or first/last frames, ref2va for ordered references") },
+  }, async ({ mode }) => {
+    try { return text(await call(`/api/prompt-writer${mode ? `?mode=${encodeURIComponent(mode)}` : ""}`)); }
+    catch (e) { return fail(e); }
+  });
+
   server.registerTool("plan_director_batches", {
     title: "Plan a hard-cut H3 Director sequence",
     description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. FL2VA (including I2V and T2V) uses pi-H3 Director. Ref2VA uses Flash H3 Director. Use episodeId and sceneId when known. Returns batch handles with their exact app IDs, without rendering.",
@@ -322,7 +346,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
@@ -588,11 +612,15 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("job", {
     title: "Job status",
-    description: "One run: status, progress, queue position, and the outputs already written (with absolute paths).",
-    inputSchema: { id: z.string().describe("history entry id returned by run_app") },
-  }, async ({ id }) => {
+    description: "One run: status, progress, queue position, and the outputs already written (with absolute paths). Accepts the history id run_app returned, or the request_id the run was submitted with.",
+    inputSchema: { id: z.string().optional().describe("history entry id returned by run_app"),
+      request_id: z.string().max(200).optional().describe("the idempotency key it was submitted with, when the id was not kept") },
+  }, async ({ id, request_id }) => {
+    let runId = id;
     try {
-      const e = await call(`/api/history/${encodeURIComponent(id)}`);
+      runId = id ?? (request_id ? await runForRequest(request_id) : undefined);
+      if (!runId) throw new InputError("Pass the run id run_app returned, or its request_id.");
+      const e = await call(`/api/history/${encodeURIComponent(runId)}`);
       const v = local(e);
       return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
         progress: v.progress ?? null, queue: v.queue ?? null,
@@ -600,24 +628,28 @@ export function build(base=BASE): McpServer {
         ...(v.production_assets ? { production_assets: v.production_assets } : {}),
         ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
         outputs: v.outputs.map((o: Any) => ({ type: o.type, path: o.path, url: o.url, file: o.file })) });
-    } catch (e) { return fail(e); }
+    } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
   server.registerTool("wait_job", {
     title: "Wait for a job",
     description: "Poll a run until it finishes (or the timeout, 10 minutes by default) and return its outputs with absolute paths.",
     inputSchema: {
-      id: z.string().describe("history entry id"),
+      id: z.string().optional().describe("history entry id returned by run_app"),
+      request_id: z.string().max(200).optional().describe("the idempotency key it was submitted with, when the id was not kept"),
       timeout_s: z.number().int().min(5).max(3600).optional().describe("give up after this many seconds (default 600)"),
       poll_s: z.number().min(1).max(30).optional().describe("seconds between checks (default 3)"),
     },
-  }, async ({ id, timeout_s, poll_s },extra) => {
+  }, async ({ id, request_id, timeout_s, poll_s },extra) => {
     const deadline = Date.now() + (timeout_s ?? 600) * 1000;
     const every = (poll_s ?? 3) * 1000;
+    let runId = id;
     try {
+      runId = id ?? (request_id ? await runForRequest(request_id) : undefined);
+      if (!runId) throw new InputError("Pass the run id run_app returned, or its request_id.");
       for (;;) {
         extra.signal.throwIfAborted();
-        const e = await call(`/api/history/${encodeURIComponent(id)}`,{signal:extra.signal});
+        const e = await call(`/api/history/${encodeURIComponent(runId)}`,{signal:extra.signal});
         if (DONE.has(e.status)) {
           const v = local(e);
           return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
@@ -633,7 +665,35 @@ export function build(base=BASE): McpServer {
         }
         await new Promise((r) => setTimeout(r, every));
       }
-    } catch (e) { return fail(e); }
+    } catch (e) { return unknownRun(e, runId ?? "(none)"); }
+  });
+
+  server.registerTool("review_run", {
+    title: "Review a finished render",
+    description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. Pass depth='deep' when the user explicitly asks for a deeper review: shot-by-shot prompt adherence, reference fidelity, faces and hands, motion continuity, per-shot sync and artefacts. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
+    inputSchema: { id: z.string().describe("history entry id returned by run_app"),
+      request_id: z.string().max(200).optional().describe("the idempotency key, when the id was not kept"),
+      depth: z.enum(["quick","deep"]).optional().describe("quick (default) or deep when the user asks for it") },
+  }, async ({ id, request_id, depth }) => {
+    let runId = id;
+    try {
+      runId = id ?? (request_id ? await runForRequest(request_id) : undefined);
+      if (!runId) throw new InputError("Pass the run id run_app returned, or its request_id.");
+      const v = local(await call(`/api/history/${encodeURIComponent(runId)}`));
+      const outputs = v.outputs.map((o: Any) => ({ type: o.type, path: o.path }));
+      const probes: Any[] = [];
+      let seconds: number | undefined;
+      for (const output of outputs.filter((o: Any) => o.type === "video").slice(0, 2)) {
+        try {
+          const probe = await call("/api/media", { method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ operation: "probe", path: output.path }) });
+          probes.push({ path: output.path, ...probe });
+          if (seconds === undefined && Number((probe as Any)?.duration) > 0) seconds = Number((probe as Any).duration);
+        } catch { /* probe is best effort; the plan still names the files */ }
+      }
+      return text({ id: v.id, app: v.app, status: v.status, render: v.render ?? null, outputs, probes,
+        ...reviewPlan({ seconds, depth }) });
+    } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
   server.registerTool("cancel_job", {

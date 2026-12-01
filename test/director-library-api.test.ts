@@ -34,6 +34,13 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
   for(let i=1;i<=12;i++){const path=join(out,`image-${i}.png`);writeFileSync(path,Uint8Array.of(i));files[`image${i}`]=path;}
   const windows=Array.from({length:6},(_,i)=>({start:i*175,end:(i+1)*175,prompt:"Independent scene",images:[],audios:[],first_frame:i*2,last_frame:i*2+1}));
   const result=await client.call("run_app",{app:"h3-studio-director-flash",files,values:{flex_mode:"fl2va",prompt_enhancer:false,segment_windows:{windows,videos:[],audios:[]}}});assert.ok(!result.isError,JSON.stringify(result));assert.ok(resultData(result).id);
+  // The MCP hands the native writer contract to a client that writes the prompts itself.
+  const writer=await client.call("prompt_writer",{mode:"ref2va"});assert.ok(!writer.isError,JSON.stringify(writer));
+  assert.match(resultData(writer).system,/subject_definitions/);
+  assert.ok(resultData(await client.call("prompt_writer",{})).modes.includes("fl2va"));
+  // A guessed run id now says how to find the real one instead of a bare 404.
+  const missing=await client.call("job",{id:"20260101-000000000-0000"});assert.equal(missing.isError,true);
+  assert.match(JSON.stringify(resultData(missing)),/Unknown run/);
   let timer:ReturnType<typeof setTimeout>|undefined;const graph=await Promise.race([dispatch,new Promise<never>((_,reject)=>timer=setTimeout(()=>reject(new Error(log)),8000))]);clearTimeout(timer);
   assert.ok(graph.rfplan.inputs.image12);assert.equal(uploads.length,12);assert.equal(JSON.parse(graph.rfplan.inputs.segment_windows).windows[5].last_frame,11);
   // Prompt-only requests exercise the real routing into the installed native systems.
