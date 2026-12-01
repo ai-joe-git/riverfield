@@ -3,6 +3,9 @@ import type { App } from "./registry.ts";
 
 export const DIRECTOR_ENHANCER_MODEL = "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors";
 
+/** The default video pipeline: pi-H3 DWD, FL2VA, 0.4 MP, 2 steps, no upscale, no enhancer. */
+export const PI_H3_PIPELINE = Object.freeze({ megapixels: 0.4, steps: 2, upscale: "", prompt_enhancer: false });
+
 type DirectorApp = Pick<App, "id" | "inputs">;
 
 /** MCP render defaults belong at the Riverfield boundary, independent of the calling harness. */
@@ -12,7 +15,10 @@ export function directorRequestDefaults(app: DirectorApp, requested: Record<stri
   if (!isDirector && !capability?.profileSteps) return requested;
   const values = { ...requested };
   const input = (id: string) => app.inputs.find(field => field.id === id);
-  if (isDirector && input("prompt_enhancer")) values.prompt_enhancer ??= true;
+  // pi-H3 DWD is the default video pipeline and it runs without the inline enhancer: the
+  // caller writes the prompts. Every other Director keeps the enhancer unless it is refused.
+  const piH3 = app.id.startsWith("h3-piflow-");
+  if (input("prompt_enhancer")) values.prompt_enhancer ??= !piH3;
   const model = input("enhancer_model");
   if (isDirector && model?.options?.some(option => option.value === DIRECTOR_ENHANCER_MODEL))
     values.enhancer_model ??= DIRECTOR_ENHANCER_MODEL;
@@ -34,8 +40,14 @@ export function directorRequestDefaults(app: DirectorApp, requested: Record<stri
           delete values.production_upscale;
         }
       }
-    } else if (capability.buildAdjustable && values.megapixels !== undefined) {
-      values.build_megapixels ??= values.megapixels;
+    } else {
+      // Build & Test is the default tier for the pi-H3 pipeline: 0.4 MP, 2 steps, no upscale.
+      if (piH3) {
+        values.megapixels ??= PI_H3_PIPELINE.megapixels;
+        values.build_megapixels ??= PI_H3_PIPELINE.megapixels;
+        values.build_steps ??= PI_H3_PIPELINE.steps;
+      }
+      if (capability.buildAdjustable && values.megapixels !== undefined) values.build_megapixels ??= values.megapixels;
     }
   } else if (input("megapixels")) {
     const resolution = input("megapixels")!;

@@ -160,15 +160,32 @@ export function build(base=BASE): McpServer {
       const { planId, index } = input.director_batch;
       const saved = await call(`/api/director-batch-plans/${planId}/${index}`);
       if (saved.app !== canonical.id) throw new InputError("This batch belongs to another Director app.");
+      // A saved batch owns the creative payload: timeline, prompts, media and conditioning.
       const technicalSettings = ["render_profile", "build_megapixels", "steps", "build_steps", "production_steps", "production_megapixels",
         "production_upscale", "production_upscale_detail", "seed", "aspect", "megapixels", "upscale",
-        "unet_name", "checkpoint_family", "clip_name", "vae_name"];
+        "unet_name", "checkpoint_family", "clip_name", "vae_name",
+        "continue_audio_latent", "ref_image_size", "audio_mode", "video_audio", "filename_prefix", "format", "codec", "sampler_name"];
       const ownedFlags = ["prompt_enhancer", "production_id", "flex_mode"];
-      if (Object.keys(input.files ?? {}).length || Object.keys(ids ?? {}).length ||
-          Object.entries(values).some(([name, value]) => !technicalSettings.includes(name) &&
-            !(ownedFlags.includes(name) && value === saved.values[name])))
-        throw new InputError("Submit the saved director_batch with only the requested render settings. Riverfield supplies the timeline, media, mode and enhancer automatically.");
-      values = { ...values, ...saved.values };
+      const supplied = Object.entries(values);
+      if (managed) {
+        // The audited Workspace path keeps its guarantee: the preparation owns prompts, mode and
+        // render settings, and a caller may only restate them exactly.
+        if (Object.keys(input.files ?? {}).length || Object.keys(ids ?? {}).length ||
+            supplied.some(([name, value]) => !technicalSettings.includes(name) &&
+              !(ownedFlags.includes(name) && value === saved.values[name])))
+          throw new InputError("Submit the saved director_batch with only the requested render settings. Riverfield supplies the timeline, media, mode and enhancer automatically.");
+        values = { ...values, ...saved.values };
+      } else {
+        // A plain agent run may still choose how the batch renders; those settings win over the
+        // plan. Only the creative payload, the mode and the media stay owned by the batch.
+        if (Object.keys(input.files ?? {}).length || Object.keys(ids ?? {}).length ||
+            supplied.some(([name, value]) => !technicalSettings.includes(name) &&
+              !(ownedFlags.includes(name) && (value === saved.values[name] || (name === "prompt_enhancer" && value === false)))))
+          throw new InputError("Submit the saved director_batch with only the requested render settings (resolution, steps, seed, aspect, checkpoints). It supplies the timeline, prompts, media and conditioning mode.");
+        const overrides = Object.fromEntries(supplied.filter(([name]) => technicalSettings.includes(name)));
+        if (values.prompt_enhancer === false) overrides.prompt_enhancer = false;
+        values = { ...saved.values, ...overrides };
+      }
       ids = saved.asset_ids;
       key = `director-batch:${planId}:${index}`;
     }
@@ -305,7 +322,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 defaults to 0.5 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),

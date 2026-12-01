@@ -84,12 +84,12 @@ test("Flash Director fixes its mode-specific HyperFlow checkpoint and the 4/6/8-
   assert.equal(pika["40"].inputs.lora_name,"pika_h3_flex_ref2va_v1_bf16.safetensors");
 });
 
-test("pi-H3 profiles default to native 0.5 MP/2 steps and 0.97 MP/4 steps with overrides", () => {
+test("pi-H3 profiles default to the 0.4 MP / 2 step pipeline and 0.97 MP / 4 steps in Production", () => {
   for (const id of ["h3-piflow-director", "h3-piflow-flf2v", "h3-piflow-i2v", "h3-piflow-t2v"]) {
     const app = byId(id);
     const size = id.endsWith("-director") ? "41" : "30";
     const defaults = graphFor(app, directorRequestDefaults(app, {}));
-    assert.equal(defaults[size].inputs.megapixels, .5);
+    assert.equal(defaults[size].inputs.megapixels, .4);
     assert.equal(defaults["39:36"].inputs.value, 2);
     assert.equal(defaults.vsr_unet, undefined);
     const production = graphFor(app, directorRequestDefaults(app, {render_profile:"production"}));
@@ -102,6 +102,13 @@ test("pi-H3 profiles default to native 0.5 MP/2 steps and 0.97 MP/4 steps with o
     assert.ok(custom.vsr_unet, id);
     const build = graphFor(app, {render_profile:"build", build_megapixels:.25, build_steps:4});
     assert.equal(build[size].inputs.megapixels, .25);
+    // The default pipeline writes its own prompts: no inline enhancer.
+    if (app.inputs.some(i => i.id === "prompt_enhancer")) {
+      assert.equal(directorRequestDefaults(app, {}).prompt_enhancer, false);
+      assert.equal(app.inputs.find(i => i.id === "prompt_enhancer")!.default, false);
+      // With the enhancer off the inline writer is pruned from the graph entirely.
+      assert.equal(graphFor(app, directorRequestDefaults(app, {})).enh_gen, undefined);
+    }
     assert.equal(build["39:36"].inputs.value, 4);
     // A saved Director project also persists the graph's generic `steps` (2). The profile
     // select must win, or Production silently renders two steps whatever the UI shows.

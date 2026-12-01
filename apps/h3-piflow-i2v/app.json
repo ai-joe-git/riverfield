@@ -144,7 +144,7 @@
       "min": 0.2,
       "max": 2.0,
       "step": 0.01,
-      "default": 0.5,
+      "default": 0.4,
       "derived": true,
       "show_if": {
         "input": "render_profile",
