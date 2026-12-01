@@ -151,6 +151,13 @@ def main() -> int:
     wanted = [s.strip() for s in args.status.split(",") if s.strip()]
 
     OUT.mkdir(parents=True, exist_ok=True)
+    # A partial run (one status at a time) must not drop what earlier runs imported.
+    previous: dict[str, list[dict]] = {}
+    try:
+        for row in json.loads((OUT / "index.json").read_text()).get("characters", []):
+            previous[row["id"]] = row.get("media") or []
+    except Exception:
+        pass
     entries: list[dict] = []
     taken: set[str] = set()
     sources = {"good": "INDEX.md", "onthefence": "INDEX.md", "bad": "INDEX_BAD.md"}
@@ -188,13 +195,14 @@ def main() -> int:
                 print(f"  {n}/{len(jobs)}", flush=True)
 
     for entry in entries:
-        entry["media"] = done.get(entry["id"], [])
+        entry["media"] = done.get(entry["id"]) or previous.get(entry["id"]) or []
+    imported = sum(1 for entry in entries if entry["media"])
     (OUT / "index.json").write_text(json.dumps({
         "source": "huggingface.co/datasets/malcolmrey/various → h3-center/known-characters",
         "license": "WTFPL (files only; likeness and franchise rights are not granted)",
-        "imported": len(done), "errors": len(errors), "characters": entries,
+        "imported": imported, "errors": len(errors), "characters": entries,
     }, ensure_ascii=False, indent=1))
-    print(f"wrote {OUT/'index.json'} — {len(done)} characters with media, {len(errors)} clip errors")
+    print(f"wrote {OUT/'index.json'} — {imported} characters with media, {len(errors)} clip errors")
     for line in errors[:8]:
         print("  !", line)
     return 0
