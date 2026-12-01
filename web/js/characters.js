@@ -84,57 +84,77 @@ function openEntry(entry) {
   dialog.showModal();
 }
 
-function controls(draw) {
+/** The filters are built once: rebuilding them per keystroke stole the caret from the search box. */
+function controls(onChange) {
   const counts = (index?.characters ?? []).reduce((acc, c) => ({ ...acc, [c.status]: (acc[c.status] ?? 0) + 1 }), {});
-  const pills = el("div", { class: "pills" },
-    ...[["good", "Renders"], ["onthefence", "On the fence"], ["bad", "Not usable"], ["all", "All"]].map(([id, label]) =>
-      el("button", { type: "button", "aria-pressed": String(state.status === id), onclick: () => { state.status = id; draw(); } },
-        id === "all" ? label : `${label} · ${counts[id] ?? 0}`)));
+  const pills = [];
+  const pillRow = el("div", { class: "pills" },
+    ...[["good", "Renders"], ["onthefence", "On the fence"], ["bad", "Not usable"], ["all", "All"]].map(([id, label]) => {
+      const button = el("button", { type: "button", onclick: () => { state.status = id; onChange(); } },
+        id === "all" ? label : `${label} · ${counts[id] ?? 0}`);
+      pills.push([id, button]);
+      return button;
+    }));
   const search = el("input", { type: "search", placeholder: "Character, actor or franchise…", value: state.query,
     "aria-label": "Search characters", style: { minWidth: "240px", flex: "1 1 240px" } });
-  search.addEventListener("input", debounce(() => { state.query = search.value.trim(); draw(); }, 160));
+  search.addEventListener("input", debounce(() => { state.query = search.value.trim(); onChange(); }, 160));
   const franchises = [...(index?.characters ?? []).reduce((m, c) => m.set(c.franchise, (m.get(c.franchise) ?? 0) + 1), new Map())]
     .sort((a, b) => b[1] - a[1]).slice(0, 120);
   const select = el("select", { "aria-label": "Franchise", style: { minWidth: "180px" } },
     el("option", { value: "" }, "All franchises"),
     ...franchises.map(([name, n]) => el("option", { value: name, selected: state.franchise === name ? "selected" : null }, `${name} · ${n}`)));
-  select.addEventListener("change", () => { state.franchise = select.value; draw(); });
-  return el("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "16px" } }, pills, search, select);
+  select.addEventListener("change", () => { state.franchise = select.value; onChange(); });
+  const node = el("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "16px" } }, pillRow, search, select);
+  const sync = () => { for (const [id, button] of pills) button.setAttribute("aria-pressed", String(state.status === id)); };
+  return { node, sync };
 }
 
 export function charactersView() {
-  const body = el("div");
   const head = el("div", { class: "sec-head", style: { marginTop: "6px" } });
+  const controlsHost = el("div");
+  const results = el("div");
+  let syncPills = () => {};
 
   const draw = () => {
     if (!index) return;
+    syncPills();
     const needle = state.query.toLowerCase();
     const rows = index.characters.filter((c) =>
       (state.status === "all" || c.status === state.status) &&
       (!state.franchise || c.franchise === state.franchise) &&
       (!needle || `${c.name} ${c.actor} ${c.franchise}`.toLowerCase().includes(needle)));
     const withClip = rows.filter((c) => c.media?.length).length;
+    if (!rows.length) {
+      results.replaceChildren(el("div", { class: "empty" }, "Nothing matches. Clear the search or pick another status."));
+      return;
+    }
+    const grid = el("div");
+    masonry(grid, rows.map((c) => tile(c, openEntry)), { min: 232 });
+    results.replaceChildren(
+      el("div", { class: "dim", style: { margin: "0 0 10px", fontSize: "12.5px" } }, `${rows.length} shown · ${withClip} with a clip`),
+      grid);
+  };
+
+  api("/api/known-characters").then((data) => {
+    index = data;
     head.replaceChildren(el("div", {},
       el("h2", { class: "display", style: { fontSize: "34px" } }, "Known characters"),
       el("p", {}, `${index.characters.length} characters classified on MiniMax H3 · ${index.imported} with an imported clip · `,
         el("span", { class: "dim" }, "face still, clip and prompt scaffold per character"))));
-    const grid = el("div");
-    if (rows.length) masonry(grid, rows.map((c) => tile(c, openEntry)), { min: 232 });
-    body.replaceChildren(controls(draw), rows.length
-      ? el("div", {}, el("div", { class: "dim", style: { margin: "0 0 10px", fontSize: "12.5px" } },
-          `${rows.length} shown · ${withClip} with a clip`), grid)
-      : el("div", { class: "empty" }, "Nothing matches. Clear the search or pick another status."));
-  };
-
-  api("/api/known-characters").then((data) => { index = data; draw(); }).catch(() => {
+    const built = controls(draw);
+    syncPills = built.sync;
+    controlsHost.replaceChildren(built.node);
+    draw();
+  }).catch(() => {
     head.replaceChildren(el("div", {}, el("h2", { class: "display", style: { fontSize: "34px" } }, "Known characters"),
       el("p", {}, "The corpus is not imported yet. Run ",
         el("code", {}, "scripts/import-known-characters.py"), " on this machine, then reload this page.")));
-    body.replaceChildren();
+    controlsHost.replaceChildren();
+    results.replaceChildren();
   });
 
   return {
-    node: el("div", { class: "page" }, head, body),
+    node: el("div", { class: "page" }, head, controlsHost, results),
     active: "characters",
     dispose: () => {},
   };
