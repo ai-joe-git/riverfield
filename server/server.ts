@@ -1269,6 +1269,25 @@ const server = createServer(async (req, res) => {
         if (!found) return send(res, 400, { error: `unknown prompt mode ${requested}`, modes: writerModes(writer) });
         return send(res, 200, found);
       }
+      if (area === "south-park") {
+        // The imported South Park show assets (character models, location models), a personal
+        // reference library. Kept in out/, never shipped.
+        localAccess(req);
+        const base = join(outDir, "south-park");
+        if (req.method === "GET" && !id) {
+          const file = join(base, "index.json");
+          if (!existsSync(file)) return send(res, 404, { error: "the South Park asset library is not imported yet: run scripts/import-southpark-assets.py" });
+          return sendFile(req, res, file, "private, no-cache");
+        }
+        if ((req.method === "GET" || req.method === "HEAD") && id === "media" && sub && arg) {
+          if (!["character-models", "location-models"].includes(sub) || !/^[A-Za-z0-9_.-]+\.(png|jpg|jpeg|gif|webp)$/i.test(arg))
+            return send(res, 400, { error: "invalid media path" });
+          const file = join(base, sub, arg);
+          if (!existsSync(file)) return send(res, 404, { error: "not found" });
+          return sendFile(req, res, file, "private, max-age=86400");
+        }
+        return send(res, 404, { error: "not found" });
+      }
       if (area === "known-characters") {
         // The imported MiniMax-H3 character corpus: one JSON index plus the clips and posters
         // under out/known-characters/media. Local only, never shipped with the repo.

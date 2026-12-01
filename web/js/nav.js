@@ -75,7 +75,7 @@ export function topbar({ onLang }) {
   gpuState.listeners.clear();   // a rebuilt bar (language change) replaces the old pill
   const items = [
     ["explore", "#/explore", "compass"], ["image", "#/image", "image"], ["video", "#/video", "video"], ["audio", "#/audio", "audio"], ["3d", "#/3d", "box"],
-    ["productions", "#/productions", "film"], ["agent", "#/agent", "spark"], ["apps", "#/apps", "layers"], ["characters", "#/characters", "eye"], ["library", "#/library", "film"],
+    ["productions", "#/productions", "film"], ["agent", "#/agent", "spark"], ["apps", "#/apps", "layers"], ["characters", "#/characters", "eye"], ["southpark", "#/southpark", "film"], ["library", "#/library", "film"],
   ];
   const links = new Map();
   const nav = el("nav", { class: "nav-main", "aria-label": "RiverField" });

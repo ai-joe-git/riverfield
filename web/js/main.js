@@ -16,6 +16,7 @@ import { openCompare } from "./compare.js";
 import { flags } from "./flags.js";
 import { agentView } from "./agent.js";
 import { charactersView } from "./characters.js";
+import { southParkView } from "./southpark.js";
 
 const main = el("main", { id: "main", class: "view" });
 let bar = null;
@@ -45,6 +46,7 @@ function route() {
     return production?.[1] ? productionView(production[1]) : productionsView();
   }
   if (hash.startsWith("#/characters")) return charactersView();
+  if (hash.startsWith("#/southpark")) return southParkView();
   if (hash.startsWith("#/library")) return libraryView();
   if (hash.startsWith("#/vram")) return vramView(gpuState.data?.device ? gpuState.data : null);
   return exploreView();
