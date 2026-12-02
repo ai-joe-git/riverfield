@@ -53,12 +53,12 @@ export function openViewer(items, startKey) {
       border: "1px solid rgba(255, 255, 255, .3)", cursor: "pointer" };
     stage.replaceChildren(...[
       el("button", { class: "round close", type: "button", title: t("act.close"), "aria-label": t("act.close"),
-        style: { ...overlay, top: "12px", right: "12px", left: "auto" }, onclick: close }, icon("x")),
+        style: { ...overlay, top: "12px", left: "12px", right: "auto" }, onclick: close }, icon("x")),
       items.length > 1 ? el("button", { class: "round navb prev", type: "button", "aria-label": t("act.prev"),
-        style: { ...side, left: "12px" }, onclick: () => go(-1) }, icon("chevL")) : null,
+        style: { ...side, left: "12px", top: "calc(50% + 34px)" }, onclick: () => go(-1) }, icon("chevL")) : null,
       fullMedia(output.type, output.url, { poster: item.poster }),
       items.length > 1 ? el("button", { class: "round navb next", type: "button", "aria-label": t("act.next"),
-        style: { ...side, right: "12px" }, onclick: () => go(1) }, icon("chevR")) : null,
+        style: { ...side, right: "12px", top: "calc(50% + 34px)" }, onclick: () => go(1) }, icon("chevR")) : null,
       item.outputs.length > 1 ? el("div", { class: "tabs", style: { position: "absolute", bottom: "14px", left: "50%", transform: "translateX(-50%)" } },
         ...item.outputs.map((o, k) => el("button", { type: "button", "aria-selected": String(k === out), onclick: () => { out = k; draw(); } },
           o.type === "video" ? t("view.video") : o.type === "text" ? t("view.text") : /last/i.test(o.name || "") ? t("view.lastframe") : `${k + 1}`))) : null].filter(Boolean));
