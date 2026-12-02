@@ -1356,3 +1356,13 @@ body.dir-dragging * { cursor: grabbing !important; }
   .composer .generate { width: 100%; margin-left: 0; }
   .ws-main { padding: 12px 12px 240px; }
 }
+
+.mmenu .opt .arrow { margin-left: auto; opacity: .55; }
+.mmenu .opt.mmenu-back { color: var(--accent); font-weight: 650; }
+@media (max-width: 760px) {
+  /* the Director header's right cluster (production, prompts, paste, settings, two-stage, px/s)
+     was a 620px nowrap row and widened the whole page to 661px on a 390px screen. */
+  .dir-head-right { flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: 0; }
+  .dir-head-right > * { flex: 0 1 auto; }
+  .dir-head-right .dir-zoombox { max-width: 100%; }
+}

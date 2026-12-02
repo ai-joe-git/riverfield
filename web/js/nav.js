@@ -103,21 +103,27 @@ export function topbar({ onLang }) {
   const menuBtn = el("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Menu" }, icon("menu"));
   menuBtn.onclick = () => {
     const width = Math.min(420, window.innerWidth - 24);
+    const host = el("div", { class: "mmenu" });
     const link = (label, hash, ic) => el("a", { class: "opt", href: hash, onclick: closePopover }, icon(ic), label);
-    // Short on purpose: studios open the filtered store instead of an endless app list.
-    popover(menuBtn, el("div", { class: "mmenu" },
+    const studios = [["image", "image"], ["video", "video"], ["audio", "audio"], ["3d", "box"]];
+    // Two levels, like the desktop panel: the root stays short, a studio opens its own groups.
+    const root = () => host.replaceChildren(
       link(t("nav.explore"), "#/explore", "compass"),
-      link(t("nav.image"), "#/apps/image", "image"),
-      link(t("nav.video"), "#/apps/video", "video"),
-      link(t("nav.audio"), "#/apps/audio", "audio"),
-      link(t("nav.3d"), "#/apps/3d", "box"),
+      ...studios.map(([key, ic]) => el("button", { class: "opt", type: "button", "aria-haspopup": "menu",
+        onclick: () => sub(key) }, icon(ic), t(`nav.${key}`), el("span", { class: "arrow" }, icon("chevR")))),
       el("div", { class: "mmenu-sec" }),
-      link(t("nav.apps"), "#/apps", "layers"),
       link(t("nav.productions"), "#/productions", "film"),
       link(t("nav.agent"), "#/agent", "spark"),
       link(t("nav.characters"), "#/characters", "eye"),
       link(t("nav.library"), "#/library", "film"),
-      link(t("nav.vram"), "#/vram", "chip")), { width });
+      link(t("nav.vram"), "#/vram", "chip"));
+    const sub = (key) => host.replaceChildren(
+      el("button", { class: "opt mmenu-back", type: "button", onclick: root }, icon("chevL"), t(`nav.${key}`)),
+      ...menuGroups(key).map((group) => el("div", { class: "mmenu-group" },
+        group.key ? el("small", {}, t(group.key)) : null,
+        ...group.apps.map((a) => el("a", { class: "opt", href: `#/app/${a.id}`, onclick: closePopover }, a.name)))));
+    root();
+    popover(menuBtn, host, { width });
   };
   const bar = el("header", { class: "topbar" },
     menuBtn,
