@@ -102,21 +102,21 @@ export function topbar({ onLang }) {
   // of the catalogue unreachable on a phone.
   const menuBtn = el("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Menu" }, icon("menu"));
   menuBtn.onclick = () => {
-    const width = Math.min(460, window.innerWidth - 24);
+    const width = Math.min(420, window.innerWidth - 24);
     const link = (label, hash, ic) => el("a", { class: "opt", href: hash, onclick: closePopover }, icon(ic), label);
-    const studio = (key, ic) => el("div", { class: "mmenu-sec" },
-      el("a", { class: "mmenu-head", href: `#/${key}`, onclick: closePopover }, icon(ic), t(`nav.${key}`)),
-      ...menuGroups(key).filter((group) => group.apps.length).map((group) => el("div", { class: "mmenu-group" },
-        group.key ? el("small", {}, t(group.key)) : null,
-        ...group.apps.map((a) => el("a", { class: "opt", href: `#/app/${a.id}`, onclick: closePopover }, a.name)))));
+    // Short on purpose: studios open the filtered store instead of an endless app list.
     popover(menuBtn, el("div", { class: "mmenu" },
       link(t("nav.explore"), "#/explore", "compass"),
+      link(t("nav.image"), "#/apps/image", "image"),
+      link(t("nav.video"), "#/apps/video", "video"),
+      link(t("nav.audio"), "#/apps/audio", "audio"),
+      link(t("nav.3d"), "#/apps/3d", "box"),
+      el("div", { class: "mmenu-sec" }),
+      link(t("nav.apps"), "#/apps", "layers"),
       link(t("nav.productions"), "#/productions", "film"),
       link(t("nav.agent"), "#/agent", "spark"),
-      link(t("nav.apps"), "#/apps", "layers"),
       link(t("nav.characters"), "#/characters", "eye"),
       link(t("nav.library"), "#/library", "film"),
-      studio("image", "image"), studio("video", "video"), studio("audio", "audio"), studio("3d", "box"),
       link(t("nav.vram"), "#/vram", "chip")), { width });
   };
   const bar = el("header", { class: "topbar" },

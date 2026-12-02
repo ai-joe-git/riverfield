@@ -39,7 +39,10 @@ function route() {
     location.replace(`#/app/${lastAppFor(studio[1])}`);
     return null;
   }
-  if (hash.startsWith("#/apps")) return appsView();
+  if (hash.startsWith("#/apps")) {
+    const scoped = /^#\/apps\/(image|video|audio|3d)\b/.exec(hash);
+    return appsView(scoped?.[1] || "");
+  }
   if (hash.startsWith("#/productions")) {
     const production = /^#\/productions(?:\/([\w-]+))?/.exec(hash);
     return production?.[1] ? productionView(production[1]) : productionsView();

@@ -131,7 +131,9 @@ function appCard(a) {
   return card;
 }
 
-export function appsView() {
+export function appsView(studio = "") {
+  // A studio scope (from the phone menu) narrows the store to that studio's apps.
+  const inStudio = (a) => !studio || (studio === "image" || studio === "audio" || studio === "3d" ? a.section === studio && studioOf(a) !== "video" : studioOf(a) === studio);
   const body = el("div");
   const search = el("input", { type: "search", placeholder: t("apps.search"), value: appsQuery, "aria-label": t("apps.search") });
   const pills = el("div", { class: "pills", role: "group" });
@@ -140,7 +142,7 @@ export function appsView() {
     pills.replaceChildren(...["all", ...cats].map((c) => el("button", { type: "button", "aria-pressed": String(appsCat === c),
       onclick: () => { appsCat = c; draw(); } }, c === "all" ? t("apps.all") : t(`cat.${c}.t`))));
     const q = appsQuery.trim().toLowerCase();
-    const match = (a) => primaryDirectorEntry(a) && (!q || [a.name, a.summary, a.higgsfield_feature, a.id].filter(Boolean).join(" ").toLowerCase().includes(q));
+    const match = (a) => primaryDirectorEntry(a) && inStudio(a) && (!q || [a.name, a.summary, a.higgsfield_feature, a.id].filter(Boolean).join(" ").toLowerCase().includes(q));
     const sections = (appsCat === "all" ? cats : [appsCat]).map((c) => {
       const list = (c === "more" ? apps.filter((a) => categoryOf(a.id) === "more") : (CATEGORIES.find((x) => x.id === c)?.apps || []).map((id) => byId.get(id)).filter(Boolean)).filter(match);
       if (!list.length) return null;

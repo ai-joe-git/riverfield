@@ -1341,3 +1341,18 @@ body.dir-dragging * { cursor: grabbing !important; }
   .dir-seg { padding: 12px; }
   .dir-foot { flex-wrap: wrap; gap: 10px; }
 }
+
+/* App pages on a phone: the Director panel clipped its own content (overflow: hidden) and the
+   composer squeezed the prompt into a quarter of the width. Rows wrap, wide strips scroll in
+   their own box, and the composer stacks the prompt above the button. */
+@media (max-width: 760px) {
+  .ws, .ws-main, .dir, .dir-body, .dir-main, .dir-seg, .side { max-width: 100%; min-width: 0; }
+  .dir { overflow: visible; }
+  .dir-head, .dir-render, .dir-seg-head, .dir-seg-fields, .dir-foot, .ws-top, .cmp-top, .cmp-row { flex-wrap: wrap; }
+  .ws-tabs, .dir-tabs, .dir-seg-actions, .dir-render-res { max-width: 100%; overflow-x: auto; }
+  .dir-seg-actions { margin-left: 0; }
+  .composer { left: 8px; right: 8px; transform: none; width: auto; }
+  .composer .cmp-prompt { min-width: 100%; }
+  .composer .generate { width: 100%; margin-left: 0; }
+  .ws-main { padding: 12px 12px 240px; }
+}
