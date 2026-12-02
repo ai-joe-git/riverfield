@@ -77,6 +77,30 @@ For an original production with no usable image, create a text block
 (`POST /locked-blocks`, `source.method: "text"`). This is the persistent text-defined identity
 path.
 
+### 3.1 Automatic initialization for existing productions
+
+A production can have years of canonical assets and no registry. A pure-T2V request must not
+silently render with zero identity protection. Before generation, Riverfield resolves the assets
+the **scene** (`characterIds`, `locationIds`) and the **prompts** actually name, reuses an
+existing block when its source hash matches, and otherwise transcribes the real images through the
+native observer. Only those assets are analysed; an unrelated costume in the catalogue is not
+guessed into the cast.
+
+The automatic limit is 24 assets per run. Above it the request fails with
+`LOCKED_BLOCKS_TOO_MANY` and the exact batch instruction instead of quietly protecting only part of
+the cast. An observer failure fails the request (`LOCKED_BLOCK_INIT_FAILED`), never a silent
+unprotected render. The initialization runs inside the job with a visible
+"Preparing locked identity blocks" stage; cached blocks make subsequent episodes fast.
+
+`locked_blocks_policy` controls approval strictness:
+
+- `auto` (default): cached analysis, draft blocks are allowed and reported as unapproved;
+- `require_approved`: the same analysis, but the run fails with `LOCKED_BLOCKS_NOT_APPROVED`
+  until a human approves the blocks used by the scene;
+- `off`: the explicit experimental opt-out. Nothing is analysed and nothing is injected: the
+  caller's prompts stay byte-identical and the run report says so. This is the only way to
+  proceed without the protection.
+
 ## 4. Deterministic composition
 
 `server/locked-blocks.ts`:
@@ -203,3 +227,24 @@ generation tool: the composition and the pure-T2V guard live in the server execu
 - `test/production-t2v.test.ts` — pure T2V production planning without reference conditioning.
 - `test/pacing.test.ts`, `test/pacing-parity.test.ts`, `test/pacing-prompts.test.ts` — adaptive
   pacing and the generated writer contracts.
+
+## 12. Durable plans and the desktop handoff
+
+`plan_segments` validates the adaptive geometry and returns a durable `plan_id`; the full
+timeline stays in `out/plans` on the Riverfield server. Execute it with
+`run_app({plan_id, values:{...}})` and only render settings. `valuesFromPlan` rejects a caller
+trying to replace the prompts or the windows, and the HTTP route re-loads the plan and enforces
+the same ownership, so a lower-level call cannot bypass it. `include_timeline:true` is the
+explicit opt-in for clients that truly need the raw string; it is off by default because a large
+tool result can be truncated by an intermediate bridge.
+
+`analyze_scene` routes `observer:auto` to the BlackRiver workspace only when that observer can
+actually do the requested visual/ASR work; otherwise it falls back to Riverfield's installed
+observer and Whisper Turbo and records the reason in the job and report limitations.
+`observer:native` always bypasses the desktop handoff, and the `analyze_scene_native` tool exists
+so a desktop integration that refuses `analyze_scene` without a selected model has a supported
+path. No QA step is silently skipped and no local source file is read to reconstruct a prompt.
+
+`prompt_writer` returns the native system prompt in exact bounded chunks (`offset`, `limit`,
+`next_offset`, `sha256`). Reassembling the chunks in order reproduces the writer's prompt
+byte-for-byte, so a truncating bridge cannot force an agent to invent the format.

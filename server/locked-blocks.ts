@@ -28,6 +28,8 @@ export const MAX_SEGMENT_CHARACTERS = 4;
 const STOP_ALIASES = new Set([
   "included", "robe", "head", "model", "character", "sheet", "turnaround", "reference", "costume",
   "variant", "new", "old", "the", "and", "with", "for", "base", "front", "back", "side", "yellow",
+  "suite", "master", "asset", "character", "location", "prop", "background", "scene", "final",
+  "hotel", "display", "service", "room", "floor", "wall", "door",
 ]);
 
 export const blockHash = (text: string) => createHash("sha256").update(String(text ?? "")).digest("hex");
@@ -295,13 +297,27 @@ export function stripLockedBlocks(variable: string, blocks: LockedBlock[]): stri
 function insertPrefix(variable: string, prefix: string, seconds?: number): string {
   const text = String(variable ?? "").trim();
   const field = /integrated_multimodal_description:\s*([\s\S]*)/i.exec(text);
+  const timedShot = /^\s*(\[Shot\s+1\]\s*[0-9.:–-]+\s*(?:seconds?|s)\.)[ \t]*([\s\S]*)$/i;
   if (!field) {
+    // A hand-written prompt may start directly with its shot header, without the field label.
+    // Keep that exact header, then the canonical prefix, then the rest of the scene. The timed
+    // shot header is a separate line even when the writer put the action on the same line.
+    const leading = timedShot.exec(text);
+    if (leading) {
+      const rest = leading[2].trim();
+      return `integrated_multimodal_description:\n${leading[1]}${rest ? `\n${prefix}\n${rest}` : `\n${prefix}`}`.trim();
+    }
+    const plain = /^\s*(\[Shot\s+1\][^\n]*)\r?\n?/i.exec(text);
+    if (plain) {
+      const rest = text.slice(plain[0].length).trim();
+      return `integrated_multimodal_description:\n${plain[1]}\n${prefix}${rest ? `\n${rest}` : ""}`.trim();
+    }
     const shot = seconds ? `[Shot 1] 0–${Number(seconds).toFixed(2)} seconds.` : "[Shot 1]";
     return `integrated_multimodal_description:\n${shot}\n${prefix}\n${text}`.trim();
   }
   const head = "integrated_multimodal_description:";
   const preamble = text.slice(0, field.index).trim();
-  const body = field[1] ?? "";
+  const body = (field[1] ?? "").replace(/^(\s*\[Shot\s+1\]\s*[0-9.:–-]+\s*(?:seconds?|s)\.)[ \t]+(\S)/i, "$1\n$2");
   const lines = body.split(/\r?\n/);
   let insertAt = 0;
   for (const [index, line] of lines.entries()) {
@@ -470,10 +486,20 @@ export function applyLockedBlocks(input: LockedRunInput): { values: Record<strin
   const { app, snapshot } = input;
   const productionId = String(input.values.production_id ?? "").trim();
   if (!productionId) return { values: input.values, report: emptyReport({ skipped: "no production_id" }) };
+  if (String(input.values.locked_blocks_policy ?? "") === "off")
+    return { values: input.values, report: emptyReport({ productionId, skipped: "locked_blocks_policy=off",
+      warnings: ["Locked identity injection is explicitly disabled by locked_blocks_policy=off."] }) };
   if (productionId !== snapshot.production.id) throw new InputError("production_id does not match the loaded production.");
   if (!supportsLockedBlocks(app)) return { values: input.values, report: emptyReport({ productionId, skipped: "unsupported app" }) };
   const blocks = staleOverlay(activeBlocks(snapshot), snapshot.assets, input.assetHashes);
-  if (!blocks.length) return { values: input.values, report: emptyReport({ productionId, skipped: "no locked blocks" }) };
+  if (!blocks.length) {
+    const empty = emptyReport({ productionId, skipped: "no locked blocks" });
+    empty.missing = missingIdentities(input.values, snapshot, blocks);
+    if (empty.missing.length) empty.warnings.push(`No locked block exists for: ${empty.missing.map((item) => item.label).join(", ")}. The automatic initialization uses the native observer when policy is auto.`);
+    else if (Object.values(snapshot.assets ?? {}).some((asset) => /^(characters|environments|props|style)/.test(String(asset.category ?? "").toLowerCase())))
+      empty.warnings.push("This production has canonical assets but this request names none of them; no identity block was injected. Name the subject or add a text identity with locked_blocks.");
+    return { values: input.values, report: empty };
+  }
   const mode = String(input.values.flex_mode ?? "") === "ref2va" ? "ref2va" : "t2v";
   if (mode === "ref2va")
     return { values: input.values, report: emptyReport({ productionId, mode: "ref2va", skipped: "image-conditioned rendering uses its references; the registry still feeds the writer" }) };
@@ -541,10 +567,12 @@ export function missingIdentities(values: Record<string, unknown>, snapshot: Pro
     const category = String(asset.category ?? "").toLowerCase();
     if (!["characters", "environments", "props"].includes(category)) continue;
     const label = asset.label.replace(/\([^)]*\)/g, " ").replace(/[-_]+/g, " ").trim();
-    const first = label.split(/\s+/).find((word) => word.length >= 4 && !STOP_ALIASES.has(word.toLowerCase()));
-    if (!first) continue;
-    if (covered.has(first.toLowerCase())) continue;
-    if (!mentions(text, first)) continue;
+    const words = label.split(/\s+/)
+      .map((word) => word.replace(/[^a-z0-9]/gi, ""))
+      .filter((word) => word.length >= 4 && !/^\d+$/.test(word) && !STOP_ALIASES.has(word.toLowerCase()));
+    if (!words.length) continue;
+    if (words.some((word) => covered.has(word.toLowerCase()))) continue;
+    if (!words.some((word) => mentions(text, word))) continue;
     if (missing.some((item) => item.assetId === asset.id)) continue;
     missing.push({ assetId: asset.id, label: asset.label, category });
   }

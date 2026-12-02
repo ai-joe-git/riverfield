@@ -20,7 +20,10 @@ function studio(received: any[] = []) {
     outputs: [{ node: "9", type: "image" }], models: [] };
   const h3 = {
     id: "h3-studio-director-flash", name: "H3 Studio Director Flash", section: "video", status: "ready", pack: "h3",
-    inputs: [{ id: "segment_windows", type: "textarea", label: "Timeline" }],
+    inputs: [{ id: "segment_windows", type: "textarea", label: "Timeline" },
+      { id: "segment_count", type: "number", label: "Segments", default: 1 },
+      { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: true },
+      { id: "seed", type: "seed", label: "Seed", default: -1 }],
     outputs: [{ node: "1", type: "video" }], models: [],
   };
   const catalog = [app, ...Array.from({ length: 24 }, (_, i) => ({
@@ -38,6 +41,7 @@ function studio(received: any[] = []) {
     observations: { heavy: { report: "long observation evidence ".repeat(65_000) } },
     continuityReviews: {},
   };
+  const plans = new Map<string, any>();
   const server = createServer(async (req, res) => {
     const request = new Request(new URL(req.url!, "http://local"), { method: req.method, headers: req.headers as any, body: (["POST","PUT"].includes(req.method!) ? req : undefined) as any, duplex: "half" } as any);
     const url = new URL(request.url);
@@ -49,6 +53,28 @@ function studio(received: any[] = []) {
       const candidate = { id: body.id, sourceRunId: body.runId, label: "Draft",
         bindings: body.bindings.map((binding: any) => ({ ...binding, id: "binding-1", candidateId: body.id })) };
       return send({ ...snapshot, candidates: { unrelated: { id: "unrelated" }, [body.id]: candidate } });
+    }
+    if (url.pathname === "/api/plans" && req.method === "POST") {
+      const body = await request.json() as any;
+      const id = `plan_${plans.size + 1}`;
+      const plan = { ...body, id, revision: 1, createdAt: new Date().toISOString(), expiresAt: "2099-01-01T00:00:00.000Z", hash: "test-plan" };
+      plans.set(id, plan);
+      return send({ plan_id: id, plan_revision: 1, plan_hash: "test-plan", app: body.app, mode: body.mode,
+        ready: body.windows.every((window: any) => String(window.prompt ?? "").trim()), requiredPrompts: body.requiredPrompts,
+        frames: body.frames, seconds: body.seconds, segmentFrames: body.segmentLengths?.[0] ?? null,
+        segmentSeconds: body.segmentLengths?.[0] ? body.segmentLengths[0] / 24 : null,
+        segmentLengths: body.segmentLengths, overlapFrames: body.overlapFrames, requiredWords: body.requiredWords, pacing: body.pacing,
+        shortfallSeconds: body.shortfallSeconds, overrunSeconds: body.overrunSeconds, note: body.note, expires_at: plan.expiresAt });
+    }
+    if (url.pathname.startsWith("/api/plans/") && req.method === "GET") {
+      const plan = plans.get(url.pathname.split("/").at(-1)!);
+      if (!plan) { res.writeHead(404, { "content-type": "application/json" }); res.end("{}"); return; }
+      return send(plan);
+    }
+    if (url.pathname === "/api/productions/fixture/observation-jobs" && req.method === "POST") {
+      const body = await request.json() as any;
+      received.push({ observation: body });
+      return send({ id: "obs-1", status: "queued", observer: { requested: body.observer, mode: body.observer === "native" ? "native" : "workspace" } });
     }
     if (url.pathname === "/api/apps/h3-studio-director-flash/run") {
       received.push(Object.fromEntries((await request.formData()).entries()));
@@ -89,7 +115,7 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
   try {
     const tools = await client.tools();
     const names = tools.map((t) => t.name);
-    for (const expected of ["list_apps", "get_app", "run_app", "job", "wait_job", "cancel_job", "history", "gpu", "examples", "media","plan_segments","render_production"])
+    for (const expected of ["list_apps", "get_app", "run_app", "job", "wait_job", "cancel_job", "history", "gpu", "examples", "media","plan_segments","render_production","locked_blocks","analyze_scene_native","prompt_writer"])
       assert.ok(names.includes(expected), `MCP must expose ${expected}`);
     assert.ok(!names.includes("autoshorts"), "AutoShorts must no longer be an MCP tool");
 
@@ -132,7 +158,7 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
     assert.deepEqual(timing.windows.map((window: any) => window.start), [0, 175, 350, 525, 700, 875, 1050]);
     const continuous = resultData(await client.call("plan_segments", {
       app: "h3-studio-director-flash", segment_seconds: 10,
-      prompts: ["Same camera, first part", "Same camera, continuation"], overlap_frames: 39,
+      prompts: ["Same camera, first part", "Same camera, continuation"], overlap_frames: 39, include_timeline: true,
     }));
     assert.equal(continuous.overlapFrames, 39);
     assert.ok(continuous.seconds > 15);
@@ -140,13 +166,37 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
     assert.equal(continuousWindows[1].start, continuousWindows[0].end - 39);
     const endpointPlan = resultData(await client.call("plan_segments", {
       app:"h3-studio-director-flash", prompts:["First scene", "Second scene"],
-      segment_first_frames:[1,null], segment_last_frames:[0,1],
+      segment_first_frames:[1,null], segment_last_frames:[0,1], include_timeline: true,
     }));
     assert.deepEqual(JSON.parse(endpointPlan.segment_windows).windows.map((w:any)=>[w.first_frame??null,w.last_frame??null]),[[1,0],[null,1]]);
     const invalidOverlap = await client.call("plan_segments", { app: "h3-studio-director-flash", overlap_frames: 2 });
     assert.equal(invalidOverlap.isError, true);
     assert.equal(received.length, 0);
     const invalid=await client.call("run_app",{app:"z-image",values:{prompt:"x",invented_model:"turbo"}});assert.equal(invalid.isError,true);assert.match(JSON.stringify(invalid),/Unknown input invented_model/);assert.equal(received.length,0,"invented parameters cannot be silently ignored");
+    const compact = resultData(await client.call("plan_segments", { app: "h3-studio-director-flash", prompts: ["A", "B"] }));
+    assert.ok(compact.plan_id, "the validated plan has a durable handle");
+    assert.equal(compact.segment_windows, undefined, "the raw timeline is not retransmitted");
+    assert.deepEqual(compact.segmentLengths, [56, 56]);
+    const plannedRun = await client.call("run_app", { app: "h3-studio-director-flash", plan_id: compact.plan_id,
+      values: { prompt_enhancer: false, seed: 7 } });
+    assert.ok(!plannedRun.isError, JSON.stringify(plannedRun));
+    const plannedForm = received.at(-1);
+    assert.equal(plannedForm.plan_id, compact.plan_id);
+    assert.deepEqual(JSON.parse(plannedForm.segment_windows).windows.map((window: any) => window.end - window.start), compact.segmentLengths);
+    const bypass = await client.call("run_app", { app: "h3-studio-director-flash", plan_id: compact.plan_id,
+      values: { segment_windows: JSON.stringify({ windows: [] }) } });
+    assert.equal(bypass.isError, true, "a plan owns its timeline");
+    const nativeObservation = resultData(await client.call("analyze_scene_native", { productionId: "fixture", sceneId: "scene",
+      candidateId: "candidate-1", visual: true, asr: true }));
+    assert.equal(nativeObservation.observer.mode, "native");
+    assert.equal(received.at(-1).observation.observer, "native");
+    assert.equal(received.at(-1).observation.workspace_observer, undefined, "the native tool never forwards a BlackRiver observer");
+    const forcedNative = resultData(await client.call("analyze_scene", { productionId: "fixture", sceneId: "scene",
+      candidateId: "candidate-1", observer: "native", workspace_observer: { chat: { baseUrl: "http://x", model: "m", vision: false } } }));
+    assert.equal(forcedNative.observer.mode, "native");
+    assert.equal(received.at(-1).observation.observer, "native");
+    assert.equal(received.at(-1).observation.workspace_observer, undefined, "observer:native bypasses the desktop handoff");
+
 
     await client.call("run_app", { app: "z-image", values: { prompt: "a grandmother" }, request_id: "conv:tool" });
     assert.equal(received.at(-1).request_id, "conv:tool", "run_app must forward the idempotency key");

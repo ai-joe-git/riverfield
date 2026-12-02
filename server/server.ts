@@ -34,7 +34,7 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 // web/examples/ holds one example per app, written by lab/publish.py; /api/apps carries it along.
 import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
@@ -60,11 +60,13 @@ import {inputErrorBody} from "./input-error.ts";
 import {defaultDirectorForm} from "./director-form.ts";
 import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode} from "./h3-plan.ts";
 import { segmentRewriteBrief } from "./director-brief.ts";
+import { DirectorPlanStore, planSummary, valuesFromPlan, type DirectorPlanInput } from "./plan-store.ts";
 import { ProductionStore, ProductionError, type CreateAssetBuildInput, type CreateEpisodeInput, type CreateSceneInput, type CreateSeasonInput, type IndexAssetInput, type ProposeCanonInput, type RegisterCandidateInput, type RegisterObservationInput } from "./production-store.ts";
 import { buildProductionContext } from "./production-context.ts";
 import { hashFile, probeMedia, productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { LOCKED_BLOCK_KINDS, type Actor, type ProductionSnapshot } from "./production-types.ts";
 import { ObservationManager, type StartObservationInput } from "./observation.ts";
+import { chooseObserverRoute, parseObserverMode } from "./observer-routing.ts";
 import { runSeniorContinuityReview } from "./continuity-supervisor.ts";
 import { ProductionRunEngine } from "./production-run.ts";
 import { LiveProductionRunAdapters, productionJobTimeoutMs, productionTrackingStatus } from "./production-run-live.ts";
@@ -74,6 +76,7 @@ import { ObservationError } from "./observation-evidence.ts";
 import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
 import { createObserverApp } from "./observer-app.ts";
 import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, blockIdentityFor, type AnalysisComplete } from "./locked-block-analysis.ts";
+import { ensureLockedBlocks, needsLockedBlockInitialization, type EnsureLockedBlocksResult, type LockedBlocksPolicy } from "./locked-block-init.ts";
 import { LOCKED_BLOCK_PROTOCOL_VERSION, activeBlocks, applyLockedBlocks, blockLine, composeLockedPrompt, enforcePureT2V, isPureT2V, missingIdentities, staleOverlay, type LockedBlockReport, type LockedSelection } from "./locked-blocks.ts";
 import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
@@ -134,6 +137,7 @@ const history = new History(join(outDir, "history"), {
 const flags = new Flags(join(root, "lab", "flags.json"), apps);
 const directors = new DirectorStore(outDir, byId);
 const productions = new ProductionStore(outDir, { mediaRoots: productionMediaRoots(outDir) });
+const plans = new DirectorPlanStore(outDir);
 let observationManager: ObservationManager | null = null;
 const snapshotAsset = (snap: ProductionSnapshot, assetId: string) => snap.assets[assetId];
 let productionRunEngine: ProductionRunEngine | null = null;
@@ -608,7 +612,107 @@ function composePreparedPrompts(app: App, values: Values, patch: Record<string, 
   for (const key of ["segment_windows", "segment_prompts", "prompt", "global_prompt"])
     if (typeof composed[key] === "string" && composed[key] !== final[key]) patch[key] = composed[key];
   workspacePromptHashes(composed, segments as never);
+  enforceLockedApproval(consistency.report, composed);
   return { patch, values: composed, report: consistency.report };
+}
+
+function lockedBlockPolicy(values: Values): LockedBlocksPolicy {
+  const value = String(values.locked_blocks_policy ?? "auto");
+  return value === "require_approved" || value === "off" ? value : "auto";
+}
+
+function promptTexts(values: Values): string[] {
+  const raw = values.segment_windows;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const spec = JSON.parse(raw) as { windows?: Array<{ prompt?: unknown }> };
+      if (Array.isArray(spec.windows)) return spec.windows.map((window) => String(window?.prompt ?? ""));
+    } catch { /* a malformed timeline is reported later by the validator */ }
+  }
+  const single = String(values.global_prompt ?? values.prompt ?? "").trim();
+  return single ? [single] : [];
+}
+
+/** Pure T2V includes the explicit flag and the effective FL2VA-with-no-media shape. */
+function effectivelyPureT2V(app: App, values: Values): boolean {
+  if (isPureT2V(values as Record<string, unknown>)) return true;
+  if (String(values.flex_mode ?? "") === "ref2va") return false;
+  const media = app.inputs.filter((input) => ["image", "video", "audio"].includes(input.type));
+  if (media.some((input) => Boolean(values[input.id]))) return false;
+  const hasTimeline = app.inputs.some((input) => input.id === "segment_windows");
+  if (!hasTimeline && app.inputs.some((input) => input.id === "prompt") && media.length === 0) return true;
+  if (String(values.flex_mode ?? "") !== "fl2va") return false;
+  const raw = values.segment_windows;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const spec = JSON.parse(raw) as { windows?: Array<{ images?: unknown[]; audios?: unknown[]; first_frame?: unknown; last_frame?: unknown }> };
+      if (Array.isArray(spec.windows) && spec.windows.some((window) => (window.images?.length ?? 0) > 0 ||
+        (window.audios?.length ?? 0) > 0 || window.first_frame != null || window.last_frame != null)) return false;
+    } catch { return false; }
+  }
+  return true;
+}
+
+/** The production identity work a run needs before it can claim consistency. */
+function autoInitContext(app: App, values: Values) {
+  if (!effectivelyPureT2V(app, values)) return undefined;
+  const productionId = String(values.production_id ?? "").trim();
+  if (!productionId) return undefined;
+  const policy = lockedBlockPolicy(values);
+  if (policy === "off") return undefined;
+  let snapshot: ReturnType<typeof productions.snapshot>;
+  try { snapshot = productions.snapshot(productionId); } catch { return undefined; }
+  const sceneId = String(values.production_scene_id ?? "").trim() || undefined;
+  const prompts = promptTexts(values);
+  const isFresh = (block: import("./production-types.ts").LockedBlock, asset: import("./production-types.ts").Asset) => {
+    if (block.status === "stale") return false;
+    const hash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+    return Boolean(hash) && block.source.assetHashes[asset.id] === hash;
+  };
+  if (!needsLockedBlockInitialization({ snapshot, prompts, sceneId, policy, isFresh })) return undefined;
+  return { productionId, sceneId, policy, prompts, snapshot };
+}
+
+/** Analyze only the missing identities, through the same native observer the production UI uses. */
+async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (done: number, total: number) => void): Promise<(EnsureLockedBlocksResult & { model: string }) | undefined> {
+  const context = autoInitContext(app, values);
+  if (!context) return undefined;
+  const model = observerModel(String(values.locked_blocks_model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
+  const observer = createObserverApp(model);
+  const complete = async (input: Record<string, unknown>, signal?: AbortSignal) => {
+    const { outputs } = await getRunner().runTexts(observer, input, signal);
+    return { text: outputs[0]?.text ?? "" };
+  };
+  const result = await ensureLockedBlocks({
+    snapshot: context.snapshot, prompts: context.prompts, sceneId: context.sceneId, policy: context.policy,
+    analyze: async (asset, kind) => {
+      const analysis = await analyzeAsset({ asset, kind, model: model.id, complete });
+      return { text: analysis.text, assetHash: analysis.assetHash, model: model.id };
+    },
+    record: ({ asset, kind, text, assetHash, model: usedModel }) => {
+      const existing = Object.values(context.snapshot.lockedBlocks ?? {})
+        .find((block) => block.kind === kind && !block.variantOf && block.source.assetIds.includes(asset.id));
+      const identity = existing ? { key: existing.key, label: existing.label } : blockIdentityFor(asset);
+      const next = productions.recordLockedBlock(context.productionId, {
+        ...(existing ? { id: existing.id } : {}), kind, key: identity.key, label: identity.label, text,
+        source: { method: "asset-analysis", assetIds: [asset.id], assetHashes: { [asset.id]: assetHash ?? "" },
+          analysisVersion: LOCKED_BLOCK_ANALYSIS_VERSION, model: usedModel, promptVersion: LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION },
+      }, { kind: "system", id: "locked-blocks-auto" }, `locked-auto:${asset.id}:${assetHash ?? ""}`);
+      return Object.values(next.lockedBlocks).find((block) => block.kind === kind && block.source.assetIds.includes(asset.id));
+    },
+    isFresh: (block, asset) => {
+      const hash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+      return block.status !== "stale" && analysisCacheMatches(block, asset, hash, model.id);
+    },
+    ...(onProgress ? { onProgress } : {}),
+  });
+  return { ...result, model: model.id };
+}
+
+function enforceLockedApproval(report: LockedBlockReport | undefined, values: Values) {
+  if (!report || lockedBlockPolicy(values) !== "require_approved") return;
+  if (report.unapproved.length)
+    throw new InputError(`LOCKED_BLOCKS_NOT_APPROVED: approve ${report.unapproved.join(", ")} before rendering under the require_approved policy.`, [{ code: "LOCKED_BLOCKS_NOT_APPROVED", field: "production_id", message: "draft identity blocks are not allowed" }]);
 }
 
 /** Submit in the background; the entry tells the UI how it goes. */
@@ -622,6 +726,15 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
       await inference.run(app.name, async () => {
         await native.unload();
         let runValues = values;
+        // Existing productions may predate the registry. A consistent T2V run must not proceed
+        // with zero identity protection: analyze only the named assets, reuse cached blocks, and
+        // fail clearly if the native observer cannot provide them.
+        const initialization = await ensureLockedBlocksForRun(app, values, (done, total) =>
+          history.setProgressStage(entry.id, "Preparing locked identity blocks", done, total));
+        if (initialization) {
+          entry.render = { ...(entry.render ?? {}), lockedBlocksInitialization: initialization };
+          history.updateValues(entry, runValues);
+        }
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
         if (enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && values.prompt_enhancer === true) {
           history.setPreparationProgress(entry.id, 0, 0);
@@ -635,7 +748,8 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         if (options.pureT2V || isPureT2V(runValues as Record<string, unknown>)) runValues = enforcePureT2V(app, runValues as Record<string, unknown>) as Values;
         const consistency = lockedRunConsistency(app, runValues);
         runValues = consistency.values;
-        if (consistency.report?.applied) {
+        enforceLockedApproval(consistency.report, runValues);
+        if (consistency.report?.applied || consistency.report?.missing.length || consistency.report?.warnings.length) {
           entry.render = { ...(entry.render ?? {}), lockedBlocks: consistency.report };
           history.updateValues(entry, runValues);
         }
@@ -965,6 +1079,19 @@ const server = createServer(async (req, res) => {
           const body = await jsonBody();
           if (typeof body.sceneId !== "string" || typeof body.candidateId !== "string") throw new InputError("sceneId and candidateId are required");
           if (body.workspace_observer !== undefined && guard.hosted) return send(res, 403, { error: "Workspace observation is local-only" });
+          const requested = parseObserverMode(body.observer);
+          let workspace: ReturnType<typeof validateWorkspaceObserver> | undefined;
+          let workspaceError: string | undefined;
+          if (body.workspace_observer !== undefined) {
+            try { workspace = validateWorkspaceObserver(body.workspace_observer); }
+            catch (error) { workspaceError = (error as Error).message; }
+          }
+          const optionBag = body.options && typeof body.options === "object" && !Array.isArray(body.options) ? body.options as Record<string, unknown> : {};
+          const wantsVisual = optionBag.visual !== false;
+          const wantsAsr = optionBag.asr !== false;
+          let route;
+          try { route = chooseObserverRoute({ requested, workspace, workspaceError, wantsVisual, wantsAsr }); }
+          catch (error) { throw new InputError((error as Error).message); }
           const job = observations().start(id, {
             sceneId: body.sceneId, candidateId: body.candidateId,
             ...(Array.isArray(body.bindingIds) ? { bindingIds: body.bindingIds.map(String) } : {}),
@@ -972,10 +1099,11 @@ const server = createServer(async (req, res) => {
             ...(typeof body.profile === "string" ? { profile: body.profile as StartObservationInput["profile"] } : {}),
             ...(typeof body.sourceObservationId === "string" ? { sourceObservationId: body.sourceObservationId } : {}),
             ...(Array.isArray(body.referenceAssetIds) ? { referenceAssetIds: body.referenceAssetIds.map(String) } : {}),
-            ...(body.workspace_observer !== undefined ? { workspace: validateWorkspaceObserver(body.workspace_observer) } : {}),
+            ...(route.mode === "workspace" && workspace ? { workspace } : {}),
+            ...(route.reason ? { observerFallback: route.reason } : {}),
             ...(typeof body.requestKey === "string" ? { requestKey: body.requestKey } : {}),
           }, actor);
-          return send(res, 202, job);
+          return send(res, 202, { ...job, observer: { requested, mode: route.mode, ...(route.reason ? { fallback: route.reason } : {}) } });
         }
         if (id && req.method === "GET" && sub === "continuity-reviews" && !arg) {
           const snap = productions.snapshot(id);
@@ -1062,6 +1190,7 @@ const server = createServer(async (req, res) => {
                 writerKey: writerHash(JSON.stringify(writer)),
                 ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" }),
               }, async (segments, checkpoint) => {
+                await ensureLockedBlocksForRun(app, values);
                 const enhanced = await enhanceDirectorValues(app, values, undefined, enhancer, undefined, undefined, writer, controller.signal,
                   { segments, assetIds, checkpoint }, lockedContext(context.run.productionId)?.blocks);
                 const patch = Object.fromEntries(["segment_windows", "segment_prompts", "prompt", "global_prompt"]
@@ -1488,7 +1617,20 @@ const server = createServer(async (req, res) => {
         if (!requested) return send(res, 200, { modes: writerModes(writer) });
         const found = writerSystemPrompt(writer, requested);
         if (!found) return send(res, 400, { error: `unknown prompt mode ${requested}`, modes: writerModes(writer) });
-        return send(res, 200, found);
+        const total = found.system.length;
+        const sha256 = createHash("sha256").update(found.system).digest("hex");
+        const offsetRaw = url.searchParams.get("offset");
+        const limitRaw = url.searchParams.get("limit");
+        if (offsetRaw === null && limitRaw === null) return send(res, 200, { ...found, total, sha256 });
+        // Bounded, exact chunks: an intermediate bridge can truncate a 17k tool result, but a
+        // 1.5k slice plus its cursor survives intact. Reassembly is byte-for-byte.
+        const offset = Math.max(0, Math.min(total, Math.floor(Number(offsetRaw ?? 0)) || 0));
+        const limit = Math.max(1, Math.min(8000, Math.floor(Number(limitRaw ?? 1800)) || 1800));
+        const text = found.system.slice(offset, offset + limit);
+        const next = offset + limit < total ? offset + limit : null;
+        const sections = [...found.system.matchAll(/^#{2,3}\s+(.+)$/gm)].map((match) => ({ title: match[1].trim(), offset: match.index ?? 0 }));
+        res.setHeader("cache-control", "no-store");
+        return send(res, 200, { mode: found.mode, total, sha256, offset, limit, text, next_offset: next, complete: next === null, sections });
       }
       if (area === "south-park") {
         // The imported South Park show assets (character models, location models), a personal
@@ -1526,6 +1668,28 @@ const server = createServer(async (req, res) => {
           if (!existsSync(file)) return send(res, 404, { error: "not found" });
           return sendFile(req, res, file, "private, max-age=86400");
         }
+        return send(res, 404, { error: "not found" });
+      }
+      if (area === "plans") {
+        localAccess(req);
+        if (guard.hosted) return send(res, 403, { error: "Durable Director plans are local-only" });
+        if (req.method === "POST" && !id) {
+          const body = await (await toRequest(req, 16)).json().catch(() => null);
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("Expected a plan object");
+          const plan = plans.save(body as DirectorPlanInput);
+          return send(res, 201, planSummary(plan));
+        }
+        if (id && req.method === "GET" && !sub) {
+          const plan = plans.get(id);
+          return plan ? send(res, 200, plan) : send(res, 404, { error: "unknown or expired plan" });
+        }
+        if (id && req.method === "PUT" && !sub) {
+          const body = await (await toRequest(req, 16)).json().catch(() => null);
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new InputError("Expected a plan object");
+          const plan = plans.save(body as DirectorPlanInput, id);
+          return send(res, 200, planSummary(plan));
+        }
+        if (id && req.method === "DELETE" && !sub) return send(res, plans.remove(id) ? 200 : 404, { removed: id });
         return send(res, 404, { error: "not found" });
       }
       if (req.method === "GET" && area === "apps" && parts.length === 2) {
@@ -1627,6 +1791,7 @@ const server = createServer(async (req, res) => {
             ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" }) },
             async (segments, checkpoint) => {
             if (!writer) throw new InputError("Select the active BlackRiver local model before running the native prompt enhancer.");
+            await ensureLockedBlocksForRun(app, resolved);
             const enhanced = await enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal,
               { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks);
             if (!segments.length) throw new InputError("Enhancement was enabled but no segment was prepared.");
@@ -1655,6 +1820,20 @@ const server = createServer(async (req, res) => {
           const requestValues = await readValues(app, request, form);
           let { values } = requestValues;
           const { preset, requestKey } = requestValues;
+          const planId = form.get("plan_id");
+          let planAudit: { id: string; hash: string; revision: number } | undefined;
+          if (planId !== null) {
+            localAccess(req);
+            if (typeof planId !== "string" || !planId) throw new InputError("Invalid plan_id.");
+            if (form.get("workspace_batch") || form.get("workspace_preparation_id"))
+              throw new InputError("A plan owns the timeline and prompts; do not combine it with a saved batch or preparation.");
+            const plan = plans.get(planId);
+            if (!plan) throw new InputError("Unknown or expired plan. Call plan_segments again.");
+            if (plan.app !== app.id) throw new InputError(`Plan ${plan.id} belongs to ${plan.app}, not ${app.id}.`);
+            try { values = valuesFromPlan(plan, values); }
+            catch (error) { throw new InputError((error as Error).message); }
+            planAudit = { id: plan.id, hash: plan.hash, revision: plan.revision };
+          }
           const scopedAsset = form.get("production_asset");
           let production: RenderProductionScope | undefined;
           if (scopedAsset !== null) {
@@ -1731,13 +1910,16 @@ const server = createServer(async (req, res) => {
             return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
           }
           let lockedReport: LockedBlockReport | undefined;
-          if (resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true") {
+          // A zero-registry production is initialized inside startRun with visible progress.
+          // Composing here would either block the HTTP request for minutes or run twice.
+          if (resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true" && !autoInitContext(app, resolved)) {
             const consistency = lockedRunConsistency(app, resolved);
             resolved = consistency.values;
             lockedReport = consistency.report;
+            enforceLockedApproval(lockedReport, resolved);
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
-          const renderWithBlocks = lockedReport?.applied ? { ...(render ?? {}), lockedBlocks: lockedReport } : render;
+          const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}) };
           view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
             ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V });
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);

@@ -81,6 +81,19 @@ test("the composer injects every block verbatim, in the canonical order, after t
   } finally { fx.cleanup(); }
 });
 
+test("a hand-written prompt that starts with its shot header keeps one header and one field", () => {
+  const fx = fixture(); try {
+    const blocks = blocksOf(fx.store);
+    const raw = "[Shot 1] 0-7.3 seconds. Late-1990s OVA. Eric looks up at the bin.\n\nEric (S1) says, <d>[English] One star?!</d>";
+    const composed = composeLockedPrompt({ variable: raw, blocks, selection: { characters: ["ERIC"] } });
+    assert.equal(composed.prompt.split("integrated_multimodal_description:").length - 1, 1);
+    assert.equal(composed.prompt.split("[Shot 1]").length - 1, 1);
+    assert.ok(composed.prompt.indexOf("[Shot 1]") < composed.prompt.indexOf("STYLE, fixed:"));
+    assert.ok(composed.prompt.indexOf("CHARACTERS, fixed:") < composed.prompt.indexOf("Eric looks up"), "the canonical cast precedes the action");
+    assert.deepEqual(composed.issues, []);
+  } finally { fx.cleanup(); }
+});
+
 test("the composer is idempotent and strips an LLM copy before re-injecting the registry bytes", () => {
   const fx = fixture(); try {
     const blocks = blocksOf(fx.store);
@@ -206,6 +219,10 @@ test("a single-shot T2V prompt is composed too, and an image editor is never tou
     const out = applyLockedBlocks({ app: single, values: { production_id: "p1", prompt: VARIABLE, duration: 15 }, snapshot: snap });
     assert.equal(out.report.applied, true);
     assert.match(String(out.values.prompt), /STYLE, fixed:/);
+    const off = applyLockedBlocks({ app: DIRECTOR, values: { production_id: "p1", flex_mode: "fl2va", locked_blocks_policy: "off", segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: VARIABLE, images: [], audios: [] }] }) }, snapshot: snap });
+    assert.equal(off.report.applied, false);
+    assert.match(String(off.report.skipped), /off/);
+    assert.doesNotMatch(String(off.values.segment_windows), /STYLE, fixed:/, "off leaves the caller's prompt untouched");
     const editor = { id: "h3-image-edit", section: "image", inputs: [{ id: "prompt", type: "textarea" }, { id: "image1", type: "image" }] };
     const untouched = applyLockedBlocks({ app: editor, values: { production_id: "p1", prompt: VARIABLE }, snapshot: snap });
     assert.equal(untouched.report.applied, false);

@@ -8,6 +8,7 @@ import {join} from "node:path";
 import {DIRECTOR_ENHANCER_MODEL, directorRequestDefaults} from "../server/director-request.ts";
 import {loadRegistry} from "../server/registry.ts";
 import {resolveNativeWriter} from "../server/workspace-writer.ts";
+import {writerSystemPrompt} from "../server/prompt-writer.ts";
 import {StudioMcp,resultData} from "../server/agent-mcp.ts";
 const listen=async(s:Server)=>{s.listen(0,"127.0.0.1");await once(s,"listening");return (s.address() as {port:number}).port;};
 test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints without GPU work",{timeout:20000},async()=>{
@@ -35,8 +36,24 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
   const windows=Array.from({length:6},(_,i)=>({start:i*175,end:(i+1)*175,prompt:"Independent scene",images:[],audios:[],first_frame:i*2,last_frame:i*2+1}));
   const result=await client.call("run_app",{app:"h3-studio-director-flash",files,values:{flex_mode:"fl2va",prompt_enhancer:false,segment_windows:{windows,videos:[],audios:[]}}});assert.ok(!result.isError,JSON.stringify(result));assert.ok(resultData(result).id);
   // The MCP hands the native writer contract to a client that writes the prompts itself.
-  const writer=await client.call("prompt_writer",{mode:"ref2va"});assert.ok(!writer.isError,JSON.stringify(writer));
-  assert.match(resultData(writer).system,/subject_definitions/);
+  const writer=await client.call("prompt_writer",{mode:"ref2va",offset:0,limit:8000});assert.ok(!writer.isError,JSON.stringify(writer));
+  assert.match(resultData(writer).text,/subject_definitions/);
+  // The 17k native guide is returned in exact chunks; a bridge that truncates a large value
+  // cannot corrupt it, and reassembly is byte-for-byte.
+  const writerApp = loadRegistry(process.cwd()).apps.find((app) => app.id === "prompt-enhancer")!;
+  const fullWriter = writerSystemPrompt(writerApp, "t2va")!;
+  let offset = 0, reassembled = "";
+  for (let part = 0; part < 40; part += 1) {
+    const chunk = resultData(await client.call("prompt_writer", { mode: "t2va", offset, limit: 1500 }));
+    assert.ok(chunk.text.length <= 1500, "each chunk fits a truncating bridge");
+    assert.equal(chunk.total, fullWriter.system.length);
+    assert.equal(chunk.sha256.length, 64);
+    reassembled += chunk.text;
+    if (chunk.next_offset === null) { assert.equal(chunk.complete, true); break; }
+    assert.equal(chunk.next_offset, offset + chunk.text.length);
+    offset = chunk.next_offset;
+  }
+  assert.equal(reassembled, fullWriter.system, "the chunks reassemble the exact native prompt");
   assert.ok(resultData(await client.call("prompt_writer",{})).modes.includes("fl2va"));
   // A guessed run id now says how to find the real one instead of a bare 404.
   const missing=await client.call("job",{id:"20260101-000000000-0000"});assert.equal(missing.isError,true);

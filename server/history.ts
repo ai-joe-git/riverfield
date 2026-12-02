@@ -341,6 +341,12 @@ export class History {
     if (live) live.progress = { value: steps ? step / steps : 0, step, steps, node: "ComfyUI prompt enhancer" };
   }
 
+  /** Pre-generation work that is not the prompt enhancer (canonical identity analysis). */
+  setProgressStage(id: string, node: string, step: number, steps: number): void {
+    const live = this.live.get(id);
+    if (live) live.progress = { value: steps ? step / steps : 0, step, steps, node };
+  }
+
   /** Position in RiverField's admission queue, before the backend receives a prompt. */
   setQueue(id: string, position: number | null): void {
     const entry = this.read(id), live = this.live.get(id);

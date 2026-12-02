@@ -152,6 +152,20 @@ test("observer analyzes only the selected scene binding and records a structured
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
+test("a native fallback is visible on the job and in the report limitations", async () => {
+  const { out, store } = fixture();
+  try {
+    const observations = manager(store, out, { bindings: [] });
+    const reason = "The BlackRiver observer has no image support; Riverfield's native observer was used.";
+    const job = observations.start("suite-404", { sceneId: "scene-a", candidateId: "candidate-a", observerFallback: reason }, actor);
+    assert.equal(job.observerFallback, reason);
+    const done = await finished(observations, job.id);
+    assert.equal(done.status, "succeeded");
+    const report = store.snapshot("suite-404").observations[done.observationId!]!.report!;
+    assert.ok(report.limitations.includes(reason), "the fallback is recorded, never silent");
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
 test("a second observation creates a new revision and preserves the earlier report", async () => {
   const { out, store } = fixture();
   try {

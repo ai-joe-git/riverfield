@@ -44,9 +44,9 @@ test("real MCP -> real HTTP run route -> multipart -> validator -> SDK dispatch 
   const originalPrompt=JSON.parse(payload.values.segment_windows).windows[0].prompt;
   const tool=(await client.tools()).find(t=>t.name==="plan_segments")!;assert.ok(!(tool.inputSchema as any).properties.seconds,"the model has no segment-duration control");
   const layout=resultData(await client.call("plan_segments",{total_seconds:30}));assert.equal(layout.ready,false);assert.equal(layout.requiredPrompts,4);assert.equal(layout.frames,700);assert.equal(layout.segment_windows,undefined);
-  const planned=resultData(await client.call("plan_segments",{prompts:[originalPrompt],segment_images:[[0,1]]}));
+  const planned=resultData(await client.call("plan_segments",{prompts:[originalPrompt],segment_images:[[0,1]],include_timeline:true}));
   assert.equal(JSON.parse(planned.segment_windows).windows[0].prompt,originalPrompt);assert.ok(planned.segmentFrames>=5&&(planned.segmentFrames-5)%17===0,"the window is a legal length sized from its prompt");
-  const flat=resultData(await client.call("plan_segments",{prompts:["Alex sits at his desk."],segment_images:[[0,1]]}));assert.equal(flat.promptValidation,"not_performed");assert.equal(JSON.parse(flat.segment_windows).windows[0].prompt,"Alex sits at his desk.");
+  const flat=resultData(await client.call("plan_segments",{prompts:["Alex sits at his desk."],segment_images:[[0,1]],include_timeline:true}));assert.equal(flat.promptValidation,"not_performed");assert.equal(JSON.parse(flat.segment_windows).windows[0].prompt,"Alex sits at his desk.");
   const unformatted=await client.call("run_app",{...payload,values:{...payload.values,segment_windows:flat.segment_windows}});assert.equal(resultData(unformatted).status,400);assert.ok(resultData(unformatted).issues.some((i:any)=>i.code==="PIKA_SECTIONS"));assert.equal(requests.length,0);
   const bad=structuredClone(payload),window=JSON.parse(bad.values.segment_windows);window.windows[0].prompt=originalPrompt.replace("<Picture 2>","<Picture 3>");bad.values.segment_windows=JSON.stringify(window);
   const rejected=await client.call("run_app",bad),error=resultData(rejected);

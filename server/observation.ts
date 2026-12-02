@@ -88,6 +88,8 @@ export type ObservationJob = {
   options: ObservationOptions;
   modelBindings?: { visual: ObserverModel; comparison: ObserverModel };
   sourceObservationId?: string;
+  /** Set when auto routing fell back from an unusable BlackRiver observer to the native one. */
+  observerFallback?: string;
   stages: ObservationStage[];
   progress: { stage: ObservationStageName; percent: number };
   owner?: string;
@@ -104,6 +106,7 @@ export type StartObservationInput = {
   profile?: ObserverProfileId;
   sourceObservationId?: string;
   workspace?: WorkspaceObserver;
+  observerFallback?: string;
 };
 
 export type ObservationDeps = {
@@ -446,6 +449,7 @@ export class ObservationManager {
       id, productionId, sceneId: scene.id, candidateId: candidate.id, bindingIds: bindings.map((binding) => binding.id),
       status: "queued", createdAt: this.now().toISOString(), options, ...(!input.workspace ? { modelBindings } : {}), stages: stageList(),
       ...(sourceObservationId ? { sourceObservationId } : {}),
+      ...(input.observerFallback ? { observerFallback: input.observerFallback } : {}),
       progress: { stage: "resolve", percent: 0 }, ...(actor.id ? { owner: actor.id } : {}),
       ...(input.requestKey ? { requestKey: input.requestKey } : {}),
     };
@@ -832,6 +836,7 @@ export class ObservationManager {
           "Observation is based on sampled frames, not every frame.",
           "ASR is not corrected against the screenplay and cannot verify speaker identity, voice identity, acting quality, mixing or lip sync.",
           ...nativeLimitations,
+          ...(job.observerFallback ? [job.observerFallback] : []),
           ...(job.options.profile === "experimental-av" ? ["Experimental audiovisual observations are unverified model claims; music, sound effects, synchronization and voice quality are not confirmed evidence."] : []),
           ...(stageErrors.length ? [`Some stages failed: ${stageErrors.join(" | ")}`] : []),
         ],

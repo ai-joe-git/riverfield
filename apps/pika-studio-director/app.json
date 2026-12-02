@@ -1233,6 +1233,36 @@
       "default": false,
       "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
       "derived": true
+    },
+    {
+      "id": "locked_blocks_policy",
+      "type": "select",
+      "label": "Locked identity policy",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Auto (cached analysis, drafts allowed)"
+        },
+        {
+          "value": "require_approved",
+          "label": "Require approved identities"
+        },
+        {
+          "value": "off",
+          "label": "Off (explicit experimental opt-out)"
+        }
+      ],
+      "help": "Pure T2V identity initialization: auto uses cached analysis and draft blocks, require_approved refuses drafts, off is the explicit experimental opt-out. Riverfield analyses only the assets the scene and prompts name.",
+      "derived": true
+    },
+    {
+      "id": "locked_blocks_model",
+      "type": "text",
+      "label": "Locked block observer",
+      "default": "",
+      "help": "Optional installed observer model id for automatic identity transcription. Empty uses the default installed multimodal observer.",
+      "derived": true
     }
   ],
   "outputs": [
