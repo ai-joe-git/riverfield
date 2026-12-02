@@ -1275,7 +1275,7 @@ body.dir-dragging * { cursor: grabbing !important; }
    full-screen sheet with its close button pinned to the corner. */
 @media (max-width: 900px) {
   .modal .round { width: 44px; height: 44px; }
-  .modal .round.close { position: fixed; top: 10px; right: 10px; }
+  .modal .round.close { position: absolute; top: 10px; right: 10px; }
   .modal .stage { padding: 64px 12px 16px; }
   .prod-hero { grid-template-columns: 1fr; gap: 14px; }
   .prod-hero > .prod-cover, .prod-hero > img.prod-cover, .prod-hero > video.prod-cover { max-height: 200px; }

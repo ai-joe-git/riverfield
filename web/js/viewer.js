@@ -42,7 +42,9 @@ export function openViewer(items, startKey) {
     const output = item.outputs[out] || { type: item.type, url: item.full };
     // Inline geometry on purpose: an older ".modal .close { left }" rule used to fight the
     // stylesheet and the control ended up invisible over the media.
-    const overlay = { position: "fixed", zIndex: "1000", width: "46px", height: "46px", borderRadius: "50%",
+    // Absolute inside the stage on purpose: fixed put the cross over the side panel's own
+    // controls. The stage is position:relative, so the control sits on the media's corner.
+    const overlay = { position: "absolute", zIndex: "1000", width: "46px", height: "46px", borderRadius: "50%",
       display: "grid", placeItems: "center", background: "rgba(12, 14, 18, .92)", color: "#fff",
       border: "1px solid rgba(255, 255, 255, .38)", cursor: "pointer", boxShadow: "0 6px 24px rgba(0, 0, 0, .55)",
       backdropFilter: "blur(6px)" };
