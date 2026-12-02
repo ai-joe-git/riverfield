@@ -1217,6 +1217,18 @@ body.dir-dragging * { cursor: grabbing !important; }
 .prod-asset-copy b, .prod-asset-copy small { display: block; max-width: 100%; }
 .prod-asset-tags { display: flex; gap: 3px; flex-wrap: wrap; min-width: 0; max-width: 100%; overflow: hidden; }
 .prod-asset-tags .tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+/* The asset viewer is a picture viewer first: the settings dialog's 580px is too tight. */
+.ag-settings.prod-asset-viewer-dialog { width: min(1500px, 96vw); max-width: 96vw; }
+.ag-settings.prod-asset-viewer-dialog .prod-asset-viewer { grid-template-columns: minmax(0, 2.6fr) minmax(240px, .7fr); max-height: 78vh; }
+.ag-settings.prod-asset-viewer-dialog .prod-asset-viewer-media img,
+.ag-settings.prod-asset-viewer-dialog .prod-asset-viewer-media video { max-height: 72vh; }
+.ag-settings.prod-asset-viewer-dialog .prod-asset-viewer-media img { cursor: zoom-in; }
+/* One click on the picture drops the metadata column and gives it the whole dialog. */
+.ag-settings.prod-asset-viewer-dialog.prod-asset-viewer-zoom { width: min(98vw, 2200px); max-width: 98vw; height: 94dvh; display: flex; flex-direction: column; }
+.ag-settings.prod-asset-viewer-dialog.prod-asset-viewer-zoom .prod-asset-viewer { grid-template-columns: minmax(0, 1fr); max-height: none; flex: 1; min-height: 0; }
+.ag-settings.prod-asset-viewer-dialog.prod-asset-viewer-zoom .prod-asset-viewer-meta { display: none; }
+.ag-settings.prod-asset-viewer-dialog.prod-asset-viewer-zoom .prod-asset-viewer-media img,
+.ag-settings.prod-asset-viewer-dialog.prod-asset-viewer-zoom .prod-asset-viewer-media video { max-height: 82dvh; cursor: zoom-out; }
 .prod-asset-viewer { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(220px, .8fr); gap: 16px; align-items: start; max-height: 68vh; overflow: auto; }
 .prod-asset-viewer-media { min-width: 0; border-radius: 12px; overflow: hidden; background: #05080d; }
 .prod-asset-viewer-media img, .prod-asset-viewer-media video { width: 100%; max-height: 58vh; object-fit: contain; display: block; background: #05080d; }

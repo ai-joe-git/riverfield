@@ -337,6 +337,7 @@ function openAssetViewer(productionId, asset, onDone) {
       : asset.kind === "audio"
         ? el("audio", { src: url, controls: true, preload: "metadata" })
         : el("div", { class: "prod-asset-viewer-icon" }, icon("file"));
+  if (asset.kind === "image") visual.addEventListener("click", () => dialog.classList.toggle("prod-asset-viewer-zoom"));
   const visibleTags = (asset.tags || []);
   const meta = el("div", { class: "prod-asset-viewer-meta" },
     el("h3", {}, asset.label),
