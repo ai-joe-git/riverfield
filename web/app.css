@@ -1293,10 +1293,11 @@ body.dir-dragging * { cursor: grabbing !important; }
   .prod-toolbar .row { flex-wrap: wrap; }
   .prod-assets-toolbar { flex-wrap: wrap; gap: 10px; }
   .prod-assets-toolbar .search { flex: 1 1 100%; }
-  .prod-asset-viewer-dialog.ag-settings { width: 100vw; max-width: 100vw; height: 100dvh; border-radius: 0; padding: 14px; }
-  .prod-asset-viewer-dialog .prod-asset-viewer { grid-template-columns: 1fr; max-height: none; gap: 12px; }
-  .prod-asset-viewer-dialog .prod-asset-viewer-media img,
-  .prod-asset-viewer-dialog .prod-asset-viewer-media video { max-height: 52dvh; }
+  /* Same three-class specificity as the desktop rules above, or the two-column layout wins. */
+  .ag-settings.prod-asset-viewer-dialog { width: 100vw; max-width: 100vw; height: auto; max-height: 100dvh; border-radius: 0; padding: 14px; }
+  .ag-settings.prod-asset-viewer-dialog .prod-asset-viewer { grid-template-columns: minmax(0, 1fr); max-height: none; gap: 12px; }
+  .ag-settings.prod-asset-viewer-dialog .prod-asset-viewer-media img,
+  .ag-settings.prod-asset-viewer-dialog .prod-asset-viewer-media video { max-height: 46dvh; }
   .prod-asset-viewer-dialog .prod-asset-viewer-actions { flex-wrap: wrap; }
 }
 @media (max-width: 620px) {
