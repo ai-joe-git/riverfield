@@ -1022,12 +1022,22 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
         el("div", { class: "dir-track-lbl", style: { top: "158px" } }, "AUD"), auds,
         playhead, snapLine));
 
-    wrap.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".dir-win, .dir-clip")) return;
+    // Press anywhere on the ruler or an empty track and drag: the playhead follows the finger.
+    let scrubbing = null;
+    const moveHead = (e) => {
       const x = e.clientX - wrap.getBoundingClientRect().left + wrap.scrollLeft - 56;
       playheadFrame = Math.max(0, Math.round((x / zoom) * FPS));
       playhead.style.left = `${56 + px(playheadFrame)}px`;
+    };
+    wrap.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".dir-win, .dir-clip")) return;
+      scrubbing = e.pointerId;
+      moveHead(e);
+      try { wrap.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
     });
+    wrap.addEventListener("pointermove", (e) => { if (scrubbing === e.pointerId) moveHead(e); });
+    wrap.addEventListener("pointerup", (e) => { if (scrubbing === e.pointerId) scrubbing = null; });
+    wrap.addEventListener("pointercancel", () => { scrubbing = null; });
     stage.replaceChildren(wrap);
     wrap.scrollLeft = keepLeft;
   }
@@ -1498,6 +1508,44 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
 
   binEl = el("aside", { class: "dir-bin" });
   stage = el("section", { class: "dir-stage" });
+  // Two fingers on the timeline zoom it. Redrawing on every move replaced the node under the
+  // fingers and the browser cancelled the gesture, so the canvas is scaled live and the real zoom
+  // is committed once, on release.
+  let pinch = null;
+  stage.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 2) return;
+    drag = null;                                  // a second finger cancels a one-finger drag
+    const [a, b] = e.touches;
+    pinch = { distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), zoom, ratio: 1,
+              center: (a.clientX + b.clientX) / 2 };
+  }, { passive: true });
+  stage.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    const [a, b] = e.touches;
+    pinch.ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.distance;
+    const canvas = stage.querySelector(".dir-canvas");
+    if (canvas) { canvas.style.transformOrigin = "0 0"; canvas.style.transform = `scaleX(${pinch.ratio})`; }
+    e.preventDefault();
+  }, { passive: false });
+  const endPinch = () => {
+    if (!pinch) return;
+    const state = pinch;
+    pinch = null;
+    const canvas = stage.querySelector(".dir-canvas");
+    if (canvas) canvas.style.transform = "";
+    const next = clamp(Math.round(state.zoom * state.ratio), 8, 300);
+    if (next === zoom) return;
+    const wrap = stage.querySelector(".dir-scroll");
+    const focus = wrap ? state.center - wrap.getBoundingClientRect().left : 0;
+    const anchorSecond = wrap ? (wrap.scrollLeft + focus) / zoom : 0;
+    zoom = next;
+    store.set("dir.zoom", zoom);
+    drawTracks();
+    const fresh = stage.querySelector(".dir-scroll");
+    if (fresh) fresh.scrollLeft = Math.max(0, anchorSecond * zoom - focus);
+  };
+  stage.addEventListener("touchend", endPinch, { passive: true });
+  stage.addEventListener("touchcancel", endPinch, { passive: true });
   segEl = el("section", { class: "dir-seg" });
   headEl = el("header", { class: "dir-head" });
   footEl = el("footer", { class: "dir-foot" });
