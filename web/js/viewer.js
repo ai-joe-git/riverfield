@@ -40,11 +40,23 @@ export function openViewer(items, startKey) {
     const item = items[i];
     const app = byId.get(item.app);
     const output = item.outputs[out] || { type: item.type, url: item.full };
+    // Inline geometry on purpose: an older ".modal .close { left }" rule used to fight the
+    // stylesheet and the control ended up invisible over the media.
+    const overlay = { position: "fixed", zIndex: "1000", width: "46px", height: "46px", borderRadius: "50%",
+      display: "grid", placeItems: "center", background: "rgba(12, 14, 18, .92)", color: "#fff",
+      border: "1px solid rgba(255, 255, 255, .38)", cursor: "pointer", boxShadow: "0 6px 24px rgba(0, 0, 0, .55)",
+      backdropFilter: "blur(6px)" };
+    const side = { position: "absolute", top: "50%", transform: "translateY(-50%)", zIndex: "4", width: "46px", height: "46px",
+      borderRadius: "50%", display: "grid", placeItems: "center", background: "rgba(12, 14, 18, .82)", color: "#fff",
+      border: "1px solid rgba(255, 255, 255, .3)", cursor: "pointer" };
     stage.replaceChildren(...[
-      el("button", { class: "round close", type: "button", title: t("act.close"), "aria-label": t("act.close"), onclick: close }, icon("x")),
-      items.length > 1 ? el("button", { class: "round navb prev", type: "button", "aria-label": t("act.prev"), onclick: () => go(-1) }, icon("chevL")) : null,
+      el("button", { class: "round close", type: "button", title: t("act.close"), "aria-label": t("act.close"),
+        style: { ...overlay, top: "12px", right: "12px", left: "auto" }, onclick: close }, icon("x")),
+      items.length > 1 ? el("button", { class: "round navb prev", type: "button", "aria-label": t("act.prev"),
+        style: { ...side, left: "12px" }, onclick: () => go(-1) }, icon("chevL")) : null,
       fullMedia(output.type, output.url, { poster: item.poster }),
-      items.length > 1 ? el("button", { class: "round navb next", type: "button", "aria-label": t("act.next"), onclick: () => go(1) }, icon("chevR")) : null,
+      items.length > 1 ? el("button", { class: "round navb next", type: "button", "aria-label": t("act.next"),
+        style: { ...side, right: "12px" }, onclick: () => go(1) }, icon("chevR")) : null,
       item.outputs.length > 1 ? el("div", { class: "tabs", style: { position: "absolute", bottom: "14px", left: "50%", transform: "translateX(-50%)" } },
         ...item.outputs.map((o, k) => el("button", { type: "button", "aria-selected": String(k === out), onclick: () => { out = k; draw(); } },
           o.type === "video" ? t("view.video") : o.type === "text" ? t("view.text") : /last/i.test(o.name || "") ? t("view.lastframe") : `${k + 1}`))) : null].filter(Boolean));
@@ -87,7 +99,7 @@ export function openViewer(items, startKey) {
       item.inputs.length ? el("div", { style: { display: "grid", gap: "8px" } }, el("small", { class: "dim" }, t("view.inputs")),
         el("div", { class: "ins-row" }, ...item.inputs.map((x) => el("figure", {},
           inputTile(x, { href: x.file }), el("figcaption", {}, x.label))))) : null,
-      el("div", { class: "acts" },
+      el("div", { class: "acts", style: { flexWrap: "wrap" } },
         canPromote ? el("button", { class: "btn lime", type: "button", title: t("act.production.hint"),
           onclick: () => renderProduction(item).then(() => close()).catch((err) => toast(err.message, { error: true })) }, icon("spark"), t("act.production")) : null,
         app ? el("button", { class: canPromote ? "btn ghost" : "btn lime", type: "button", onclick: () => { close(); hooks.recreate?.(item); } }, icon("redo"), t("act.recreate")) : null,
@@ -96,6 +108,7 @@ export function openViewer(items, startKey) {
         lastFrame && hooks.useIn ? el("button", { class: "btn ghost", type: "button", onclick: (ev) => hooks.useIn(ev.currentTarget, { ...item, full: lastFrame.url, type: "image" }, close) }, icon("send"), t("act.uselast")) : null,
         el("button", { class: "btn ghost", type: "button", onclick: () => { close(); hooks.compare?.({ ...item, full: url, type: output.type }); } }, icon("compare"), t("act.compare")),
         item.kind === "example" && app ? flagButton(flags.key(app.id)) : null,
+        el("button", { class: "btn ghost", type: "button", onclick: close }, icon("x"), t("act.close")),
         item.kind === "history" ? deleteButton(async () => {
           await feed.remove(item.id);
           items.splice(i, 1);

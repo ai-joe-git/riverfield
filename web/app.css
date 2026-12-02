@@ -1038,8 +1038,9 @@ body.dir-dragging * { cursor: grabbing !important; }
 .prod-hero-copy h1 { margin: 0; font-size: clamp(34px, 5vw, 58px); line-height: .95; }
 .prod-hero-copy p { margin: 0; color: var(--dim); max-width: 760px; line-height: 1.5; }
 .prod-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.prod-studio-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 16px; flex-wrap: wrap; }
-.prod-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #0b0f16; border: 1px solid var(--line); overflow-x: auto; }
+.prod-studio-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 16px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.prod-studio-bar > * { min-width: 0; }
+.prod-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #0b0f16; border: 1px solid var(--line); overflow-x: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; scrollbar-width: thin; }
 .prod-tabs button { height: 32px; padding: 0 13px; border-radius: 9px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .prod-tabs button[aria-selected="true"] { background: var(--panel-3); color: var(--ink); }
 .prod-workspace { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -1301,4 +1302,14 @@ body.dir-dragging * { cursor: grabbing !important; }
   .prod-asset-card .prod-asset-actions { flex-wrap: wrap; gap: 6px; }
   .prod-assets-toolbar .pills { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
   .prod-tabs { overflow-x: auto; }
+}
+
+/* A phone must never scroll sideways: every production block gets a shrinkable width and the
+   tab strip stays a scroll area instead of pushing the page. */
+@media (max-width: 900px) {
+  .page { overflow-x: hidden; max-width: 100%; }
+  .prod-hero, .prod-hero-copy, .prod-workspace, .prod-toolbar, .prod-assets-toolbar, .prod-assets-layout, .prod-library-head { min-width: 0; max-width: 100%; }
+  .prod-tabs { width: 100%; flex: 1 1 100%; }
+  .prod-hero-copy h1 { font-size: clamp(26px, 8vw, 40px); }
+  .prod-hero > .prod-cover, .prod-hero > img.prod-cover, .prod-hero > video.prod-cover { max-height: 170px; }
 }
