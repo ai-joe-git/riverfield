@@ -59,6 +59,7 @@ import {askTool} from "./production.ts";
 import {inputErrorBody} from "./input-error.ts";
 import {defaultDirectorForm} from "./director-form.ts";
 import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode} from "./h3-plan.ts";
+import { segmentRewriteBrief } from "./director-brief.ts";
 import { ProductionStore, ProductionError, type CreateAssetBuildInput, type CreateEpisodeInput, type CreateSceneInput, type CreateSeasonInput, type IndexAssetInput, type ProposeCanonInput, type RegisterCandidateInput, type RegisterObservationInput } from "./production-store.ts";
 import { buildProductionContext } from "./production-context.ts";
 import { hashFile, probeMedia, productionMediaRoots, resolveMediaPath } from "./production-media.ts";
@@ -417,6 +418,9 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
     let prompt = plainDirectorDraft(draft);
     if (!simpleH3) {
       const start = starts[i] ?? 0;
+      const frames = target.kind === "windows"
+        ? Math.max(0, Number(target.spec.windows[i].end) - Number(target.spec.windows[i].start))
+        : Math.round(Number(next.duration ?? 0) * 24);
       const end = target.kind === "windows" ? Number(target.spec.windows[i].end) / 24 : null;
       const timing = end !== null ? `Starts at ${start.toFixed(2)} s and lasts ${(end - start).toFixed(2)} s.` : "";
       // For Generate all, each new scene sees the scenes already rewritten in this run.
@@ -432,15 +436,8 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
         : supplied
           ? `Previous scenes, in order (use them for continuity; do not repeat them):\n${supplied}`
           : "This is the first scene in the timeline; there is no previous scene.";
-      prompt = [
-        `You are writing segment ${i + 1} of ${target.prompts.length} for ${app.name}.`,
-        timing,
-        productionMemory ? `Canonical production memory (approved facts; do not contradict them):\n${productionMemory}` : "",
-        context,
-        `Current draft for segment ${i + 1}:\n${draft}`,
-        refsHint,
-        `Rewrite only segment ${i + 1}. Keep the story continuous with the previous scenes, preserve every named subject and spoken line, and return only the production-ready prompt for this segment. Do not add a segment heading or commentary.`,
-      ].filter(Boolean).join("\n\n");
+      prompt = segmentRewriteBrief({ appName: app.name, index: i + 1, total: target.prompts.length, timing, frames,
+        draft, context, references: refsHint, productionMemory });
     }
     signal?.throwIfAborted();
     const { media, references, pictures, audios } = selection;

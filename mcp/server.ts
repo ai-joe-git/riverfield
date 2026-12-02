@@ -24,6 +24,7 @@ import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { promptGuidance } from "./prompt-guidance.ts";
 import {H3DirectorForMode,directorBatchInput,planH3,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
+import {windowBudget} from "../server/pacing.ts";
 import { reviewPlan } from "../server/review-plan.ts";
 import {resolveApp} from "../server/app-reference.ts";
 import {InputError,inputErrorBody} from "../server/input-error.ts";
@@ -241,9 +242,13 @@ export function build(base=BASE): McpServer {
       const estimate=args.total_seconds?Math.round((args.total_seconds*24-one.overlapFrames)/(one.segmentFrames-one.overlapFrames)):1;
       const count=args.prompts.length||Math.max(1,Math.min(64,estimate));
       const plan=planH3({...args,seconds,overlap_frames,total_seconds:undefined,prompts:args.prompts.length?args.prompts:Array(count).fill("Draft")});
-      if(args.prompts.length) return text({...plan,app,ready:true,requiredPrompts:count,requestedSeconds:args.total_seconds??null});
+      // Every window states its own speech budget so the writer fills the fixed native length
+      // instead of leaving the model to stretch a short line into pauses and gibberish.
+      const spec=JSON.parse(plan.segment_windows).windows as Array<{start:number;end:number}>;
+      const budgets=spec.map(window=>windowBudget(window.end-window.start));
+      if(args.prompts.length) return text({...plan,app,ready:true,requiredPrompts:count,requestedSeconds:args.total_seconds??null,requiredWords:budgets});
       const {segment_windows,...geometry}=plan;
-      return text({...geometry,app,ready:false,requiredPrompts:count,requestedSeconds:args.total_seconds??null,
+      return text({...geometry,app,ready:false,requiredPrompts:count,requestedSeconds:args.total_seconds??null,requiredWords:budgets,
         windows:JSON.parse(segment_windows).windows.map((window:Any)=>({...window,prompt:""}))});
     } catch(e) {return fail(e);}
   });

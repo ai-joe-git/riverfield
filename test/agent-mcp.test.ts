@@ -121,7 +121,7 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
     assert.equal(described.renderProfile?.supported, true, "get_app exposes the render-profile contract");
     const named=resultData(await client.call("get_app",{app:"Z Image"}));assert.equal(named.id,"z-image");
 
-    const plan=resultData(await client.call("plan_segments",{prompts:["Arrival","Exit"]}));assert.equal(plan.frames,350);assert.equal(plan.segmentFrames,175);assert.equal(plan.overlapFrames,0);assert.equal(received.length,0,"pure planning never submits a job");
+    const plan=resultData(await client.call("plan_segments",{prompts:["Arrival","Exit"]}));assert.equal(plan.frames,350);assert.equal(plan.segmentFrames,175);assert.equal(plan.overlapFrames,0);assert.equal(plan.requiredWords.length,2);assert.equal(plan.requiredWords[0].seconds,7.292);assert.ok(plan.pacing,"the native plan states its speech budget");assert.equal(received.length,0,"pure planning never submits a job");
     const timing = resultData(await client.call("plan_segments", {
       app: "h3-studio-director-flash", total_seconds: 50,
     }));

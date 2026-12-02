@@ -2,6 +2,7 @@
 import {directorConditioningMode} from "../web/js/director-mode.js";
 import {z} from "zod";
 import { InputError } from "./input-error.ts";
+import { allocateWindows, auditWindows, visualText, windowBudget } from "./pacing.ts";
 
 const nativeFrames = (seconds: number) => Math.min(3592, 5 + 17 * Math.max(0, Math.round((seconds * 24 - 5) / 17)));
 const legal=(length:number)=>Number.isInteger(length)&&length>=5&&length<=3592&&(length-5)%17===0;
@@ -14,7 +15,8 @@ export function planH3(raw:unknown){const {seconds,total_seconds,overlap_frames,
  for(const [name,slots] of [["segment_images",segment_images],["segment_audios",segment_audios],["segment_first_frames",segment_first_frames],["segment_last_frames",segment_last_frames]] as const)if(slots&&slots.length!==prompts.length)throw new Error(`${name} must have one entry per prompt`);
  const windows=prompts.map((prompt,i)=>({start:i*stride,end:i*stride+length,prompt,...(segment_first_frames?.[i]!=null?{first_frame:segment_first_frames[i]}:{}),...(segment_last_frames?.[i]!=null?{last_frame:segment_last_frames[i]}:{}),images:[...(segment_images?.[i]??images)],audios:[...(segment_audios?.[i]??audios)]})),total=windows.at(-1)!.end/24;
  if(total_seconds!==undefined&&Math.abs(total-total_seconds)>.5)throw new Error(`${prompts.length} segments of ${seconds}s overlap to ${total.toFixed(2)}s, not total_seconds=${total_seconds}. Change segment duration or prompt count; seconds is per segment.`);
- return {segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,segmentSeconds:length/24,segmentFrames:length,overlapFrames:seam,promptValidation:"not_performed"};}
+ const pacing=auditWindows(windows);
+ return {segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,segmentSeconds:length/24,segmentFrames:length,overlapFrames:seam,promptValidation:"not_performed",pacing};}
 
 /** Stable Agent/MCP profile. Manual Director timelines and other H3 apps remain editable. */
 export const DIRECTOR_DEFAULTS={segmentSeconds:7.3,segmentFrames:175,overlapFrames:0,fps:24} as const;
@@ -29,10 +31,23 @@ export function planDirectorSegments(raw:unknown){
  const args=directorRequest.parse(raw),{fps,segmentFrames,overlapFrames}=DIRECTOR_DEFAULTS;
  const count=args.total_seconds===undefined?Math.max(1,args.prompts.length):Math.max(1,Math.min(64,1+Math.round((args.total_seconds*fps-segmentFrames)/(segmentFrames-overlapFrames))));
  const geometry=planH3({seconds:DIRECTOR_DEFAULTS.segmentSeconds,prompts:Array(count).fill("Pending prompt")});
- const base={...geometry,requestedSeconds:args.total_seconds??null,requiredPrompts:count,defaults:DIRECTOR_DEFAULTS};
- if(args.prompts.length!==count){const {segment_windows,...metadata}=base;return {...metadata,segment_windows:undefined,ready:false,windows:JSON.parse(segment_windows).windows.map((w:any)=>({...w,prompt:""})),receivedPrompts:args.prompts.length,note:`Write exactly ${count} segment prompts for the native windows. Do not change segment duration or overlap. Requested story duration is approximate.`};}
- const plan=planH3({...args,seconds:DIRECTOR_DEFAULTS.segmentSeconds,total_seconds:undefined});
- return {...base,...plan,ready:true};
+ const base={...geometry,requestedSeconds:args.total_seconds??null,requiredPrompts:count,defaults:DIRECTOR_DEFAULTS,
+   // every window states how much speech it needs, so the writer can fill it before a render exists
+   requiredWords:Array.from({length:count},()=>windowBudget(DIRECTOR_DEFAULTS.segmentFrames))};
+ if(args.prompts.length!==count){const {segment_windows,...metadata}=base;return {...metadata,segment_windows:undefined,ready:false,windows:JSON.parse(segment_windows).windows.map((w:any)=>({...w,prompt:""})),receivedPrompts:args.prompts.length,note:`Write exactly ${count} segment prompts. Each window states how much spoken content it needs; write to that budget. The planner sizes each window from its content.`} as const;}
+ // Window lengths follow the content: a three-line scene is short, a long exchange is long, and
+ // the requested total is met by distributing real content, never by padding a window.
+ const allocation=allocateWindows(args.prompts,{totalSeconds:args.total_seconds,overlapFrames:DIRECTOR_DEFAULTS.overlapFrames});
+ const windows=args.prompts.map((prompt,i)=>({start:allocation.windows[i].start,end:allocation.windows[i].end,prompt,images:[...(args.segment_images?.[i]??args.images)],audios:[...(args.segment_audios?.[i]??args.audios)]}));
+ const total=windows.at(-1)!.end/24;
+ const pacing=auditWindows(windows);
+ const plan={segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,
+   segmentSeconds:Math.round((windows[0].end-windows[0].start)/24*1000)/1000,segmentFrames:windows[0].end-windows[0].start,
+   overlapFrames:DIRECTOR_DEFAULTS.overlapFrames,promptValidation:"not_performed",pacing,
+   // the budget of each window as it will actually be generated, not the generic default
+   requiredWords:windows.map(w=>windowBudget(w.end-w.start)),
+   shortfallSeconds:allocation.shortfallSeconds,overrunSeconds:allocation.overrunSeconds,note:allocation.note};
+ return {...base,...plan,ready:true as const};
 }
 
 /** Normalize only the automated Pika path, BEFORE approval, without changing creative text/materials. */
@@ -44,8 +59,20 @@ export function directorValues(values:Record<string,unknown>,files?:Record<strin
  if(!values.segment_windows)return out;
  let spec:any;try{spec=typeof values.segment_windows==="string"?JSON.parse(values.segment_windows):values.segment_windows;}catch{return out;}
  if(!Array.isArray(spec?.windows)||!spec.windows.length||spec.windows.length>64)return out;
- const geometry=JSON.parse(planH3({seconds:DIRECTOR_DEFAULTS.segmentSeconds,prompts:spec.windows.map(()=>"Pending prompt")}).segment_windows);
- return {...out,segment_count:spec.windows.length,segment_windows:JSON.stringify({...spec,windows:spec.windows.map((w:any,i:number)=>({...w,start:geometry.windows[i].start,end:geometry.windows[i].end}))})};
+ // Preserve the planner's own window lengths. Only the contiguous start/end positions are
+ // recomputed, so a content-sized plan is never reshaped back to the 175-frame default and a
+ // short scene is never stretched to fill a long window.
+ let position=0;
+ const windows=spec.windows.map((w:any,i:number)=>{
+   const raw=Number.isInteger(w?.start)&&Number.isInteger(w?.end)&&w.end>w.start?Number(w.end)-Number(w.start):DIRECTOR_DEFAULTS.segmentFrames;
+   const length=(raw>=5&&raw<=3592&&(raw-5)%17===0)?raw:Math.min(3592,Math.max(5,5+17*Math.max(0,Math.round((raw-5)/17))));
+   const rawOverlap=i===0?0:Number(spec.windows[i-1]?.end)-Number(w?.start);
+   const overlap=i===0||!(rawOverlap===0||rawOverlap===1||(rawOverlap>=5&&(rawOverlap-5)%17===0))?0:rawOverlap;
+   const start=i===0?0:position-overlap;
+   position=start+length;
+   return {...w,start,end:position};
+ });
+ return {...out,segment_count:windows.length,segment_windows:JSON.stringify({...spec,windows})};
 }
 
 /** Reject invalid plans before recording/queueing a GPU job. Do not silently rewrite user timelines. */
@@ -59,7 +86,7 @@ export function validateH3(values:Record<string,unknown>){
  const hasLocal=prompts.some((p:any)=>typeof p==="string"&&p.trim());
  if(hasLocal&&(prompts.length<count||prompts.some((p:any)=>typeof p!=="string"||!p.trim())))throw new Error("Segment prompt mode requires a non-empty prompt for every segment (even with global_prompt)");
  if(!hasLocal&&!String(values.global_prompt||"").trim())throw new Error("Enter global_prompt or a non-empty prompt for every segment before generation");
- if(!windows)return;
+ if(!windows)return {pacing:{level:"ok" as const,issues:[]}};
  let previous:any;
  for(const [i,w] of windows.entries()){
   if(!w||!Number.isInteger(w.start)||!Number.isInteger(w.end)||w.start<0||!legal(w.end-w.start))throw new Error(`Segment ${i+1}: integer boundaries and length 5 + 17*n (5..3592 frames) required. Use plan_segments.`);
@@ -73,6 +100,19 @@ export function validateH3(values:Record<string,unknown>){
   for(const [key,type,max] of [["images","image",9],["audios","audio",3]] as const){if((key!=="images"||directorConditioningMode(values)!=="fl2va")&&w[key]!==undefined&&(!Array.isArray(w[key])||w[key].some((n:any)=>!Number.isInteger(n)||n<0||n>=max||!values[`${type}${n+1}`])))throw new Error(`Segment ${i+1}: ${key} must refer to supplied file slots (zero based)`);}
   previous=w;
  }
+ // Pacing safeguard: a window that carries a couple of words of speech over several seconds is
+ // exactly the shape that made the model invent pauses and gibberish. Visual-only and explicitly
+ // wordless windows pass; a busy action beat with one short answer also passes.
+ const pacing=auditWindows(windows.map((w:any)=>({start:w.start,end:w.end,prompt:String(w.prompt??"")})));
+ for(const issue of pacing.issues){
+   const prompt=String(windows[issue.index]?.prompt??"");
+   const actionWords=(visualText(prompt).match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)??[]).length;
+   if(issue.level==="stretched"&&issue.severe&&issue.count<=2&&issue.seconds>=4&&actionWords<20)
+     throw new Error(`Segment ${issue.index+1}: ${issue.message}`);
+   if(issue.level==="overfull"&&issue.severe)
+     throw new Error(`Segment ${issue.index+1}: ${issue.message}`);
+ }
+ return {pacing};
 }
 
 /** Render checkpoint names and editor intent are independent. A text-only run can use the FL2VA checkpoint. */

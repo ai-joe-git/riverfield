@@ -126,7 +126,7 @@ test("Pika duration and interleaving are native in the exact arguments shown BEF
  try{
   x.a.message(x.c.id,{text:"Use Director defaults"});const c=await settled(x.a,x.c.id),request=c.tools.at(-1)!;
   assert.equal(c.status,"approval");assert.equal(x.calls.filter(t=>t.name==="run_app").length,0);assert.equal((request.arguments.values as any).duration,7.3);assert.equal((request.arguments.values as any).start_seconds,0);
-  const shown=c.messages.flatMap(m=>m.calls||[]).find(t=>t.id===request.id)!;assert.deepEqual(shown.arguments,request.arguments);assert.deepEqual(JSON.parse((shown.arguments.values as any).segment_windows).windows.map((w:any)=>[w.start,w.end]),[[0,175],[175,350]]);
+  const shown=c.messages.flatMap(m=>m.calls||[]).find(t=>t.id===request.id)!;assert.deepEqual(shown.arguments,request.arguments);assert.deepEqual(JSON.parse((shown.arguments.values as any).segment_windows).windows.map((w:any)=>[w.start,w.end]),[[0,260],[221,481]],"an explicitly authored legal timeline stays exactly as written");
  }finally{await x.cleanup();}
 });
 test("reading an existing pending approval updates only the proposed geometry, not creative content or previous jobs",async()=>{
