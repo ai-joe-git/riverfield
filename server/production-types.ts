@@ -535,6 +535,61 @@ export type CanonProposal = {
   approvedBy?: string;
 };
 
+// Locked Block Protocol — production-scoped, versioned identity text. Blocks are not narrative
+// facts and never enter the Bible: they are the canonical words used to describe an identity in
+// every prompt. The text is immutable once approved; edits create a new version or a variant.
+export const LOCKED_BLOCK_KINDS = ["STYLE", "CHARACTER", "SETTING", "PROP", "VOICE", "CAMERA"] as const;
+export type LockedBlockKind = (typeof LOCKED_BLOCK_KINDS)[number];
+export const LOCKED_BLOCK_STATUSES = ["draft", "approved", "stale", "archived"] as const;
+export type LockedBlockStatus = (typeof LOCKED_BLOCK_STATUSES)[number];
+
+export type LockedBlockSource = {
+  /** How the canonical text was obtained: read from actual pixels, or written by a human. */
+  method: "asset-analysis" | "text" | "import";
+  assetIds: string[];
+  /** Asset id -> SHA-256 of the bytes that were inspected when the text was written. */
+  assetHashes: Record<string, string>;
+  analysisVersion?: string;
+  model?: string;
+  observationId?: string;
+  promptVersion?: string;
+};
+
+export type LockedBlockStale = {
+  at: string;
+  reason: string;
+  assetIds: string[];
+  expected: Record<string, string>;
+  actual: Record<string, string | null>;
+};
+
+export type LockedBlock = {
+  /** Stable production-scoped id. A variant is a distinct id, never an edited base. */
+  id: string;
+  productionId: string;
+  kind: LockedBlockKind;
+  /** Human-facing canonical key, for example ERIC or PLAYGROUND. */
+  key: string;
+  label: string;
+  aliases: string[];
+  text: string;
+  /** SHA-256 of `text`; the value validated in every composed prompt. */
+  hash: string;
+  version: number;
+  status: LockedBlockStatus;
+  /** Base block id for an intentional variant (alternate outfit, lighting, damaged prop). */
+  variantOf?: string;
+  /** A default STYLE/SETTING/CAMERA is used when a segment does not name one. */
+  isDefault?: boolean;
+  source: LockedBlockSource;
+  stale?: LockedBlockStale;
+  approvedAt?: string;
+  approvedBy?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+};
+
 export type Asset = {
   id: string;
   productionId: string;
@@ -768,6 +823,8 @@ export type ProductionSnapshot = {
   proposals: Record<string, CanonProposal>;
   assets: Record<string, Asset>;
   assetBuilds: Record<string, AssetBuild>;
+  /** Canonical Locked Block Protocol registry, keyed by stable block id. */
+  lockedBlocks: Record<string, LockedBlock>;
   /** Increments only for human-approved canonical mutations and rollbacks. */
   revision: number;
   lastEventSeq: number;
@@ -795,6 +852,10 @@ export type ProductionEventType =
   | "asset.removed"
   | "asset.build.created"
   | "asset.build.completed"
+  | "locked_block.recorded"
+  | "locked_block.approved"
+  | "locked_block.staled"
+  | "locked_block.archived"
   | "canon.proposed"
   | "canon.approved"
   | "canon.rolled_back";

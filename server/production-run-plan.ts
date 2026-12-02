@@ -48,13 +48,21 @@ export function planProductionRun(snapshot: ProductionSnapshot, input: Productio
   const proposedIds = input.sceneIds?.slice(0, count) ?? existingScenes.slice(0, count).map((scene) => scene.id);
   for (let index = 0; index < count; index += 1) {
     const text = parts[index] ?? parts.join(" ") ?? brief;
-    const characterIds = characterAssets.filter((asset) => new RegExp(`\\b${asset.currentLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").split(" ")[0]}\\b`, "i").test(brief)).map((asset) => asset.assetId);
+    // Match any distinctive word of the label: "Eric-cartman" matches "Eric", and
+    // "Pajamas Randy (Yellow)" matches "Randy". Costume descriptors never name a character.
+    const STOP = new Set(["included", "robe", "head", "model", "character", "sheet", "turnaround", "reference", "costume", "variant", "yellow", "base"]);
+    const namesIn = (label: string) => label.replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/i)
+      .filter((word) => word.length >= 3 && !STOP.has(word.toLowerCase()));
+    const mentionsLabel = (label: string, haystack: string) => namesIn(label)
+      .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(haystack));
+    const characterIds = characterAssets.filter((asset) => mentionsLabel(asset.currentLabel, brief)).map((asset) => asset.assetId);
     const locationIds = environmentAssets.filter((asset) => text.toLowerCase().includes(asset.currentLabel.split("_").at(-2)?.toLowerCase() ?? "!")).map((asset) => asset.assetId);
     const propIds = propAssets.filter((asset) => asset.currentLabel.split("_").some((part) => part.length > 3 && text.toLowerCase().includes(part.toLowerCase()))).map((asset) => asset.assetId);
     const sceneId = proposedIds[index] ?? `${snapshot.episodes.find((episode) => episode.id === input.episodeId)?.id ?? "production"}-sc-${String(index + 1).padStart(2, "0")}`;
     const dialogueRequirements = quoted(text);
     const transition = index === count - 1 ? "end" : "cut";
     const referenceAssetIds = unique([...characterIds, ...locationIds, ...propIds]);
+    const pureT2V = requestedMode === "t2v";
     const mode = requestedMode === "ref2va" || (!requestedMode && referenceAssetIds.length) ? "ref2va" : "fl2va";
     scenes.push({
       sceneId, title: `Scene ${String(index + 1).padStart(2, "0")}`, objective: text,
@@ -62,13 +70,16 @@ export function planProductionRun(snapshot: ProductionSnapshot, input: Productio
       locationIds: unique(locationIds), propIds: unique(propIds), targetDurationSeconds: input.targetDurationSeconds ?? 8,
       intendedTransition: transition, selectedApp: input.selectedApp ?? H3DirectorForMode[mode], profile,
       referenceAssetIds,
-      renderConfig: { render_profile: profile, prompt_enhancer: true, ...(!input.selectedApp && requestedMode === "i2v" ? { requireOpeningFrame: true } : {}) },
+      renderConfig: { render_profile: profile, prompt_enhancer: true,
+        ...(pureT2V ? { conditioning: "t2v", t2v: true } : {}),
+        ...(!input.selectedApp && requestedMode === "i2v" ? { requireOpeningFrame: true } : {}) },
       observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
     });
   }
   const unresolved: string[] = [];
   if (!input.selectedApp && requestedMode === "i2v")
     unresolved.push("Assign a registered opening frame to each I2V scene before rendering. Keep general reference sheets as production assets.");
+  if (requestedMode === "t2v") unresolved.push("Pure T2V: named reference assets are read for their canonical identity blocks only; they are never attached as image conditioning.");
   if (!scenes.some((scene) => scene.characterIds.length)) unresolved.push("No trusted character asset was named in the brief; cast remains editable.");
   if (!scenes.some((scene) => scene.locationIds.length)) unresolved.push("No trusted location asset was named in the brief; location remains editable.");
   return {

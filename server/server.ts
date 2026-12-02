@@ -63,7 +63,7 @@ import { segmentRewriteBrief } from "./director-brief.ts";
 import { ProductionStore, ProductionError, type CreateAssetBuildInput, type CreateEpisodeInput, type CreateSceneInput, type CreateSeasonInput, type IndexAssetInput, type ProposeCanonInput, type RegisterCandidateInput, type RegisterObservationInput } from "./production-store.ts";
 import { buildProductionContext } from "./production-context.ts";
 import { hashFile, probeMedia, productionMediaRoots, resolveMediaPath } from "./production-media.ts";
-import type { Actor, ProductionSnapshot } from "./production-types.ts";
+import { LOCKED_BLOCK_KINDS, type Actor, type ProductionSnapshot } from "./production-types.ts";
 import { ObservationManager, type StartObservationInput } from "./observation.ts";
 import { runSeniorContinuityReview } from "./continuity-supervisor.ts";
 import { ProductionRunEngine } from "./production-run.ts";
@@ -71,7 +71,10 @@ import { LiveProductionRunAdapters, productionJobTimeoutMs, productionTrackingSt
 import { WorkspaceProduction, workspaceFingerprint, verifyWorkspaceGraph, verifyWorkspaceReferences, workspacePreparationPreview, workspacePromptHashes } from "./workspace-production.ts";
 import { planProductionRun } from "./production-run-plan.ts";
 import { ObservationError } from "./observation-evidence.ts";
-import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels } from "./observer-models.ts";
+import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
+import { createObserverApp } from "./observer-app.ts";
+import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, blockIdentityFor, type AnalysisComplete } from "./locked-block-analysis.ts";
+import { LOCKED_BLOCK_PROTOCOL_VERSION, activeBlocks, applyLockedBlocks, blockLine, composeLockedPrompt, enforcePureT2V, isPureT2V, missingIdentities, staleOverlay, type LockedBlockReport, type LockedSelection } from "./locked-blocks.ts";
 import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
@@ -335,7 +338,7 @@ async function jobView(id: string) {
  * call. The inline workflow enhancer is deliberately switched off afterwards so
  * the same prompt is not enhanced twice.
  */
-async function enhanceDirectorValues(app: App, values: Values, runner: Runner | undefined, enhancer: App, only?: number, onProgress?: (done: number, total: number) => void, writer?: WorkspaceWriter, signal?: AbortSignal, audit?: { segments: WriterReceipt[]; assetIds: Record<string, string>; checkpoint: () => void }): Promise<Values> {
+async function enhanceDirectorValues(app: App, values: Values, runner: Runner | undefined, enhancer: App, only?: number, onProgress?: (done: number, total: number) => void, writer?: WorkspaceWriter, signal?: AbortSignal, audit?: { segments: WriterReceipt[]; assetIds: Record<string, string>; checkpoint: () => void }, lockedBlocks?: Array<import("./production-types.ts").LockedBlock>): Promise<Values> {
   const next: Values = { ...values };
   type Target =
     | { kind: "windows"; spec: any; prompts: string[] }
@@ -436,8 +439,13 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
         : supplied
           ? `Previous scenes, in order (use them for continuity; do not repeat them):\n${supplied}`
           : "This is the first scene in the timeline; there is no previous scene.";
+      // The writer sees the canonical identities so it can stage them, but Riverfield injects
+      // the exact bytes afterwards. This is context, never an instruction to copy the block.
+      const lockedBrief = lockedBlocks?.length
+        ? composeLockedPrompt({ variable: draft, blocks: lockedBlocks }).used.map(blockLine).join("\n")
+        : "";
       prompt = segmentRewriteBrief({ appName: app.name, index: i + 1, total: target.prompts.length, timing, frames,
-        draft, context, references: refsHint, productionMemory });
+        draft, context, references: refsHint, productionMemory, ...(lockedBrief ? { locked: lockedBrief } : {}) });
     }
     signal?.throwIfAborted();
     const { media, references, pictures, audios } = selection;
@@ -536,9 +544,10 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
       }
       const enhanced = await enhanceDirectorValues(app, values, getRunner(), enhancer, index, (done, total) => {
         job.progress = { done, total: Math.max(1, total) };
-      });
+      }, undefined, undefined, undefined, lockedContext(String(values.production_id ?? ""))?.blocks);
       for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
-      job.values = enhanced;
+      const composedPreview = lockedRunConsistency(app, enhanced);
+      job.values = composedPreview.values;
       job.status = "succeeded";
       job.finishedAt = new Date().toISOString();
     } catch (error) {
@@ -569,8 +578,41 @@ function indexProductionRun(entry: import("./history.ts").Entry, owner?: string)
   }
 }
 
+/** Load only the production data the identity layer needs, with current source hashes. */
+function lockedContext(productionId: string) {
+  if (!productionId) return undefined;
+  let snapshot: ReturnType<typeof productions.snapshot>;
+  try { snapshot = productions.snapshot(productionId); } catch { return undefined; }
+  if (!Object.keys(snapshot.lockedBlocks ?? {}).length) return undefined;
+  const hashes: Record<string, string | null> = {};
+  for (const block of Object.values(snapshot.lockedBlocks)) for (const assetId of block.source.assetIds) {
+    if (assetId in hashes) continue;
+    const asset = snapshot.assets[assetId];
+    hashes[assetId] = asset?.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+  }
+  return { snapshot, blocks: staleOverlay(activeBlocks(snapshot), snapshot.assets, hashes) };
+}
+
+function lockedRunConsistency(app: App, values: Values) {
+  const productionId = typeof values.production_id === "string" ? values.production_id.trim() : "";
+  const context = lockedContext(productionId);
+  if (!context) return { values };
+  return applyLockedBlocks({ app, values: values as Record<string, unknown>, snapshot: context.snapshot }) as { values: Values; report?: LockedBlockReport };
+}
+
+/** Compose the prepared prompt strings and hash exactly what the graph will receive. */
+function composePreparedPrompts(app: App, values: Values, patch: Record<string, unknown>, segments: { segment: number }[]) {
+  const final = resolveValues(app, { ...values, ...patch, prompt_enhancer: false });
+  const consistency = lockedRunConsistency(app, final);
+  const composed = consistency.values;
+  for (const key of ["segment_windows", "segment_prompts", "prompt", "global_prompt"])
+    if (typeof composed[key] === "string" && composed[key] !== final[key]) patch[key] = composed[key];
+  workspacePromptHashes(composed, segments as never);
+  return { patch, values: composed, report: consistency.report };
+}
+
 /** Submit in the background; the entry tells the UI how it goes. */
-function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}) {
+function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
   if(requestKey){const old=history.findRequest(requestKey, owner);if(old){if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");return history.view(old);}}
   const entry = history.start(app, values, preset, requestKey, owner, meta);
   const controller = new AbortController();
@@ -583,8 +625,18 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
         if (enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && values.prompt_enhancer === true) {
           history.setPreparationProgress(entry.id, 0, 0);
+          const writerBlocks = lockedContext(String(values.production_id ?? ""))?.blocks;
           runValues = await enhanceDirectorValues(app, values, getRunner(), enhancer, undefined,
-            (done, total) => history.setPreparationProgress(entry.id, done, total), undefined, controller.signal);
+            (done, total) => history.setPreparationProgress(entry.id, done, total), undefined, controller.signal, undefined, writerBlocks);
+          history.updateValues(entry, runValues);
+        }
+        // Riverfield owns the canonical identity bytes: enforce pure T2V, strip any copy an LLM
+        // produced, then inject the registry's exact text after every rewriting pass.
+        if (options.pureT2V || isPureT2V(runValues as Record<string, unknown>)) runValues = enforcePureT2V(app, runValues as Record<string, unknown>) as Values;
+        const consistency = lockedRunConsistency(app, runValues);
+        runValues = consistency.values;
+        if (consistency.report?.applied) {
+          entry.render = { ...(entry.render ?? {}), lockedBlocks: consistency.report };
           history.updateValues(entry, runValues);
         }
         // Verify the node inputs after native binding and preset application, before submission.
@@ -751,6 +803,152 @@ const server = createServer(async (req, res) => {
           });
           return send(res, 200, context);
         }
+        // ---- Locked Block Protocol -------------------------------------------------------
+        const lockedHashes = (snap: ReturnType<typeof productions.snapshot>) => {
+          const hashes: Record<string, string | null> = {};
+          for (const block of Object.values(snap.lockedBlocks ?? {})) for (const assetId of block.source.assetIds) {
+            if (assetId in hashes) continue;
+            const asset = snap.assets[assetId];
+            hashes[assetId] = asset?.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+          }
+          return hashes;
+        };
+        if (id && req.method === "GET" && sub === "locked-blocks" && !arg) {
+          const snap = productions.snapshot(id);
+          const blocks = staleOverlay(activeBlocks(snap), snap.assets, lockedHashes(snap));
+          return send(res, 200, {
+            protocol: LOCKED_BLOCK_PROTOCOL_VERSION,
+            productionId: id,
+            blocks: blocks.map((block) => ({
+              ...block,
+              assets: block.source.assetIds.map((assetId) => {
+                const asset = snap.assets[assetId];
+                return asset ? { id: asset.id, label: asset.label, category: asset.category, hash: asset.hash, path: asset.path } : { id: assetId, missing: true };
+              }),
+            })),
+            counts: LOCKED_BLOCK_KINDS.reduce((out: Record<string, number>, kind) => ({ ...out, [kind]: blocks.filter((block) => block.kind === kind).length }), {} as Record<string, number>),
+            unapproved: blocks.filter((block) => block.status === "draft").length,
+            stale: blocks.filter((block) => block.status === "stale").length,
+          });
+        }
+        if (id && req.method === "POST" && sub === "locked-blocks" && !arg) {
+          localAccess(req);
+          const body = await jsonBody();
+          if (!LOCKED_BLOCK_KINDS.includes(body.kind as never)) throw new InputError(`kind must be one of ${LOCKED_BLOCK_KINDS.join(", ")}`);
+          if (typeof body.label !== "string" || typeof body.text !== "string") throw new InputError("label and text are required");
+          const next = productions.recordLockedBlock(id, {
+            ...(typeof body.id === "string" ? { id: body.id } : {}),
+            kind: body.kind as never, ...(typeof body.key === "string" ? { key: body.key } : {}),
+            label: body.label, text: body.text,
+            ...(Array.isArray(body.aliases) ? { aliases: body.aliases.map(String) } : {}),
+            ...(typeof body.variantOf === "string" ? { variantOf: body.variantOf } : {}),
+            ...(body.isDefault === true ? { isDefault: true } : {}),
+            ...(body.status === "draft" || body.status === "approved" ? { status: body.status } : {}),
+            source: { method: "text", ...(body.source && typeof body.source === "object" && !Array.isArray(body.source) ? body.source as never : {}) },
+          }, actor, typeof body.commandKey === "string" ? body.commandKey : undefined);
+          const block = typeof body.id === "string" ? next.lockedBlocks[body.id] : Object.values(next.lockedBlocks).filter((item) => item.label === body.label).at(-1);
+          return send(res, 201, { block });
+        }
+        if (id && req.method === "PATCH" && sub === "locked-blocks" && arg) {
+          localAccess(req);
+          const body = await jsonBody();
+          const snap = productions.snapshot(id);
+          if (!snap.lockedBlocks[arg]) return send(res, 404, { error: "unknown locked block" });
+          const next = productions.recordLockedBlock(id, {
+            id: arg, kind: snap.lockedBlocks[arg].kind,
+            ...(typeof body.label === "string" ? { label: body.label } : {}),
+            ...(typeof body.text === "string" ? { text: body.text } : {}),
+            ...(Array.isArray(body.aliases) ? { aliases: body.aliases.map(String) } : {}),
+            ...(typeof body.isDefault === "boolean" ? { isDefault: body.isDefault } : {}),
+            ...(body.status === "draft" || body.status === "approved" ? { status: body.status } : {}),
+          } as never, actor);
+          return send(res, 200, { block: next.lockedBlocks[arg] });
+        }
+        if (id && req.method === "POST" && sub === "locked-blocks" && arg && ["approve", "archive", "unlock"].includes(String(parts[5]))) {
+          localAccess(req);
+          const action = String(parts[5]);
+          if (!productions.snapshot(id).lockedBlocks[arg]) return send(res, 404, { error: "unknown locked block" });
+          const next = action === "approve" ? productions.approveLockedBlock(id, arg, actor)
+            : action === "archive" ? productions.archiveLockedBlock(id, arg, actor)
+            : productions.unlockLockedBlock(id, arg, actor);
+          return send(res, 200, { block: next.lockedBlocks[arg] });
+        }
+        if (id && req.method === "POST" && sub === "locked-blocks" && arg === "preview") {
+          const body = await jsonBody();
+          const snap = productions.snapshot(id);
+          const blocks = staleOverlay(activeBlocks(snap), snap.assets, lockedHashes(snap));
+          const prompt = String(body.prompt ?? "");
+          if (!prompt.trim()) throw new InputError("prompt is required");
+          const composed = composeLockedPrompt({
+            variable: prompt, blocks,
+            ...(body.identities && typeof body.identities === "object" ? { selection: body.identities as LockedSelection } : {}),
+            seconds: Number(body.seconds) > 0 ? Number(body.seconds) : undefined,
+          });
+          return send(res, 200, {
+            protocol: LOCKED_BLOCK_PROTOCOL_VERSION, prompt: composed.prompt,
+            used: composed.used.map((block) => ({ id: block.id, kind: block.kind, key: block.key, hash: block.hash, version: block.version, status: block.status })),
+            warnings: composed.warnings, issues: composed.issues,
+            missing: missingIdentities({ global_prompt: prompt }, snap, blocks),
+          });
+        }
+        if (id && req.method === "POST" && sub === "locked-blocks" && arg === "analyze") {
+          localAccess(req);
+          if (guard.hosted) return send(res, 403, { error: "Locked block analysis is local-only" });
+          const body = await jsonBody();
+          const snap = productions.snapshot(id);
+          const requested = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
+          const query = typeof body.assetQuery === "string" ? body.assetQuery.trim().toLowerCase() : "";
+          if (query) {
+            const terms = query.split(/\s+/).filter(Boolean);
+            for (const asset of Object.values(snap.assets)) {
+              if (requested.length >= 24) break;
+              if (!["characters", "environments", "props"].includes(String(asset.category))) continue;
+              if (terms.every((term) => `${asset.label} ${asset.id} ${(asset.tags ?? []).join(" ")}`.toLowerCase().includes(term)) && !requested.includes(asset.id))
+                requested.push(asset.id);
+            }
+          }
+          if (!requested.length) throw new InputError("Supply assetIds or an assetQuery that names production assets.");
+          if (requested.length > 24) throw new InputError("Analyse at most 24 assets per request.");
+          const kind = typeof body.kind === "string" ? body.kind : undefined;
+          if (kind && !["CHARACTER", "SETTING", "PROP", "STYLE"].includes(kind)) throw new InputError("kind must be CHARACTER, SETTING, PROP or STYLE");
+          const modelId = typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_OBSERVER_MODEL_ID;
+          const model = observerModel(modelId);
+          const observer = createObserverApp(model);
+          const complete: AnalysisComplete = async (values, signal) => {
+            const { outputs } = await getRunner().runTexts(observer, values, signal);
+            return { text: outputs[0]?.text ?? "" };
+          };
+          const force = body.force === true;
+          const results: Array<Record<string, unknown>> = [];
+          for (const assetId of requested) {
+            const asset = snap.assets[assetId];
+            if (!asset) throw new InputError(`Unknown production asset ${assetId}`);
+            const detected = analysisAssetKind(asset);
+            const targetKind = (kind ?? detected) as never;
+            if (!targetKind) throw new InputError(`Asset ${assetId} is not a character, setting, prop or style reference.`);
+            const existing = Object.values(snap.lockedBlocks ?? {}).find((block) => block.kind === targetKind && !block.variantOf && block.source.assetIds.includes(assetId));
+            const currentHash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+            if (!force && existing && analysisCacheMatches(existing, asset, currentHash, model.id)) {
+              results.push({ assetId, blockId: existing.id, cached: true });
+              continue;
+            }
+            const analysis = await analyzeAsset({ asset, kind: targetKind, model: model.id, complete, signal: req.signal as never });
+            const identity = existing ? { key: existing.key, label: existing.label } : blockIdentityFor(asset);
+            const next = productions.recordLockedBlock(id, {
+              ...(existing ? { id: existing.id } : {}), kind: targetKind, key: identity.key, label: identity.label, text: analysis.text,
+              source: { method: "asset-analysis", assetIds: [asset.id], assetHashes: { [asset.id]: analysis.assetHash ?? "" },
+                analysisVersion: LOCKED_BLOCK_ANALYSIS_VERSION, model: model.id, promptVersion: LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION },
+            }, actor);
+            const block = existing ? next.lockedBlocks[existing.id] : Object.values(next.lockedBlocks).find((item) => item.kind === targetKind && item.source.assetIds.includes(assetId));
+            results.push({ assetId, blockId: block?.id, cached: false, block });
+          }
+          const after = productions.snapshot(id);
+          return send(res, 200, {
+            protocol: LOCKED_BLOCK_PROTOCOL_VERSION, model: model.id,
+            blocks: results.map((item) => ({ ...item, ...(item.blockId && after.lockedBlocks[String(item.blockId)] ? { block: after.lockedBlocks[String(item.blockId)] } : {}) })),
+            warnings: results.filter((item) => !item.cached).length ? ["Analysed blocks are drafts until a human approves them."] : [],
+          });
+        }
         if (id && req.method === "POST" && sub === "seasons") return send(res, 201, productions.createSeason(id, await jsonBody() as CreateSeasonInput, actor));
         if (id && req.method === "POST" && sub === "episodes") return send(res, 201, productions.createEpisode(id, await jsonBody() as CreateEpisodeInput, actor));
         if (id && req.method === "POST" && sub === "scenes") return send(res, 201, productions.createScene(id, await jsonBody() as CreateSceneInput, actor));
@@ -865,13 +1063,12 @@ const server = createServer(async (req, res) => {
                 ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" }),
               }, async (segments, checkpoint) => {
                 const enhanced = await enhanceDirectorValues(app, values, undefined, enhancer, undefined, undefined, writer, controller.signal,
-                  { segments, assetIds, checkpoint });
+                  { segments, assetIds, checkpoint }, lockedContext(context.run.productionId)?.blocks);
                 const patch = Object.fromEntries(["segment_windows", "segment_prompts", "prompt", "global_prompt"]
                   .filter(key => typeof enhanced[key] === "string" && enhanced[key]).map(key => [key, enhanced[key]]));
-                const final = resolveValues(app, { ...values, ...patch, prompt_enhancer: false });
                 if (!segments.length) throw new InputError("Enhancement was enabled but no production segment was prepared.");
-                workspacePromptHashes(final, segments);
-                return { values: { ...patch, prompt_enhancer: false }, segments };
+                const prepared = composePreparedPrompts(app, values, patch as Record<string, unknown>, segments);
+                return { values: { ...prepared.patch, prompt_enhancer: false }, segments };
               });
               const current = engine.previewRender(id, runId);
               if (current?.run.revision !== context.run.revision || current.scene.sceneId !== context.scene.sceneId)
@@ -1430,13 +1627,13 @@ const server = createServer(async (req, res) => {
             ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" }) },
             async (segments, checkpoint) => {
             if (!writer) throw new InputError("Select the active BlackRiver local model before running the native prompt enhancer.");
-            const enhanced = await enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal, { segments, assetIds, checkpoint });
+            const enhanced = await enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal,
+              { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks);
             if (!segments.length) throw new InputError("Enhancement was enabled but no segment was prepared.");
             const patch = Object.fromEntries(["segment_windows", "segment_prompts", "prompt", "global_prompt"]
               .filter(key => typeof enhanced[key] === "string" && enhanced[key] !== resolved[key]).map(key => [key, enhanced[key]]));
-            const final = resolveValues(app, { ...resolved, ...patch, prompt_enhancer: false });
-            workspacePromptHashes(final, segments);
-            return { values: { ...patch, prompt_enhancer: false }, segments };
+            const prepared = composePreparedPrompts(app, resolved, patch as Record<string, unknown>, segments);
+            return { values: { ...prepared.patch, prompt_enhancer: false }, segments };
           });
           return send(res, 200, { applied: true, model: record.model, preparationId: record.preparationId,
             prompts: record.segments.map(segment => ({ segment: segment.segment, finalPromptSha256: segment.finalPromptSha256 })),
@@ -1475,6 +1672,8 @@ const server = createServer(async (req, res) => {
               throw new InputError("Supply the image input (Picture 1) as the scene composition or identity reference.");
             values = productionImageValues(app.id, values, asset);
           }
+          const pureT2V = form.get("pure_t2v") === "1" || form.get("pure_t2v") === "true" || isPureT2V(values as Record<string, unknown>);
+          if (pureT2V) values = enforcePureT2V(app, values as Record<string, unknown>) as Values;
           const workspaceManaged = form.get("workspace_managed") === "1";
           const preparationId = form.get("workspace_preparation_id");
           const productionPreparationId = form.get("workspace_production_preparation");
@@ -1531,9 +1730,16 @@ const server = createServer(async (req, res) => {
           } catch (error) {
             return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
           }
+          let lockedReport: LockedBlockReport | undefined;
+          if (resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true") {
+            const consistency = lockedRunConsistency(app, resolved);
+            resolved = consistency.values;
+            lockedReport = consistency.report;
+          }
           const render = renderMetadataFor(app, resolved) ?? undefined;
-          view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...render,
-            ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : render });
+          const renderWithBlocks = lockedReport?.applied ? { ...(render ?? {}), lockedBlocks: lockedReport } : render;
+          view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
+            ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V });
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
         } finally {
           admitting--;

@@ -18,7 +18,7 @@ import {migrateH3Clip} from "./h3-text-encoder.js";
 
 import { directorConditioningMode, libraryImageSlot } from "./director-mode.js";
 import { pacingStatus } from "./pacing.js";
-import { el, icon, toast, clamp, store } from "./util.js";
+import { el, icon, toast, clamp, store, api } from "./util.js";
 import { modal } from "./agent-controls.js";
 import {
   renderProfileCapability,
@@ -1056,6 +1056,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   function drawSegment() {
     const w = st.windows[selected] || st.windows[0];
     if (!w) { segEl.replaceChildren(el("p", { class: "dim" }, "No segment")); return; }
+    const pureT2V = Boolean(f.values.pure_t2v);
 
     const startField = el("input", { class: "dir-num wide", type: "number", min: "0", step: String(1 / FPS), value: (w.start / FPS).toFixed(3), title: "Start (s)" });
     const lenField = el("input", { class: "dir-num wide", type: "number", min: String(MIN_LEN / FPS), step: String(1 / FPS), value: ((w.end - w.start) / FPS).toFixed(3), title: "Length (s)" });
@@ -1088,10 +1089,48 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       pacingEl.replaceChildren(el("b", {}, s.headline), el("span", { class: "dir-pacing-sep", "aria-hidden": "true" }, "·"), el("span", {}, s.detail));
       pacingEl.title = `${s.budget.seconds.toFixed(2)} s window · ${s.budget.min}–${s.budget.max} spoken ${s.unit} at a natural rate`;
     };
-    prompt.addEventListener("input", () => { w.prompt = prompt.value; persistState(app, f, st); saveDirty(); paintPacing(); drawTracks(); });
+    // The registry preview runs server-side: the browser never guesses which canonical
+    // identities a window resolves. Debounced, cancelled, and only when a production is linked.
+    const identityEl = el("div", { class: "dir-identity", hidden: "true", "aria-live": "polite" });
+    const productionId = String(f.values.production_id || "").trim();
+    let identityTimer = 0, identityController = null;
+    const paintIdentity = async () => {
+      if (!productionId || !h3Planner) { identityEl.hidden = true; return; }
+      identityController?.abort();
+      identityController = new AbortController();
+      try {
+        const result = await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/preview`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ prompt: prompt.value, seconds: (w.end - w.start) / FPS }),
+          signal: identityController.signal,
+        });
+        if (!identityEl.isConnected) return;
+        const used = result.used || [], missing = result.missing || [];
+        const stale = used.filter((block) => block.status === "stale");
+        const drafts = used.filter((block) => block.status === "draft");
+        const tone = stale.length || (result.issues || []).length ? "bad" : missing.length || drafts.length ? "warn" : "ok";
+        identityEl.hidden = false;
+        identityEl.className = `dir-identity ${tone}`;
+        identityEl.replaceChildren(
+          el("b", {}, "Canonical:"),
+          el("span", {}, used.length ? used.map((block) => block.key).join(", ") : "no locked identity resolved"),
+          ...(stale.length ? [el("span", {}, `· ${stale.length} stale`)] : []),
+          ...(drafts.length ? [el("span", {}, `· ${drafts.length} draft`)] : []),
+          ...(missing.length ? [el("a", { href: `#/productions/${encodeURIComponent(productionId)}?tab=blocks` }, `· ${missing.length} missing`)] : []));
+        identityEl.title = [
+          ...(result.warnings || []), ...(result.issues || []),
+          ...missing.map((item) => `No locked block for ${item.label} (${item.assetId}).`),
+        ].join("\n");
+      } catch (error) {
+        if (error?.name !== "AbortError") identityEl.hidden = true;
+      }
+    };
+    const scheduleIdentity = () => { clearTimeout(identityTimer); identityTimer = setTimeout(paintIdentity, 450); };
+    prompt.addEventListener("input", () => { w.prompt = prompt.value; persistState(app, f, st); saveDirty(); paintPacing(); scheduleIdentity(); drawTracks(); });
     paintPacing();
+    scheduleIdentity();
     const promptBox = el("div", { class: "dir-prompt-box" },
-      el("div", { class: "dir-prompt-main" }, prompt, pacingEl),
+      el("div", { class: "dir-prompt-main" }, prompt, pacingEl, identityEl),
       enhancerAvailable ? el("div", { class: "dir-prompt-tools" },
         el("button", {
           type: "button", class: `btn small ghost dir-enhance${promptBusy ? " busy" : ""}`, disabled: promptBusy,
@@ -1235,7 +1274,9 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
             changed();
           } }, "Remove"))),
       promptBox,
-      el("div", { class: "dir-assign" },
+      pureT2V ? el("div", { class: "dir-pure-note" }, icon("lock"),
+        el("span", {}, "Pure T2V — no image, endpoint, video or reference-audio conditioning. Canonical identity comes from the production's locked blocks; Riverfield rejects reference media server-side."))
+        : el("div", { class: "dir-assign" },
         el("span", { class: "dir-assign-lbl" }, endpointMode() ? "Audio in segment" : "In this segment"),
         el("div", { class: "dir-chips" },
           ...(endpointMode() ? [] : w.images.map((idx, pos) => assignedChip("image", idx, pos, w.images.length)).filter(Boolean)),
@@ -1456,6 +1497,22 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   }
 
   function drawHead() {
+    const hasPure = app.inputs.some((i) => i.id === "pure_t2v");
+    const pure = hasPure ? el("button", {
+      type: "button", class: `dir-toggle${f.values.pure_t2v ? " on" : ""}`,
+      title: "Pure text-to-video: reject every image, endpoint, video and reference-audio slot. Canonical assets stay semantic sources for the locked identity blocks.",
+      onclick: () => {
+        if (!f.values.pure_t2v) {
+          const media = Object.keys(f.files || {}).filter((key) => /^(image|video|audio)\d+$/.test(key));
+          if (media.length && !confirm(`Pure T2V removes ${media.length} reference file${media.length === 1 ? "" : "s"} from this run. The production identity blocks still describe the cast. Continue?`)) return;
+          for (const key of media) { delete f.files[key]; forgetMedia(key); }
+          for (const w of st.windows) { w.images = []; w.audios = []; delete w.first_frame; delete w.last_frame; }
+          f.values.flex_mode = "fl2va";
+        }
+        f.values.pure_t2v = !f.values.pure_t2v;
+        persistState(app, f, st); changed();
+      },
+    }, icon("lock"), "Pure T2V") : null;
     const hasTwoStage = app.inputs.some((i) => i.id === "two_stage");
     const two = hasTwoStage ? el("button", {
       type: "button", class: `dir-toggle${f.values.two_stage ? " on" : ""}`,
@@ -1491,7 +1548,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
           onclick: () => void generatePrompts(undefined, true),
         }, promptBusy ? promptSpinner() : icon("spark"), promptBusy ? (promptProgress ? `Writing ${promptProgress.done}/${promptProgress.total}…` : "Writing prompts…") : "Generate all prompts") : null,
         el("button", { type: "button", class: "dir-toggle", onclick: () => openBatch() }, icon("code"), "Paste prompts"),
-        settings, two, upscaler, el("div", { class: "dir-zoombox" }, zoomOut, el("span", {}, `${Math.round(zoom)} px/s`), zoomIn),
+        settings, pure, two, upscaler, el("div", { class: "dir-zoombox" }, zoomOut, el("span", {}, `${Math.round(zoom)} px/s`), zoomIn),
       ].filter(Boolean)));
   }
 

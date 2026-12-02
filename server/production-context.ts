@@ -23,6 +23,8 @@ export type ProductionContext = {
   sceneId: string | null;
   sections: Record<MemoryCategory, ProductionContextSection>;
   recentScenes: { id: string; number: number; title: string; summary: string; episodeId: string }[];
+  /** Canonical identity text is injected into prompts by the Locked Block Protocol, not here. */
+  lockedBlocks: Array<{ id: string; key: string; kind: string; version: number; status: string; hash: string }>;
   text: string;
   truncated: boolean;
   budget: { maxChars: number; usedChars: number; sufficient: boolean; omittedEssential: string[] };
@@ -175,6 +177,13 @@ export function buildProductionContext(snapshot: ProductionSnapshot, query: Prod
   }
   quotas.state += remaining - allocated;
 
+  // Compact identity registry summary: the full bytes travel through the deterministic
+  // composer, not through this bounded narrative context.
+  const lockedBlocks = Object.values(snapshot.lockedBlocks ?? {})
+    .filter((block) => block.status !== "archived")
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.key.localeCompare(b.key))
+    .slice(0, 16)
+    .map((block) => ({ id: block.id, key: block.key, kind: block.kind, version: block.version, status: block.status, hash: block.hash }));
   const sections = {} as Record<MemoryCategory, ProductionContextSection>;
   const omittedEssential: string[] = [];
   for (const category of ["identity", "state", "episodic", "narrative"] as const) {
@@ -191,6 +200,10 @@ export function buildProductionContext(snapshot: ProductionSnapshot, query: Prod
       if (!section.facts.length) parts.push("- (none)");
       else parts.push(...section.facts.map((fact) => factLine(fact)));
       if (section.truncated) parts.push("- (additional facts omitted by the context budget)");
+    }
+    if (lockedBlocks.length) {
+      parts.push("LOCKED IDENTITY BLOCKS (injected verbatim by the Locked Block Protocol)");
+      parts.push(...lockedBlocks.map((block) => `- ${block.key} (${block.kind}, v${block.version}, ${block.status}, ${block.hash.slice(0, 12)}…)`));
     }
     parts.push("RECENT CANONICAL SCENES");
     if (!recent.length) parts.push("- (none)");
@@ -232,6 +245,7 @@ export function buildProductionContext(snapshot: ProductionSnapshot, query: Prod
     sceneId: targetScene?.id ?? null,
     sections,
     recentScenes: recent,
+    lockedBlocks,
     text,
     truncated,
     budget: {

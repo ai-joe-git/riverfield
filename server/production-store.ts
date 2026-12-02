@@ -5,13 +5,15 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { hashFile, mediaKind, probeMedia, productionMediaRoots, resolveMediaPath } from "./production-media.ts";
+import { makeLockedBlock, reviseLockedBlock } from "./locked-blocks.ts";
 import {
   PRODUCTION_SCHEMA_VERSION, MEMORY_CATEGORIES, hashValue, proposalFingerprint,
   rollbackFingerprint, verifyHumanApproval,
   type Actor, type ApprovalCheck, type Asset, type BibleFact, type Candidate, type CanonProposal,
   type FactChange, type HumanApproval, type Observation, type ObservationReport, type ProductionEvent, type ProductionEventType,
-  type ProductionMeta, type ProductionSnapshot, type ProductionSummary, type Scene, type SceneDecision,
+  type ProductionMeta, type ProductionSnapshot, type ProductionSummary, type Scene, type SceneDecision, type LockedBlock,
   type SceneRenderBinding, type BindingCorrection, type ContinuityReview, type ContinuityReviewStatus, type ProductionRun, type ProductionRunDecision, type ProductionRunBudget, type ProductionRunScene, type Season, type Episode, type MemoryCategory, type Provenance, type CandidateProvenance, type AssetBuild,
+  type LockedBlockKind, type LockedBlockStatus, type LockedBlockSource,
 } from "./production-types.ts";
 
 export class ProductionError extends Error {
@@ -65,6 +67,19 @@ export type RegisterObservationInput = {
   previousRevisionId?: string;
   report?: ObservationReport;
 };
+export type RecordLockedBlockInput = {
+  id?: string;
+  kind: LockedBlockKind;
+  key?: string;
+  label: string;
+  aliases?: string[];
+  text: string;
+  variantOf?: string;
+  isDefault?: boolean;
+  status?: LockedBlockStatus;
+  source?: Partial<LockedBlockSource>;
+};
+
 export type RecordContinuityReviewInput = {
   id?: string;
   seasonId?: string;
@@ -161,6 +176,7 @@ function emptySnapshot(production: ProductionMeta, at = nowIso()): ProductionSna
     proposals: {},
     assets: {},
     assetBuilds: {},
+    lockedBlocks: {},
     revision: 0,
     lastEventSeq: 0,
     lastEventHash: null,
@@ -431,6 +447,14 @@ export class ProductionStore {
         case "asset.build.completed": {
           const build = event.payload.build as AssetBuild;
           if (snap.assetBuilds[build.id]) snap.assetBuilds[build.id] = { ...snap.assetBuilds[build.id], ...build };
+          break;
+        }
+        case "locked_block.recorded":
+        case "locked_block.approved":
+        case "locked_block.staled":
+        case "locked_block.archived": {
+          const block = event.payload.block as LockedBlock;
+          if (block?.id) snap.lockedBlocks[block.id] = block;
           break;
         }
         case "canon.proposed": {
@@ -966,6 +990,60 @@ export class ProductionStore {
       revision: (prior?.revision ?? 0) + 1, ...(prior ? { previousReviewId: prior.id } : {}), createdAt: nowIso(), createdBy: actor.id ?? actor.kind,
     };
     return this.append(productionId, "continuity.reviewed", { review }, actor, commandKey ?? `continuity:review:${id}`);
+  }
+
+  /** Create or revise one canonical identity block. Revisions bump the version; approving is separate. */
+  recordLockedBlock(productionId: string, input: RecordLockedBlockInput, actor: Actor, commandKey?: string): ProductionSnapshot {
+    return this.withLock(productionId, () => {
+      const snap = this.rebuild(productionId);
+      const existing = input.id ? snap.lockedBlocks[input.id] : undefined;
+      const block = existing ? reviseLockedBlock(existing, input, actor) : makeLockedBlock(productionId, input, actor);
+      return this.appendLocked(productionId, "locked_block.recorded", { block }, actor, commandKey).snapshot;
+    });
+  }
+
+  approveLockedBlock(productionId: string, blockId: string, actor: Actor, commandKey?: string): ProductionSnapshot {
+    return this.withLock(productionId, () => {
+      const snap = this.rebuild(productionId);
+      const block = snap.lockedBlocks[blockId];
+      if (!block) throw new ProductionError("UNKNOWN_LOCKED_BLOCK", `Unknown locked block ${blockId}`);
+      const at = nowIso();
+      const next: LockedBlock = { ...block, status: "approved", approvedAt: at, approvedBy: actor.id ?? actor.kind, updatedAt: at, stale: undefined };
+      return this.appendLocked(productionId, "locked_block.approved", { block: next }, actor, commandKey).snapshot;
+    });
+  }
+
+  /** Return an approved block to draft so it can be edited, without touching its identity text. */
+  unlockLockedBlock(productionId: string, blockId: string, actor: Actor, commandKey?: string): ProductionSnapshot {
+    return this.withLock(productionId, () => {
+      const snap = this.rebuild(productionId);
+      const block = snap.lockedBlocks[blockId];
+      if (!block) throw new ProductionError("UNKNOWN_LOCKED_BLOCK", `Unknown locked block ${blockId}`);
+      const next: LockedBlock = { ...block, status: "draft", updatedAt: nowIso() };
+      delete next.approvedAt; delete next.approvedBy; delete next.stale;
+      return this.appendLocked(productionId, "locked_block.recorded", { block: next }, actor, commandKey).snapshot;
+    });
+  }
+
+  archiveLockedBlock(productionId: string, blockId: string, actor: Actor, commandKey?: string): ProductionSnapshot {
+    return this.withLock(productionId, () => {
+      const snap = this.rebuild(productionId);
+      const block = snap.lockedBlocks[blockId];
+      if (!block) throw new ProductionError("UNKNOWN_LOCKED_BLOCK", `Unknown locked block ${blockId}`);
+      const next: LockedBlock = { ...block, status: "archived", updatedAt: nowIso() };
+      return this.appendLocked(productionId, "locked_block.archived", { block: next }, actor, commandKey).snapshot;
+    });
+  }
+
+  /** Mark a block stale without rewriting its identity text. */
+  staleLockedBlock(productionId: string, blockId: string, stale: LockedBlock["stale"], actor: Actor, commandKey?: string): ProductionSnapshot {
+    return this.withLock(productionId, () => {
+      const snap = this.rebuild(productionId);
+      const block = snap.lockedBlocks[blockId];
+      if (!block) throw new ProductionError("UNKNOWN_LOCKED_BLOCK", `Unknown locked block ${blockId}`);
+      const next: LockedBlock = { ...block, status: "stale", ...(stale ? { stale } : {}), updatedAt: nowIso() };
+      return this.appendLocked(productionId, "locked_block.staled", { block: next }, actor, commandKey).snapshot;
+    });
   }
 
   recordObservation(productionId: string, input: RegisterObservationInput, actor: Actor, commandKey?: string): ProductionSnapshot {

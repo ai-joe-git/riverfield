@@ -23,8 +23,10 @@ import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { promptGuidance } from "./prompt-guidance.ts";
-import {H3DirectorForMode,directorBatchInput,planH3,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
+import {H3DirectorForMode,directorBatchInput,planH3,planH3Windows,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
+import {allocateWindows} from "../server/pacing.ts";
 import {windowBudget} from "../server/pacing.ts";
+import {staleOverlay} from "../server/locked-blocks.ts";
 import { reviewPlan } from "../server/review-plan.ts";
 import {resolveApp} from "../server/app-reference.ts";
 import {InputError,inputErrorBody} from "../server/input-error.ts";
@@ -224,7 +226,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("plan_segments", {
     title:"Plan Director windows with the selected app",
-    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Scenes use hard cuts by default. With no app, all four modes (FL2VA, I2V, T2V, Ref2VA) use the pi-H3 DWD Director. Infer the mode from frame endpoints or ordered picture slots when omitted. Set overlap_frames only for a continuous camera take, for example beyond 15 seconds. An explicit Pika app uses fixed native windows. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
+    description:"Return real 24 fps timeline windows, legal lengths, overlaps and ordered attachments. Scenes use hard cuts by default. Use mode t2v (or fl2va with no endpoints) for pure text-to-video and never attach references to it. With no app, all four modes (FL2VA, I2V, T2V, Ref2VA) use the pi-H3 DWD Director. Infer the mode from frame endpoints or ordered picture slots when omitted. Set overlap_frames only for a continuous camera take, for example beyond 15 seconds. An explicit Pika app uses fixed native windows. If you omit prompts, use the returned count and then prepare that many drafts. No generation.",
     inputSchema:{ ...directorRequest.shape, app:z.enum(["pika-studio-director","h3-studio-director-flash","h3-piflow-director","studio-director"]).optional(),
       mode:z.enum(["fl2va","i2v","t2v","ref2va"]).optional(),
       segment_seconds:z.number().min(.5).max(60).optional(), overlap_frames:z.number().int().min(0).max(3591).optional().describe("Native H3 Directors except Pika. Defaults to 0 (hard cuts). Explicit overlap is reserved for extending the same continuous camera take, for example beyond 15 seconds.") },
@@ -241,12 +243,20 @@ export function build(base=BASE): McpServer {
       const one=planH3({seconds,overlap_frames,prompts:["Draft"]});
       const estimate=args.total_seconds?Math.round((args.total_seconds*24-one.overlapFrames)/(one.segmentFrames-one.overlapFrames)):1;
       const count=args.prompts.length||Math.max(1,Math.min(64,estimate));
-      const plan=planH3({...args,seconds,overlap_frames,total_seconds:undefined,prompts:args.prompts.length?args.prompts:Array(count).fill("Draft")});
+      // A caller who supplied completed prompts did not ask for one global segment length:
+      // size each window from its own content, exactly like the adaptive planner. An explicit
+      // segment_seconds (or a single native window) keeps the manual fixed-length escape hatch.
+      const adaptive = args.prompts.length > 0 && segment_seconds === undefined && overlap_frames === undefined;
+      const allocation = adaptive ? allocateWindows(args.prompts, { totalSeconds: args.total_seconds }) : undefined;
+      const plan=allocation
+        ? planH3Windows({ ...args, lengths: allocation.windows.map((window) => window.length), overlap_frames: 0, total_seconds: undefined })
+        : planH3({...args,seconds,overlap_frames,total_seconds:undefined,prompts:args.prompts.length?args.prompts:Array(count).fill("Draft")});
       // Every window states its own speech budget so the writer fills the fixed native length
       // instead of leaving the model to stretch a short line into pauses and gibberish.
       const spec=JSON.parse(plan.segment_windows).windows as Array<{start:number;end:number}>;
       const budgets=spec.map(window=>windowBudget(window.end-window.start));
-      if(args.prompts.length) return text({...plan,app,ready:true,requiredPrompts:count,requestedSeconds:args.total_seconds??null,requiredWords:budgets});
+      if(args.prompts.length) return text({...plan,app,ready:true,requiredPrompts:count,requestedSeconds:args.total_seconds??null,requiredWords:budgets,
+        ...(allocation ? { shortfallSeconds: allocation.shortfallSeconds, overrunSeconds: allocation.overrunSeconds, ...(allocation.note ? { note: allocation.note } : {}) } : {})});
       const {segment_windows,...geometry}=plan;
       return text({...geometry,app,ready:false,requiredPrompts:count,requestedSeconds:args.total_seconds??null,requiredWords:budgets,
         windows:JSON.parse(segment_windows).windows.map((window:Any)=>({...window,prompt:""}))});
@@ -395,7 +405,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission; call locked_blocks first to inspect, analyse or approve them, and write only the variable action, dialogue and sound. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
@@ -403,12 +413,20 @@ export function build(base=BASE): McpServer {
       asset_ids: z.record(z.string(), z.string()).optional().describe("Exact production asset IDs from production_scope by input slot, e.g. image1. Requires values.production_id. Omit those slots from files."),
       director_batch: batchHandle.optional(),
       production_asset: productionAssetInput.optional().describe("Archive this output in the Production Asset Manager. Use characters for a consistent full-body turnaround sheet, environments for an empty location, props for a clean reusable object, or scene-frames plus frameRole first/last for an h3-image-edit endpoint."),
+      t2v: z.boolean().optional().describe("Pure text-to-video. Riverfield rejects every image, endpoint, video and reference-audio slot and keeps flex_mode fl2va. Use this whenever the user says pure T2V; never substitute Ref2VA."),
       preset: z.string().optional().describe("preset id, when the app has presets"),
       request_id: z.string().max(200).optional().describe("Durable idempotency key. Retry returns the original job."),
       workspace_preparation_id: z.string().uuid().optional(), workspace_managed: z.boolean().optional(),
     },
-  }, async ({ workspace_preparation_id, workspace_managed, request_id, ...input }) => {
+  }, async ({ workspace_preparation_id, workspace_managed, request_id, t2v, ...input }) => {
     try {
+      if (t2v) {
+        if (Object.keys(input.files ?? {}).length || Object.keys(input.asset_ids ?? {}).length)
+          throw new InputError("Pure T2V forbids files and asset_ids. Assets are read for their description, never attached as conditioning.");
+        if (input.production_asset) throw new InputError("Pure T2V forbids production_asset conditioning. Render the video, then archive it separately if needed.");
+        if ((input.values as Any)?.flex_mode === "ref2va") throw new InputError("Pure T2V forbids Ref2VA.");
+        input.values = { ...(input.values as Any ?? {}), pure_t2v: true };
+      }
       const {canonical,fd,key}=await renderForm(input, workspace_managed === true);
       if(key || request_id) fd.append("request_id",key || request_id!);
       if(workspace_preparation_id) fd.append("workspace_preparation_id",workspace_preparation_id);
@@ -463,15 +481,64 @@ export function build(base=BASE): McpServer {
         assetCount: assets.length, ...(assets.length > offset + 12 ? { nextOffset: offset + 12 } : {}),
       }, true);
       const scenes = (snap.scenes ?? []).filter((row: Any) => !episodeId || row.episodeId === episodeId);
+      const blocks = staleOverlay(Object.values(snap.lockedBlocks ?? {}), snap.assets ?? {});
       return text({
         production,
         seasons: compact(snap.seasons ?? [], "productionId"), episodes: compact(snap.episodes ?? [], "seasonId"),
         scenes: compact(scenes, "episodeId"), sceneCount: scenes.length,
+        lockedBlocks: { total: blocks.length, approved: blocks.filter((b: Any) => b.status === "approved").length,
+          draft: blocks.filter((b: Any) => b.status === "draft").length, stale: blocks.filter((b: Any) => b.status === "stale").length,
+          kinds: Object.fromEntries(["STYLE","CHARACTER","SETTING","PROP","VOICE","CAMERA"].map((kind) => [kind, blocks.filter((b: Any) => b.kind === kind).length])) },
         assets: assets.slice(offset, offset + 24).map(row => ({
           id: row.id, label: row.label, kind: row.kind, category: row.category, ...(terms.length || category ? {tags: row.tags} : {}), ...(terms.length || category ? { path: row.path } : {}),
         })),
         assetCount: assets.length, ...(assets.length > offset + 24 ? { nextOffset: offset + 24 } : {}),
       }, true);
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool("locked_blocks", {
+    title: "Canonical production identity blocks",
+    description: "Riverfield's Locked Block Protocol registry: STYLE, CHARACTER, SETTING, PROP, VOICE and CAMERA identity text, transcribed from the actual production assets. Call list before writing a production episode so you know which identities exist and which are stale or unapproved. Use analyze with assetIds or assetQuery to read the real images (never a filename); the result is a draft until a human approves it. Use draft for an original production with no usable image, edit to correct a description, approve/unlock/archive to manage the canonical state, and preview to see exactly what Riverfield will inject. Riverfield always re-injects the registry's bytes after your rewrite when values.production_id is set: write only the scene action, dialogue and sound, never copy or paraphrase a block.",
+    inputSchema: {
+      productionId: z.string(),
+      action: z.enum(["list", "analyze", "draft", "edit", "approve", "unlock", "archive", "preview"]),
+      blockId: z.string().max(160).optional(),
+      assetIds: z.array(z.string().max(160)).max(24).optional(),
+      assetQuery: z.string().max(160).optional().describe("case-insensitive words matched against asset labels, ids and tags"),
+      kind: z.enum(["STYLE", "CHARACTER", "SETTING", "PROP", "VOICE", "CAMERA"]).optional(),
+      label: z.string().max(160).optional(),
+      key: z.string().max(64).optional(),
+      text: z.string().max(2400).optional().describe("canonical description; do not paste an LLM invention when assets exist"),
+      aliases: z.array(z.string().max(80)).max(40).optional(),
+      variantOf: z.string().max(160).optional().describe("base block id for an intentional variant; the base is never modified"),
+      isDefault: z.boolean().optional(),
+      prompt: z.string().max(12000).optional().describe("preview only: the variable draft to compose"),
+      seconds: z.number().positive().max(150).optional(),
+      identities: z.record(z.string(), z.any()).optional().describe("preview only: {characters, setting, props, voices, camera, style, variants}"),
+      model: z.string().max(160).optional().describe("installed observer model id for analysis"),
+      force: z.boolean().optional().describe("re-analyse even when the asset hash and analysis version are unchanged"),
+      request_id: z.string().max(200).optional(),
+    },
+  }, async ({ productionId, action, blockId, assetIds, assetQuery, kind, label, key, text: blockText, aliases, variantOf, isDefault, prompt, seconds, identities, model, force, request_id }) => {
+    try {
+      const base = `/api/productions/${encodeURIComponent(productionId)}/locked-blocks`;
+      const json = { "content-type": "application/json", "x-riverfield-actor": "agent" } as Record<string, string>;
+      if (action === "list") return text(await call(base));
+      if (action === "analyze") return text(await call(`${base}/analyze`, { method: "POST", headers: json,
+        body: JSON.stringify({ ...(assetIds ? { assetIds } : {}), ...(assetQuery ? { assetQuery } : {}), ...(kind ? { kind } : {}),
+          ...(model ? { model } : {}), ...(force ? { force } : {}), ...(request_id ? { requestKey: request_id } : {}) }) }));
+      if (action === "preview") return text(await call(`${base}/preview`, { method: "POST", headers: json,
+        body: JSON.stringify({ prompt, ...(seconds ? { seconds } : {}), ...(identities ? { identities } : {}) }) }));
+      if (action === "draft") {
+        if (!kind || !label || !blockText) throw new InputError("draft needs kind, label and text");
+        return text(await call(base, { method: "POST", headers: json, body: JSON.stringify({ kind, label, text: blockText,
+          ...(key ? { key } : {}), ...(aliases ? { aliases } : {}), ...(variantOf ? { variantOf } : {}), ...(isDefault ? { isDefault } : {}) }) }));
+      }
+      if (!blockId) throw new InputError(`${action} needs blockId`);
+      if (action === "edit") return text(await call(`${base}/${encodeURIComponent(blockId)}`, { method: "PATCH", headers: json,
+        body: JSON.stringify({ ...(label ? { label } : {}), ...(blockText ? { text: blockText } : {}), ...(aliases ? { aliases } : {}), ...(isDefault === undefined ? {} : { isDefault }) }) }));
+      return text(await call(`${base}/${encodeURIComponent(blockId)}/${action}`, { method: "POST", headers: json, body: "{}" }));
     } catch (e) { return fail(e); }
   });
 
@@ -719,7 +786,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("review_run", {
     title: "Review a finished render",
-    description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. Pass depth='deep' when the user explicitly asks for a deeper review: shot-by-shot prompt adherence, reference fidelity, faces and hands, motion continuity, per-shot sync and artefacts. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
+    description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. It also returns the exact locked-block versions used and the checks that were not performed. Pass depth='deep' when the user explicitly asks for a deeper review: shot-by-shot prompt adherence, reference fidelity, faces and hands, motion continuity, per-shot sync and artefacts. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
     inputSchema: { id: z.string().describe("history entry id returned by run_app"),
       request_id: z.string().max(200).optional().describe("the idempotency key, when the id was not kept"),
       depth: z.enum(["quick","deep"]).optional().describe("quick (default) or deep when the user asks for it") },
@@ -740,7 +807,15 @@ export function build(base=BASE): McpServer {
           if (seconds === undefined && Number((probe as Any)?.duration) > 0) seconds = Number((probe as Any).duration);
         } catch { /* probe is best effort; the plan still names the files */ }
       }
+      const locked = (v.render as Any)?.lockedBlocks;
       return text({ id: v.id, app: v.app, status: v.status, render: v.render ?? null, outputs, probes,
+        lockedBlocks: locked ? { protocol: locked.protocol, applied: locked.applied,
+          segments: (locked.segments ?? []).map((segment: Any) => ({ index: segment.index, used: segment.used, warnings: segment.warnings, issues: segment.issues })),
+          warnings: locked.warnings, missing: locked.missing, unapproved: locked.unapproved } : null,
+        checksNotPerformed: [
+          ...(!locked ? ["Locked block composition was not recorded for this run."] : []),
+          "Pixel-level identity, wardrobe, prop and voice checks require analyze_scene or a human frame inspection; this contract does not inspect frames by itself.",
+        ],
         ...reviewPlan({ seconds, depth }) });
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });

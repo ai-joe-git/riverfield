@@ -42,3 +42,11 @@ test("the brief keeps the continuity and reference contract intact", () => {
   assert.match(brief, /preserve every named subject and spoken line/);
   assert.ok(brief.indexOf("PACING for this window") < brief.indexOf("Current draft for segment 2"), "the budget precedes the draft");
 });
+
+test("the writer brief carries the canonical identity as context, not as a copy instruction", () => {
+  const brief = segmentRewriteBrief({ ...base, locked: "STYLE, fixed: flat 2D.\nCHARACTERS, fixed: ERIC — a round boy in a teal beanie." });
+  assert.match(brief, /Canonical identity for this shot/);
+  assert.match(brief, /verbatim/);
+  assert.match(brief, /do not repeat, shorten or paraphrase/);
+  assert.match(brief, /Riverfield inserts it after your rewrite/);
+});

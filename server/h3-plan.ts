@@ -2,7 +2,7 @@
 import {directorConditioningMode} from "../web/js/director-mode.js";
 import {z} from "zod";
 import { InputError } from "./input-error.ts";
-import { allocateWindows, auditWindows, visualText, windowBudget } from "./pacing.ts";
+import { allocateWindows, auditWindows, snapLength, visualText, windowBudget } from "./pacing.ts";
 
 const nativeFrames = (seconds: number) => Math.min(3592, 5 + 17 * Math.max(0, Math.round((seconds * 24 - 5) / 17)));
 const legal=(length:number)=>Number.isInteger(length)&&length>=5&&length<=3592&&(length-5)%17===0;
@@ -17,6 +17,56 @@ export function planH3(raw:unknown){const {seconds,total_seconds,overlap_frames,
  if(total_seconds!==undefined&&Math.abs(total-total_seconds)>.5)throw new Error(`${prompts.length} segments of ${seconds}s overlap to ${total.toFixed(2)}s, not total_seconds=${total_seconds}. Change segment duration or prompt count; seconds is per segment.`);
  const pacing=auditWindows(windows);
  return {segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,segmentSeconds:length/24,segmentFrames:length,overlapFrames:seam,promptValidation:"not_performed",pacing};}
+
+/**
+ * Build a native plan from one legal length per prompt. Used when a caller already sized the
+ * windows from their content: the geometry is still contiguous and validated, but it is not
+ * forced back to one global segment duration.
+ */
+export function planH3Windows(raw: {
+  lengths: number[]; prompts: string[]; overlap_frames?: number;
+  images?: number[]; audios?: number[];
+  segment_images?: number[][]; segment_audios?: number[][];
+  segment_first_frames?: (number | null)[]; segment_last_frames?: (number | null)[];
+  total_seconds?: number;
+}) {
+  const prompts = raw.prompts.map((prompt) => String(prompt ?? "").trim());
+  if (!prompts.length || prompts.length > 64) throw new Error("A plan needs 1..64 prompts.");
+  if (!Array.isArray(raw.lengths) || raw.lengths.length !== prompts.length)
+    throw new Error("lengths must have one entry per prompt.");
+  const lengths = raw.lengths.map((length) => snapLength(Number(length)));
+  const seam = raw.overlap_frames ?? 0;
+  if (seam !== 0 && seam !== 1 && !legal(seam))
+    throw new Error("Overlap must be 0, 1 or 5 + 17*n frames.");
+  for (const [index, length] of lengths.entries()) {
+    if (!legal(length)) throw new Error(`Segment ${index + 1}: length must be 5 + 17*n (5..3592 frames).`);
+    if (length <= seam) throw new Error(`Segment ${index + 1}: the seam must be shorter than the window.`);
+  }
+  for (const [name, slots] of [["segment_images", raw.segment_images], ["segment_audios", raw.segment_audios],
+    ["segment_first_frames", raw.segment_first_frames], ["segment_last_frames", raw.segment_last_frames]] as const)
+    if (slots && slots.length !== prompts.length) throw new Error(`${name} must have one entry per prompt`);
+  let position = 0;
+  const windows = prompts.map((prompt, i) => {
+    const start = i === 0 ? 0 : position - seam;
+    position = start + lengths[i];
+    return {
+      start, end: position, prompt,
+      ...(raw.segment_first_frames?.[i] != null ? { first_frame: raw.segment_first_frames[i] } : {}),
+      ...(raw.segment_last_frames?.[i] != null ? { last_frame: raw.segment_last_frames[i] } : {}),
+      images: [...(raw.segment_images?.[i] ?? raw.images ?? [])],
+      audios: [...(raw.segment_audios?.[i] ?? raw.audios ?? [])],
+    };
+  });
+  const total = windows.at(-1)!.end / 24;
+  if (raw.total_seconds !== undefined && Math.abs(total - raw.total_seconds) > 0.5)
+    throw new Error(`${prompts.length} content-sized segments add up to ${total.toFixed(2)}s, not total_seconds=${raw.total_seconds}.`);
+  const pacing = auditWindows(windows);
+  return {
+    segment_windows: JSON.stringify({ windows, videos: [], audios: [] }),
+    frames: windows.at(-1)!.end, seconds: total, segmentSeconds: lengths[0] / 24, segmentFrames: lengths[0],
+    segmentLengths: lengths, overlapFrames: seam, promptValidation: "not_performed", pacing,
+  };
+}
 
 /** Stable Agent/MCP profile. Manual Director timelines and other H3 apps remain editable. */
 export const DIRECTOR_DEFAULTS={segmentSeconds:7.3,segmentFrames:175,overlapFrames:0,fps:24} as const;
@@ -144,6 +194,7 @@ export const directorBatchInput = z.object({
   productionId: z.string().min(1).max(160),
   episodeId: z.string().min(1).max(160).optional(),
   sceneId: z.string().min(1).max(160).optional(),
+  seed: z.number().int().min(0).max(281474976710655).optional().describe("Fixed seed for every batch; generated once when omitted so a split episode keeps one seed"),
   segments: z.array(z.object({
     seconds: z.number().min(5 / 24).max(150).optional().describe("Approximate segment duration in seconds. Riverfield aligns it."),
     frames: z.number().int().min(5).max(3592).optional().describe("Use only to preserve an existing native frame count."),
@@ -160,6 +211,9 @@ export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, cap
   type Window = { start: number; end: number; prompt: string; images: number[]; audios: number[]; dialogue?: string[]; first_frame?: number; last_frame?: number };
   type Batch = { mode: "ref2va" | "fl2va"; images: string[]; audios: string[]; windows: Window[]; sourceStart: number };
   const groups: Batch[] = [];
+  // One seed for the whole episode, including every capacity split. A batch is a technical
+  // boundary, not a new visual identity: the canonical blocks and the seed stay identical.
+  const seed = raw.seed ?? Math.floor(Math.random() * 2 ** 48);
   const episodeFrames: { segment: number; start: number; end: number }[] = [];
   let position = 0;
   for (const [index, segment] of raw.segments.entries()) {
@@ -198,10 +252,10 @@ export function planDirectorBatches(raw: z.infer<typeof directorBatchInput>, cap
     position += frames;
   }
   return { ...(raw.episodeId ? { episodeId: raw.episodeId } : {}), ...(raw.sceneId ? { sceneId: raw.sceneId } : {}),
-    fps: 24, frames: position, seconds: position / 24, episodeFrames,
+    fps: 24, frames: position, seconds: position / 24, seed, episodeFrames,
     batches: groups.map((batch, index) => ({ index: index + 1, sourceStart: batch.sourceStart,
       frames: batch.windows.at(-1)!.end, app: H3DirectorForMode[batch.mode],
-      values: { production_id: raw.productionId, prompt_enhancer: true, flex_mode: batch.mode,
+      values: { production_id: raw.productionId, prompt_enhancer: true, flex_mode: batch.mode, seed,
         segment_windows: { windows: batch.windows, videos: [], audios: [] } },
       asset_ids: Object.fromEntries([...batch.images.map((id, i) => [`image${i + 1}`, id]),
         ...batch.audios.map((id, i) => [`audio${i + 1}`, id])]),

@@ -172,7 +172,10 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const targetFrames = Number(scene.renderConfig.target_frames);
     const targetSeconds = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames / 24 : scene.targetDurationSeconds;
     const isPi = scene.selectedApp === H3DirectorForMode.fl2va;
-    const attached = isPi && !scene.renderConfig.segment_windows ? [] : refs;
+    const pureT2V = scene.renderConfig.conditioning === "t2v" || scene.renderConfig.t2v === true;
+    // Pure T2V: the reference assets are semantic sources only. No image, endpoint, video or
+    // reference-audio file is ever attached, even when the scene names canonical identities.
+    const attached = pureT2V || (isPi && !scene.renderConfig.segment_windows) ? [] : refs;
     const windows = scene.renderConfig.segment_windows ?? planH3({
       seconds: targetSeconds, prompts: [prompt], images: attached.map((_, index) => index),
     }).segment_windows;
@@ -188,6 +191,7 @@ export class LiveProductionRunAdapters implements RunAdapters {
       ...(scene.renderConfig.production_upscale === "none" ? { production_upscale: "" } : {}),
       production_id: context.run.productionId,
       production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
+      ...(pureT2V ? { pure_t2v: true } : {}),
     };
     const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
     const app = this.apps?.get(scene.selectedApp);

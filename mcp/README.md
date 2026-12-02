@@ -14,7 +14,7 @@ Desktop). The app itself must be running: the MCP calls it.
 |---|---|
 | `list_apps` | every app with section, status and pack (`section: audio`, `3d`, … to filter) |
 | `get_app` | one manifest: inputs with `type`, `default`, `options`, `file` (path input) and `panel` (driven by a custom UI, still settable here), presets, outputs, models, notes, example |
-| `run_app` | start a run: `values` by input id (numbers, strings, booleans, arrays, **JSON strings**), `files` by absolute path for `image`/`video`/`audio` inputs, optional `preset` → returns the history id. H3 Directors accept `render_profile: "build"` (0.1 MP, no upscale) or `"production"` (0.3 MP and RelayVSR x2 by default, `production_megapixels`, `production_upscale: "off"/"x2"/"x4"`); the current manifests start in Production, while a manifest with no declared profile stays legacy |
+| `run_app` | start a run: `values` by input id (numbers, strings, booleans, arrays, **JSON strings**), `files` by absolute path for `image`/`video`/`audio` inputs, optional `preset` → returns the history id. `t2v: true` enforces pure text-to-video and rejects every reference slot. With `values.production_id`, Riverfield injects the canonical locked identity blocks after the enhancer. H3 Directors accept `render_profile: "build"` (0.1 MP, no upscale) or `"production"` (0.3 MP and RelayVSR x2 by default, `production_megapixels`, `production_upscale: "off"/"x2"/"x4"`); the current manifests start in Production, while a manifest with no declared profile stays legacy |
 | `render_production` | promote a succeeded H3 Director preview to a new Production generation; its exact creative payload is preserved and only rendering parameters change |
 | `job` | one run: status, progress, queue position, outputs so far (absolute paths), resolved render metadata and lineage |
 | `wait_job` | poll until it finishes (10 min by default) and return the output files |
@@ -22,10 +22,15 @@ Desktop). The app itself must be running: the MCP calls it.
 | `history` | the studio's history: what ran, with what values, where the files are |
 | `gpu` | backend warm? which app is loaded, VRAM in use |
 | `examples` | the lab example of an app: the exact values and inputs that made it |
+| `locked_blocks` | canonical production identity: list, analyse the real assets, draft, edit, approve, unlock, archive, or preview the injected prompt |
 
 Outputs come back as absolute paths (`out/history/<id>/out-01.png`), so an agent can open them
 directly.
 ### Production Engine
+
+The Locked Block Protocol is documented in [`../docs/locked-block-protocol.md`](../docs/locked-block-protocol.md).
+`locked_blocks` is the only identity surface an agent needs; `run_app` composes and validates it
+server-side, so a lower-level call cannot bypass it.
 
 The Production Engine tools are additive and local-only: `list_productions`, `create_production`,
 `get_production`, `create_season`, `create_episode`, `create_scene`, `get_scene_context`,

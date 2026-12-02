@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Inject the canonical pacing directive into every native H3 writer system prompt.
+// Inject the canonical pacing and Locked Block Protocol directives into every native H3 writer
+// system prompt. Both blocks are generated from server/ modules, never hand-edited in a manifest.
 //
 // The manifests carry their system prompts as literal strings, so they cannot import
 // server/pacing.ts at runtime. This script is the single writer: it rebuilds the block from
@@ -10,6 +11,7 @@
 // Usage: node --experimental-strip-types scripts/apply-pacing-prompts.ts [--check]
 import { readFileSync, writeFileSync } from "node:fs";
 import { PACING_MARKER_END, PACING_MARKER_START, pacingBlock } from "../server/pacing.ts";
+import { LOCKED_BLOCK_MARKER_END, LOCKED_BLOCK_MARKER_START, lockedBlockPrompt } from "../server/locked-blocks.ts";
 
 export const WRITER_APPS = ["apps/prompt-enhancer/app.json"];
 export const DIRECTOR_GRAPHS = [
@@ -20,13 +22,19 @@ export const DIRECTOR_GRAPHS = [
 ];
 
 const block = pacingBlock();
+const lockedBlock = lockedBlockPrompt();
 const check = process.argv.includes("--check");
 
+function stripBlock(text: string, startMarker: string, endMarker: string): string {
+  const start = text.indexOf(startMarker);
+  const end = text.indexOf(endMarker);
+  return start >= 0 && end > start ? text.slice(0, start) + text.slice(end + endMarker.length) : text;
+}
+
 export function inject(text: string): string {
-  const start = text.indexOf(PACING_MARKER_START);
-  const end = text.indexOf(PACING_MARKER_END);
-  const base = start >= 0 && end > start ? text.slice(0, start) + text.slice(end + PACING_MARKER_END.length) : text;
-  return `${base.replace(/\s+$/, "")}\n\n${block}`;
+  const base = stripBlock(stripBlock(text, PACING_MARKER_START, PACING_MARKER_END), LOCKED_BLOCK_MARKER_START, LOCKED_BLOCK_MARKER_END)
+    .replace(/\s+$/, "");
+  return `${base}\n\n${block}\n\n${lockedBlock}`;
 }
 
 /** `prompt-enhancer`: every `prompt_mode` option writes the `sys` value. */

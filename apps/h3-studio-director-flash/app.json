@@ -1014,6 +1014,14 @@
           "field": "format.codec"
         }
       ]
+    },
+    {
+      "id": "pure_t2v",
+      "type": "toggle",
+      "label": "Pure T2V",
+      "default": false,
+      "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
+      "derived": true
     }
   ],
   "outputs": [

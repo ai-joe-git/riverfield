@@ -326,6 +326,18 @@ function deleteAsset(productionId, asset, onDone) {
   dialog.showModal();
 }
 
+async function analyseIdentityAsset(productionId, asset, onDone) {
+  toast(`Reading ${asset.label} with the local observer…`);
+  try {
+    const result = await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/analyze`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ assetIds: [asset.id] }),
+    });
+    const block = result.blocks?.[0]?.block;
+    toast(block ? `Draft block ${block.key} created. Inspect and approve it in Locked blocks.` : "That asset already has a current block.");
+    onDone?.();
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
 function openAssetViewer(productionId, asset, onDone) {
   const dialog = modal(asset.label, `${ASSET_FOLDER_LABEL[asset.category || "references"] || asset.category || "References"} · asset viewer`);
   dialog.classList.add("prod-asset-viewer-dialog");
@@ -352,6 +364,9 @@ function openAssetViewer(productionId, asset, onDone) {
     el("div", { class: "prod-asset-viewer-actions" },
       el("a", { class: "btn small lime", href: url, download: asset.label || asset.id, target: "_blank", rel: "noopener" }, icon("download"), "Download"),
       el("button", { class: "btn small ghost", type: "button", onclick: () => { dialog.close(); openAssetEdit(productionId, asset, onDone); } }, icon("sliders"), "Edit"),
+      asset.kind === "image" && ["characters", "environments", "props"].includes(asset.category || "")
+        ? el("button", { class: "btn small ghost", type: "button", title: "Read this image with the local observer and create a canonical identity block", onclick: () => { dialog.close(); void analyseIdentityAsset(productionId, asset, onDone); } }, icon("lock"), "Locked block")
+        : null,
       asset.kind === "image" ? el("button", { class: "btn small ghost", type: "button", onclick: () => { dialog.close(); void editAssetInApp("h3-image-edit", asset); } }, icon("wand"), "p-H3 Edit") : null,
       el("button", { class: "btn small ghost danger", type: "button", onclick: () => { dialog.close(); deleteAsset(productionId, asset, onDone); } }, icon("trash"), "Remove")));
   dialog.append(el("div", { class: "prod-asset-viewer" }, el("div", { class: "prod-asset-viewer-media" }, visual), meta),
@@ -960,7 +975,7 @@ export function productionView(productionId) {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const initialTab = params.get("tab");
   const state = {
-    snapshot: null, tab: ["bible", "history", "assets"].includes(initialTab) ? initialTab : "episodes",
+    snapshot: null, tab: ["bible", "history", "assets", "blocks"].includes(initialTab) ? initialTab : "episodes",
     seasonId: params.get("season") || "", episodeId: params.get("episode") || "", sceneId: params.get("scene") || "",
     history: null, historyOpen: false, error: "", subject: "", assetFilter: "all", assetQuery: "",
   };
@@ -986,7 +1001,7 @@ export function productionView(productionId) {
     const cover = coverFor(snap);
     const progress = snap.scenes.length ? Math.round((Object.values(snap.sceneDecisions).filter((decision) => decision.status === "canon").length / snap.scenes.length) * 100) : 0;
     const tabs = el("div", { class: "prod-tabs", role: "tablist" },
-      ...[["episodes", "Episodes"], ["bible", "Production Bible"], ["assets", "Assets"], ["runs", "Production Run"], ["continuity", "Continuity"], ["history", "Canon history"]].map(([id, label]) =>
+      ...[["episodes", "Episodes"], ["bible", "Production Bible"], ["assets", "Assets"], ["blocks", "Locked blocks"], ["runs", "Production Run"], ["continuity", "Continuity"], ["history", "Canon history"]].map(([id, label]) =>
         el("button", { type: "button", role: "tab", "aria-selected": String(state.tab === id), onclick: () => { state.tab = id; if (id === "history") void loadHistory(); paint(); } }, label)));
     const head = el("div", { class: "prod-hero" },
       coverNode(cover, snap.production.title),
@@ -1003,7 +1018,7 @@ export function productionView(productionId) {
         el("div", { class: "prod-progress wide" }, el("i", { style: { width: `${progress}%` } }), el("span", {}, `${progress}% canonical`))));
     body.replaceChildren(head, el("div", { class: "prod-studio-bar" }, tabs,
       el("div", { class: "row" }, el("button", { class: "btn small ghost", type: "button", onclick: reload }, icon("redo"), "Refresh"))),
-      state.tab === "episodes" ? episodesPanel(snap) : state.tab === "bible" ? biblePanel(snap) : state.tab === "assets" ? assetsPanel(snap) : state.tab === "runs" ? runsPanel(snap) : state.tab === "continuity" ? continuityPanel(snap) : historyPanel(snap));
+      state.tab === "episodes" ? episodesPanel(snap) : state.tab === "bible" ? biblePanel(snap) : state.tab === "assets" ? assetsPanel(snap) : state.tab === "blocks" ? blocksPanel(snap) : state.tab === "runs" ? runsPanel(snap) : state.tab === "continuity" ? continuityPanel(snap) : historyPanel(snap));
   };
   const loadHistory = async () => {
     try {
@@ -1359,6 +1374,208 @@ export function productionView(productionId) {
 
   const ASSET_PAGE = 60;
   const assetLimits = new Map();      // folder -> how many cards are drawn, reset on a new query
+
+  // ---- Locked Block Protocol -----------------------------------------------------------
+  function blocksPanel(snap) {
+    const root = el("div", { class: "prod-assets-layout prod-blocks" });
+    const status = el("span", { class: "tag dark" }, "Loading…");
+    const grid = el("div", { class: "prod-block-grid" });
+    const filterBar = el("div", { class: "pills" });
+    const search = el("input", { class: "prod-search", type: "search", placeholder: "Search a key, label or source asset" });
+    const kinds = ["all", "STYLE", "CHARACTER", "SETTING", "PROP", "VOICE", "CAMERA"];
+    let data = { blocks: [], counts: {}, unapproved: 0, stale: 0 };
+    state.blocks = data.blocks;
+    let kind = "all", query = "";
+    const base = `/api/productions/${encodeURIComponent(productionId)}/locked-blocks`;
+    const json = { "content-type": "application/json" };
+
+    const load = async () => {
+      try { data = await api(base); state.blocks = data.blocks; paint(); }
+      catch (error) { grid.replaceChildren(el("div", { class: "prod-empty" }, `Could not load locked blocks: ${error.message}`)); }
+    };
+    const blockTag = (value) => el("span", { class: `tag ${value === "approved" ? "lime" : value === "stale" ? "red" : value === "draft" ? "violet" : "dark"}` },
+      value === "approved" ? "Approved" : value === "stale" ? "Stale" : value === "draft" ? "Draft" : "Archived");
+    const act = async (block, verb, body) => {
+      try {
+        await api(`${base}/${encodeURIComponent(block.id)}/${verb}`, { method: "POST", headers: json, body: JSON.stringify(body || {}) });
+        toast(`${block.key}: ${verb}.`); await load(); reload();
+      } catch (error) { toast(error.message, { error: true }); }
+    };
+    const card = (block) => {
+      const sources = (block.assets || []).filter((asset) => !asset.missing);
+      return el("article", { class: `prod-block ${block.status}` },
+        el("header", { class: "prod-block-head" },
+          blockTag(block.status), el("span", { class: "prod-block-key" }, block.key),
+          block.isDefault ? el("span", { class: "tag dark", title: "Used when a shot does not name one" }, "Default") : null,
+          block.variantOf ? el("span", { class: "tag violet", title: `Variant of ${block.variantOf}` }, "Variant") : null,
+          el("span", { class: "tag dark" }, `v${block.version}`),
+          sources.length ? el("span", { class: "prod-block-thumbs" }, ...sources.map((asset) =>
+            el("img", { src: assetUrl(productionId, asset.id, asset.hash, 96), alt: asset.label, title: asset.label, loading: "lazy" }))) : null),
+        el("p", { class: "prod-block-text" }, block.text),
+        el("div", { class: "prod-block-meta" },
+          el("code", { title: block.hash }, `${block.hash.slice(0, 12)}…`),
+          el("span", {}, block.source?.method === "asset-analysis" ? `read from ${sources.length} asset${sources.length === 1 ? "" : "s"}` : "text-defined"),
+          block.approvedAt ? el("span", {}, "approved") : null),
+        block.status === "stale" ? el("div", { class: "prod-block-bad" }, block.stale?.reason || "Its source asset changed.") : null,
+        block.status === "draft" ? el("div", { class: "prod-block-warn" }, "Not approved yet. It is usable but should be inspected.") : null,
+        el("div", { class: "row" },
+          block.status === "approved"
+            ? el("button", { class: "btn small ghost", type: "button", onclick: () => act(block, "unlock") }, icon("lock"), "Unlock")
+            : el("button", { class: "btn small lime", type: "button", onclick: () => act(block, "approve") }, icon("check"), "Approve"),
+          el("button", { class: "btn small ghost", type: "button", onclick: () => openBlockEditor(block) }, icon("sliders"), "Edit"),
+          el("button", { class: "btn small ghost", type: "button", title: "Create an intentional variant; the canonical base is never modified", onclick: () => openBlockEditor(null, block) }, icon("plus"), "Variant"),
+          block.status === "stale" ? el("button", { class: "btn small ghost", type: "button", onclick: () => openBlockAnalysis([...(block.source?.assetIds || [])], true) }, icon("eye"), "Re-analyse") : null,
+          el("button", { class: "btn small ghost", type: "button", title: "Archive this block; its text is kept in the journal", onclick: () => act(block, "archive") }, icon("trash"), "Archive")));
+    };
+    const paint = () => {
+      status.textContent = `${data.blocks.length} blocks · ${data.unapproved} draft · ${data.stale} stale`;
+      const needle = query.trim().toLowerCase();
+      const visible = data.blocks.filter((block) =>
+        (kind === "all" || block.kind === kind) &&
+        (!needle || `${block.key} ${block.label} ${(block.aliases || []).join(" ")} ${(block.assets || []).map((asset) => asset.label).join(" ")}`.toLowerCase().includes(needle)));
+      const groups = kinds.slice(1).map((k) => [k, visible.filter((block) => block.kind === k)]).filter(([, list]) => list.length);
+      if (!groups.length) {
+        grid.replaceChildren(el("div", { class: "prod-empty" }, icon("lock"), el("h3", {}, data.blocks.length ? "No block matches this filter" : "No canonical identities yet"),
+          el("p", {}, data.blocks.length ? "Clear the search or the kind filter." : "Analyse the production's character, environment and prop images so their descriptions come from the pixels, or write a text-defined block for an original production.")));
+        return;
+      }
+      grid.replaceChildren(...groups.map(([k, list]) => el("section", { class: "prod-block-source" },
+        el("div", { class: "prod-section-head" }, el("h3", {}, k), el("span", { class: "tag dark" }, String(list.length))),
+        el("div", { class: "prod-block-grid" }, ...list.map(card)))));
+    };
+    let timer = 0;
+    search.oninput = () => { query = search.value; clearTimeout(timer); timer = setTimeout(() => { paint(); }, 140); };
+    for (const value of kinds) {
+      const button = el("button", { type: "button", "aria-pressed": String(kind === value), onclick: () => {
+        kind = value;
+        for (const child of filterBar.children) child.setAttribute("aria-pressed", String(child.dataset.kind === value));
+        paint();
+      } }, value === "all" ? "All" : value);
+      button.dataset.kind = value;
+      filterBar.append(button);
+    }
+    root.append(
+      el("div", { class: "prod-toolbar" },
+        el("div", {}, el("h2", {}, "Locked blocks"),
+          el("p", {}, "Canonical identity text for STYLE, CHARACTERS, SETTINGS, PROPS, VOICES and CAMERA. Riverfield injects these bytes verbatim into every production prompt, after any LLM rewrite; a block is read from the actual asset, versioned and hash-checked.")),
+        el("div", { class: "row" },
+          el("button", { class: "btn small ghost", type: "button", onclick: () => openBlockAnalysis() }, icon("eye"), "Analyse assets"),
+          el("button", { class: "btn small ghost", type: "button", onclick: () => openBlockEditor() }, icon("plus"), "New text block"),
+          el("button", { class: "btn small ghost", type: "button", onclick: openBlockPreview }, icon("film"), "Preview composition"))),
+      el("div", { class: "prod-assets-toolbar" }, el("label", { class: "search" }, icon("search"), search), filterBar, status),
+      grid);
+    void load();
+    return root;
+  }
+
+  function openBlockEditor(block, baseBlock) {
+    const variantOf = block?.variantOf || baseBlock?.id;
+    const dialog = modal(block ? `Edit ${block.key}` : baseBlock ? `Variant of ${baseBlock.key}` : "New canonical identity block",
+      "The registry text is copied verbatim into every prompt. Editing an approved block creates a new version and returns it to draft; a variant is a distinct block and never mutates the canonical base.");
+    const kind = el("select", { "aria-label": "Block kind", ...(block || baseBlock ? { disabled: "true" } : {}) },
+      ...["STYLE", "CHARACTER", "SETTING", "PROP", "VOICE", "CAMERA"].map((value) =>
+        el("option", { value, selected: String((block?.kind || baseBlock?.kind || "CHARACTER")) === value }, value)));
+    const key = field("Key", block?.key || (baseBlock ? `${baseBlock.key}_VARIANT` : ""), "text");
+    const label = field("Label", block?.label || (baseBlock ? `${baseBlock.label} variant` : ""), "text");
+    const text = field("Canonical text (copied byte-for-byte)", block?.text || baseBlock?.text || "", "textarea");
+    text.input.rows = 6;
+    const isDefault = el("input", { type: "checkbox", checked: block?.isDefault || baseBlock?.isDefault ? "true" : undefined });
+    const save = el("button", { class: "btn lime", type: "button" }, icon("check"), block ? "Save new version" : "Create block");
+    save.onclick = async () => {
+      const payload = { label: label.input.value.trim(), text: text.input.value.trim(), isDefault: isDefault.checked };
+      if (!payload.label || !payload.text) return toast("A block needs a label and text.", { error: true });
+      try {
+        const base = `/api/productions/${encodeURIComponent(productionId)}/locked-blocks`;
+        if (block) await api(`${base}/${encodeURIComponent(block.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+        else await api(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, kind: kind.value, key: key.input.value.trim(), ...(variantOf ? { variantOf } : {}) }) });
+        dialog.close(); toast(block ? "Block revised." : "Block created.");
+        reload();
+      } catch (error) { toast(error.message, { error: true }); }
+    };
+    dialog.append(el("div", { class: "ag-dialog-form" },
+      el("label", { class: "ag-field" }, el("span", {}, "Kind"), kind), key.node, label.node, text.node,
+      el("label", { class: "ag-check" }, isDefault, el("span", {}, "Use as the default for shots that do not name one"))),
+      el("div", { class: "ag-dialog-actions" }, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel"), save));
+    dialog.showModal();
+  }
+
+  function openBlockAnalysis(preselected = [], forceDefault = false) {
+    const candidates = Object.values(state.snapshot?.assets || {}).filter((asset) =>
+      asset.kind === "image" && ["characters", "environments", "props"].includes(asset.category || ""));
+    const dialog = modal("Analyse canonical assets", "Riverfield opens the actual image with its local multimodal observer and transcribes what is visible. The result is a draft block until you approve it. This runs the observer, never the video model.");
+    const search = el("input", { class: "prod-search", type: "search", placeholder: "Search character, environment or prop assets" });
+    const picker = el("div", { class: "prod-ref-picker" });
+    const chosen = new Set(preselected.filter((id) => candidates.some((asset) => asset.id === id)));
+    const blocked = new Set((state.blocks || []).flatMap((block) => block.source?.assetIds || []));
+    let limit = 80;
+    const status = el("p", { class: "help" }, `${candidates.length} analysable image assets · selected ${chosen.size}`);
+    const render = () => {
+      const needle = search.value.trim().toLowerCase();
+      const list = candidates.filter((asset) => !needle || `${asset.label} ${asset.id}`.toLowerCase().includes(needle))
+        .sort((a, b) => Number(blocked.has(a.id)) - Number(blocked.has(b.id)) || Number(chosen.has(b.id)) - Number(chosen.has(a.id)) || a.label.localeCompare(b.label));
+      const shown = list.slice(0, limit);
+      picker.replaceChildren(...shown.map((asset) => {
+        const box = el("input", { type: "checkbox", checked: chosen.has(asset.id) ? "true" : undefined });
+        box.onchange = () => {
+          if (box.checked) chosen.add(asset.id); else chosen.delete(asset.id);
+          status.textContent = `${candidates.length} analysable image assets · selected ${chosen.size}`;
+        };
+        return el("label", { class: "prod-ref-choice" }, box,
+          el("img", { src: assetUrl(productionId, asset.id, asset.hash, 96), alt: asset.label, loading: "lazy" }),
+          el("span", { title: `${asset.label} · ${asset.category}` }, asset.label));
+      }), list.length > shown.length ? el("button", { class: "btn small ghost", type: "button", style: { gridColumn: "1 / -1" },
+        onclick: () => { limit += 80; render(); } }, icon("plus"), `Show ${Math.min(80, list.length - shown.length)} more · ${list.length} matched`) : null);
+      if (!list.length) picker.replaceChildren(el("p", { class: "help" }, "No image asset matches this search."));
+    };
+    search.oninput = render;
+    const force = el("input", { type: "checkbox", checked: forceDefault ? "true" : undefined });
+    const run = el("button", { class: "btn lime", type: "button" }, icon("eye"), "Analyse selected");
+    run.onclick = async () => {
+      if (!chosen.size) return toast("Select at least one asset.", { error: true });
+      run.disabled = "true"; run.textContent = "Analysing…";
+      status.textContent = `Analysing ${chosen.size} asset${chosen.size === 1 ? "" : "s"} with the local observer. This can take several minutes and starts no video render.`;
+      try {
+        await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/analyze`, { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ assetIds: [...chosen], force: force.checked }) });
+        dialog.close(); toast("Draft identity blocks created. Inspect and approve them."); reload();
+      } catch (error) { run.disabled = undefined; run.textContent = "Analyse selected"; toast(error.message, { error: true }); }
+    };
+    dialog.append(el("label", { class: "ag-field" }, el("span", {}, "Find assets"), search), picker,
+      el("label", { class: "ag-check" }, force, el("span", {}, "Re-analyse even when the asset hash and analysis version are unchanged")),
+      status, el("div", { class: "ag-dialog-actions" }, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel"), run));
+    render();
+    dialog.showModal();
+  }
+
+  function openBlockPreview() {
+    const dialog = modal("Preview the final prompt", "Write the variable action and dialogue; Riverfield resolves the canonical blocks, injects their exact bytes and reports the block versions used. No generation starts.");
+    const prompt = field("Variable draft", "integrated_multimodal_description:\n[Shot 1] 0–7.29 seconds.\nThe boys look up at the bin.\n\noverall_soundscape:\nWind over snow.\n\nnon_diegetic_music:\nN/A", "textarea");
+    prompt.input.rows = 8;
+    const seconds = field("Window seconds", "7.29", "number");
+    const out = el("pre", { class: "code", style: { whiteSpace: "pre-wrap", maxHeight: "300px", overflow: "auto" } }, "Run the preview to see the composed prompt.");
+    const report = el("div", { class: "help" });
+    const run = el("button", { class: "btn lime", type: "button" }, icon("spark"), "Compose preview");
+    run.onclick = async () => {
+      run.disabled = "true";
+      try {
+        const result = await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/preview`, { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: prompt.input.value, seconds: Number(seconds.input.value) || undefined }) });
+        out.textContent = result.prompt;
+        report.replaceChildren(...[
+          el("b", {}, `${result.used.length} block${result.used.length === 1 ? "" : "s"} injected`),
+          ...result.used.map((block) => el("span", { class: "tag dark", title: block.hash }, `${block.key} v${block.version}`)),
+          ...result.warnings.map((warning) => el("div", { class: "prod-block-warn" }, warning)),
+          ...result.issues.map((issue) => el("div", { class: "prod-block-bad" }, issue)),
+          ...result.missing.map((item) => el("div", { class: "prod-block-warn" }, `No block for ${item.label} (${item.assetId}).`)),
+        ]);
+      } catch (error) { toast(error.message, { error: true }); }
+      finally { run.disabled = undefined; }
+    };
+    dialog.append(el("div", { class: "ag-dialog-form" }, prompt.node,
+      el("label", { class: "ag-field" }, el("span", {}, "Window seconds"), seconds.input), report, out),
+      el("div", { class: "ag-dialog-actions" }, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Close"), run));
+    dialog.showModal();
+  }
 
   function assetsPanel(snap) {
     const all = Object.values(snap.assets);
