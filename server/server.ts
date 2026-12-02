@@ -170,6 +170,23 @@ function localAccess(req:IncomingMessage){
   if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)throw new InputError("Cross-origin studio requests are not permitted");
 }
 
+/** Loopback or a private LAN address: what a same-network browser may read. */
+const PRIVATE_V4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|127\.)/;
+function isPrivateHost(value: string) {
+  const host = value.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "::1" || host === "" || PRIVATE_V4.test(host)
+    || /^f[cd][0-9a-f]{2}:/i.test(host) || /^fe80:/i.test(host);
+}
+/** Reads that must work from another machine on the same network, without exposing them to the internet. */
+function lanAccess(req: IncomingMessage) {
+  const remote = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+  const host = new URL(`http://${req.headers.host}`).hostname;
+  if (!isPrivateHost(remote) || !isPrivateHost(host))
+    throw new InputError("This control is available on the local machine or the same private network");
+  if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
+    throw new InputError("Cross-origin studio requests are not permitted");
+}
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2",
@@ -681,9 +698,10 @@ const server = createServer(async (req, res) => {
     if (parts[0] === "api") {
       const [, area, id, sub, arg] = parts;
       if (area === "productions") {
-        // Production Engine is a local, human-controlled boundary. No approval endpoint is
-        // exposed here: canonical decisions are made by the interactive production CLI.
-        localAccess(req);
+        // Production Engine is a human-controlled boundary. Browsing a production's assets is
+        // allowed from the same private network; every mutation stays local to this machine.
+        // No approval endpoint is exposed here: canonical decisions come from the CLI.
+        if (req.method === "GET" || req.method === "HEAD") lanAccess(req); else localAccess(req);
         const actor: Actor = { kind: "agent", id: String(req.headers["x-riverfield-actor"] || "api") };
         const jsonBody = async (limit = 32): Promise<Record<string, unknown>> => {
           const body = await (await toRequest(req, limit)).json().catch(() => null);
@@ -1281,7 +1299,7 @@ const server = createServer(async (req, res) => {
       if (area === "south-park") {
         // The imported South Park show assets (character models, location models), a personal
         // reference library. Kept in out/, never shipped.
-        localAccess(req);
+        lanAccess(req);
         const base = join(outDir, "media", "south-park");
         if (req.method === "GET" && !id) {
           const file = join(base, "index.json");
@@ -1299,8 +1317,8 @@ const server = createServer(async (req, res) => {
       }
       if (area === "known-characters") {
         // The imported MiniMax-H3 character corpus: one JSON index plus the clips and posters
-        // under out/known-characters/media. Local only, never shipped with the repo.
-        localAccess(req);
+        // under out/known-characters/media. Never shipped with the repo; readable on the LAN.
+        lanAccess(req);
         const base = join(outDir, "known-characters");
         if (req.method === "GET" && !id) {
           const file = join(base, "index.json");
