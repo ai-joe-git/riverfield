@@ -569,9 +569,12 @@ dl.vals dd { margin: 0; overflow-wrap: anywhere; }
 }
 @media (max-width: 900px) {
   .nav-main .opt-hide { display: none; }
-  .modal { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; overflow-y: auto; }
-  .modal .stage { padding: 56px 12px 12px; }
-  .modal .stage img, .modal .stage video { max-height: 60vh; }
+  /* The details panel is taller than the screen, so a 1fr media row collapsed to zero and the
+     picture, the close cross and the carousel arrows piled up at the top. Both rows size to
+     their content and the whole sheet scrolls instead. */
+  .modal { grid-template-columns: 1fr; grid-template-rows: auto auto; align-content: start; overflow-y: auto; }
+  .modal .stage { padding: 56px 12px 12px; min-height: 34vh; }
+  .modal .stage img, .modal .stage video { max-height: 52vh; }
   .modal aside { border-left: 0; border-top: 1px solid #1e1e21; }
   .ws-hero { grid-template-columns: 1fr; }
   .ws-hero .flow { justify-content: flex-start; }
