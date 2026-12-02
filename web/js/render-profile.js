@@ -8,6 +8,7 @@
 // RelayVSR x2/x4 pair when the manifest exposes one. The shared 0.4 MP value is only a
 // fallback for manifests that do not declare their own Production budget. Values without
 // render_profile keep their historical meaning.
+import { piH3PipelineMetadata } from "./pi-h3.js";
 
 export const BUILD_MEGAPIXELS = 0.1;
 export const PRODUCTION_DEFAULT_MEGAPIXELS = 0.4;
@@ -166,6 +167,7 @@ export function renderMetadata(app, values = {}) {
   const rawUpscale = capability.upscale && profile !== "build" ? String(values.upscale ?? "") : "";
   const upscale = capability.upscale && Object.prototype.hasOwnProperty.call(UPSCALE_FACTORS, rawUpscale) ? rawUpscale : "";
   const factor = UPSCALE_FACTORS[upscale];
+  const pipeline = piH3PipelineMetadata(app, values);
   const output = native
     ? { width: native.width * factor.linear, height: native.height * factor.linear, megapixels: native.megapixels * factor.area, estimated: true }
     : null;
@@ -191,6 +193,7 @@ export function renderMetadata(app, values = {}) {
     relay_vsr_models: upscale
       ? capability.upscale?.options.find((option) => option.value === upscale)?.checkpoint_pair ?? relayVSRPair(app, upscale)
       : null,
+    ...(pipeline ? { pipeline } : {}),
   };
 }
 

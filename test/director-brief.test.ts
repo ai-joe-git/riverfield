@@ -3,7 +3,7 @@ import test from "node:test";
 import { segmentRewriteBrief } from "../server/director-brief.ts";
 
 const base = {
-  appName: "pi-H3 Director",
+  appName: "pi-H3 1.5 Director",
   index: 2,
   total: 4,
   timing: "Starts at 7.29 s and lasts 7.29 s.",

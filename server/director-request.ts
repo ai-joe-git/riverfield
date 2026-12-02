@@ -1,10 +1,20 @@
 import { renderProfileCapability } from "../web/js/render-profile.js";
+import { PI_H3_ADAPTERS, PI_H3_PROFILES, PI_H3_VERSION, migratePiH3AdapterNames } from "../web/js/pi-h3.js";
 import type { App } from "./registry.ts";
 
 export const DIRECTOR_ENHANCER_MODEL = "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors";
 
-/** The default video pipeline: pi-H3 DWD, FL2VA, 0.4 MP, 2 steps, no upscale, no enhancer. */
-export const PI_H3_PIPELINE = Object.freeze({ megapixels: 0.4, steps: 2, upscale: "", prompt_enhancer: false });
+/** The default video pipeline: pi-H3 1.5 DWD, FL2VA, 0.4 MP, 2 steps, no upscale, no enhancer. */
+export const PI_H3_PIPELINE = Object.freeze({
+  version: PI_H3_VERSION,
+  megapixels: PI_H3_PROFILES.build.megapixels,
+  steps: PI_H3_PROFILES.build.steps,
+  productionMegapixels: PI_H3_PROFILES.production.megapixels,
+  productionSteps: PI_H3_PROFILES.production.steps,
+  upscale: "",
+  prompt_enhancer: false,
+  adapters: PI_H3_ADAPTERS,
+});
 
 /**
  * A saved Director batch records the enhancer state the Workspace preparation approved. A
@@ -16,7 +26,7 @@ export function plainBatchValues(
   overrides: Record<string, unknown>,
   supplied: Record<string, unknown>,
 ) {
-  const values = { ...saved, ...overrides };
+  const values = migratePiH3AdapterNames({ ...saved, ...overrides }) as Record<string, unknown>;
   if (supplied.prompt_enhancer === undefined) delete values.prompt_enhancer;
   return values;
 }

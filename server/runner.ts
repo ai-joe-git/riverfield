@@ -11,6 +11,7 @@ import {directorConditioningMode,endpointInput,isH3Director} from "../web/js/dir
 import {validateH3} from "./h3-plan.ts";
 import {validatePikaValues} from "./pika-prompt.ts";
 import {applyRenderProfile} from "./render-profile.ts";
+import {migratePiH3AdapterNames, migratePiH3AdapterNamesInPlace, piH3GraphAudit} from "../web/js/pi-h3.js";
 import {InputError} from "./input-error.ts";
 export {InputError} from "./input-error.ts";
 
@@ -105,6 +106,9 @@ export function resolveValues(app: App, values: Values, { draftPrompt = false } 
       if(option?.sync?.[target]!==undefined)values[target]=option.sync[target];
     }
   }
+  // A legacy payload may still name a pi-H3 1.0 adapter. Migrate only the filenames; this never
+  // rewrites History or immutable Production records, which keep their original bytes.
+  values = migratePiH3AdapterNames({ ...values }) as Values;
   let out: Values = {};
   for (const input of app.inputs) {
     let v = migrateH3Clip(input, values[input.id]);
@@ -487,6 +491,15 @@ export class Runner {
       presetId,
       missing,
     );
+    // A custom/legacy graph or preset may still point at a pi-H3 1.0 adapter; migrate the final
+    // graph (after preset sets) so the run always executes the 1.5 release.
+    if (app.id.startsWith("h3-piflow-")) {
+      migratePiH3AdapterNamesInPlace(wf.json);
+      const audit = piH3GraphAudit(wf.json);
+      if (audit.issues.length)
+        throw new InputError(`pi-H3 1.5 workflow check failed: ${audit.issues.join("; ")}`,
+          audit.issues.map((message: string) => ({ code: "PI_H3_ADAPTER", field: "steps", message })));
+    }
     verifyGraph?.(wf.json as App["graph"]);
     return this.comfy.submit(wf);
   }

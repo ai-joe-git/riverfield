@@ -627,7 +627,7 @@
         "127",
         0
       ],
-      "adapter_name": "pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+      "adapter_name": "pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
       "adapter_strength": 1
     },
     "_meta": {
@@ -641,7 +641,7 @@
         "127",
         0
       ],
-      "adapter_name": "pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+      "adapter_name": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
       "adapter_strength": 1
     },
     "_meta": {

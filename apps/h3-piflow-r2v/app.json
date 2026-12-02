@@ -1,17 +1,17 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-piflow-r2v",
-  "name": "pi-H3 DWD Reference to Video",
+  "name": "pi-H3 1.5 DWD Reference to Video",
   "section": "video",
   "pack": "video-h3-piflow",
   "status": "ready",
   "higgsfield_feature": "Reference to Video",
-  "summary": "pi-H3 DWD reference-to-video: reference pictures, clips and audio on the 2/4-step DWD adapters; experimental on Ref2VA.",
+  "summary": "pi-H3 1.5 DWD reference-to-video: reference pictures, clips and audio on the 2/4-step DWD adapters; experimental on Ref2VA.",
   "workflow": "workflow.api.json",
   "source": {
-    "template": "h3-r2v + pi-H3 DWD adapters",
+    "template": "h3-r2v + pi-H3 1.5 DWD adapters",
     "comfyui": "0.46.0",
-    "notes": "MiniMax H3 Ref2VA + the pi-H3 2/4-step DWD adapters, pi-Flow Scheduler, H3 SLA and DWD Decode. The adapters are documented for FL2VA text/first/last conditioning; reference tokens on the Ref2VA base are experimental and must be tested before relying on them. The audio VAE still decodes the soundtrack; DWD predicts the video frames."
+    "notes": "MiniMax H3 Ref2VA + the pi-H3 1.5 2/4-step DWD adapters, pi-Flow Scheduler, H3 SLA and DWD Decode. The adapters are documented for FL2VA text/first/last conditioning; reference tokens on the Ref2VA base are experimental and must be tested before relying on them. The audio VAE still decodes the soundtrack; DWD predicts the video frames."
   },
   "inputs": [
     {
@@ -705,7 +705,7 @@
           "label": "euler"
         }
       ],
-      "help": "pi-H3 uses the euler pi-Flow schedule.",
+      "help": "pi-H3 1.5 uses the euler pi-Flow schedule.",
       "bind": [
         {
           "node": "123",
@@ -763,7 +763,7 @@
           "label": "4 (more detail)"
         }
       ],
-      "help": "Switches the pi-H3 adapter and the pi-Flow schedule: 2 steps uses max_raw_t 0.93, 4 steps 0.96.",
+      "help": "Selects the pi-H3 1.5 2-step or 4-step DWD adapter and its pi-Flow schedule: 2 steps uses max_raw_t 0.93, 4 steps 0.96; final_step_size_scale is 0.6.",
       "bind": [
         {
           "node": "39:36",
@@ -871,7 +871,7 @@
     },
     {
       "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
       "phase": "denoise",
@@ -879,7 +879,7 @@
     },
     {
       "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
       "phase": "denoise",

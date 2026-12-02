@@ -3488,7 +3488,7 @@
     },
     {
       "id": "h3-piflow-director",
-      "name": "pi-H3 Director",
+      "name": "pi-H3 1.5 Director",
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
@@ -3514,7 +3514,7 @@
     },
     {
       "id": "h3-piflow-flf2v",
-      "name": "pi-H3 DWD First and Last Frame",
+      "name": "pi-H3 1.5 DWD First and Last Frame",
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
@@ -3540,7 +3540,7 @@
     },
     {
       "id": "h3-piflow-i2v",
-      "name": "pi-H3 DWD Image to Video",
+      "name": "pi-H3 1.5 DWD Image to Video",
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
@@ -3566,7 +3566,7 @@
     },
     {
       "id": "h3-piflow-r2v",
-      "name": "pi-H3 DWD Reference to Video",
+      "name": "pi-H3 1.5 DWD Reference to Video",
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",
@@ -3592,7 +3592,7 @@
     },
     {
       "id": "h3-piflow-t2v",
-      "name": "pi-H3 DWD Text to Video",
+      "name": "pi-H3 1.5 DWD Text to Video",
       "section": "video",
       "pack": "video-h3-piflow",
       "status": "ready",

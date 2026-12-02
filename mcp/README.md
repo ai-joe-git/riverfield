@@ -149,8 +149,8 @@ server serializes the timeline. The existing JSON string form also works.
 ### H3 mode defaults
 
 Use the app returned by `plan_segments` or each entry of `plan_director_batches`.
-FL2VA uses pi-H3 Director. This covers text-only windows and windows with optional opening
+FL2VA uses pi-H3 1.5 Director. This covers text-only windows and windows with optional opening
 and closing images. Ref2VA uses Flash H3 Director with ordered reference pictures.
 Explicit app IDs still select that app. Single shots can use `h3-piflow-flf2v`,
-`h3-piflow-i2v` or `h3-piflow-t2v`. Their Build & Test preset is 0.5 MP and two steps.
-Production is 0.97 MP and four steps. Both start without upscaling.
+`h3-piflow-i2v` or `h3-piflow-t2v`. Their Build & Test preset is 0.4 MP and two steps, using the pi-H3 1.5 2-step DWD adapter.
+Production is 0.97 MP and four steps, using the pi-H3 1.5 4-step DWD adapter. Both start without upscaling.

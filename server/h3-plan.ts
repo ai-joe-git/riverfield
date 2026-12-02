@@ -263,7 +263,7 @@ export function directorPromptMode(input: { flexMode?: string; hasVisual: boolea
 }
 
 /**
- * Both conditioning modes run on the pi-H3 DWD Director: it exposes REF2VA next to FL2VA and
+ * Both conditioning modes run on the pi-H3 1.5 DWD Director: it exposes REF2VA next to FL2VA and
  * lets either DiT family run in either mode. Flash H3 Director is still reachable by naming it
  * explicitly; automation never picks it on its own any more.
  */

@@ -94,10 +94,10 @@
     },
     {
       "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
-      "name": "pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+      "name": "pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [
@@ -110,10 +110,10 @@
     },
     {
       "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
-      "name": "pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+      "name": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
       "gated": false,
       "license": "MiniMax H3 Community License",
       "used_by": [

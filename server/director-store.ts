@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { App } from "./registry.ts";
+import { migratePiH3AdapterNames } from "../web/js/pi-h3.js";
 
 export type DirectorMedia = {
   slot: string;
@@ -80,7 +81,7 @@ export class DirectorStore {
         app: appId,
         savedAt: Number.isFinite(raw.savedAt) ? Number(raw.savedAt) : 0,
         updatedAt: Number.isFinite(raw.updatedAt) ? Number(raw.updatedAt) : 0,
-        values: raw.values && typeof raw.values === "object" && !Array.isArray(raw.values) ? raw.values : {},
+        values: raw.values && typeof raw.values === "object" && !Array.isArray(raw.values) ? migratePiH3AdapterNames(raw.values) as Record<string, unknown> : {},
         media: raw.media && typeof raw.media === "object" && !Array.isArray(raw.media) ? raw.media : {},
       };
     } catch {
