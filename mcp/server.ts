@@ -450,7 +450,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("run_app", {
     title: "Run a studio app",
-    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission, and automatically initializes missing blocks from the named assets (cached analysis, drafts under the default auto policy; locked_blocks_policy=require_approved refuses drafts, off is the explicit opt-out). Call locked_blocks to inspect, approve or force analysis, and write only the variable action, dialogue and sound. Execute a validated plan_segments handle with plan_id and render settings only: the plan owns its windows, prompts and scope, so never retransmit the timeline. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
+    description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission, and automatically initializes missing blocks from the named assets (cached analysis, drafts under the default auto policy; locked_blocks_policy=require_approved refuses drafts, off is the explicit opt-out). Call locked_blocks to inspect, approve or force analysis, and write only the variable action, dialogue and sound. Execute a validated plan_segments handle with plan_id and render settings only: the plan owns its windows, prompts and scope, so never retransmit the timeline. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 DWD is the default video pipeline: 0.4 MP and 2 steps in Build & Test, or 0.97 MP and 4 steps in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. If the user explicitly says to disable the ComfyUI prompt enhancer, pass prompt_enhancer:false and write the prompts yourself; Riverfield honors it and still applies the canonical identity composer and pacing. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
     inputSchema: {
       app: z.string().describe("app id"),
       values: z.record(z.string(), z.any()).optional().describe("App input values or technical overrides for a saved Director batch."),
@@ -484,7 +484,7 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("prepare_app_run", {
     title: "Prepare render prompts on the active local writer",
-    description: "Internal BlackRiver integration. Prepare and persist an audited render without starting ComfyUI.",
+    description: "Internal BlackRiver integration. Prepare and persist an audited render without starting ComfyUI. Do not call this when the user asked to disable the native prompt enhancer: use run_app with prompt_enhancer:false and write the prompts yourself.",
     inputSchema: { app:z.string(), values:z.record(z.string(),z.any()).optional(), files:z.record(z.string(),z.string()).optional(),
       asset_ids:z.record(z.string(),z.string()).optional(), director_batch:batchHandle.optional(),
       plan_id:z.string().max(80).optional().describe("Prepare the prompts of a validated plan handle without retransmitting its timeline."),
@@ -546,11 +546,13 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("locked_blocks", {
     title: "Canonical production identity blocks",
-    description: "Riverfield's Locked Block Protocol registry: STYLE, CHARACTER, SETTING, PROP, VOICE and CAMERA identity text, transcribed from the actual production assets. Call list before writing a production episode so you know which identities exist and which are stale or unapproved. Use analyze with assetIds or assetQuery to read the real images (never a filename); the result is a draft until a human approves it. Use draft for an original production with no usable image, edit to correct a description, approve/unlock/archive to manage the canonical state, and preview to see exactly what Riverfield will inject. Riverfield always re-injects the registry's bytes after your rewrite when values.production_id is set: write only the scene action, dialogue and sound, never copy or paraphrase a block. A pure-T2V run on an existing production initializes missing blocks automatically from the assets the scene and prompts name; this tool is for inspecting, approving, correcting or explicitly analyzing them, and its analysis is cached by source hash.",
+    description: "Riverfield's Locked Block Protocol registry: STYLE, CHARACTER, SETTING, PROP, VOICE and CAMERA identity text, transcribed from the actual production assets. Call list before writing a production episode so you know which identities exist and which are stale or unapproved. analyze starts an asynchronous identity-transcription job and returns immediately with a job_id: the native observer takes tens of seconds per image, so poll action:'job' with that jobId until status is succeeded/partial/failed. Never retry the analyze call while a job is running; use its id or request_id. A pure-T2V run_app on an existing production initializes missing blocks automatically in the background (the job progress says 'Preparing locked identity blocks'), so you normally do not need to analyze manually. The result is a draft until a human approves it. Use draft for an original production with no usable image, edit to correct a description, approve/unlock/archive to manage the canonical state, and preview to see exactly what Riverfield will inject. Riverfield always re-injects the registry's bytes after your rewrite when values.production_id is set: write only the scene action, dialogue and sound, never copy or paraphrase a block.",
     inputSchema: {
       productionId: z.string(),
-      action: z.enum(["list", "analyze", "draft", "edit", "approve", "unlock", "archive", "preview"]),
+      action: z.enum(["list", "analyze", "job", "cancel", "draft", "edit", "approve", "unlock", "archive", "preview"]),
       blockId: z.string().max(160).optional(),
+      jobId: z.string().max(160).optional().describe("analysis job id returned by action:'analyze' or action:'job'"),
+      job_id: z.string().max(160).optional().describe("alias for jobId, as returned by action:'analyze'"),
       assetIds: z.array(z.string().max(160)).max(24).optional(),
       assetQuery: z.string().max(160).optional().describe("case-insensitive words matched against asset labels, ids and tags"),
       kind: z.enum(["STYLE", "CHARACTER", "SETTING", "PROP", "VOICE", "CAMERA"]).optional(),
@@ -567,14 +569,25 @@ export function build(base=BASE): McpServer {
       force: z.boolean().optional().describe("re-analyse even when the asset hash and analysis version are unchanged"),
       request_id: z.string().max(200).optional(),
     },
-  }, async ({ productionId, action, blockId, assetIds, assetQuery, kind, label, key, text: blockText, aliases, variantOf, isDefault, prompt, seconds, identities, model, force, request_id }) => {
+  }, async ({ productionId, action, blockId, jobId: jobIdValue, job_id, assetIds, assetQuery, kind, label, key, text: blockText, aliases, variantOf, isDefault, prompt, seconds, identities, model, force, request_id }) => {
+    const jobId = jobIdValue ?? job_id;
     try {
       const base = `/api/productions/${encodeURIComponent(productionId)}/locked-blocks`;
       const json = { "content-type": "application/json", "x-riverfield-actor": "agent" } as Record<string, string>;
       if (action === "list") return text(await call(base));
-      if (action === "analyze") return text(await call(`${base}/analyze`, { method: "POST", headers: json,
-        body: JSON.stringify({ ...(assetIds ? { assetIds } : {}), ...(assetQuery ? { assetQuery } : {}), ...(kind ? { kind } : {}),
-          ...(model ? { model } : {}), ...(force ? { force } : {}), ...(request_id ? { requestKey: request_id } : {}) }) }));
+      if (action === "analyze") {
+        const job = await call(`${base}/analysis-jobs`, { method: "POST", headers: json,
+          body: JSON.stringify({ ...(assetIds ? { assetIds } : {}), ...(assetQuery ? { assetQuery } : {}), ...(kind ? { kind } : {}),
+            ...(model ? { model } : {}), ...(force ? { force } : {}), ...(request_id ? { requestKey: request_id } : {}) }) });
+        return text({ job_id: job.id, jobId: job.id, status: job.status, progress: job.progress, total: job.progress?.total,
+          poll: { tool: "locked_blocks", action: "job", jobId: job.id } });
+      }
+      if (action === "job" || action === "cancel") {
+        if (!jobId) throw new InputError(`${action} needs jobId`);
+        const job = await call(`${base}/analysis-jobs/${encodeURIComponent(jobId)}${action === "cancel" ? "/cancel" : ""}`,
+          action === "cancel" ? { method: "POST", headers: json, body: "{}" } : undefined);
+        return text(job);
+      }
       if (action === "preview") return text(await call(`${base}/preview`, { method: "POST", headers: json,
         body: JSON.stringify({ prompt, ...(seconds ? { seconds } : {}), ...(identities ? { identities } : {}) }) }));
       if (action === "draft") {

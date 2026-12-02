@@ -71,6 +71,15 @@ function studio(received: any[] = []) {
       if (!plan) { res.writeHead(404, { "content-type": "application/json" }); res.end("{}"); return; }
       return send(plan);
     }
+    if (url.pathname === "/api/productions/fixture/locked-blocks/analysis-jobs" && req.method === "POST") {
+      const body = await request.json() as any;
+      received.push({ analysis: body });
+      return send({ id: "lbjob-1", status: "running", progress: { done: 0, total: (body.assetIds || []).length }, results: [] });
+    }
+    if (url.pathname === "/api/productions/fixture/locked-blocks/analysis-jobs/lbjob-1" && req.method === "GET") {
+      return send({ id: "lbjob-1", status: "succeeded", progress: { done: 1, total: 1 },
+        results: [{ assetId: "actor", key: "ACTOR", blockStatus: "draft", cached: false }] });
+    }
     if (url.pathname === "/api/productions/fixture/observation-jobs" && req.method === "POST") {
       const body = await request.json() as any;
       received.push({ observation: body });
@@ -186,6 +195,13 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
     const bypass = await client.call("run_app", { app: "h3-studio-director-flash", plan_id: compact.plan_id,
       values: { segment_windows: JSON.stringify({ windows: [] }) } });
     assert.equal(bypass.isError, true, "a plan owns its timeline");
+    const analysis = resultData(await client.call("locked_blocks", { productionId: "fixture", action: "analyze", assetIds: ["actor"] }));
+    assert.ok(analysis.job_id, "analyze returns a job handle instead of blocking the MCP call");
+    assert.equal(analysis.poll.action, "job");
+    assert.equal(received.at(-1).analysis.assetIds[0], "actor");
+    const analysisDone = resultData(await client.call("locked_blocks", { productionId: "fixture", action: "job", jobId: analysis.job_id }));
+    assert.equal(analysisDone.status, "succeeded");
+    assert.equal(analysisDone.results[0].key, "ACTOR");
     const nativeObservation = resultData(await client.call("analyze_scene_native", { productionId: "fixture", sceneId: "scene",
       candidateId: "candidate-1", visual: true, asr: true }));
     assert.equal(nativeObservation.observer.mode, "native");

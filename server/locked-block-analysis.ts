@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { hashFile } from "./production-media.ts";
-import type { Asset, LockedBlock, LockedBlockKind } from "./production-types.ts";
+import type { Asset, LockedBlock, LockedBlockKind, ProductionSnapshot } from "./production-types.ts";
 import { blockHash, normalizeBlockText } from "./locked-blocks.ts";
 
 export const LOCKED_BLOCK_ANALYSIS_VERSION = "lbp-analysis-v1";
@@ -120,4 +120,70 @@ export function blockIdentityFor(asset: Asset): { key: string; label: string } {
   const label = asset.label.replace(/\([^)]*\)/g, " ").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim() || asset.id;
   const key = label.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || asset.id.toUpperCase();
   return { key, label };
+}
+
+export type AssetAnalysisResult = {
+  assetId: string;
+  blockId?: string;
+  cached: boolean;
+  block?: LockedBlock;
+  error?: string;
+};
+
+export type AnalysisStore = {
+  snapshot(productionId: string): ProductionSnapshot;
+  recordLockedBlock(productionId: string, input: Record<string, unknown>, actor: { kind: "system"; id: string }, commandKey?: string): ProductionSnapshot;
+};
+
+/**
+ * The one analysis loop shared by the synchronous route, the asynchronous jobs and the
+ * automatic initialization. Per-asset errors are collected so one bad asset cannot discard the
+ * blocks that already succeeded; the caller decides whether partial success is acceptable.
+ */
+export async function analyzeAssetsIntoStore(input: {
+  productions: AnalysisStore;
+  productionId: string;
+  assetIds: string[];
+  kind?: AnalysableKind;
+  model: string;
+  complete: AnalysisComplete;
+  force?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number, assetId: string) => void;
+}): Promise<{ results: AssetAnalysisResult[]; warnings: string[] }> {
+  const results: AssetAnalysisResult[] = [];
+  const warnings: string[] = [];
+  let done = 0;
+  for (const assetId of input.assetIds) {
+    if (input.signal?.aborted) throw new Error("Analysis canceled.");
+    const snapshot = input.productions.snapshot(input.productionId);
+    const asset = snapshot.assets[assetId];
+    if (!asset) { results.push({ assetId, cached: false, error: `Unknown production asset ${assetId}` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
+    const detected = analysisAssetKind(asset);
+    const targetKind = (input.kind ?? detected) as AnalysableKind | null;
+    if (!targetKind) { results.push({ assetId, cached: false, error: `Asset ${assetId} is not a character, setting, prop or style reference.` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
+    const existing = Object.values(snapshot.lockedBlocks ?? {})
+      .find((block) => block.kind === targetKind && !block.variantOf && block.source.assetIds.includes(assetId));
+    const currentHash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
+    if (!input.force && existing && analysisCacheMatches(existing, asset, currentHash, input.model)) {
+      results.push({ assetId, blockId: existing.id, cached: true, block: existing });
+      done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue;
+    }
+    try {
+      const analysis = await analyzeAsset({ asset, kind: targetKind, model: input.model, complete: input.complete, signal: input.signal });
+      const identity = existing ? { key: existing.key, label: existing.label } : blockIdentityFor(asset);
+      const next = input.productions.recordLockedBlock(input.productionId, {
+        ...(existing ? { id: existing.id } : {}), kind: targetKind, key: identity.key, label: identity.label, text: analysis.text,
+        source: { method: "asset-analysis", assetIds: [asset.id], assetHashes: { [asset.id]: analysis.assetHash ?? "" },
+          analysisVersion: LOCKED_BLOCK_ANALYSIS_VERSION, model: input.model, promptVersion: LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION },
+      } as never, { kind: "system", id: "locked-blocks-analysis" }, `locked-analysis:${asset.id}:${analysis.assetHash ?? ""}`);
+      const block = Object.values(next.lockedBlocks).find((item) => item.kind === targetKind && item.source.assetIds.includes(assetId));
+      results.push({ assetId, cached: false, blockId: block?.id, block });
+      if (block && block.status === "draft") warnings.push(`Locked block ${block.key} is a draft; approve it before a require_approved run.`);
+    } catch (error) {
+      results.push({ assetId, cached: false, error: (error as Error).message });
+    }
+    done += 1; input.onProgress?.(done, input.assetIds.length, assetId);
+  }
+  return { results, warnings };
 }

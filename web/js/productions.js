@@ -326,14 +326,26 @@ function deleteAsset(productionId, asset, onDone) {
   dialog.showModal();
 }
 
+async function runBlockAnalysisJob(productionId, body, onProgress) {
+  const base = `/api/productions/${encodeURIComponent(productionId)}/locked-blocks/analysis-jobs`;
+  let job = await api(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const deadline = Date.now() + 30 * 60 * 1000;
+  while (Date.now() < deadline) {
+    if (["succeeded", "partial", "failed", "canceled"].includes(job.status)) return job;
+    onProgress?.(job);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    job = await api(`${base}/${encodeURIComponent(job.id)}`);
+  }
+  throw new Error(`Analysis job ${job.id} is still running; reopen Locked blocks to check it.`);
+}
+
 async function analyseIdentityAsset(productionId, asset, onDone) {
-  toast(`Reading ${asset.label} with the local observer…`);
+  toast(`Reading ${asset.label} with the native identity observer…`);
   try {
-    const result = await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/analyze`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ assetIds: [asset.id] }),
-    });
-    const block = result.blocks?.[0]?.block;
-    toast(block ? `Draft block ${block.key} created. Inspect and approve it in Locked blocks.` : "That asset already has a current block.");
+    const job = await runBlockAnalysisJob(productionId, { assetIds: [asset.id] });
+    const result = job.results?.find((item) => item.assetId === asset.id);
+    if (result?.error) throw new Error(result.error);
+    toast(result?.cached ? `${asset.label} already has a current block.` : `Draft block ${result?.key || "created"}. Inspect and approve it in Locked blocks.`);
     onDone?.();
   } catch (error) { toast(error.message, { error: true }); }
 }
@@ -1533,11 +1545,15 @@ export function productionView(productionId) {
     run.onclick = async () => {
       if (!chosen.size) return toast("Select at least one asset.", { error: true });
       run.disabled = "true"; run.textContent = "Analysing…";
-      status.textContent = `Analysing ${chosen.size} asset${chosen.size === 1 ? "" : "s"} with the local observer. This can take several minutes and starts no video render.`;
+      status.textContent = `Starting identity transcription for ${chosen.size} asset${chosen.size === 1 ? "" : "s"} with the native observer. This starts no video render.`;
       try {
-        await api(`/api/productions/${encodeURIComponent(productionId)}/locked-blocks/analyze`, { method: "POST",
-          headers: { "content-type": "application/json" }, body: JSON.stringify({ assetIds: [...chosen], force: force.checked }) });
-        dialog.close(); toast("Draft identity blocks created. Inspect and approve them."); reload();
+        const job = await runBlockAnalysisJob(productionId, { assetIds: [...chosen], force: force.checked }, (current) => {
+          status.textContent = `Identity transcription (native observer): ${current.progress?.done || 0}/${current.progress?.total || chosen.size}${current.progress?.assetId ? ` · ${current.progress.assetId}` : ""} · ${current.status}`;
+        });
+        const failed = (job.results || []).filter((item) => item.error);
+        dialog.close();
+        toast(failed.length ? `${job.results.length - failed.length} block(s) created; ${failed.length} failed.` : "Draft identity blocks created. Inspect and approve them.", { error: failed.length > 0 });
+        reload();
       } catch (error) { run.disabled = undefined; run.textContent = "Analyse selected"; toast(error.message, { error: true }); }
     };
     dialog.append(el("label", { class: "ag-field" }, el("span", {}, "Find assets"), search), picker,

@@ -75,7 +75,7 @@ import { planProductionRun } from "./production-run-plan.ts";
 import { ObservationError } from "./observation-evidence.ts";
 import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
 import { createObserverApp } from "./observer-app.ts";
-import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, blockIdentityFor, type AnalysisComplete } from "./locked-block-analysis.ts";
+import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, analyzeAssetsIntoStore, blockIdentityFor, type AnalysisComplete, type AnalysableKind } from "./locked-block-analysis.ts";
 import { ensureLockedBlocks, needsLockedBlockInitialization, type EnsureLockedBlocksResult, type LockedBlocksPolicy } from "./locked-block-init.ts";
 import { LOCKED_BLOCK_PROTOCOL_VERSION, activeBlocks, applyLockedBlocks, blockLine, composeLockedPrompt, enforcePureT2V, isPureT2V, missingIdentities, staleOverlay, type LockedBlockReport, type LockedSelection } from "./locked-blocks.ts";
 import { OBSERVER_PROFILES } from "./observer-profiles.ts";
@@ -107,6 +107,76 @@ type PromptJob = {
   startedAt: string; finishedAt?: string;
 };
 const promptJobs = new Map<string, PromptJob>();
+
+type LockedAnalysisJob = {
+  id: string;
+  productionId: string;
+  assetIds: string[];
+  model: string;
+  force: boolean;
+  status: "queued" | "running" | "succeeded" | "partial" | "failed" | "canceled";
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  progress: { done: number; total: number; assetId?: string };
+  results: Array<Record<string, unknown>>;
+  warnings: string[];
+  error?: string;
+  requestKey: string;
+};
+const lockedAnalysisJobs = new Map<string, LockedAnalysisJob>();
+const lockedAnalysisControllers = new Map<string, AbortController>();
+const publicAnalysisJob = (job: LockedAnalysisJob) => ({
+  ...job,
+  results: job.results.map((item) => {
+    const block = item.block as { key?: string; status?: string } | undefined;
+    const { block: _block, ...rest } = item;
+    return { ...rest, ...(block?.key ? { key: block.key, blockStatus: block.status } : {}) };
+  }),
+});
+function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
+  const model = observerModel(String(input.model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
+  const requestKey = input.requestKey || `locked-analysis:${productionId}:${[...input.assetIds].sort().join(",")}:${model.id}:${input.force ? 1 : 0}`;
+  for (const job of lockedAnalysisJobs.values())
+    if (job.requestKey === requestKey && !["failed", "canceled"].includes(job.status)) return job;
+  const id = `lbjob-${randomUUID()}`;
+  const job: LockedAnalysisJob = {
+    id, productionId, assetIds: input.assetIds, model: model.id, force: input.force === true,
+    status: "queued", createdAt: new Date().toISOString(), progress: { done: 0, total: input.assetIds.length },
+    results: [], warnings: [], requestKey,
+  };
+  lockedAnalysisJobs.set(id, job);
+  const controller = new AbortController();
+  lockedAnalysisControllers.set(id, controller);
+  void (async () => {
+    job.status = "running";
+    job.startedAt = new Date().toISOString();
+    try {
+      const observer = createObserverApp(model);
+      const complete: AnalysisComplete = async (values, signal) => {
+        const { outputs } = await getRunner().runTexts(observer, values, signal);
+        return { text: outputs[0]?.text ?? "" };
+      };
+      const analysis = await analyzeAssetsIntoStore({
+        productions, productionId, assetIds: job.assetIds, ...(input.kind ? { kind: input.kind } : {}),
+        model: model.id, complete, force: job.force, signal: controller.signal,
+        onProgress: (done, total, assetId) => { job.progress = { done, total, assetId }; },
+      });
+      job.results = analysis.results as unknown as Array<Record<string, unknown>>;
+      job.warnings = analysis.warnings;
+      const errors = analysis.results.filter((item) => item.error);
+      job.status = controller.signal.aborted ? "canceled" : errors.length ? (analysis.results.some((item) => !item.error) ? "partial" : "failed") : "succeeded";
+      if (errors.length) job.error = `${errors.length}/${analysis.results.length} asset(s) failed: ${errors.map((item) => item.assetId).join(", ")}`;
+    } catch (error) {
+      job.status = controller.signal.aborted ? "canceled" : "failed";
+      job.error = controller.signal.aborted ? "Canceled by the user; completed blocks are retained." : (error as Error).message;
+    } finally {
+      job.finishedAt = new Date().toISOString();
+      lockedAnalysisControllers.delete(id);
+    }
+  })();
+  return job;
+}
 const draftsAllowed = process.env.RIVERFIELD_DRAFTS === "1";
 const outDir = process.env.RIVERFIELD_OUT || join(root, "out");
 const guard = Guard.fromEnv(join(outDir, "limits.json"));
@@ -1033,35 +1103,63 @@ const server = createServer(async (req, res) => {
             return { text: outputs[0]?.text ?? "" };
           };
           const force = body.force === true;
-          const results: Array<Record<string, unknown>> = [];
-          for (const assetId of requested) {
-            const asset = snap.assets[assetId];
-            if (!asset) throw new InputError(`Unknown production asset ${assetId}`);
-            const detected = analysisAssetKind(asset);
-            const targetKind = (kind ?? detected) as never;
-            if (!targetKind) throw new InputError(`Asset ${assetId} is not a character, setting, prop or style reference.`);
-            const existing = Object.values(snap.lockedBlocks ?? {}).find((block) => block.kind === targetKind && !block.variantOf && block.source.assetIds.includes(assetId));
-            const currentHash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
-            if (!force && existing && analysisCacheMatches(existing, asset, currentHash, model.id)) {
-              results.push({ assetId, blockId: existing.id, cached: true });
-              continue;
-            }
-            const analysis = await analyzeAsset({ asset, kind: targetKind, model: model.id, complete, signal: req.signal as never });
-            const identity = existing ? { key: existing.key, label: existing.label } : blockIdentityFor(asset);
-            const next = productions.recordLockedBlock(id, {
-              ...(existing ? { id: existing.id } : {}), kind: targetKind, key: identity.key, label: identity.label, text: analysis.text,
-              source: { method: "asset-analysis", assetIds: [asset.id], assetHashes: { [asset.id]: analysis.assetHash ?? "" },
-                analysisVersion: LOCKED_BLOCK_ANALYSIS_VERSION, model: model.id, promptVersion: LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION },
-            }, actor);
-            const block = existing ? next.lockedBlocks[existing.id] : Object.values(next.lockedBlocks).find((item) => item.kind === targetKind && item.source.assetIds.includes(assetId));
-            results.push({ assetId, blockId: block?.id, cached: false, block });
-          }
-          const after = productions.snapshot(id);
+          const analysis = await analyzeAssetsIntoStore({
+            productions, productionId: id, assetIds: requested,
+            ...(kind ? { kind: kind as AnalysableKind } : {}),
+            model: model.id, complete, force, signal: req.signal as never,
+          });
           return send(res, 200, {
             protocol: LOCKED_BLOCK_PROTOCOL_VERSION, model: model.id,
-            blocks: results.map((item) => ({ ...item, ...(item.blockId && after.lockedBlocks[String(item.blockId)] ? { block: after.lockedBlocks[String(item.blockId)] } : {}) })),
-            warnings: results.filter((item) => !item.cached).length ? ["Analysed blocks are drafts until a human approves them."] : [],
+            blocks: analysis.results.map((item) => ({ ...item, ...(item.blockId && productions.snapshot(id).lockedBlocks[item.blockId] ? { block: productions.snapshot(id).lockedBlocks[item.blockId] } : {}) })),
+            warnings: analysis.warnings.length ? analysis.warnings : ["Analysed blocks are drafts until a human approves them."],
           });
+        }
+        if (id && sub === "locked-blocks" && arg === "analysis-jobs") {
+          localAccess(req);
+          if (guard.hosted) return send(res, 403, { error: "Locked block analysis is local-only" });
+          const jobId = parts[5];
+          if (req.method === "GET" && !jobId) {
+            const jobs = [...lockedAnalysisJobs.values()].filter((job) => job.productionId === id)
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            return send(res, 200, { jobs: jobs.map(publicAnalysisJob) });
+          }
+          if (req.method === "GET" && jobId && !parts[6]) {
+            const job = lockedAnalysisJobs.get(jobId);
+            return job && job.productionId === id ? send(res, 200, publicAnalysisJob(job)) : send(res, 404, { error: "unknown analysis job" });
+          }
+          if (req.method === "POST" && jobId && parts[6] === "cancel") {
+            lockedAnalysisControllers.get(jobId)?.abort();
+            const job = lockedAnalysisJobs.get(jobId);
+            return job ? send(res, 200, publicAnalysisJob(job)) : send(res, 404, { error: "unknown analysis job" });
+          }
+          if (req.method === "POST" && !jobId) {
+            const body = await jsonBody();
+            const snap = productions.snapshot(id);
+            const requested = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
+            const query = typeof body.assetQuery === "string" ? body.assetQuery.trim().toLowerCase() : "";
+            if (query) {
+              const terms = query.split(/\s+/).filter(Boolean);
+              for (const asset of Object.values(snap.assets)) {
+                if (requested.length >= 24) break;
+                if (!["characters", "environments", "props"].includes(String(asset.category))) continue;
+                if (terms.every((term) => `${asset.label} ${asset.id} ${(asset.tags ?? []).join(" ")}`.toLowerCase().includes(term)) && !requested.includes(asset.id))
+                  requested.push(asset.id);
+              }
+            }
+            if (!requested.length) throw new InputError("Supply assetIds or an assetQuery that names production assets.");
+            if (requested.length > 24) throw new InputError("Analyse at most 24 assets per job.");
+            const kind = typeof body.kind === "string" ? body.kind : undefined;
+            if (kind && !["CHARACTER", "SETTING", "PROP", "STYLE"].includes(kind)) throw new InputError("kind must be CHARACTER, SETTING, PROP or STYLE");
+            const job = startLockedAnalysisJob(id, {
+              assetIds: requested, ...(kind ? { kind: kind as AnalysableKind } : {}),
+              ...(typeof body.model === "string" ? { model: body.model } : {}),
+              ...(body.force === true ? { force: true } : {}),
+              ...(typeof body.requestKey === "string" || typeof body.request_id === "string"
+                ? { requestKey: String(body.requestKey ?? body.request_id) } : {}),
+            });
+            return send(res, 202, publicAnalysisJob(job));
+          }
+          return send(res, 404, { error: "not found" });
         }
         if (id && req.method === "POST" && sub === "seasons") return send(res, 201, productions.createSeason(id, await jsonBody() as CreateSeasonInput, actor));
         if (id && req.method === "POST" && sub === "episodes") return send(res, 201, productions.createEpisode(id, await jsonBody() as CreateEpisodeInput, actor));
