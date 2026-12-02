@@ -1,7 +1,7 @@
 // The pages that are not a workspace: Explore (home), Apps (the store), Library and the VRAM map.
 import { el, icon, masonry } from "./util.js";
 import { t } from "./i18n.js";
-import { apps, byId, CATEGORIES, HERO, START_HERE, hosted, tagline, iconOf, fitOf, categoryOf, studioOf, menuGroups, primaryDirectorEntry } from "./catalog.js";
+import { apps, byId, CATEGORIES, HERO, START_HERE, hosted, tagline, iconOf, fitOf, categoryOf, studioOf, menuGroups, primaryDirectorEntry, layoutOf } from "./catalog.js";
 import { exampleItem, thumb, hoverPlay, optionTile } from "./media.js";
 import { feed, feedView, hooks } from "./feed.js";
 import { pickOption, recreate } from "./workspace.js";
@@ -153,15 +153,30 @@ export function appsView(studio = "") {
             t("apps.seeall"), icon("chevR")) : null),
         el("div", { class: "app-row" }, ...list.map(appCard)));
     }).filter(Boolean);
+    // A studio scope opens on its Directors: that is the app you come for.
+    if (studio) {
+      const directors = apps.filter((a) => primaryDirectorEntry(a) && inStudio(a) && layoutOf(a) === "director" && match(a));
+      if (directors.length) sections.unshift(el("section", {},
+        el("div", { class: "sec-head" }, el("div", {}, el("h2", { class: "display" }, "Directors"),
+          el("p", {}, "Long-form timelines with their own panel."))),
+        el("div", { class: "app-row" }, ...directors.map(appCard))));
+    }
     body.replaceChildren(...(sections.length ? sections : [el("div", { class: "empty" }, t("apps.none", { q: appsQuery }))]));
   };
   search.addEventListener("input", () => { appsQuery = search.value; draw(); });
   draw();
+  const STUDIO_LABEL = { image: "Image", video: "Video", audio: "Audio", "3d": "3D" };
+  const STUDIO_ICON = { image: "image", video: "video", audio: "audio", "3d": "box" };
+  const scopedCount = apps.filter((a) => primaryDirectorEntry(a) && inStudio(a)).length;
   const node = el("div", { class: "page" },
     el("header", { class: "apps-head" },
-      el("span", { class: "ic" }, icon("grid")),
-      el("h1", { class: "display" }, t("apps.title.a"), " ", el("em", {}, t("apps.title.b"))),
-      el("p", {}, t("apps.sub")),
+      el("span", { class: "ic" }, icon(studio ? STUDIO_ICON[studio] : "grid")),
+      studio
+        ? el("h1", { class: "display" }, `${STUDIO_LABEL[studio]} apps`)
+        : el("h1", { class: "display" }, t("apps.title.a"), " ", el("em", {}, t("apps.title.b"))),
+      studio
+        ? el("p", {}, `${scopedCount} apps in this studio, directors included. `, el("a", { href: "#/apps", style: { color: "var(--accent)" } }, "See all apps"))
+        : el("p", {}, t("apps.sub")),
       el("div", { class: "apps-bar" }, el("label", { class: "search" }, icon("search"), search), pills)),
     body);
   return { node, active: "apps" };
