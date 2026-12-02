@@ -981,6 +981,9 @@ const server = createServer(async (req, res) => {
         }
         if (id && req.method === "POST" && sub === "observations") return send(res, 201, productions.recordObservation(id, await jsonBody() as RegisterObservationInput, actor));
         if (id && req.method === "POST" && sub === "asset-builds") return send(res, 201, productions.createAssetBuild(id, await jsonBody() as CreateAssetBuildInput, actor));
+        if (id && req.method === "PATCH" && !sub) {
+          return send(res, 200, productions.updateProduction(id, await jsonBody() as { title?: string; logline?: string; description?: string; style?: string; status?: "draft" | "active" | "archived" }, actor));
+        }
         if (id && req.method === "POST" && sub === "assets") {
           const body = await jsonBody();
           let input = body as unknown as IndexAssetInput;
@@ -1273,7 +1276,7 @@ const server = createServer(async (req, res) => {
         // The imported South Park show assets (character models, location models), a personal
         // reference library. Kept in out/, never shipped.
         localAccess(req);
-        const base = join(outDir, "south-park");
+        const base = join(outDir, "media", "south-park");
         if (req.method === "GET" && !id) {
           const file = join(base, "index.json");
           if (!existsSync(file)) return send(res, 404, { error: "the South Park asset library is not imported yet: run scripts/import-southpark-assets.py" });

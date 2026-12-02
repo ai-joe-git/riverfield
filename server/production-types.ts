@@ -777,6 +777,7 @@ export type ProductionSnapshot = {
 
 export type ProductionEventType =
   | "production.created"
+  | "production.updated"
   | "season.created"
   | "episode.created"
   | "scene.created"

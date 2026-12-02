@@ -348,6 +348,10 @@ export class ProductionStore {
           revisions.set(0, clone(snap));
           break;
         }
+        case "production.updated": {
+          snap.production = event.payload.production as ProductionMeta;
+          break;
+        }
         case "season.created": {
           const season = event.payload.season as Season;
           if (!snap.seasons.some((item) => item.id === season.id)) snap.seasons.push(season);
@@ -636,6 +640,21 @@ export class ProductionStore {
       };
       return this.appendLocked(id, "production.created", { production }, actor, commandKey ?? `production:create:${id}`).snapshot;
     });
+  }
+
+  /** Rename or re-describe a production without touching its episodes, scenes or assets. */
+  updateProduction(productionId: string, input: { title?: string; logline?: string; description?: string; style?: string; status?: ProductionMeta["status"] }, actor: Actor, commandKey?: string): ProductionSnapshot {
+    const snap = this.snapshot(productionId);
+    const production: ProductionMeta = {
+      ...snap.production,
+      ...(input.title !== undefined ? { title: String(input.title).trim() } : {}),
+      ...(input.logline !== undefined ? { logline: String(input.logline).trim() } : {}),
+      ...(input.description !== undefined ? { description: String(input.description) } : {}),
+      ...(input.style !== undefined ? { style: String(input.style) } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    };
+    if (!production.title) throw new ProductionError("INVALID_TITLE", "A production needs a title");
+    return this.append(productionId, "production.updated", { production }, actor, commandKey ?? `production:update:${production.title}`);
   }
 
   createSeason(productionId: string, input: CreateSeasonInput, actor: Actor, commandKey?: string): ProductionSnapshot {

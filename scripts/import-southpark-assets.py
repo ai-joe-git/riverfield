@@ -31,7 +31,7 @@ from pathlib import Path
 
 API = "https://southpark.wiki.gg/api.php"
 UA = "RiverfieldAssetImport/1.0 (personal reference library; +https://riverfield.local)"
-OUT = Path("/home/zardoz/freefield/out/south-park")
+OUT = Path("/home/zardoz/freefield/out/media/south-park")
 THUMB_WIDTH = 320
 BATCH = 50                       # MediaWiki's limit for imageinfo titles
 CATEGORIES = ("Character Models", "Location Models")
