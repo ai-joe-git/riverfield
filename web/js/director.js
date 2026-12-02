@@ -547,7 +547,9 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     return changed;
   }
   let selected = 0;
-  let zoom = Number(store.get("dir.zoom")) || 70;
+  // A segment of ~12 s is 840px at the desktop scale: two screens wide on a phone, with the resize
+  // grips off-screen. Phones start zoomed out so one segment fits their canvas.
+  let zoom = Number(store.get("dir.zoom")) || (window.innerWidth <= 760 ? 23 : 70);
   let drag = null;
   let winNodes = [];
 
@@ -995,6 +997,9 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   }
 
   function drawTracks() {
+    // Selecting or releasing a segment redraws the timeline; without this the scroll went back
+    // to the start and a tapped segment 3 looked like segment 1.
+    const keepLeft = stage.querySelector(".dir-scroll")?.scrollLeft ?? 0;
     const width = Math.max(px(totalFrames()) + 80, stage.clientWidth - 24);
     const gen = el("div", { class: "dir-track gen", style: { width: `${width}px` } });
     winNodes = [];
@@ -1024,6 +1029,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       playhead.style.left = `${56 + px(playheadFrame)}px`;
     });
     stage.replaceChildren(wrap);
+    wrap.scrollLeft = keepLeft;
   }
 
   // ---------------------------------------------------------------- segment editor

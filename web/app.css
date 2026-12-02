@@ -1366,3 +1366,12 @@ body.dir-dragging * { cursor: grabbing !important; }
   .dir-head-right > * { flex: 0 1 auto; }
   .dir-head-right .dir-zoombox { max-width: 100%; }
 }
+
+/* Touch: a drag on a window or a clip must resize it, not scroll the page, and the grips need a
+   real hit area under a finger. */
+.dir-win, .dir-clip { touch-action: none; }
+@media (max-width: 900px) {
+  .dir-handle { width: 22px; }
+  .dir-handle::after { content: ""; position: absolute; inset: -10px -6px; }
+  .dir-win { min-height: 44px; }
+}
