@@ -51,7 +51,7 @@ import { StudioMcp } from "./agent-mcp.ts";
 import { discoverModels } from "./model-discovery.ts";
 import { build as studioMcpServer } from "../mcp/server.ts";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {MediaTools} from "./media.ts";
+import {MediaTools, imageThumb} from "./media.ts";
 import {NativeRuntime} from "./native-runtime.ts";
 import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
@@ -715,7 +715,13 @@ const server = createServer(async (req, res) => {
           } else if (assetId) path = snap.assets[assetId]?.path;
           if (!path) return send(res, 404, { error: "not found" });
           try {
-            return sendFile(req, res, resolveMediaPath(path, productionMediaRoots(outDir)), "private, max-age=31536000, immutable");
+            const resolved = resolveMediaPath(path, productionMediaRoots(outDir));
+            const width = Number(url.searchParams.get("w"));
+            // A grid asks for ?w=320: serve a cached thumbnail instead of a 2 MB original.
+            if (Number.isInteger(width) && width >= 64 && width <= 1024 && /\.(png|jpe?g|webp|avif)$/i.test(resolved)) {
+              return sendFile(req, res, await imageThumb(resolved, width, join(outDir, "media", ".thumbs")), "private, max-age=31536000, immutable");
+            }
+            return sendFile(req, res, resolved, "private, max-age=31536000, immutable");
           } catch {
             return send(res, 404, { error: "media unavailable" });
           }

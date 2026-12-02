@@ -10,7 +10,8 @@ const STATUS_CLASS = { good: "lime", onthefence: "", bad: "dark", asset: "violet
 const FILTERS = [["good", "H3 renders"], ["onthefence", "On the fence"], ["bad", "Not usable"], ["asset", "Show assets"], ["all", "All"]];
 
 let library = null;   // merged once per page session
-const state = { status: "good", query: "", franchise: "" };
+const PAGE = 150;                    // cards drawn at once; "Show more" grows it
+const state = { status: "good", query: "", franchise: "", limit: PAGE };
 
 const initials = (name) => name.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
 const copy = (text, label = "Copied") =>
@@ -148,9 +149,12 @@ export function charactersView() {
   const results = el("div");
   let syncPills = () => {};
 
+  let lastKey = "";
   const draw = () => {
     if (!library) return;
     syncPills();
+    const key = `${state.status}|${state.franchise}|${state.query}`;
+    if (key !== lastKey) { lastKey = key; state.limit = PAGE; }
     const needle = state.query.toLowerCase();
     const rows = library.filter((e) =>
       (state.status === "all" || e.status === state.status) &&
@@ -160,12 +164,18 @@ export function charactersView() {
       results.replaceChildren(el("div", { class: "empty" }, "Nothing matches. Clear the search or pick another status."));
       return;
     }
+    // Draw a page at a time: thousands of cards at once are what made the page heavy.
+    const shown = rows.slice(0, state.limit);
+    const rest = rows.length - shown.length;
     const grid = el("div");
-    masonry(grid, rows.map((e) => tile(e, openEntry)), { min: 232 });
+    masonry(grid, shown.map((e) => tile(e, openEntry)), { min: 232 });
     results.replaceChildren(
       el("div", { class: "dim", style: { margin: "0 0 10px", fontSize: "12.5px" } },
-        `${rows.length} shown · ${state.franchise || "all series"}${state.status === "all" ? "" : ` · ${STATUS_LABEL[state.status]}`}`),
-      grid);
+        `${shown.length} of ${rows.length} · ${state.franchise || "all series"}${state.status === "all" ? "" : ` · ${STATUS_LABEL[state.status]}`}`),
+      grid,
+      rest > 0 ? el("button", { class: "btn ghost", type: "button", style: { marginTop: "14px" },
+        onclick: () => { state.limit += PAGE; draw(); } },
+        icon("plus"), `Show ${Math.min(PAGE, rest)} more · ${rest} left`) : null);
   };
 
   Promise.allSettled([api("/api/known-characters"), api("/api/south-park")]).then(([h3, sp]) => {

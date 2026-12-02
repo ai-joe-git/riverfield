@@ -13,7 +13,7 @@ const statusLabel = (state) => state === "canon" ? "Canonical" : state === "alte
 const statusTag = (state) => el("span", { class: `tag ${state === "canon" ? "lime" : state === "rejected" ? "red" : state === "proposed" ? "violet" : "dark"}` }, statusLabel(state));
 const dateLabel = (value) => value ? new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 const candidateUrl = (productionId, candidateId, index = 0) => `/api/productions/${encodeURIComponent(productionId)}/media?candidateId=${encodeURIComponent(candidateId)}&index=${index}`;
-const assetUrl = (productionId, assetId, version = "") => `/api/productions/${encodeURIComponent(productionId)}/media?assetId=${encodeURIComponent(assetId)}${version ? `&v=${encodeURIComponent(version)}` : ""}`;
+const assetUrl = (productionId, assetId, version = "", width = 0) => `/api/productions/${encodeURIComponent(productionId)}/media?assetId=${encodeURIComponent(assetId)}${version ? `&v=${encodeURIComponent(version)}` : ""}${width ? `&w=${width}` : ""}`;
 
 function field(label, value, type = "text") {
   const input = el(type === "textarea" ? "textarea" : "input", {
@@ -1356,24 +1356,60 @@ export function productionView(productionId) {
     dialog.showModal();
   }
 
+  const ASSET_PAGE = 60;
+  const assetLimits = new Map();      // folder -> how many cards are drawn, reset on a new query
+
   function assetsPanel(snap) {
-    const all = Object.values(snap.assets)
-      .filter((asset) => !state.assetQuery || `${asset.label} ${(asset.tags || []).join(" ")} ${asset.sourceRunId || ""} ${asset.category || ""}`.toLowerCase().includes(state.assetQuery.toLowerCase()))
-      .sort((a, b) => (ASSET_FOLDER_LABEL[a.category || "references"] || a.category).localeCompare(ASSET_FOLDER_LABEL[b.category || "references"] || b.category) || a.label.localeCompare(b.label));
-    const search = el("input", { class: "prod-search", type: "search", placeholder: "Search assets, tags, folders or run IDs", value: state.assetQuery });
-    search.oninput = () => { state.assetQuery = search.value; paint(); };
-    const filters = el("div", { class: "pills" }, ...[["all", "All"], ...ASSET_FOLDERS].map(([value, label]) =>
-      el("button", { type: "button", "aria-pressed": String(state.assetFilter === value), onclick: () => { state.assetFilter = value; paint(); } }, label)));
-    const folders = (state.assetFilter === "all" ? ASSET_FOLDERS : ASSET_FOLDERS.filter(([id]) => id === state.assetFilter))
-      .map(([id, label]) => {
-        const list = all.filter((asset) => (asset.category || "references") === id);
+    const all = Object.values(snap.assets);
+    const folderOf = (asset) => asset.category || "references";
+    const hay = (asset) => `${asset.label} ${(asset.tags || []).join(" ")} ${asset.sourceRunId || ""} ${folderOf(asset)}`.toLowerCase();
+    let query = state.assetQuery, filter = state.assetFilter;
+
+    const search = el("input", { class: "prod-search", type: "search", placeholder: "Search assets, tags, folders or run IDs", value: query });
+    const pills = [];
+    const countTag = el("span", { class: "tag dark" }, "");
+    const listHost = el("div");
+    const corrections = el("div", { class: "prod-asset-corrections" });
+
+    const render = () => {
+      const needle = query.trim().toLowerCase();
+      const matched = all.filter((asset) => (!needle || hay(asset).includes(needle)) && (filter === "all" || folderOf(asset) === filter));
+      countTag.textContent = `${matched.length} assets`;
+      const folders = (filter === "all" ? ASSET_FOLDERS : ASSET_FOLDERS.filter(([id]) => id === filter)).map(([id, label]) => {
+        const list = matched.filter((asset) => folderOf(asset) === id)
+          .sort((a, b) => a.label.localeCompare(b.label));
         if (!list.length) return null;
+        const limit = assetLimits.get(id) ?? ASSET_PAGE;
+        const shown = list.slice(0, limit);
+        const rest = list.length - shown.length;
         return el("section", { class: "prod-asset-folder" },
           el("div", { class: "prod-section-head" }, el("h3", {}, label), el("span", { class: "tag dark" }, `${list.length}`)),
-          el("div", { class: "prod-assets large" }, ...list.map(assetCard)));
+          el("div", { class: "prod-assets large" }, ...shown.map(assetCard)),
+          rest > 0 ? el("button", { class: "btn small ghost", type: "button", style: { marginTop: "10px" },
+            onclick: () => { assetLimits.set(id, limit + ASSET_PAGE); render(); } },
+            icon("plus"), `Show ${Math.min(ASSET_PAGE, rest)} more · ${rest} left · ${id}`) : null);
       }).filter(Boolean);
-    if (!folders.length) folders.push(el("div", { class: "prod-empty" }, icon("image"), el("h3", {}, "No assets in this folder"), el("p", {}, "Add an existing History output, or generate a new image with MiniMax H3 Image.")));
-    const corrections = el("div", { class: "prod-asset-corrections" });
+      listHost.replaceChildren(...(folders.length ? folders
+        : [el("div", { class: "prod-empty" }, icon("image"), el("h3", {}, "No assets in this folder"), el("p", {}, "Add an existing History output, or generate a new image with MiniMax H3 Image."))]));
+    };
+    // Typing only refreshes the list: rebuilding the toolbar is what stole the caret before.
+    let timer = 0;
+    search.oninput = () => {
+      query = search.value;
+      clearTimeout(timer);
+      timer = setTimeout(() => { state.assetQuery = query; assetLimits.clear(); render(); }, 140);
+    };
+    const filters = el("div", { class: "pills" }, ...[["all", "All"], ...ASSET_FOLDERS].map(([value, label]) => {
+      const button = el("button", { type: "button", "aria-pressed": String(filter === value),
+        onclick: () => {
+          filter = value; state.assetFilter = value; assetLimits.clear();
+          for (const [id, item] of pills) item.setAttribute("aria-pressed", String(id === value));
+          render();
+        } }, label);
+      pills.push([value, button]);
+      return button;
+    }));
+    render();
     void assetCorrectionBatchPanel(productionId, corrections);
     return el("div", { class: "prod-assets-layout" },
       el("div", { class: "prod-toolbar" }, el("div", {}, el("h2", {}, "Production assets"), el("p", {}, "Classified reference stills, plates, characters and generated media. Assets are indexed in place; removing one never deletes the original file.")),
@@ -1381,8 +1417,8 @@ export function productionView(productionId) {
           el("button", { class: "btn small ghost", type: "button", onclick: () => openAssetFromHistory(productionId, snap, reload) }, icon("plus"), "Add from History"),
           el("button", { class: "btn small ghost", type: "button", onclick: () => openCharacterSheet(productionId, snap) }, icon("user"), "New character sheet"),
           el("button", { class: "btn small lime", type: "button", onclick: () => openAssetBuilder(productionId) }, icon("spark"), "New asset"))),
-      el("div", { class: "prod-assets-toolbar" }, el("label", { class: "search" }, icon("search"), search), filters, el("span", { class: "tag dark" }, `${all.length} assets`)),
-      ...folders,
+      el("div", { class: "prod-assets-toolbar" }, el("label", { class: "search" }, icon("search"), search), filters, countTag),
+      listHost,
       corrections);
   }
 
@@ -1441,7 +1477,7 @@ export function productionView(productionId) {
   }
 
   function assetCard(asset) {
-    const media = asset.kind === "image" ? el("img", { src: assetUrl(productionId, asset.id, asset.hash), alt: asset.label, loading: "lazy" })
+    const media = asset.kind === "image" ? el("img", { src: assetUrl(productionId, asset.id, asset.hash, 320), alt: asset.label, loading: "lazy", decoding: "async" })
       : asset.kind === "video" ? el("video", { src: assetUrl(productionId, asset.id, asset.hash), muted: true, preload: "metadata" })
         : el("div", { class: "prod-asset-icon" }, icon(asset.kind === "audio" ? "audio" : "file"));
     const visibleTags = (asset.tags || []).filter((tag) => !tag.startsWith("Assets/") && !tag.startsWith("official-category:"));

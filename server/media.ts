@@ -1,8 +1,8 @@
 // Generic, bounded CPU utilities. No scene/storyboard/project orchestration or raw shell/filters.
 import {spawn} from "node:child_process";
-import {mkdirSync,readFileSync,existsSync,writeFileSync} from "node:fs";
+import {mkdirSync,readFileSync,existsSync,writeFileSync,statSync} from "node:fs";
 import {join,resolve,extname,relative} from "node:path";
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {z} from "zod";
 import {InputError} from "./input-error.ts";
 import {within,atomic,identifier} from "./agent-store.ts";
@@ -12,6 +12,18 @@ export async function command(exe:string,args:string[],signal?:AbortSignal){retu
 });}
 const FORMATS="mov,matroska,webm,mp3,wav,flac,ogg,png_pipe,jpeg_pipe,webp_pipe";
 const input=(path:string)=>["-protocol_whitelist","file,pipe","-format_whitelist",FORMATS,"-i",path];
+/** A cached JPEG thumbnail of one image, so a large grid never decodes the originals. */
+export async function imageThumb(source:string,width:number,cacheDir:string):Promise<string>{
+  let stamp=0;try{stamp=statSync(source).mtimeMs}catch{}
+  const key=createHash("sha1").update(`${source}:${width}:${stamp}`).digest("hex").slice(0,24);
+  const target=join(cacheDir,`${key}.jpg`);
+  if(existsSync(target))return target;
+  mkdirSync(cacheDir,{recursive:true});
+  await command("ffmpeg",["-y","-v","error","-i",source,"-vf",`scale=${width}:-2:flags=lanczos`,"-frames:v","1","-q:v","5",target]);
+  if(!existsSync(target))throw new InputError("The thumbnail could not be built");
+  return target;
+}
+
 export async function probe(path:string){const d=JSON.parse(await command("ffprobe",["-v","error",...input(path),"-show_streams","-show_format","-of","json"]));const v=d.streams?.find((s:any)=>s.codec_type==="video");return {width:v?.width||0,height:v?.height||0,duration:Number(d.format?.duration)||0,audio:!!d.streams?.some((s:any)=>s.codec_type==="audio"),format:d.format?.format_name};}
 export const mediaSchema=z.object({operation:z.enum(["probe","frame","audio","concat","mix"]),path:z.string().optional(),paths:z.array(z.string()).max(8).optional(),seconds:z.number().min(0).max(36000).default(0),volumes:z.array(z.number().min(0).max(2)).max(4).optional()});
 export class MediaTools {
