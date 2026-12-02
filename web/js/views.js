@@ -14,7 +14,7 @@ const ratingTag = (a) => (a.rating ? el("span", { class: "tag red", title: a.rat
 function exampleTile(a, list) {
   const item = exampleItem(a);
   const node = el("div", { class: "m-item", role: "button", tabindex: "0", "aria-label": a.name },
-    thumb(item, { play: "visible" }),
+    thumb(item, { play: "hover" }),
     flagButton(flags.key(a.id), { mini: true }),
     el("div", { class: "cap" }, el("span", {}, a.name), ratingTag(a), el("span", { class: "tag dark" }, t(`nav.${studioOf(a) === "apps" ? "apps" : studioOf(a)}`))));
   const open = () => hooks.open?.(list.map(exampleItem), item.key);
@@ -83,7 +83,7 @@ export function exploreView() {
       const item = exampleItem(a);
       const gpu = (item.gpu || "").split(",")[0].replace("NVIDIA ", "").replace(" 80GB HBM3", "");
       return el("button", { class: "start-card", type: "button", onclick: () => recreate(item) },
-        thumb(item, { play: "visible" }),
+        thumb(item, { play: "hover" }),
         el("span", { class: "nm" }, a.name),
         el("span", { class: "dim" }, item.seconds ? t("start.secs", { s: Math.round(item.seconds), gpu: gpu || "GPU" }) : tagline(a)));
     })),

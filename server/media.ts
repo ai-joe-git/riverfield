@@ -12,6 +12,19 @@ export async function command(exe:string,args:string[],signal?:AbortSignal){retu
 });}
 const FORMATS="mov,matroska,webm,mp3,wav,flac,ogg,png_pipe,jpeg_pipe,webp_pipe";
 const input=(path:string)=>["-protocol_whitelist","file,pipe","-format_whitelist",FORMATS,"-i",path];
+/** A cached poster frame of one video, so a grid shows a still instead of downloading the clip. */
+export async function videoPoster(source:string,width:number,cacheDir:string):Promise<string>{
+  let stamp=0;try{stamp=statSync(source).mtimeMs}catch{}
+  const key=createHash("sha1").update(`poster:${source}:${width}:${stamp}`).digest("hex").slice(0,24);
+  const target=join(cacheDir,`${key}.jpg`);
+  if(existsSync(target))return target;
+  mkdirSync(cacheDir,{recursive:true});
+  await command("ffmpeg",["-y","-v","error","-ss","1.2","-i",source,"-frames:v","1","-vf",`scale=${width}:-2:flags=lanczos`,"-q:v","5",target]);
+  if(!existsSync(target))await command("ffmpeg",["-y","-v","error","-i",source,"-frames:v","1","-vf",`scale=${width}:-2:flags=lanczos`,"-q:v","5",target]);
+  if(!existsSync(target))throw new InputError("The poster could not be built");
+  return target;
+}
+
 /** A cached JPEG thumbnail of one image, so a large grid never decodes the originals. */
 export async function imageThumb(source:string,width:number,cacheDir:string):Promise<string>{
   let stamp=0;try{stamp=statSync(source).mtimeMs}catch{}

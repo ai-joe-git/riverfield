@@ -23,6 +23,9 @@ export function exampleItem(app) {
   };
 }
 
+/** The still/thumbnail URL of a history file: the originals stay for the viewer. */
+const sized = (url, width) => (url ? `${url}${url.includes("?") ? "&" : "?"}w=${width}` : url);
+
 /** A history entry (/api/history) as a result item. */
 export function entryItem(e) {
   const app = byId.get(e.app);
@@ -34,10 +37,12 @@ export function entryItem(e) {
   return {
     kind: "history", key: e.id, id: e.id, app: e.app, status: e.status,
     type: first?.type || app?.outputs?.[0]?.type || "image",
-    card: model ? inputImage : first?.url || null, poster: model ? inputImage : null,
+    // A clip is shown by its poster still; the file itself only loads when it is actually played.
+    card: model ? inputImage : first?.type === "video" ? sized(first.url, 480) : first?.url ? sized(first.url, 480) : null,
+    poster: model ? inputImage : first?.type === "video" ? sized(first.url, 480) : null,
     full: first?.url || null,
     outputs: e.outputs.map((o) => ({ type: o.type, url: o.url, name: o.name })),
-    inputs: e.inputs.map((i) => ({ id: i.id, label: labels[i.id]?.label || i.id, type: i.type, thumb: i.type === "image" ? i.url : null, file: i.url,
+    inputs: e.inputs.map((i) => ({ id: i.id, label: labels[i.id]?.label || i.id, type: i.type, thumb: i.type === "image" ? sized(i.url, 320) : null, file: i.url,
       play: i.type === "image" ? null : i.url, name: i.name })),
     values: e.values || {}, seed: e.values?.seed ?? null, preset: e.preset, seconds: e.seconds, total: e.total, created: e.created,
     render: e.render || null, lineage: e.lineage || null,
@@ -94,7 +99,8 @@ export function thumb(item, { play = "visible", useFull = false, cls = "" } = {}
   const src = useFull ? item.full || item.card : item.card || item.full;
   if (item.type === "video" && src) {
     const isHistory = item.kind === "history";
-    const v = loopVideo(isHistory ? `${src}#t=0.1` : src, item.poster, isHistory ? "metadata" : "none");
+    // No range request and no metadata fetch: a history clip downloads only when it plays.
+    const v = loopVideo(src, item.poster, "none");
     box.append(v);
     box._video = v;
     if (play === "visible") playWhenVisible(v);

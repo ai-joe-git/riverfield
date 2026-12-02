@@ -51,7 +51,7 @@ import { StudioMcp } from "./agent-mcp.ts";
 import { discoverModels } from "./model-discovery.ts";
 import { build as studioMcpServer } from "../mcp/server.ts";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {MediaTools, imageThumb} from "./media.ts";
+import {MediaTools, imageThumb, videoPoster} from "./media.ts";
 import {NativeRuntime} from "./native-runtime.ts";
 import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
@@ -1633,7 +1633,17 @@ const server = createServer(async (req, res) => {
         }
         if ((req.method === "GET" || req.method === "HEAD") && sub === "files" && arg) {
           const file = history.file(id, arg, me);
-          return file ? sendFile(req, res, file, "private, max-age=31536000, immutable") : send(res, 404, { error: "not found" });
+          if (!file) return send(res, 404, { error: "not found" });
+          const width = Number(url.searchParams.get("w"));
+          // A grid asks for ?w=480: a still for a clip, a thumbnail for a picture, never the original.
+          if (Number.isInteger(width) && width >= 64 && width <= 1024) {
+            const cache = join(outDir, "media", ".thumbs");
+            try {
+              const still = /\.(mp4|webm|mov|mkv)$/i.test(file) ? await videoPoster(file, width, cache) : await imageThumb(file, width, cache);
+              return sendFile(req, res, still, "private, max-age=31536000, immutable");
+            } catch { /* fall through to the original */ }
+          }
+          return sendFile(req, res, file, "private, max-age=31536000, immutable");
         }
         if (req.method === "GET" && sub === "preview") {
           const p = history.preview(id, me);

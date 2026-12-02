@@ -180,7 +180,7 @@ function doneCard(e, list) {
   // a 3D run shows the model itself; the photo it came from is its card elsewhere
   const media = item.type === "model" && item.outputs?.length
     ? el("div", { class: "rcard-3d" }, modelViewer(item.outputs[0].url, { height: 300 }))
-    : thumb(item, { play: "visible" });
+    : thumb(item, { play: "hover" });
   const prompt = app && promptInput(app) ? String(e.values?.[promptInput(app).id] ?? "") : "";
   const canPromote = Boolean(app?.renderProfile?.supported) && e.status === "succeeded" && e.render?.profile !== "production" && item.outputs?.some((o) => o.type === "video");
   const stop = (fn) => (ev) => { ev.stopPropagation(); fn(); };
