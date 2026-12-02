@@ -2,7 +2,7 @@
 // whether the backend is warm (and wakes it on request; looking never starts it).
 import { el, icon, logoMark, api, popover, closePopover, toast, live } from "./util.js";
 import { t, lang, LANGS, setLang } from "./i18n.js";
-import { byId, FEATURED } from "./catalog.js";
+import { byId, FEATURED, menuGroups } from "./catalog.js";
 import { attachMenus } from "./menu.js";
 
 export const gpuState = { data: null, listeners: new Set() };
@@ -97,11 +97,28 @@ export function topbar({ onLang }) {
   const langBtn = el("button", { class: "icon-btn", type: "button", title: t("nav.lang"), "aria-label": t("nav.lang") }, icon("globe"));
   langBtn.onclick = () => popover(langBtn, el("div", {}, ...LANGS.map(([code, name]) => el("button", { class: "opt", type: "button", "aria-selected": String(code === lang),
     onclick: () => { closePopover(); setLang(code); onLang(); } }, name, el("span", { class: "chk" }, icon("check"))))), { align: "end" });
-  // phones: the same links in a menu
+  // phones: one scrolling menu that carries the studios AND every app of each studio. The
+  // top-level links alone only opened the last app used in that studio, which made the rest
+  // of the catalogue unreachable on a phone.
   const menuBtn = el("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Menu" }, icon("menu"));
-  menuBtn.onclick = () => popover(menuBtn, el("div", {}, ...[...items.map(([key, hash, ic]) => [t(`nav.${key}`), hash, ic]),
-    ...FEATURED.filter((f) => byId.has(f.id)).map((f) => [byId.get(f.id).name, `#/app/${f.id}`, "spark"]), [t("nav.vram"), "#/vram", "chip"]]
-    .map(([label, hash, ic]) => el("a", { class: "opt", href: hash, onclick: closePopover }, icon(ic), label))));
+  menuBtn.onclick = () => {
+    const width = Math.min(460, window.innerWidth - 24);
+    const link = (label, hash, ic) => el("a", { class: "opt", href: hash, onclick: closePopover }, icon(ic), label);
+    const studio = (key, ic) => el("div", { class: "mmenu-sec" },
+      el("a", { class: "mmenu-head", href: `#/${key}`, onclick: closePopover }, icon(ic), t(`nav.${key}`)),
+      ...menuGroups(key).filter((group) => group.apps.length).map((group) => el("div", { class: "mmenu-group" },
+        group.key ? el("small", {}, t(group.key)) : null,
+        ...group.apps.map((a) => el("a", { class: "opt", href: `#/app/${a.id}`, onclick: closePopover }, a.name)))));
+    popover(menuBtn, el("div", { class: "mmenu" },
+      link(t("nav.explore"), "#/explore", "compass"),
+      link(t("nav.productions"), "#/productions", "film"),
+      link(t("nav.agent"), "#/agent", "spark"),
+      link(t("nav.apps"), "#/apps", "layers"),
+      link(t("nav.characters"), "#/characters", "eye"),
+      link(t("nav.library"), "#/library", "film"),
+      studio("image", "image"), studio("video", "video"), studio("audio", "audio"), studio("3d", "box"),
+      link(t("nav.vram"), "#/vram", "chip")), { width });
+  };
   const bar = el("header", { class: "topbar" },
     menuBtn,
     el("a", { class: "logo", href: "#/", "aria-label": "RiverField" }, logoMark(), el("span", { class: "word" }, "riverfield")),

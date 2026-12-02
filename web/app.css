@@ -1317,3 +1317,27 @@ body.dir-dragging * { cursor: grabbing !important; }
   .prod-hero-copy h1 { font-size: clamp(26px, 8vw, 40px); }
   .prod-hero > .prod-cover, .prod-hero > img.prod-cover, .prod-hero > video.prod-cover { max-height: 170px; }
 }
+
+/* The phone menu: one panel, sections per studio, a heading per group, rows sized for a thumb. */
+.mmenu { display: grid; gap: 2px; min-width: 0; }
+.mmenu-sec { border-top: 1px solid #1b2431; margin-top: 6px; padding-top: 6px; }
+.mmenu-head { display: flex; align-items: center; gap: 9px; padding: 8px 10px; color: var(--ink); font-weight: 650; font-size: 14px; }
+.mmenu-group { display: grid; gap: 1px; padding: 0 0 4px 12px; }
+.mmenu-group small { color: var(--faint); font-size: 10px; letter-spacing: .7px; text-transform: uppercase; padding: 6px 10px 2px; }
+.mmenu .opt { min-height: 40px; font-size: 13px; }
+@media (max-width: 760px) {
+  .pop { max-height: min(76vh, calc(100dvh - 88px)); -webkit-overflow-scrolling: touch; }
+  .pop .opt { min-height: 42px; }
+}
+
+/* The Director page keeps its 268px bin column on desktop; on a phone that alone is wider than
+   the screen. The bins go on top, the timeline keeps the full width below. */
+@media (max-width: 900px) {
+  .dir-body { grid-template-columns: 1fr; }
+  .dir-bin { border-right: 0; border-bottom: 1px solid var(--line); max-height: 44vh; }
+  .dir-head { flex-wrap: wrap; gap: 10px; padding: 12px; }
+  .dir-render { padding: 8px 12px; }
+  .dir-render-res { margin-left: 0; width: 100%; white-space: normal; }
+  .dir-seg { padding: 12px; }
+  .dir-foot { flex-wrap: wrap; gap: 10px; }
+}
