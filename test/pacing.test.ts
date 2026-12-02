@@ -51,6 +51,15 @@ test("spokenText reads native dialogue, Dialogue blocks and quoted lines only", 
   assert.doesNotMatch(spoken, /Rain on glass/);
 });
 
+test("a long delivery description does not hide the quoted line", () => {
+  const line = 'Cartman enthusiastically says in his distinctive high-pitched nasal American voice: "Guys, I found the greatest show ever made."';
+  const spoken = spokenText(line);
+  assert.match(spoken, /greatest show ever made/);
+  const audit = auditWindow(line, 175);
+  assert.equal(audit.count, 8);
+  assert.equal(audit.level, "sparse", "8 words in 7.3 s is light, not broken");
+});
+
 test("intentional silence is recognised and never counted as a defect", () => {
   for (const marker of ["[no dialogue]", "[silence]", "wordless", "without dialogue", "Dialogue: none"])
     assert.equal(marksSilence(`A slow push over the empty street. ${marker}`), true);

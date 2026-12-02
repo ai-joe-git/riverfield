@@ -17,6 +17,7 @@ import {migrateH3Clip} from "./h3-text-encoder.js";
 // legal H3 value on release (or immediately with the H3 button in the segment editor).
 
 import { directorConditioningMode, libraryImageSlot } from "./director-mode.js";
+import { pacingStatus } from "./pacing.js";
 import { el, icon, toast, clamp, store } from "./util.js";
 import { modal } from "./agent-controls.js";
 import {
@@ -922,12 +923,15 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   const px = (frame) => (frame / FPS) * zoom;
 
   function windowNode(w, i) {
+    const pacing = pacingStatus(w.end - w.start, w.prompt || "");
+    const risk = pacing.level === "stretched";
     const node = el("div", {
-      class: `dir-win${i === selected ? " on" : ""}`,
+      class: `dir-win${i === selected ? " on" : ""}${risk ? " risk" : ""}`,
       style: { left: `${px(w.start)}px`, width: `${Math.max(28, px(w.end - w.start))}px` },
-      title: `${fmt(w.start / FPS)}s – ${fmt(w.end / FPS)}s · ${w.end - w.start} frames`,
+      title: `${fmt(w.start / FPS)}s – ${fmt(w.end / FPS)}s · ${w.end - w.start} frames${risk ? ` · ${pacing.headline}: ${pacing.detail}` : ""}`,
     },
       el("span", { class: "dir-win-tag" }, `GEN ${i + 1}`),
+      risk ? el("span", { class: "dir-win-warn", title: pacing.detail, "aria-label": "speech too sparse for this window" }, "!") : null,
       el("span", { class: "dir-win-time" }, `${fmt(w.start / FPS)}–${fmt(w.end / FPS)}s`),
       w.prompt ? el("span", { class: "dir-win-prompt" }, w.prompt) : null,
       el("span", { class: "dir-handle l", "data-edge": "l" }),
@@ -1075,8 +1079,19 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       } }, h3Planner ? "H3" : "Snap");
 
     const prompt = el("textarea", { class: "dir-prompt", rows: "3", placeholder: "Prompt for this segment (empty: the global prompt is used)", value: w.prompt || "" });
-    prompt.addEventListener("input", () => { w.prompt = prompt.value; persistState(app, f, st); saveDirty(); drawTracks(); });
-    const promptBox = el("div", { class: "dir-prompt-box" }, prompt,
+    // The window's own speech budget, live: what fits here, what is currently written, and
+    // whether the model will stretch the difference. Same rules the writer and validator use.
+    const pacingEl = el("div", { class: "dir-pacing", "aria-live": "polite" });
+    const paintPacing = () => {
+      const s = pacingStatus(w.end - w.start, prompt.value);
+      pacingEl.className = `dir-pacing ${s.tone}`;
+      pacingEl.replaceChildren(el("b", {}, s.headline), el("span", { class: "dir-pacing-sep", "aria-hidden": "true" }, "·"), el("span", {}, s.detail));
+      pacingEl.title = `${s.budget.seconds.toFixed(2)} s window · ${s.budget.min}–${s.budget.max} spoken ${s.unit} at a natural rate`;
+    };
+    prompt.addEventListener("input", () => { w.prompt = prompt.value; persistState(app, f, st); saveDirty(); paintPacing(); drawTracks(); });
+    paintPacing();
+    const promptBox = el("div", { class: "dir-prompt-box" },
+      el("div", { class: "dir-prompt-main" }, prompt, pacingEl),
       enhancerAvailable ? el("div", { class: "dir-prompt-tools" },
         el("button", {
           type: "button", class: `btn small ghost dir-enhance${promptBusy ? " busy" : ""}`, disabled: promptBusy,

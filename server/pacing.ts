@@ -77,7 +77,7 @@ export function spokenText(prompt: string): string {
   // A bare "Dialogue:" heading owns the lines below it until the next known section.
   const section = [...text.matchAll(/^[ \t]*dialogue[ \t]*:[ \t]*\r?\n?([\s\S]*?)(?=\r?\n[ \t]*(?:integrated_multimodal_description|overall_soundscape|non_diegetic_music|dialogue)[ \t]*:|$)/gim)]
     .flatMap((m) => m[1].split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
-  const quoted = [...text.matchAll(/(?:says|say|asks|replies|answers|shouts|yells|whispers|murmurs|calls)[^:"“”\n]{0,24}[:,]?\s*["“]([^"”\n]+)["”]/gi)].map((m) => m[1]);
+  const quoted = [...text.matchAll(/(?:says|say|asks|replies|answers|shouts|yells|whispers|murmurs|calls)[^"“”\n]{0,180}?[:,]?\s*["“]([^"”\n]+)["”]/gi)].map((m) => m[1]);
   return [...blocks, ...inline, ...section, ...quoted].join("\n");
 }
 
