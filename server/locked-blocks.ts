@@ -9,6 +9,8 @@
 // next to the assets it was transcribed from. This module is pure: no I/O, no Runner, no HTTP.
 import { createHash } from "node:crypto";
 import { InputError } from "./input-error.ts";
+import { auditWindow } from "./pacing.ts";
+import { auditVisualStyle, styleConflictMessage, type StyleAudit } from "./visual-style.ts";
 import {
   type Asset,
   type LockedBlock,
@@ -42,10 +44,12 @@ export function blockIdFor(kind: LockedBlockKind, key: string, variant?: string)
   return variant ? `${base}--${slug(variant)}` : base;
 }
 
-function aliasTokens(label: string, assetId?: string): string[] {
-  const cleaned = label.replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/gi, " ").trim().toLowerCase();
-  const fromId = String(assetId ?? "").replace(/^sp-(?:char|loc|prop)-/, "").replace(/[^a-z0-9]+/gi, " ").trim().toLowerCase();
-  return [...new Set(`${cleaned} ${fromId}`.split(/\s+/).filter((word) => word.length >= 3 && !STOP_ALIASES.has(word)))];
+/**
+ * Aliases are explicit authoring aids, never tokens harvested from a filename. A shared word
+ * like "akari" or "control" must never make Yumi or a bathroom panel match an unrelated window.
+ */
+function explicitAliases(label: string, key: string, aliases?: string[]): string[] {
+  return [...new Set([...(aliases ?? []), key.replace(/_/g, " "), label].map((item) => item.trim()).filter(Boolean))];
 }
 
 /** The writer-facing contract. Riverfield, not the LLM, owns the identity bytes. */
@@ -56,6 +60,7 @@ export const LOCKED_BLOCK_RULES: readonly string[] = [
   "Write only the variable scene content: action beats, dialogue, delivery, reactions, camera decisions and sound. Keep every named character, setting and prop that the request supplies.",
   "Riverfield removes any block copy an LLM produced and injects the registry's exact bytes after the rewrite. A paraphrased identity is a different character.",
   "If the request names a character, setting or prop that has no canonical block, say so in one short line. Never invent a canonical description from a filename, a costume name or your own memory.",
+  "Bind identities explicitly per window: on-screen characters, off-screen speakers, named-but-absent mentions and real props are different roles. A new recurring identity is declared with its own key and description, never mapped onto a similar existing name.",
   "A pure T2V request has no image, endpoint, video or reference-audio conditioning. Do not add one, and do not suggest switching to Ref2VA to improve consistency.",
 ];
 export const LOCKED_BLOCK_MARKER_START = "<!-- RIVERFIELD LOCKED BLOCKS: generated from server/locked-blocks.ts -->";
@@ -87,7 +92,7 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
   const id = input.id || blockIdFor(input.kind, key, input.variantOf);
   return {
     id, productionId, kind: input.kind, key, label,
-    aliases: [...new Set([...(input.aliases ?? []), key.replace(/_/g, " "), label, ...aliasTokens(label, input.source?.assetIds?.[0])].map((item) => item.trim()).filter(Boolean))],
+    aliases: explicitAliases(label, key, input.aliases),
     text, hash: blockHash(text), version: 1,
     status: input.status ?? "draft",
     ...(input.variantOf ? { variantOf: input.variantOf } : {}),
@@ -100,6 +105,8 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
       ...(input.source?.model ? { model: input.source.model } : {}),
       ...(input.source?.observationId ? { observationId: input.source.observationId } : {}),
       ...(input.source?.promptVersion ? { promptVersion: input.source.promptVersion } : {}),
+      ...(input.source?.sceneId ? { sceneId: input.source.sceneId } : {}),
+      ...(input.source?.episodeId ? { episodeId: input.source.episodeId } : {}),
     },
     createdAt: at, createdBy: actor.id ?? actor.kind ?? "system", updatedAt: at,
   };
@@ -137,7 +144,7 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
     text,
     hash: blockHash(text),
     version: changed ? block.version + 1 : block.version,
-    aliases: [...new Set([...(patch.aliases ?? block.aliases), label, ...aliasTokens(label, block.source.assetIds[0])].map((item) => item.trim()).filter(Boolean))],
+    aliases: explicitAliases(label, block.key, patch.aliases ?? block.aliases),
     status: patch.status ?? (changed && block.status === "approved" ? "draft" : block.status),
     ...(patch.isDefault === undefined ? {} : { isDefault: patch.isDefault }),
     source: { ...block.source, ...(patch.source ?? {}) },
@@ -148,7 +155,18 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
 
 export type LockedBlockReportEntry = {
   id: string; kind: LockedBlockKind; key: string; label: string;
-  hash: string; version: number; status: LockedBlockStatus; text: string;
+  hash: string; version: number; status: LockedBlockStatus;
+};
+export type SegmentPacingReport = {
+  level: "ok" | "sparse" | "stretched" | "overfull" | "silent";
+  severe: boolean;
+  seconds: number;
+  count: number;
+  unit: "word" | "char";
+  min: number;
+  comfortable: number;
+  max: number;
+  message?: string;
 };
 export type LockedBlockReport = {
   protocol: typeof LOCKED_BLOCK_PROTOCOL_VERSION;
@@ -157,39 +175,88 @@ export type LockedBlockReport = {
   productionId?: string;
   segments: Array<{
     index: number; used: LockedBlockReportEntry[]; warnings: string[]; issues: string[];
-    characters: string[]; setting?: string; camera?: string;
+    /** SHA-256 of the exact composed prompt the renderer receives. */
+    promptSha256: string;
+    promptChars: number;
+    /** Explicit identity binding, not a guess. */
+    identities: { characters: string[]; speakers: string[]; mentioned: string[]; props: string[]; setting?: string; style?: string; camera?: string };
+    pacing: SegmentPacingReport;
+    style?: StyleAudit;
+    novel?: LockedBlockReportEntry[];
   }>;
   warnings: string[];
   issues: string[];
+  style?: StyleAudit;
   missing: Array<{ assetId: string; label: string; category: string }>;
   unapproved: string[];
   skipped?: string;
 };
 
-export type LockedSelection = {
-  style?: string; setting?: string; characters?: string[]; props?: string[]; voices?: string[]; camera?: string;
-  /** Base block id -> variant block id/key, for an intentional alternate identity. */
-  variants?: Record<string, string>;
+export type NovelIdentityInput = {
+  kind: LockedBlockKind;
+  key?: string;
+  label: string;
+  text: string;
+  /** Keep the identity for the rest of the scene/episode instead of this window only. */
+  recurring?: boolean;
+  variantOf?: string;
 };
 
-export function emptyReport(extra: Partial<LockedBlockReport> = {}): LockedBlockReport {
-  return { protocol: LOCKED_BLOCK_PROTOCOL_VERSION, applied: false, mode: "t2v", segments: [], warnings: [], issues: [], missing: [], unapproved: [], ...extra };
+export type LockedSelection = {
+  style?: string; setting?: string; characters?: string[]; props?: string[]; voices?: string[]; camera?: string;
+  /** Off-screen speakers: their VOICE identity is used, never a visible CHARACTER block. */
+  speakers?: string[];
+  /** Named but not present: recorded for QA and reporting, never injected visually. */
+  mentioned?: string[];
+  /** A new identity declared by this window, so it never maps to an unrelated existing block. */
+  novel?: NovelIdentityInput[];
+  /** Base block id -> variant block id/key, for an intentional alternate identity. */
+  variants?: Record<string, string>;
+  /** True when the caller supplied identities (even an empty object): inference is disabled. */
+  explicit?: boolean;
+};
+
+const normRef = (value: string) => slug(value);
+
+/** The identity's own name. A character is owned by its first key token ("Kuroda"); a place or
+ * prop by its first distinctive label word ("Lobby", "Elevator", "Key"). */
+export function blockName(block: LockedBlock): string {
+  if (block.kind === "CHARACTER" || block.kind === "VOICE")
+    return normRef(String(block.key ?? "").split("_")[0] ?? block.label ?? "");
+  const words = normRef(block.label).split("-").filter((word) => word.length >= 3 && !STOP_ALIASES.has(word));
+  return words[0] ?? normRef(String(block.key ?? "").split("_")[0] ?? block.label ?? "");
 }
 
-export function activeBlocks(snapshot: ProductionSnapshot): LockedBlock[] {
-  return Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived")
-    .sort((a, b) => (KIND_RANK.get(a.kind) ?? 9) - (KIND_RANK.get(b.kind) ?? 9) || a.key.localeCompare(b.key));
+export type BlockRefResolution = { block?: LockedBlock; ambiguous?: LockedBlock[] };
+
+/**
+ * Resolve an identity reference by exact id, canonical key, label or the block's own name.
+ * Aliases are deliberately not used: a filename token shared by two identities is not a binding.
+ */
+export function resolveBlockRef(blocks: LockedBlock[], ref: string): BlockRefResolution {
+  const wanted = normRef(ref);
+  if (!wanted) return {};
+  const exact = blocks.filter((block) => block.id === ref || normRef(block.key) === wanted || normRef(block.label) === wanted);
+  if (exact.length === 1) return { block: exact[0] };
+  if (exact.length > 1) return { ambiguous: exact };
+  const named = blocks.filter((block) => blockName(block) === wanted);
+  if (named.length === 1) return { block: named[0] };
+  if (named.length > 1) return { ambiguous: named };
+  // An explicit place/prop/camera/style ref may use one distinctive label token ("LOBBY").
+  // Characters and voices are deliberately excluded: "Akari" must not resolve to Yumi.
+  const tokenMatches = blocks.filter((block) => (block.kind !== "CHARACTER" && block.kind !== "VOICE") &&
+    (normRef(block.key).split("-").includes(wanted) || normRef(block.label).split("-").includes(wanted)));
+  if (tokenMatches.length === 1) return { block: tokenMatches[0] };
+  if (tokenMatches.length > 1) return { ambiguous: tokenMatches };
+  return {};
 }
 
-/** Resolve an explicit id or key to one active block. */
+/** Resolve an explicit id, key, label or canonical name to one active block. */
 export function findBlock(blocks: LockedBlock[], ref: string): LockedBlock | undefined {
-  const wanted = String(ref ?? "").trim();
-  if (!wanted) return undefined;
-  return blocks.find((block) => block.id === wanted)
-    ?? blocks.find((block) => block.key.toLowerCase() === wanted.toLowerCase())
-    ?? blocks.find((block) => block.label.toLowerCase() === wanted.toLowerCase());
+  return resolveBlockRef(blocks, ref).block;
 }
 
+/** Whole-word mention of a canonical name (never a substring of another name). */
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const mentions = (prompt: string, alias: string) => {
   const clean = alias.trim();
@@ -197,26 +264,53 @@ const mentions = (prompt: string, alias: string) => {
   return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(clean)}(?:$|[^\\p{L}\\p{N}])`, "iu").test(prompt);
 };
 
-/** Deterministic inference: only identities actually named in this window. Never invents a cast. */
+const defaultBlock = (blocks: LockedBlock[], kind: LockedBlockKind) => {
+  const rows = blocks.filter((block) => block.kind === kind && !block.variantOf && block.status !== "archived");
+  return rows.find((block) => block.isDefault) ?? (rows.length === 1 ? rows[0] : undefined);
+};
+
+/**
+ * Conservative fallback when a caller supplies no typed bindings. It matches only the block's
+ * own canonical name (or its full label/key), never a shared filename token. A character named
+ * Akari therefore never pulls in "Yumi Akari Friend Character Sheet"; a prompt saying "control
+ * room" never pulls in "Bathroom Toilet Control Prop".
+ */
 export function inferSelection(prompt: string, blocks: LockedBlock[]): LockedSelection {
   const text = String(prompt ?? "");
-  const characters = blocks.filter((block) => block.kind === "CHARACTER" && !block.variantOf && block.status !== "archived" &&
-    [block.key, block.label, ...block.aliases].some((alias) => mentions(text, alias))).map((block) => block.id);
-  const props = blocks.filter((block) => block.kind === "PROP" && !block.variantOf && block.status !== "archived" &&
-    [block.key, block.label, ...block.aliases].some((alias) => mentions(text, alias))).map((block) => block.id);
-  const settings = blocks.filter((block) => block.kind === "SETTING" && !block.variantOf && block.status !== "archived");
-  const setting = settings.find((block) => [block.key, block.label, ...block.aliases].some((alias) => mentions(text, alias)))?.id
-    ?? (settings.length === 1 ? settings[0].id : settings.find((block) => block.isDefault)?.id);
-  const styles = blocks.filter((block) => block.kind === "STYLE" && !block.variantOf && block.status !== "archived");
-  const style = styles.find((block) => block.isDefault)?.id ?? styles[0]?.id;
-  const cameras = blocks.filter((block) => block.kind === "CAMERA" && !block.variantOf && block.status !== "archived");
-  const camera = cameras.find((block) => block.isDefault)?.id ?? (cameras.length === 1 ? cameras[0].id : undefined);
+  const active = (kind: LockedBlockKind) => blocks.filter((block) => block.kind === kind && !block.variantOf && block.status !== "archived");
+  const characters = active("CHARACTER").filter((block) => mentions(text, blockName(block))).map((block) => block.id);
+  const props = active("PROP").filter((block) => {
+    const label = normRef(block.label);
+    const singleWord = !label.includes("-");
+    return (singleWord && mentions(text, block.label)) || mentions(text, String(block.label).replace(/[-_]+/g, " "));
+  }).map((block) => block.id);
+  const setting = active("SETTING").find((block) => mentions(text, blockName(block)))?.id
+    ?? defaultBlock(blocks, "SETTING")?.id;
+  const style = defaultBlock(blocks, "STYLE")?.id;
+  const camera = defaultBlock(blocks, "CAMERA")?.id;
   const voices = blocks.filter((block) => block.kind === "VOICE" && !block.variantOf && block.status !== "archived" &&
-    (characters.includes(block.variantOf ?? "") || block.aliases.some((alias) => mentions(text, alias)))).map((block) => block.id);
+    characters.includes(block.variantOf ?? "")).map((block) => block.id);
   return {
     ...(style ? { style } : {}), ...(setting ? { setting } : {}),
     characters, props, voices, ...(camera ? { camera } : {}),
   };
+}
+
+export function emptyReport(extra: Partial<LockedBlockReport> = {}): LockedBlockReport {
+  return { protocol: LOCKED_BLOCK_PROTOCOL_VERSION, applied: false, mode: "t2v", segments: [], warnings: [], issues: [], missing: [], unapproved: [], ...extra };
+}
+
+export type BlockScope = { sceneId?: string; episodeId?: string };
+
+export function activeBlocks(snapshot: ProductionSnapshot, scope?: BlockScope): LockedBlock[] {
+  return Object.values(snapshot.lockedBlocks ?? {}).filter((block) => {
+    if (block.status === "archived") return false;
+    // A newly introduced identity belongs to the scene/episode that introduced it. It is never
+    // silently applied to a different scene of the same production.
+    if (scope?.sceneId && block.source?.sceneId && block.source.sceneId !== scope.sceneId) return false;
+    if (scope?.episodeId && block.source?.episodeId && block.source.episodeId !== scope.episodeId) return false;
+    return true;
+  }).sort((a, b) => (KIND_RANK.get(a.kind) ?? 9) - (KIND_RANK.get(b.kind) ?? 9) || a.key.localeCompare(b.key));
 }
 
 function pickVariant(blocks: LockedBlock[], baseId: string, variant?: string): LockedBlock | undefined {
@@ -224,25 +318,60 @@ function pickVariant(blocks: LockedBlock[], baseId: string, variant?: string): L
   return blocks.find((block) => block.variantOf === baseId && (block.id === variant || block.key === variant || slug(block.label) === slug(variant)));
 }
 
-function resolveUsed(blocks: LockedBlock[], selection: LockedSelection): LockedBlock[] {
+export type ResolvedSelection = {
+  used: LockedBlock[];
+  /** Bindings the caller named that do not resolve: never silently dropped or guessed. */
+  unresolved: Array<{ field: string; ref: string; reason: "unknown" | "ambiguous" }>;
+  /** Resolved ids for identities that are named but not staged (off-screen or mentioned). */
+  mentioned: string[];
+  speakers: string[];
+};
+
+function resolveUsed(blocks: LockedBlock[], selection: LockedSelection): ResolvedSelection {
   const used: LockedBlock[] = [];
+  const unresolved: ResolvedSelection["unresolved"] = [];
+  const mentioned: string[] = [];
+  const speakers: string[] = [];
   const push = (block: LockedBlock | undefined) => { if (block && !used.some((item) => item.id === block.id)) used.push(block); };
-  push(selection.style ? findBlock(blocks, selection.style) : blocks.find((block) => block.kind === "STYLE" && block.isDefault) ?? blocks.find((block) => block.kind === "STYLE"));
-  const settings = blocks.filter((block) => block.kind === "SETTING" && !block.variantOf);
-  push(selection.setting ? findBlock(blocks, selection.setting) : settings.find((block) => block.isDefault) ?? (settings.length === 1 ? settings[0] : undefined));
-  // Sort characters/props by canonical key so the same cast produces the same byte order even
-  // when the caller listed them differently between windows.
-  const characterRefs = [...new Set(selection.characters ?? [])];
-  for (const ref of characterRefs.sort()) {
-    const base = findBlock(blocks, ref);
+  const resolve = (field: string, ref: string, { inject = true }: { inject?: boolean } = {}) => {
+    const result = resolveBlockRef(blocks, ref);
+    if (!result.block) {
+      unresolved.push({ field, ref, reason: result.ambiguous ? "ambiguous" : "unknown" });
+      return undefined;
+    }
+    if (inject) push(result.block);
+    return result.block;
+  };
+
+  if (selection.style) resolve("style", selection.style); else push(defaultBlock(blocks, "STYLE"));
+  if (selection.setting) resolve("setting", selection.setting); else push(defaultBlock(blocks, "SETTING"));
+
+  // New identities are part of the cast: inject the block that was declared for this window.
+  for (const novel of selection.novel ?? []) resolve("novel", novel.key ?? novel.label);
+
+  for (const ref of [...new Set(selection.characters ?? [])].sort()) {
+    const base = resolve("characters", ref, { inject: false });
     if (!base) continue;
     push(pickVariant(blocks, base.id, selection.variants?.[base.id]) ?? base);
   }
-  for (const ref of [...new Set(selection.props ?? [])].sort()) push(findBlock(blocks, ref));
-  for (const ref of [...new Set(selection.voices ?? [])].sort()) push(findBlock(blocks, ref));
-  const cameras = blocks.filter((block) => block.kind === "CAMERA" && !block.variantOf);
-  push(selection.camera ? findBlock(blocks, selection.camera) : cameras.find((block) => block.isDefault) ?? (cameras.length === 1 ? cameras[0] : undefined));
-  return used.sort((a, b) => (KIND_RANK.get(a.kind) ?? 9) - (KIND_RANK.get(b.kind) ?? 9) || a.key.localeCompare(b.key));
+  // Off-screen speakers have a voice identity but no visible body in this window.
+  for (const ref of [...new Set(selection.speakers ?? [])].sort()) {
+    const base = resolve("speakers", ref, { inject: false });
+    if (!base) continue;
+    speakers.push(base.id);
+    for (const voice of blocks.filter((block) => block.kind === "VOICE" && block.variantOf === base.id)) push(voice);
+  }
+  for (const ref of [...new Set(selection.mentioned ?? [])].sort()) {
+    const base = resolve("mentioned", ref, { inject: false });
+    if (base) mentioned.push(base.id);
+  }
+  for (const ref of [...new Set(selection.props ?? [])].sort()) resolve("props", ref);
+  for (const ref of [...new Set(selection.voices ?? [])].sort()) resolve("voices", ref);
+  if (selection.camera) resolve("camera", selection.camera); else push(defaultBlock(blocks, "CAMERA"));
+  return {
+    used: used.sort((a, b) => (KIND_RANK.get(a.kind) ?? 9) - (KIND_RANK.get(b.kind) ?? 9) || a.key.localeCompare(b.key)),
+    unresolved, mentioned, speakers,
+  };
 }
 
 export function blockLine(block: LockedBlock): string {
@@ -333,21 +462,49 @@ function insertPrefix(variable: string, prefix: string, seconds?: number): strin
   return `${preamble ? `${preamble}\n` : ""}${head}\n${before ? `${before}\n` : ""}${prefix}${after ? `\n${after}` : ""}`.trim();
 }
 
-export type ComposeResult = { prompt: string; used: LockedBlock[]; warnings: string[]; issues: string[] };
+export type ComposeResult = {
+  prompt: string;
+  used: LockedBlock[];
+  warnings: string[];
+  issues: string[];
+  unresolved: ResolvedSelection["unresolved"];
+  mentioned: string[];
+  speakers: string[];
+  novel: LockedBlock[];
+};
 
 export function composeLockedPrompt(input: {
   variable: string;
   blocks: LockedBlock[];
   selection?: LockedSelection;
   seconds?: number;
+  /** Owning production, used to give a declared novel identity a stable scope. */
+  productionId?: string;
   /** A caller that already selected a variant per base block. */
   variants?: Record<string, string>;
 }): ComposeResult {
+  const inferred = input.selection === undefined;
   const selection: LockedSelection = { ...(input.selection ?? inferSelection(input.variable, input.blocks)), ...(input.variants ? { variants: input.variants } : {}) };
-  const used = resolveUsed(input.blocks, selection);
+  const productionId = input.productionId ?? input.blocks[0]?.productionId ?? "";
+  const novel = (selection.novel ?? []).map((identity) => makeLockedBlock(productionId, {
+    kind: identity.kind, key: identity.key, label: identity.label, text: identity.text,
+    ...(identity.variantOf ? { variantOf: identity.variantOf } : {}),
+    source: { method: "text" },
+  }, { kind: "system", id: "novel-identity" }));
+  const blocks = [...input.blocks];
+  for (const block of novel) if (!blocks.some((item) => item.id === block.id)) blocks.push(block);
+  const resolved = resolveUsed(blocks, selection);
+  const used = resolved.used;
   const warnings: string[] = [];
   const issues: string[] = [];
-  if (!used.length) return { prompt: String(input.variable ?? "").trim(), used, warnings, issues };
+  if (!used.length && !resolved.unresolved.length) return { prompt: String(input.variable ?? "").trim(), used, warnings, issues,
+    unresolved: [], mentioned: [], speakers: [], novel: [] };
+  for (const binding of resolved.unresolved) {
+    issues.push(binding.reason === "ambiguous"
+      ? `${binding.field} binding "${binding.ref}" is ambiguous: name the exact block id or key.`
+      : `${binding.field} binding "${binding.ref}" does not name a canonical block. Declare it with identities.novel for a new recurring identity, or add a locked block.`);
+  }
+  if (inferred) warnings.push("No explicit identities were supplied for this window; Riverfield used conservative canonical-name inference. Add identities for exact casting.");
   const characters = used.filter((block) => block.kind === "CHARACTER");
   if (characters.length > MAX_SEGMENT_CHARACTERS)
     warnings.push(`${characters.length} named characters in one window; ${MAX_SEGMENT_CHARACTERS} is the practical limit for a short shot.`);
@@ -356,13 +513,13 @@ export function composeLockedPrompt(input: {
     if (block.status === "draft") warnings.push(`Block ${block.key} is a draft, not yet approved.`);
     if (block.hash !== blockHash(block.text)) issues.push(`Block ${block.key} hash does not match its text.`);
   }
-  const variable = stripLockedBlocks(input.variable, input.blocks);
+  const variable = stripLockedBlocks(input.variable, blocks);
   const prefix = blockSection(used);
   const prompt = insertPrefix(variable, prefix, input.seconds);
   issues.push(...validateComposedPrompt(prompt, used));
   if (prompt.length > 12000)
     issues.push(`The composed prompt is ${prompt.length} characters, over the native 12,000-character per-window limit. Shorten a block or split the shot.`);
-  return { prompt, used, warnings, issues };
+  return { prompt, used, warnings, issues, unresolved: resolved.unresolved, mentioned: resolved.mentioned, speakers: resolved.speakers, novel };
 }
 
 /** Verify the immutable bytes are present, in order, and once. */
@@ -450,21 +607,41 @@ export type LockedRunInput = {
   /** Current on-disk hashes, when the caller already computed them. */
   assetHashes?: Record<string, string | null>;
   allowStale?: boolean;
+  /** Report a style conflict without throwing (preflight/preview only). */
+  allowStyleConflict?: boolean;
   /** Explicit per-window selection from the UI, keyed by segment index. */
   selections?: Record<number, LockedSelection>;
   variants?: Record<string, string>;
 };
 
-function selectionFor(value: unknown, blocks: LockedBlock[]): LockedSelection | undefined {
+function selectionFor(value: unknown): LockedSelection | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   const list = (key: string) => Array.isArray(raw[key]) ? (raw[key] as unknown[]).map(String) : undefined;
+  const scalar = (key: string) => raw[key] === undefined || raw[key] === null ? undefined : String(raw[key]);
+  const novel = Array.isArray(raw.novel) ? (raw.novel as unknown[]).flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const item = entry as Record<string, unknown>;
+    const kind = String(item.kind ?? "").toUpperCase();
+    if (!["STYLE", "SETTING", "CHARACTER", "PROP", "VOICE", "CAMERA"].includes(kind)) return [];
+    const label = String(item.label ?? "").trim();
+    const text = String(item.text ?? "").trim();
+    if (!label || !text) return [];
+    return [{ kind: kind as LockedBlockKind, label, text,
+      ...(item.key ? { key: String(item.key) } : {}), ...(item.recurring === true ? { recurring: true } : {}),
+      ...(item.variantOf ? { variantOf: String(item.variantOf) } : {}) }];
+  }) : [];
   return {
-    ...(raw.style ? { style: String(raw.style) } : {}), ...(raw.setting ? { setting: String(raw.setting) } : {}),
-    ...(raw.camera ? { camera: String(raw.camera) } : {}),
+    explicit: true,
+    ...(scalar("style") ? { style: scalar("style") } : {}), ...(scalar("setting") ? { setting: scalar("setting") } : {}),
+    ...(scalar("camera") ? { camera: scalar("camera") } : {}),
     ...(list("characters") ? { characters: list("characters") } : {}),
+    ...(list("speakers") ? { speakers: list("speakers") } : {}),
+    ...(list("mentioned") ? { mentioned: list("mentioned") } : {}),
     ...(list("props") ? { props: list("props") } : {}),
     ...(list("voices") ? { voices: list("voices") } : {}),
+    ...(novel.length ? { novel } : {}),
+    ...(raw.variants && typeof raw.variants === "object" && !Array.isArray(raw.variants) ? { variants: raw.variants as Record<string, string> } : {}),
   };
 }
 
@@ -491,7 +668,12 @@ export function applyLockedBlocks(input: LockedRunInput): { values: Record<strin
       warnings: ["Locked identity injection is explicitly disabled by locked_blocks_policy=off."] }) };
   if (productionId !== snapshot.production.id) throw new InputError("production_id does not match the loaded production.");
   if (!supportsLockedBlocks(app)) return { values: input.values, report: emptyReport({ productionId, skipped: "unsupported app" }) };
-  const blocks = staleOverlay(activeBlocks(snapshot), snapshot.assets, input.assetHashes);
+  const mode = String(input.values.flex_mode ?? "") === "ref2va" ? "ref2va" : "t2v";
+  if (mode === "ref2va")
+    return { values: input.values, report: emptyReport({ productionId, mode: "ref2va", skipped: "image-conditioned rendering uses its references; the registry still feeds the writer" }) };
+  const sceneId = String(input.values.production_scene_id ?? "").trim() || undefined;
+  const episodeId = String(input.values.production_episode_id ?? "").trim() || undefined;
+  const blocks = staleOverlay(activeBlocks(snapshot, { sceneId, episodeId }), snapshot.assets, input.assetHashes);
   if (!blocks.length) {
     const empty = emptyReport({ productionId, skipped: "no locked blocks" });
     empty.missing = missingIdentities(input.values, snapshot, blocks);
@@ -500,25 +682,53 @@ export function applyLockedBlocks(input: LockedRunInput): { values: Record<strin
       empty.warnings.push("This production has canonical assets but this request names none of them; no identity block was injected. Name the subject or add a text identity with locked_blocks.");
     return { values: input.values, report: empty };
   }
-  const mode = String(input.values.flex_mode ?? "") === "ref2va" ? "ref2va" : "t2v";
-  if (mode === "ref2va")
-    return { values: input.values, report: emptyReport({ productionId, mode: "ref2va", skipped: "image-conditioned rendering uses its references; the registry still feeds the writer" }) };
+  const requestedStyle = String(input.values.style_request ?? input.values.requested_medium ?? input.values.medium ?? "").trim() || undefined;
+  const styleAuthorized = input.values.style_mode === "user_override" || input.values.authorized_style_change === true;
+  const assetStyles = Object.values(snapshot.assets ?? {}).filter((asset) => /^style/i.test(String(asset.category ?? "")) || /^style/i.test(String(asset.label ?? "")))
+    .flatMap((asset) => [asset.label, ...(asset.tags ?? [])]).filter(Boolean);
   const report: LockedBlockReport = emptyReport({ productionId, mode: "t2v" });
   const values = { ...input.values };
+  const audits: StyleAudit[] = [];
   const apply = (variable: string, index: number, seconds: number | undefined, explicit?: LockedSelection) => {
     const selection = explicit ?? input.selections?.[index] ?? inferSelection(variable, blocks);
-    const composed = composeLockedPrompt({ variable, blocks, selection, seconds, variants: input.variants });
+    const composed = composeLockedPrompt({ variable, blocks, selection, seconds, productionId, variants: input.variants });
+    for (const speaker of unboundSpeakers([variable], [...blocks, ...composed.novel]))
+      composed.warnings.push(`Speaker "${speaker}" has no canonical block. Declare a recurring identity with identities.novel so it is not silently left generic.`);
     for (const block of composed.used) {
       if (block.status === "stale" && !input.allowStale)
         throw new InputError(`Locked block ${block.key} is stale. Re-analyse ${block.source.assetIds.join(", ")} or approve the new description before rendering.`, [{ code: "LOCKED_BLOCK_STALE", field: "production_id", message: block.stale?.reason ?? "source asset changed" }]);
     }
-    for (const issue of composed.issues) if (!input.allowStale) throw new InputError(`Locked block drift: ${issue}`, [{ code: "LOCKED_BLOCK_DRIFT", field: `segment_windows.windows.${index}.prompt`, message: issue }]);
+    const styleBlock = composed.used.find((block) => block.kind === "STYLE");
+    const style = auditVisualStyle({
+      ...(requestedStyle ? { requested: requestedStyle } : {}),
+      ...(snapshot.production.style ? { productionStyle: snapshot.production.style } : {}),
+      ...(styleBlock ? { styleBlock: { id: styleBlock.id, text: styleBlock.text } } : {}),
+      assetStyles, prompts: [variable], authorized: styleAuthorized, promptIndex: index,
+    });
+    audits.push(style);
+    if (style.status === "conflict" && !input.allowStyleConflict)
+      throw new InputError(styleConflictMessage(style), [{ code: "STYLE_CONFLICT", field: `segment_windows.windows.${index}.prompt`, message: style.conflicts.map((conflict) => conflict.message).join(" ") }]);
+    for (const issue of composed.issues) if (!input.allowStale && !input.allowStyleConflict) throw new InputError(`Locked block drift: ${issue}`, [{ code: "LOCKED_BLOCK_DRIFT", field: `segment_windows.windows.${index}.prompt`, message: issue }]);
+    const frames = seconds && seconds > 0 ? Math.round(seconds * 24) : 0;
+    const pacing = auditWindow(composed.prompt, frames, { index });
+    const keyFor = (ids: string[]) => ids.map((id) => blocks.find((block) => block.id === id)?.key ?? id);
     report.segments.push({
-      index, used: composed.used.map((block) => ({ id: block.id, kind: block.kind, key: block.key, label: block.label, hash: block.hash, version: block.version, status: block.status, text: block.text })),
+      index, used: composed.used.map((block) => ({ id: block.id, kind: block.kind, key: block.key, label: block.label, hash: block.hash, version: block.version, status: block.status })),
       warnings: composed.warnings, issues: composed.issues,
-      characters: composed.used.filter((block) => block.kind === "CHARACTER").map((block) => block.key),
-      ...(composed.used.find((block) => block.kind === "SETTING") ? { setting: composed.used.find((block) => block.kind === "SETTING")!.key } : {}),
-      ...(composed.used.find((block) => block.kind === "CAMERA") ? { camera: composed.used.find((block) => block.kind === "CAMERA")!.key } : {}),
+      promptSha256: blockHash(composed.prompt), promptChars: composed.prompt.length,
+      identities: {
+        characters: composed.used.filter((block) => block.kind === "CHARACTER").map((block) => block.key),
+        speakers: keyFor(composed.speakers), mentioned: keyFor(composed.mentioned),
+        props: composed.used.filter((block) => block.kind === "PROP").map((block) => block.key),
+        ...(composed.used.find((block) => block.kind === "SETTING") ? { setting: composed.used.find((block) => block.kind === "SETTING")!.key } : {}),
+        ...(styleBlock ? { style: styleBlock.key } : {}),
+        ...(composed.used.find((block) => block.kind === "CAMERA") ? { camera: composed.used.find((block) => block.kind === "CAMERA")!.key } : {}),
+      },
+      pacing: { level: pacing.level, severe: pacing.severe, seconds: pacing.seconds, count: pacing.count,
+        unit: pacing.budget.unit, min: pacing.budget.min, comfortable: pacing.budget.comfortable, max: pacing.budget.max,
+        ...(pacing.message ? { message: pacing.message } : {}) },
+      style,
+      ...(composed.novel.length ? { novel: composed.novel.map((block) => ({ id: block.id, kind: block.kind, key: block.key, label: block.label, hash: block.hash, version: block.version, status: block.status })) } : {}),
     });
     return composed.prompt;
   };
@@ -529,7 +739,7 @@ export function applyLockedBlocks(input: LockedRunInput): { values: Record<strin
     if (!spec || !Array.isArray(spec.windows) || !spec.windows.length) return { values: input.values, report: emptyReport({ productionId, skipped: "no windows" }) };
     spec.windows = spec.windows.map((window: any, index: number) => {
       const seconds = Number(window?.end) > Number(window?.start) ? (Number(window.end) - Number(window.start)) / 24 : undefined;
-      const explicit = selectionFor(window?.identities, blocks);
+      const explicit = selectionFor(window?.identities);
       return { ...window, prompt: apply(String(window?.prompt ?? ""), index, seconds, explicit) };
     });
     values.segment_windows = typeof rawWindows === "string" ? JSON.stringify(spec) : spec;
@@ -542,9 +752,28 @@ export function applyLockedBlocks(input: LockedRunInput): { values: Record<strin
   }
   report.applied = true;
   report.unapproved = [...new Set(report.segments.flatMap((segment) => segment.used.filter((block) => block.status === "draft").map((block) => block.key)))];
-  report.warnings = [...new Set(report.segments.flatMap((segment) => segment.warnings))];
+  const allWarnings = [...new Set(report.segments.flatMap((segment) => segment.warnings))];
+  const speakerWarnings = allWarnings.filter((warning) => /has no canonical block/.test(warning));
+  report.warnings = [...new Set([
+    ...allWarnings.filter((warning) => !/has no canonical block/.test(warning)),
+    ...speakerWarnings.filter((warning) => !speakerWarnings.some((other) => other !== warning && other.includes(warning))),
+  ])];
   report.issues = [...new Set(report.segments.flatMap((segment) => segment.issues))];
   report.missing = missingIdentities(values, snapshot, blocks);
+  if (audits.length) {
+    const conflicts = [...new Map(audits.flatMap((audit) => audit.conflicts)
+      .map((conflict) => [`${conflict.source}|${conflict.index ?? ""}|${conflict.message}`, conflict])).values()];
+    const warnings = [...new Set(audits.flatMap((audit) => audit.warnings))];
+    const authorized = audits.every((audit) => audit.authorized);
+    report.style = {
+      ...audits[0], conflicts, warnings, authorized,
+      status: conflicts.length ? "conflict" : audits.every((audit) => audit.status === "unspecified") ? "unspecified" : "ok",
+      action: conflicts.length ? (audits.some((audit) => audit.action === "requires_override") ? "requires_override" : "reject")
+        : audits.some((audit) => audit.action === "requires_style_block") ? "requires_style_block"
+          : authorized ? "override_accepted" : "accepted",
+      medium: { ...audits[0].medium, prompts: [...new Set(audits.flatMap((audit) => audit.medium.prompts))] },
+    };
+  }
   return { values, report };
 }
 
@@ -561,22 +790,77 @@ export function missingIdentities(values: Record<string, unknown>, snapshot: Pro
     return [String(values.global_prompt ?? values.prompt ?? "")];
   })();
   const text = prompts.join("\n");
-  const covered = new Set(blocks.flatMap((block) => [block.key, block.label, ...block.aliases]).map((value) => value.toLowerCase()));
+  const coveredNames = new Set(blocks.flatMap((block) => [normRef(block.key), normRef(block.label), blockName(block)]));
+  const coveredAssets = new Set(blocks.flatMap((block) => block.source?.assetIds ?? []));
   const missing: LockedBlockReport["missing"] = [];
   for (const asset of Object.values(snapshot.assets ?? {})) {
     const category = String(asset.category ?? "").toLowerCase();
     if (!["characters", "environments", "props"].includes(category)) continue;
-    const label = asset.label.replace(/\([^)]*\)/g, " ").replace(/[-_]+/g, " ").trim();
-    const words = label.split(/\s+/)
-      .map((word) => word.replace(/[^a-z0-9]/gi, ""))
-      .filter((word) => word.length >= 4 && !/^\d+$/.test(word) && !STOP_ALIASES.has(word.toLowerCase()));
-    if (!words.length) continue;
-    if (words.some((word) => covered.has(word.toLowerCase()))) continue;
-    if (!words.some((word) => mentions(text, word))) continue;
+    if (coveredAssets.has(asset.id)) continue;
+    // Match the asset's own name, never a word shared with another subject. "Yumi Akari Friend
+    // Character Sheet" is owned by "Yumi"; a prompt naming Akari does not summon it.
+    const label = asset.label.replace(/\([^)]*\)/g, " ").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+    const primary = label.split(/\s+/).find((word) => word.length >= 3 && !/^\d+$/.test(word) && !STOP_ALIASES.has(word.toLowerCase()));
+    if (!primary) continue;
+    if (coveredNames.has(normRef(primary)) || coveredNames.has(normRef(label))) continue;
+    if (!mentions(text, primary) && !mentions(text, label)) continue;
     if (missing.some((item) => item.assetId === asset.id)) continue;
     missing.push({ assetId: asset.id, label: asset.label, category });
   }
   return missing.slice(0, 12);
+}
+
+/** A speaker named before a speech verb or a speaker label, with no canonical block/declaration. */
+export function unboundSpeakers(prompts: string[], blocks: LockedBlock[]): string[] {
+  // Only a CHARACTER or VOICE block identifies a speaker. A mascot *prop* must never make the
+  // mascot *performer* look bound.
+  const known = new Set(blocks.filter((block) => block.kind === "CHARACTER" || block.kind === "VOICE")
+    .flatMap((block) => [blockName(block), normRef(block.label), normRef(block.key)]).filter(Boolean));
+  const ignored = new Set(["the", "shot", "english", "japanese", "camera", "dialogue", "soundscape", "n/a", "none",
+    "he", "she", "it", "they", "we", "i", "you", "someone", "everyone", "nobody", "man", "woman", "boy", "girl", "voice"]);
+  const roles = new Set(["mascot", "inspector", "manager", "receptionist", "housekeeper", "waiter", "waitress", "chef", "guest", "announcer", "narrator"]);
+  const found = new Set<string>();
+  const add = (raw: string) => {
+    let value = raw.replace(/^the\s+/i, "").trim();
+    // "revealing Takeshi (S8)" names Takeshi, not the whole clause.
+    const words = value.split(/\s+/);
+    if (words.length > 1 && /^[A-Z]/.test(words.at(-1) ?? "")) value = words.at(-1)!;
+    const name = normRef(value);
+    if (!name || ignored.has(name) || known.has(name)) return;
+    if (words.some((word) => roles.has(normRef(word)))) found.add(value);
+    else if (/^[A-Z]/.test(value)) found.add(value);
+  };
+  const speechVerb = "(?:says|asks|replies|answers|whispers|shouts|yells|mutters|announces|adds|continues|begins)";
+  const properName = new RegExp(`\\b([A-Z][\\p{L}'-]{2,})\\s*(?:\\(S\\d+\\))?\\s*(?:,|:|—|-)?\\s*${speechVerb}\\b`, "gu");
+  const labelled = /\b(?:The\s+)?([\p{L}][\p{L}'-]{2,}(?:\s+[\p{L}][\p{L}'-]{2,}){0,2})\s*\(S\d+\)/gu;
+  const roleSpeaker = new RegExp(`\\b(?:The\\s+)?(${[...roles].join("|")})\\s+(?:\\(S\\d+\\)\\s*)?${speechVerb}\\b`, "giu");
+  for (const prompt of prompts) {
+    for (const match of String(prompt ?? "").matchAll(properName)) add(match[1]);
+    for (const match of String(prompt ?? "").matchAll(labelled)) add(match[1]);
+    for (const match of String(prompt ?? "").matchAll(roleSpeaker)) add(match[1]);
+  }
+  // "mascot inspector" subsumes the shorter "mascot" report; keep the explicit identity.
+  return [...found].filter((name) => ![...found].some((other) => other !== name && normRef(other).includes(normRef(name))));
+}
+
+/** Every recurring novel identity declared by the request, with the scope it belongs to. */
+export function collectNovelIdentities(values: Record<string, unknown>): Array<{ sceneId?: string; episodeId?: string; identity: NovelIdentityInput }> {
+  const sceneId = String(values.production_scene_id ?? "").trim() || undefined;
+  const episodeId = String(values.production_episode_id ?? "").trim() || undefined;
+  const out: Array<{ sceneId?: string; episodeId?: string; identity: NovelIdentityInput }> = [];
+  const raw = values.segment_windows;
+  if (raw === undefined || raw === null) return out;
+  let spec: any;
+  try { spec = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return out; }
+  if (!spec || !Array.isArray(spec.windows)) return out;
+  for (const window of spec.windows) {
+    const selection = selectionFor(window?.identities);
+    for (const identity of selection?.novel ?? []) {
+      if (out.some((item) => (item.identity.key ?? item.identity.label) === (identity.key ?? identity.label))) continue;
+      out.push({ ...(sceneId ? { sceneId } : {}), ...(episodeId ? { episodeId } : {}), identity });
+    }
+  }
+  return out;
 }
 
 /** Human-readable warnings for the pre-generation report / UI. */
@@ -584,6 +868,11 @@ export function lockedReportWarnings(report: LockedBlockReport): string[] {
   const out = [...report.warnings];
   if (report.missing.length) out.push(`No locked block for: ${report.missing.map((item) => item.label).join(", ")}. Analyse those assets so the description comes from the pixels, not a filename.`);
   if (report.unapproved.length) out.push(`Unapproved identity blocks in use: ${report.unapproved.join(", ")}. Inspect and approve them in the production.`);
-  for (const segment of report.segments) if (segment.used.length === 0) out.push(`Segment ${segment.index + 1} resolved no canonical identities.`);
+  if (report.style?.status === "conflict") out.push(...report.style.conflicts.map((conflict) => `Style conflict: ${conflict.message}`));
+  if (report.style?.status === "unspecified") out.push("No canonical STYLE block is in use; the render's medium is not locked.");
+  for (const segment of report.segments) {
+    if (segment.used.length === 0) out.push(`Segment ${segment.index + 1} resolved no canonical identities.`);
+    if (segment.pacing.level === "stretched" || segment.pacing.level === "overfull") out.push(`Segment ${segment.index + 1}: ${segment.pacing.message}`);
+  }
   return [...new Set(out)];
 }

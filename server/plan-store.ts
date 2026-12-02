@@ -13,6 +13,8 @@ export type DirectorPlanWindow = {
   start: number;
   end: number;
   prompt: string;
+  /** Typed, per-window identity bindings; authoritative over prompt-name inference. */
+  identities?: Record<string, unknown>;
   images?: number[];
   audios?: number[];
   first_frame?: number;
@@ -35,6 +37,8 @@ export type DirectorPlanInput = {
   overlapFrames?: number;
   requiredWords?: Array<{ seconds: number; language: string; unit: "word" | "char"; min: number; comfortable: number; max: number }>;
   pacing?: unknown;
+  /** The result of an actual prompt audit, never a hard-coded status. */
+  promptValidation?: unknown;
   shortfallSeconds?: number;
   overrunSeconds?: number;
   note?: string;
@@ -84,6 +88,7 @@ function validate(input: DirectorPlanInput): DirectorPlanInput {
     previousEnd = window.end;
     return {
       start: window.start, end: window.end, prompt: window.prompt,
+      ...(window.identities && typeof window.identities === "object" && !Array.isArray(window.identities) ? { identities: window.identities } : {}),
       ...(Array.isArray(window.images) ? { images: window.images.map(Number) } : {}),
       ...(Array.isArray(window.audios) ? { audios: window.audios.map(Number) } : {}),
       ...(Number.isInteger(window.first_frame) ? { first_frame: window.first_frame } : {}),
@@ -209,15 +214,19 @@ export function valuesFromPlan(plan: DirectorPlan, values: Record<string, unknow
 
 /** A compact execution receipt: enough to prove identity, never the full timeline. */
 export function planSummary(plan: DirectorPlan) {
+  const validation = (plan.promptValidation ?? { performed: false, status: "not_performed" }) as { performed?: boolean; status?: string };
   return {
     plan_id: plan.id,
     plan_revision: plan.revision,
     plan_hash: plan.hash,
     app: plan.app,
     mode: plan.mode,
-    ready: plan.windows.every((window) => window.prompt.trim().length > 0),
+    ready: plan.windows.every((window) => window.prompt.trim().length > 0) && validation.performed !== false && validation.status !== "failed",
     requiredPrompts: plan.requiredPrompts,
-    promptValidation: "not_performed",
+    promptValidation: plan.promptValidation ?? {
+      performed: false, status: "not_performed", checked: 0, issues: [],
+      reason: "this plan predates prompt validation; recreate it with plan_segments to audit it",
+    },
     frames: plan.frames,
     seconds: plan.seconds,
     segmentFrames: plan.segmentLengths?.[0] ?? null,

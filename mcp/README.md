@@ -14,7 +14,8 @@ Desktop). The app itself must be running: the MCP calls it.
 |---|---|
 | `list_apps` | every app with section, status and pack (`section: audio`, `3d`, … to filter) |
 | `get_app` | one manifest: inputs with `type`, `default`, `options`, `file` (path input) and `panel` (driven by a custom UI, still settable here), presets, outputs, models, notes, example |
-| `plan_segments` | validate a Director timeline and return a durable `plan_id` with adaptive `segmentLengths`, budgets and pacing. The full timeline stays server-side; execute it with `run_app({plan_id, values:{…}})`. `include_timeline:true` is the explicit opt-in for the raw string |
+| `plan_segments` | validate a Director timeline and return a durable `plan_id` with adaptive `segmentLengths`, budgets and a real `promptValidation`. The full timeline stays server-side; execute it with `run_app({plan_id, values:{…}})`. Pass `segment_identities` (one per prompt) for typed casting. `include_timeline:true` is the explicit opt-in for the raw string |
+| `preflight_plan` | compose and audit a plan's exact final prompts without a GPU: per-segment sha256, block ids/hashes, identities, pacing, style and blocking issues (`include_prompts:true` for full text) |
 | `run_app` | start a run: `values` by input id (numbers, strings, booleans, arrays, **JSON strings**), `files` by absolute path for `image`/`video`/`audio` inputs, optional `preset` → returns the history id. `plan_id` executes a validated plan without retransmitting its prompts or windows. `t2v: true` enforces pure text-to-video and rejects every reference slot. With `values.production_id`, Riverfield injects the canonical locked identity blocks after the enhancer and automatically initializes missing blocks from the named assets (cached; `locked_blocks_policy` auto/require_approved/off). H3 Directors accept `render_profile: "build"` (0.1 MP, no upscale) or `"production"` (0.3 MP and RelayVSR x2 by default, `production_megapixels`, `production_upscale: "off"/"x2"/"x4"`); the current manifests start in Production, while a manifest with no declared profile stays legacy |
 | `render_production` | promote a succeeded H3 Director preview to a new Production generation; its exact creative payload is preserved and only rendering parameters change |
 | `job` | one run: status, progress, queue position, outputs so far (absolute paths), resolved render metadata and lineage |
@@ -24,7 +25,9 @@ Desktop). The app itself must be running: the MCP calls it.
 | `gpu` | backend warm? which app is loaded, VRAM in use |
 | `examples` | the lab example of an app: the exact values and inputs that made it |
 | `locked_blocks` | canonical production identity: list, analyse the real assets, draft, edit, approve, unlock, archive, or preview the injected prompt |
-| `prompt_writer` | the complete native writer system prompt in exact bounded chunks (`offset`, `limit`, `next_offset`, `sha256`); reassemble in order, never read local source files |
+| `prompt_writer` | the complete native writer system prompt in bounded chunks (max 2,000 chars; `offset`, `limit`, `next_offset`, `complete`, `sha256`, `total`); reassemble in order and verify with `assembled_length`/`assembled_sha256`, never read local source files |
+| `review_run` | review a finished run; for a production-scoped run it starts native QA (visual, ASR, comparison, alignment) and returns the compact result plus every check not performed |
+| `get_run_qa` | poll the evidence-backed QA verdict for a run; `incomplete` is never a pass |
 | `analyze_scene` | evidence-only observation; `observer:auto` falls back to the native observer when the BlackRiver model cannot do the work |
 | `analyze_scene_native` | explicit fallback when no BlackRiver model is ready: Riverfield's installed observer and Whisper Turbo, no desktop handoff |
 

@@ -553,6 +553,9 @@ export type LockedBlockSource = {
   model?: string;
   observationId?: string;
   promptVersion?: string;
+  /** A newly introduced identity belongs to the scene (or episode) that introduced it. */
+  sceneId?: string;
+  episodeId?: string;
 };
 
 export type LockedBlockStale = {

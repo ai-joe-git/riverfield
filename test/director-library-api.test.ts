@@ -36,7 +36,7 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
   const windows=Array.from({length:6},(_,i)=>({start:i*175,end:(i+1)*175,prompt:"Independent scene",images:[],audios:[],first_frame:i*2,last_frame:i*2+1}));
   const result=await client.call("run_app",{app:"h3-studio-director-flash",files,values:{flex_mode:"fl2va",prompt_enhancer:false,segment_windows:{windows,videos:[],audios:[]}}});assert.ok(!result.isError,JSON.stringify(result));assert.ok(resultData(result).id);
   // The MCP hands the native writer contract to a client that writes the prompts itself.
-  const writer=await client.call("prompt_writer",{mode:"ref2va",offset:0,limit:8000});assert.ok(!writer.isError,JSON.stringify(writer));
+  const writer=await client.call("prompt_writer",{mode:"ref2va",offset:0,limit:2000});assert.ok(!writer.isError,JSON.stringify(writer));
   assert.match(resultData(writer).text,/subject_definitions/);
   // The 17k native guide is returned in exact chunks; a bridge that truncates a large value
   // cannot corrupt it, and reassembly is byte-for-byte.

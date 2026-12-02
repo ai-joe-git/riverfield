@@ -6,6 +6,42 @@ import { allocateWindows, auditWindows, snapLength, visualText, windowBudget } f
 
 const nativeFrames = (seconds: number) => Math.min(3592, 5 + 17 * Math.max(0, Math.round((seconds * 24 - 5) / 17)));
 const legal=(length:number)=>Number.isInteger(length)&&length>=5&&length<=3592&&(length-5)%17===0;
+
+/** Prompt text used only to learn a plan's shape, never a prompt that was actually written. */
+const PLACEHOLDER_PROMPTS = new Set(["", "draft", "pending prompt", "timing only", "placeholder"]);
+const isPlaceholderPrompt = (prompt: string) => PLACEHOLDER_PROMPTS.has(String(prompt ?? "").trim().toLowerCase());
+
+export type PromptValidationIssue = { index: number; code: "empty" | "placeholder" | "too_long" | "pacing"; message: string };
+export type PromptValidation = {
+  performed: boolean;
+  status: "passed" | "warn" | "failed" | "not_performed";
+  checked: number;
+  issues: PromptValidationIssue[];
+  /** Why no real audit happened; present only when performed is false. */
+  reason?: string;
+};
+
+/**
+ * A plan may only report `promptValidation` after it has actually inspected real prompts.
+ * A timeline of placeholders is structurally valid but is not a written plan.
+ */
+export function validatePromptPlan(prompts: string[], windows: Array<{ start?: number; end?: number; prompt?: string }>, { language }: { language?: string } = {}): PromptValidation {
+  const checked = Math.max(0, Math.min(prompts.length, windows.length));
+  if (!checked) return { performed: false, status: "not_performed", checked: 0, issues: [], reason: "the plan has no prompts" };
+  const placeholder = prompts.findIndex((prompt) => isPlaceholderPrompt(prompt));
+  if (placeholder >= 0)
+    return { performed: false, status: "not_performed", checked, issues: [], reason: `window ${placeholder + 1} is a placeholder, not a written prompt` };
+  const issues: PromptValidationIssue[] = [];
+  prompts.forEach((prompt, index) => {
+    if (!String(prompt ?? "").trim()) issues.push({ index, code: "empty", message: `Window ${index + 1} has no prompt.` });
+    else if (String(prompt).length > 12000) issues.push({ index, code: "too_long", message: `Window ${index + 1} is ${String(prompt).length} characters, over the native 12,000-character limit.` });
+  });
+  const pacing = auditWindows(windows.map((window) => ({ start: window.start, end: window.end, prompt: String(window.prompt ?? "") })), { language });
+  for (const issue of pacing.issues) issues.push({ index: issue.index, code: "pacing", message: issue.message });
+  const status = issues.some((issue) => issue.code === "empty" || issue.code === "too_long") || pacing.level === "fail"
+    ? "failed" : issues.length ? "warn" : "passed";
+  return { performed: true, status, checked, issues };
+}
 const imageSlots=z.array(z.number().int().min(0).max(8)).max(9),audioSlots=z.array(z.number().int().min(0).max(2)).max(3);
 export const segmentRequest=z.object({seconds:z.number().min(5/24).max(150).describe("Requested duration of EACH generated segment, not total story duration"),total_seconds:z.number().positive().optional().describe("Optional total timeline duration to validate, including overlap"),overlap_frames:z.number().int().min(0).max(3591).optional().describe("Defaults to 0 (hard cuts). Set a legal overlap explicitly only to extend the same continuous camera take, for example beyond 15 seconds."),prompts:z.array(z.string().trim().min(1).max(12000)).min(1).max(64),images:imageSlots.default([]),audios:audioSlots.default([]),segment_first_frames:z.array(z.number().int().min(0).max(127).nullable()).max(64).optional().describe("Optional first-frame Picture bin slot per segment (zero based); null leaves it empty. Use with FL2VA."),segment_last_frames:z.array(z.number().int().min(0).max(127).nullable()).max(64).optional().describe("Optional last-frame Picture bin slot per segment (zero based); null leaves it empty. Use with FL2VA."),segment_images:z.array(imageSlots).max(64).optional(),segment_audios:z.array(audioSlots).max(64).optional()});
 /** Same frame geometry as the Material Planner. Arithmetic belongs in code, not in an LLM. */
@@ -16,7 +52,8 @@ export function planH3(raw:unknown){const {seconds,total_seconds,overlap_frames,
  const windows=prompts.map((prompt,i)=>({start:i*stride,end:i*stride+length,prompt,...(segment_first_frames?.[i]!=null?{first_frame:segment_first_frames[i]}:{}),...(segment_last_frames?.[i]!=null?{last_frame:segment_last_frames[i]}:{}),images:[...(segment_images?.[i]??images)],audios:[...(segment_audios?.[i]??audios)]})),total=windows.at(-1)!.end/24;
  if(total_seconds!==undefined&&Math.abs(total-total_seconds)>.5)throw new Error(`${prompts.length} segments of ${seconds}s overlap to ${total.toFixed(2)}s, not total_seconds=${total_seconds}. Change segment duration or prompt count; seconds is per segment.`);
  const pacing=auditWindows(windows);
- return {segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,segmentSeconds:length/24,segmentFrames:length,overlapFrames:seam,promptValidation:"not_performed",pacing};}
+ const promptValidation=validatePromptPlan(prompts,windows);
+ return {segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,segmentSeconds:length/24,segmentFrames:length,overlapFrames:seam,promptValidation,pacing};}
 
 /**
  * Build a native plan from one legal length per prompt. Used when a caller already sized the
@@ -25,6 +62,7 @@ export function planH3(raw:unknown){const {seconds,total_seconds,overlap_frames,
  */
 export function planH3Windows(raw: {
   lengths: number[]; prompts: string[]; overlap_frames?: number;
+  segment_identities?: Array<Record<string, unknown> | undefined>;
   images?: number[]; audios?: number[];
   segment_images?: number[][]; segment_audios?: number[][];
   segment_first_frames?: (number | null)[]; segment_last_frames?: (number | null)[];
@@ -43,14 +81,17 @@ export function planH3Windows(raw: {
     if (length <= seam) throw new Error(`Segment ${index + 1}: the seam must be shorter than the window.`);
   }
   for (const [name, slots] of [["segment_images", raw.segment_images], ["segment_audios", raw.segment_audios],
-    ["segment_first_frames", raw.segment_first_frames], ["segment_last_frames", raw.segment_last_frames]] as const)
+    ["segment_first_frames", raw.segment_first_frames], ["segment_last_frames", raw.segment_last_frames],
+    ["segment_identities", raw.segment_identities]] as const)
     if (slots && slots.length !== prompts.length) throw new Error(`${name} must have one entry per prompt`);
   let position = 0;
   const windows = prompts.map((prompt, i) => {
     const start = i === 0 ? 0 : position - seam;
     position = start + lengths[i];
+    const identities = raw.segment_identities?.[i];
     return {
       start, end: position, prompt,
+      ...(identities && typeof identities === "object" && !Array.isArray(identities) ? { identities } : {}),
       ...(raw.segment_first_frames?.[i] != null ? { first_frame: raw.segment_first_frames[i] } : {}),
       ...(raw.segment_last_frames?.[i] != null ? { last_frame: raw.segment_last_frames[i] } : {}),
       images: [...(raw.segment_images?.[i] ?? raw.images ?? [])],
@@ -61,15 +102,56 @@ export function planH3Windows(raw: {
   if (raw.total_seconds !== undefined && Math.abs(total - raw.total_seconds) > 0.5)
     throw new Error(`${prompts.length} content-sized segments add up to ${total.toFixed(2)}s, not total_seconds=${raw.total_seconds}.`);
   const pacing = auditWindows(windows);
+  const promptValidation = validatePromptPlan(prompts, windows);
   return {
     segment_windows: JSON.stringify({ windows, videos: [], audios: [] }),
     frames: windows.at(-1)!.end, seconds: total, segmentSeconds: lengths[0] / 24, segmentFrames: lengths[0],
-    segmentLengths: lengths, overlapFrames: seam, promptValidation: "not_performed", pacing,
+    segmentLengths: lengths, overlapFrames: seam, promptValidation, pacing,
   };
 }
 
-/** Stable Agent/MCP profile. Manual Director timelines and other H3 apps remain editable. */
-export const DIRECTOR_DEFAULTS={segmentSeconds:7.3,segmentFrames:175,overlapFrames:0,fps:24} as const;
+export type SegmentPlanRequest = {
+  prompts: string[];
+  segment_seconds?: number;
+  overlap_frames?: number;
+  total_seconds?: number;
+  images?: number[];
+  audios?: number[];
+  segment_images?: number[][];
+  segment_audios?: number[][];
+  segment_first_frames?: (number | null)[];
+  segment_last_frames?: (number | null)[];
+  segment_identities?: Array<Record<string, unknown> | undefined>;
+};
+
+/**
+ * One native Director request, planned once. A completed prompt list is sized from its content
+ * unless the caller explicitly fixed the global segment length. `overlap_frames: 0` is the hard-cut
+ * default, not an override: the E22 failure came from treating it as one and returning 25×175.
+ */
+export function planSegmentRequest(raw: SegmentPlanRequest) {
+  if (raw.segment_identities && raw.segment_identities.length !== raw.prompts.length)
+    throw new Error("segment_identities must have one entry per prompt.");
+  const seconds = raw.segment_seconds ?? 7.3;
+  const one = planH3({ seconds, overlap_frames: raw.overlap_frames, prompts: ["Draft"] });
+  const estimate = raw.total_seconds ? Math.round((raw.total_seconds * 24 - one.overlapFrames) / (one.segmentFrames - one.overlapFrames)) : 1;
+  const count = raw.prompts.length || Math.max(1, Math.min(64, estimate));
+  const adaptive = raw.prompts.length > 0 && raw.segment_seconds === undefined && (raw.overlap_frames === undefined || raw.overlap_frames === 0);
+  const allocation = adaptive ? allocateWindows(raw.prompts, { totalSeconds: raw.total_seconds }) : undefined;
+  const plan: any = allocation
+    ? planH3Windows({ ...raw, lengths: allocation.windows.map((window) => window.length), overlap_frames: 0, total_seconds: undefined })
+    : planH3({ ...raw, seconds, overlap_frames: raw.overlap_frames, total_seconds: undefined,
+        prompts: raw.prompts.length ? raw.prompts : Array(count).fill("Draft") });
+  const spec = JSON.parse(plan.segment_windows).windows as Array<Record<string, unknown>>;
+  const windows = spec.map((window, index) => ({
+    ...window, prompt: raw.prompts.length ? String(window.prompt ?? "") : "",
+    ...(raw.segment_identities?.[index] && typeof raw.segment_identities[index] === "object"
+      ? { identities: raw.segment_identities[index] } : {}),
+  }));
+  return { plan, windows, count, adaptive, allocation };
+}
+
+/** Stable Agent/MCP profile. Manual Director timelines and other H3 apps remain editable. */export const DIRECTOR_DEFAULTS={segmentSeconds:7.3,segmentFrames:175,overlapFrames:0,fps:24} as const;
 export const DIRECTOR_MANAGED_INPUTS=["duration","start_seconds","clip_name","detail","multiple","sla","format","codec","filename_prefix"] as const;
 export const DIRECTOR_DELIVERY={app:"relayvsr-upscale",defaultScale:"x2",options:["off","x2","x4"],separateRun:true,requiresSucceededVideo:true,pixelAreaMultipliers:{x2:4,x4:16}} as const;
 export function directorDurations(){return [1,2,3,5].map(segments=>{
@@ -91,9 +173,10 @@ export function planDirectorSegments(raw:unknown){
  const windows=args.prompts.map((prompt,i)=>({start:allocation.windows[i].start,end:allocation.windows[i].end,prompt,images:[...(args.segment_images?.[i]??args.images)],audios:[...(args.segment_audios?.[i]??args.audios)]}));
  const total=windows.at(-1)!.end/24;
  const pacing=auditWindows(windows);
+ const promptValidation=validatePromptPlan(args.prompts,windows);
  const plan={segment_windows:JSON.stringify({windows,videos:[],audios:[]}),frames:windows.at(-1)!.end,seconds:total,
    segmentSeconds:Math.round((windows[0].end-windows[0].start)/24*1000)/1000,segmentFrames:windows[0].end-windows[0].start,
-   overlapFrames:DIRECTOR_DEFAULTS.overlapFrames,promptValidation:"not_performed",pacing,
+   overlapFrames:DIRECTOR_DEFAULTS.overlapFrames,promptValidation,pacing,
    // the budget of each window as it will actually be generated, not the generic default
    requiredWords:windows.map(w=>windowBudget(w.end-w.start)),
    shortfallSeconds:allocation.shortfallSeconds,overrunSeconds:allocation.overrunSeconds,note:allocation.note};

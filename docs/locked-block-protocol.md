@@ -160,11 +160,58 @@ The segment editor shows the same budget live and the timeline flags a stretched
 
 One `run_app` request with N windows is one native multisegment inference (the finite segment
 sampler keeps each window's own start/end). `plan_segments` content-sizes the windows when the
-caller supplies prompts and does not pin `segment_seconds`; the explicit segment duration remains
-the manual escape hatch. Long productions are split only at the existing capacity boundaries
+caller supplies prompts and does not pin `segment_seconds`; an explicit `overlap_frames: 0` is the
+hard-cut default and **does not** disable content sizing. The explicit segment duration or a
+non-zero overlap remains the manual escape hatch. A plan reports `promptValidation` only after
+`validatePromptPlan` inspected real prompts: placeholder windows are `not_performed`, never
+`pacing OK`. Long productions are split only at the existing capacity boundaries
 (`planDirectorBatches`); `planDirectorBatches` resolves one episode-wide seed (or accepts
 `seed`) and writes it into every batch, and the same registry bytes cross the seams. A fixed seed
 stabilises texture and lighting but is not treated as a proof of identity.
+
+## 7a. Typed per-segment identities
+
+Prompt-text inference is a conservative fallback, not the contract. A segment may carry an
+`identities` object (or the plan may carry `segment_identities`, one per prompt):
+
+```json
+{
+  "characters": ["KURODA"],
+  "speakers": ["KURODA_VOICE"],
+  "mentioned": ["YUMI"],
+  "props": ["BROCHURE"],
+  "setting": "LOBBY",
+  "style": "SUITE_404_ANIME_STYLE",
+  "camera": "WIDE",
+  "variants": { "lb-character-takeshi": "lb-character-takeshi--mascot" },
+  "novel": [
+    { "kind": "CHARACTER", "key": "TAKESHI", "label": "Takeshi",
+      "text": "lanky hotel inspector in a beige trench coat and horn-rimmed glasses.",
+      "recurring": true }
+  ]
+}
+```
+
+`characters` are on-screen and inject the visible block. `speakers` are off-screen voices: their
+VOICE block is injected and their CHARACTER block is not. `mentioned` is recorded for QA but
+never injected. `props` are real tracked props; incidental set dressing is not a prop. `novel`
+declares a new recurring identity with its own stable id/hash, so it can never be mapped onto an
+existing character or prop. A declaration with `recurring: true` is persisted as a draft scoped to
+the scene/episode before the first compose.
+
+Resolution accepts an exact block id, key, label or the block's own name (the first key token).
+It never treats an alias or a filename token as a binding: a prompt naming Akari does not inject
+"Yumi Akari Friend Character Sheet", and "control room" does not inject a bathroom control panel.
+An unresolved or ambiguous binding is an issue on the segment, not a silent guess.
+
+## 7b. Visual style is resolved before the GPU
+
+`server/visual-style.ts` compares the requested medium, `production.style`, the canonical STYLE
+block, style-asset labels/tags and every segment prompt. A live-action prompt in an anime
+production is a `STYLE_CONFLICT`; the render is refused with the exact repair. An intentional
+change is accepted only when the caller also supplies a canonical STYLE block that already says
+the new medium and passes `style_mode: "user_override"` (or `authorized_style_change: true`).
+Riverfield never silently rewrites an approved style.
 
 ## 8. UI
 
@@ -185,10 +232,31 @@ client-side guess.
 ## 9. QA
 
 `review_run` returns the exact block versions/hashes used by the run
-(`render.lockedBlocks`) and an explicit `checksNotPerformed` list. Pixel-level identity, wardrobe,
-prop and voice verification still requires `analyze_scene` (or a human frame inspection); a
-successful render and a matching prompt hash are not treated as verified audiovisual quality.
-`stale` blocks are detected from the actual source file hash before composition.
+(`render.lockedBlocks`) and an explicit `checksNotPerformed` list. For a production-scoped run it
+also starts the native observer through `auto` (workspace when available, otherwise Riverfield's
+installed observer and Whisper Turbo) with visual, ASR, comparison and dialogue alignment, and
+returns the compact QA result. `get_run_qa` polls that result.
+
+QA is only `pass` when the visual pass, the ASR transcript, the comparison pass and the dialogue
+alignment all actually ran. Otherwise the status is `incomplete` and every missing check is named.
+The evaluator detects unexpected/substituted and missing characters, wrong props, style drift,
+hallucinated or missing dialogue and timing offsets from the observation evidence, with the
+evidence ids attached. A successful render and a matching prompt hash are not treated as verified
+audiovisual quality. `stale` blocks are detected from the actual source file hash before
+composition.
+
+The run report is deliberately compact: each segment carries the injected block ids, keys,
+versions and hashes, the composed prompt hash/length, resolved identities and pacing — never a
+second full copy of every block text.
+
+## 9a. Preflight without a GPU
+
+`preflight_plan` loads a durable plan, composes the exact final prompts through the same locked
+block composer the renderer uses, and returns one compact row per segment: prompt sha256/length,
+injected block ids and hashes, on-screen/speaker/mentioned identities, pacing, style resolution and
+the blocking issues. It also runs `validatePromptPlan` on the composed text. `include_prompts:true`
+adds the full composed prompt for manual inspection. `ready` is false while any blocking item
+remains. This is the required check before a long or expensive render.
 
 ## 10. API and MCP
 
@@ -207,10 +275,11 @@ Typical agent flow for an original T2V episode:
 2. `locked_blocks list` — inspect the registry.
 3. `locked_blocks analyze` — read the actual images (or `draft` for a text identity).
 4. `locked_blocks approve` — after inspection.
-5. `plan_segments` with `mode: "t2v"` and the desired approximate duration.
+5. `plan_segments` with `mode: "t2v"`, typed `segment_identities` and the desired approximate duration.
 6. Write only the scenes' action, dialogue and sound.
-7. `run_app` with `production_id`, `t2v: true`, one `seed`, all windows in one call.
-8. `review_run`, then `analyze_scene` on the actual output for pixel-level QA.
+7. `preflight_plan` — inspect composed prompts, identities, pacing and style; fix every blocker.
+8. `run_app({plan_id, ...})` with `production_id`, `t2v: true`, one `seed`.
+9. `review_run` (starts native QA), then `get_run_qa` for the evidence-backed verdict.
 
 The agent never needs to be told the protocol, and cannot bypass it by calling a lower-level
 generation tool: the composition and the pure-T2V guard live in the server execution path.
@@ -219,7 +288,13 @@ generation tool: the composition and the pure-T2V guard live in the server execu
 
 - `test/locked-blocks.test.ts` — registry, hashes, versions, variants, composition, verbatim
   injection, stable order, subsetting, idempotence, validation, staleness, pure T2V, missing
-  identities, run-path integration.
+  identities, typed bindings (on-screen/speaker/mention/novel), style resolution, compact run
+  reports and the run-path integration.
+- `test/h3-adaptive-plan.test.ts` — the E22 zero-overlap request stays content-sized and reports a
+  real prompt audit.
+- `test/run-qa.test.ts` — evidence-backed QA: unexpected characters, wrong props, style drift,
+  dialogue hallucinations, timing and missing checks.
+- `test/prompt-writer.test.ts` — bounded writer chunks, exact reassembly and hash verification.
 - `test/locked-block-store.test.ts` — journal persistence, approval/unlock/archive, command-key
   idempotence, versioning.
 - `test/locked-block-analysis.test.ts` — pixel-backed analysis, cache key, changed/removed asset
@@ -246,5 +321,7 @@ so a desktop integration that refuses `analyze_scene` without a selected model h
 path. No QA step is silently skipped and no local source file is read to reconstruct a prompt.
 
 `prompt_writer` returns the native system prompt in exact bounded chunks (`offset`, `limit`,
-`next_offset`, `sha256`). Reassembling the chunks in order reproduces the writer's prompt
-byte-for-byte, so a truncating bridge cannot force an agent to invent the format.
+`next_offset`, `complete`, `sha256`, `total`). A chunk is capped at 2,000 characters (1,500 by
+default), so a truncating bridge cannot force an agent to invent the format. Reassembling the
+chunks in order reproduces the writer's prompt byte-for-byte; pass `assembled_length` and
+`assembled_sha256` to verify the reassembly before writing prompts.

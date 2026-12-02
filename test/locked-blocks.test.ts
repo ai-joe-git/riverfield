@@ -7,6 +7,7 @@ import { ProductionStore } from "../server/production-store.ts";
 import {
   blockLine, blockStaleness, composeLockedPrompt, enforcePureT2V, isPureT2V, makeLockedBlock,
   missingIdentities, reviseLockedBlock, staleOverlay, validateComposedPrompt, applyLockedBlocks,
+  activeBlocks, collectNovelIdentities, unboundSpeakers,
 } from "../server/locked-blocks.ts";
 import { planDirectorBatches } from "../server/h3-plan.ts";
 import { buildProductionContext } from "../server/production-context.ts";
@@ -260,4 +261,176 @@ test("canonical memory lists the locked identities without duplicating their tex
     assert.doesNotMatch(context.text, /heavy round boy with a turquoise beanie/,
       "the bytes travel through the composer, not the narrative context");
   } finally { fx.cleanup(); }
+});
+
+// --- Typed identity bindings: the SUITE 404 E22 failures -------------------------------------
+
+test("a prompt naming Akari never injects the Yumi block that shares a filename token", () => {
+  const yumi = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "YUMI_AKARI_FRIEND_CHARACTER_SHEET", label: "Yumi Akari Friend Character Sheet", text: "young woman in a mustard cardigan." }, actor);
+  const kuroda = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "KURODA_MANAGER_CHARACTER_SHEET", label: "Kuroda Manager Character Sheet", text: "hotel manager in a maroon suit." }, actor);
+  const composed = composeLockedPrompt({ variable: "Akari holds a floor plan beside the blank wall.", blocks: [yumi, kuroda] });
+  assert.deepEqual(composed.used.filter((block) => block.kind === "CHARACTER"), []);
+  assert.doesNotMatch(composed.prompt, /mustard cardigan/);
+  assert.doesNotMatch(composed.prompt, /maroon suit/);
+});
+
+test("generic words such as control or bathroom never summon unrelated props", () => {
+  const bathroom = makeLockedBlock("suite-404", { kind: "PROP", key: "BATHROOM_TOILET_CONTROL_PROP", label: "Bathroom Toilet Control Prop", text: "a wall panel with two chrome levers." }, actor);
+  const passion = makeLockedBlock("suite-404", { kind: "PROP", key: "PASSION_MAX_CONTROL_PANEL_PROP", label: "Passion Max Control Panel Prop", text: "a brushed panel with a red lever." }, actor);
+  const composed = composeLockedPrompt({ variable: "A dim maintenance control room with breaker panels and a mop bucket.", blocks: [bathroom, passion] });
+  assert.deepEqual(composed.used.filter((block) => block.kind === "PROP"), []);
+  assert.doesNotMatch(composed.prompt, /chrome levers|red lever/);
+});
+
+test("typed bindings distinguish on-screen characters, off-screen speakers and mentions", () => {
+  const kuroda = makeLockedBlock("p1", { kind: "CHARACTER", key: "KURODA", label: "Kuroda", text: "hotel manager in a maroon suit." }, actor);
+  const voice = makeLockedBlock("p1", { kind: "VOICE", key: "KURODA_VOICE", label: "Kuroda voice", text: "KURODA — smooth theatrical baritone.", variantOf: kuroda.id }, actor);
+  const yumi = makeLockedBlock("p1", { kind: "CHARACTER", key: "YUMI", label: "Yumi", text: "young woman in a mustard cardigan." }, actor);
+  const composed = composeLockedPrompt({
+    variable: "Kuroda (S1) says from the wings: <d>[English] Exactly. That is the mystery.</d> Yumi is only mentioned.",
+    blocks: [kuroda, voice, yumi],
+    selection: { characters: [], speakers: ["KURODA"], mentioned: ["YUMI"] },
+  });
+  assert.deepEqual(composed.used.filter((block) => block.kind === "CHARACTER"), [], "the off-screen speaker has no visible body");
+  assert.ok(composed.used.some((block) => block.kind === "VOICE" && block.key === "KURODA_VOICE"), "the voice identity is still supplied");
+  assert.deepEqual(composed.speakers, [kuroda.id]);
+  assert.deepEqual(composed.mentioned, [yumi.id]);
+  assert.doesNotMatch(composed.prompt, /mustard cardigan/);
+  assert.deepEqual(composed.issues, []);
+});
+
+test("an unresolved typed binding is reported, never mapped to a similarly named block", () => {
+  const yumi = makeLockedBlock("p1", { kind: "CHARACTER", key: "YUMI", label: "Yumi", text: "young woman in a mustard cardigan." }, actor);
+  const composed = composeLockedPrompt({ variable: "Akari holds a floor plan.", blocks: [yumi], selection: { characters: ["AKARI"] } });
+  assert.deepEqual(composed.used.filter((block) => block.kind === "CHARACTER"), []);
+  assert.ok(composed.issues.some((issue) => /characters binding "AKARI" does not name a canonical block/.test(issue)));
+  const ambiguous = [
+    makeLockedBlock("p1", { kind: "PROP", key: "CONTROL_A", label: "Control A", text: "first panel." }, actor),
+    makeLockedBlock("p1", { kind: "PROP", key: "CONTROL_B", label: "Control B", text: "second panel." }, actor),
+  ];
+  assert.ok(composeLockedPrompt({ variable: "A panel.", blocks: ambiguous, selection: { props: ["CONTROL"] } }).issues.some((issue) => /ambiguous/.test(issue)));
+});
+
+test("a novel recurring identity gets its own stable block instead of an existing identity", () => {
+  const mascotProp = makeLockedBlock("suite-404", { kind: "PROP", key: "HOTEL_MASCOT_DISPLAY_PROP", label: "Hotel Mascot Display Prop", text: "a mannequin of the hotel mascot in the lobby." }, actor);
+  const takeshi = { kind: "CHARACTER" as const, key: "TAKESHI", label: "Takeshi", text: "lanky hotel inspector in a beige trench coat and horn-rimmed glasses.", recurring: true };
+  const first = composeLockedPrompt({ variable: "Takeshi inspects the corridor.", blocks: [mascotProp], selection: { characters: ["TAKESHI"], novel: [takeshi] }, productionId: "suite-404" });
+  assert.equal(first.issues.length, 0);
+  assert.ok(first.used.some((block) => block.key === "TAKESHI" && block.kind === "CHARACTER"));
+  assert.doesNotMatch(first.prompt, /mannequin of the hotel mascot/);
+  const second = composeLockedPrompt({ variable: "Takeshi writes on his clipboard.", blocks: [mascotProp], selection: { characters: ["TAKESHI"], novel: [takeshi] }, productionId: "suite-404" });
+  const a = first.used.find((block) => block.key === "TAKESHI")!;
+  const b = second.used.find((block) => block.key === "TAKESHI")!;
+  assert.equal(a.id, b.id, "the novel identity is stable across windows");
+  assert.equal(a.hash, b.hash, "and its canonical bytes do not drift");
+});
+
+test("a costume change is a distinct variant, never a rewritten base identity", () => {
+  const base = makeLockedBlock("p1", { kind: "CHARACTER", key: "TAKESHI", label: "Takeshi", text: "lanky inspector in a beige trench coat." }, actor);
+  const costume = makeLockedBlock("p1", { kind: "CHARACTER", key: "TAKESHI_MASCOT_COSTUME", label: "Takeshi mascot costume", text: "lanky inspector inside the hotel mascot costume, headpiece removed.", variantOf: base.id }, actor);
+  const composed = composeLockedPrompt({ variable: "The inspector removes the mascot head.", blocks: [base, costume], selection: { characters: ["TAKESHI"], variants: { [base.id]: costume.id } } });
+  assert.ok(composed.prompt.includes("headpiece removed"));
+  assert.doesNotMatch(composed.prompt, /beige trench coat/);
+  assert.equal(base.text, "TAKESHI — lanky inspector in a beige trench coat.");
+});
+
+test("a production-level style contradiction is refused before a GPU run", () => {
+  const fx = fixture(); try {
+    const snap = fx.store.snapshot("p1");
+    const live = "integrated_multimodal_description:\n[Shot 1] 0–7.29 seconds.\nLive-action, cinematic, a medium two-shot. Eric looks up.";
+    const values = { production_id: "p1", flex_mode: "fl2va", segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: live, images: [], audios: [] }], videos: [], audios: [] }) };
+    assert.throws(() => applyLockedBlocks({ app: DIRECTOR, values, snapshot: snap }), /STYLE_CONFLICT/);
+    const audited = applyLockedBlocks({ app: DIRECTOR, values, snapshot: snap, allowStyleConflict: true });
+    assert.equal(audited.report.applied, true);
+    assert.equal(audited.report.style?.status, "conflict");
+    assert.ok(audited.report.style?.conflicts.some((conflict) => conflict.source === "prompt"));
+  } finally { fx.cleanup(); }
+});
+
+test("an authorized style change needs a canonical STYLE block that already matches it", () => {
+  const fx = fixture(); try {
+    const snap = fx.store.snapshot("p1");
+    const live = "integrated_multimodal_description:\n[Shot 1] 0–7.29 seconds.\nLive-action, cinematic. Eric looks up.";
+    const values = { production_id: "p1", flex_mode: "fl2va", style_mode: "user_override", style_request: "anime",
+      segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: live, images: [], audios: [] }], videos: [], audios: [] }) };
+    assert.throws(() => applyLockedBlocks({ app: DIRECTOR, values, snapshot: snap }), /STYLE_CONFLICT/,
+      "a live-action prompt is still wrong in an authorized anime production");
+    const animePrompt = live.replace("Live-action, cinematic", "Anime, hand-drawn cel animation");
+    const accepted = applyLockedBlocks({ app: DIRECTOR, values: { ...values, segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: animePrompt, images: [], audios: [] }], videos: [], audios: [] }) }, snapshot: snap });
+    assert.equal(accepted.report.style?.authorized, true);
+    assert.equal(accepted.report.style?.status, "ok");
+  } finally { fx.cleanup(); }
+});
+
+test("the run report is compact: block identity by id/hash, not a second copy of every block", () => {
+  const fx = fixture(); try {
+    const snap = fx.store.snapshot("p1");
+    const values = { production_id: "p1", flex_mode: "fl2va", segment_windows: JSON.stringify({ windows: [
+      { start: 0, end: 175, prompt: VARIABLE, images: [], audios: [] },
+    ], videos: [], audios: [] }) };
+    const out = applyLockedBlocks({ app: DIRECTOR, values, snapshot: snap });
+    const segment = out.report.segments[0];
+    assert.equal(segment.promptSha256.length, 64);
+    assert.ok(segment.promptChars > 0);
+    assert.ok(segment.pacing.comfortable > 0);
+    for (const used of segment.used) assert.equal("text" in used, false, "block text is never duplicated into the job record");
+    assert.ok(segment.used.some((block) => block.key === "STYLE" && block.hash.length === 64));
+  } finally { fx.cleanup(); }
+});
+
+test("missing identity detection matches the asset's own name, not a shared token", () => {
+  const fx = fixture(); try {
+    writeFileSync(join(fx.dir, "media", "cast", "yumi.png"), PNG);
+    fx.store.indexAsset("p1", { id: "a-yumi", kind: "image", label: "Yumi_Akari_Friend_Character_Sheet", path: join(fx.dir, "media", "cast", "yumi.png"), category: "characters" }, actor);
+    writeFileSync(join(fx.dir, "media", "cast", "bathroom.png"), PNG);
+    fx.store.indexAsset("p1", { id: "a-bathroom", kind: "image", label: "Bathroom_Toilet_Control_Prop", path: join(fx.dir, "media", "cast", "bathroom.png"), category: "props" }, actor);
+    const missing = missingIdentities({ global_prompt: "Akari points into the maintenance control room." }, fx.store.snapshot("p1"));
+    assert.ok(!missing.some((item) => item.assetId === "a-yumi"), "Akari is not the Yumi asset");
+    assert.ok(!missing.some((item) => item.assetId === "a-bathroom"), "a control room is not the bathroom panel");
+  } finally { fx.cleanup(); }
+});
+
+test("declared novel identities are collected with their scene/episode scope", () => {
+  const values = { production_id: "suite-404", production_scene_id: "e22-sc01", production_episode_id: "e22",
+    segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: "Takeshi enters.",
+      identities: { characters: ["TAKESHI"], novel: [{ kind: "CHARACTER", key: "TAKESHI", label: "Takeshi", text: "lanky inspector.", recurring: true }] } }] }) };
+  const collected = collectNovelIdentities(values);
+  assert.equal(collected.length, 1);
+  assert.equal(collected[0].sceneId, "e22-sc01");
+  assert.equal(collected[0].episodeId, "e22");
+  assert.equal(collected[0].identity.key, "TAKESHI");
+});
+
+test("a scene-scoped novel identity never leaks into another scene", () => {
+  const fx = fixture(); try {
+    fx.store.recordLockedBlock("p1", { kind: "CHARACTER", key: "TAKESHI", label: "Takeshi", text: "lanky inspector.",
+      source: { method: "text", sceneId: "scene-a" } }, actor);
+    const snap = fx.store.snapshot("p1");
+    const inA = activeBlocks(snap, { sceneId: "scene-a" });
+    const inB = activeBlocks(snap, { sceneId: "scene-b" });
+    assert.ok(inA.some((block) => block.key === "TAKESHI"));
+    assert.ok(!inB.some((block) => block.key === "TAKESHI"));
+  } finally { fx.cleanup(); }
+});
+
+test("a newly named recurring speaker is surfaced until it has its own identity", () => {
+  const kuroda = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "KURODA", label: "Kuroda", text: "hotel manager in a maroon suit." }, actor);
+  const prompt = "Takeshi (S8) says: <d>[English] I have been living in the maintenance room for a year.</d> Kuroda says: <d>[English] Of course you have.</d>";
+  assert.deepEqual(unboundSpeakers([prompt], [kuroda]), ["Takeshi"]);
+  const takeshi = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "TAKESHI", label: "Takeshi", text: "lanky inspector in a beige trench coat." }, actor);
+  assert.deepEqual(unboundSpeakers([prompt], [kuroda, takeshi]), [], "a declared identity is bound");
+  const composed = composeLockedPrompt({ variable: prompt, blocks: [kuroda], selection: { characters: ["KURODA"] } });
+  assert.deepEqual(unboundSpeakers([prompt], [...[kuroda], ...composed.novel]), ["Takeshi"]);
+});
+
+test("a mascot prop never makes the mascot performer look bound, and costume identities stay distinct", () => {
+  const kuroda = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "KURODA", label: "Kuroda", text: "hotel manager in a maroon suit." }, actor);
+  const mascotProp = makeLockedBlock("suite-404", { kind: "PROP", key: "HOTEL_MASCOT_DISPLAY_PROP", label: "Hotel Mascot Display Prop", text: "a cream plush mascot displayed in the lobby." }, actor);
+  const prompt = "The mascot inspector (S8) waddles in. The mascot says in a muffled voice (S8): <d>[English] I am Inspector Tanaka.</d> Takeshi says: <d>[English] I have lived here for a year.</d>";
+  const found = unboundSpeakers([prompt], [kuroda, mascotProp]);
+  assert.ok(found.includes("mascot inspector") || found.includes("mascot"), "the mascot performer is a speaker identity");
+  assert.ok(found.includes("Takeshi"), "the person inside the costume is a separate identity");
+  const mascot = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "MASCOT_INSPECTOR", label: "Mascot inspector", text: "enormous cream plush mascot in a beige trench coat and tiny sunglasses." }, actor);
+  const takeshi = makeLockedBlock("suite-404", { kind: "CHARACTER", key: "TAKESHI", label: "Takeshi", text: "sweaty man in a hotel uniform with flattened hair." }, actor);
+  assert.deepEqual(unboundSpeakers([prompt], [kuroda, mascotProp, mascot, takeshi]), []);
 });

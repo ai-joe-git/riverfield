@@ -39,7 +39,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
-import { writerModes, writerSystemPrompt } from "./prompt-writer.ts";
+import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
 import { History } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
 import { Flags } from "./flags.ts";
@@ -58,7 +58,7 @@ import {projectTool} from "./agent-project.ts";
 import {askTool} from "./production.ts";
 import {inputErrorBody} from "./input-error.ts";
 import {defaultDirectorForm} from "./director-form.ts";
-import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode} from "./h3-plan.ts";
+import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode,validatePromptPlan} from "./h3-plan.ts";
 import { segmentRewriteBrief } from "./director-brief.ts";
 import { DirectorPlanStore, planSummary, valuesFromPlan, type DirectorPlanInput } from "./plan-store.ts";
 import { ProductionStore, ProductionError, type CreateAssetBuildInput, type CreateEpisodeInput, type CreateSceneInput, type CreateSeasonInput, type IndexAssetInput, type ProposeCanonInput, type RegisterCandidateInput, type RegisterObservationInput } from "./production-store.ts";
@@ -68,6 +68,7 @@ import { LOCKED_BLOCK_KINDS, type Actor, type ProductionSnapshot } from "./produ
 import { ObservationManager, type StartObservationInput } from "./observation.ts";
 import { chooseObserverRoute, parseObserverMode } from "./observer-routing.ts";
 import { runSeniorContinuityReview } from "./continuity-supervisor.ts";
+import { buildRunQaExpectations, evaluateObservationReport } from "./run-qa.ts";
 import { ProductionRunEngine } from "./production-run.ts";
 import { LiveProductionRunAdapters, productionJobTimeoutMs, productionTrackingStatus } from "./production-run-live.ts";
 import { WorkspaceProduction, workspaceFingerprint, verifyWorkspaceGraph, verifyWorkspaceReferences, workspacePreparationPreview, workspacePromptHashes } from "./workspace-production.ts";
@@ -77,7 +78,7 @@ import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from
 import { createObserverApp } from "./observer-app.ts";
 import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, analyzeAssetsIntoStore, blockIdentityFor, type AnalysisComplete, type AnalysableKind } from "./locked-block-analysis.ts";
 import { ensureLockedBlocks, needsLockedBlockInitialization, type EnsureLockedBlocksResult, type LockedBlocksPolicy } from "./locked-block-init.ts";
-import { LOCKED_BLOCK_PROTOCOL_VERSION, activeBlocks, applyLockedBlocks, blockLine, composeLockedPrompt, enforcePureT2V, isPureT2V, missingIdentities, staleOverlay, type LockedBlockReport, type LockedSelection } from "./locked-blocks.ts";
+import { LOCKED_BLOCK_PROTOCOL_VERSION, activeBlocks, applyLockedBlocks, blockLine, collectNovelIdentities, composeLockedPrompt, enforcePureT2V, isPureT2V, makeLockedBlock, missingIdentities, staleOverlay, type LockedBlockReport, type LockedSelection } from "./locked-blocks.ts";
 import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
@@ -652,6 +653,106 @@ function indexProductionRun(entry: import("./history.ts").Entry, owner?: string)
   }
 }
 
+/**
+ * Persist a window's declared new identities before composition, so the same identity is reused
+ * for every later segment of the scene/episode instead of being re-invented or mapped onto an
+ * unrelated block. Never rewrites an existing key: a silent collision is an error.
+ */
+function persistNovelIdentities(values: Values) {
+  const productionId = String(values.production_id ?? "").trim();
+  if (!productionId) return undefined;
+  const declared = collectNovelIdentities(values as Record<string, unknown>);
+  if (!declared.length) return undefined;
+  let snapshot = productions.snapshot(productionId);
+  const created: string[] = [];
+  const reused: string[] = [];
+  for (const { identity, sceneId, episodeId } of declared) {
+    if (identity.recurring === false) continue;
+    const key = String(identity.key ?? identity.label).trim().toUpperCase().replace(/\s+/g, "_");
+    const existing = Object.values(snapshot.lockedBlocks ?? {}).find((block) =>
+      block.kind === identity.kind && !block.variantOf && (block.key === key || block.label.toLowerCase() === identity.label.toLowerCase()));
+    if (existing) {
+      reused.push(existing.id);
+      const candidate = makeLockedBlock(productionId, { kind: identity.kind, key, label: identity.label, text: identity.text,
+        source: { method: "text" } }, { kind: "system", id: "novel-identity" });
+      if (existing.hash !== candidate.hash)
+        throw new InputError(`NOVEL_IDENTITY_CONFLICT: ${identity.label} already has canonical block ${existing.key}. Use a variant instead of rewriting it.`, [{ code: "NOVEL_IDENTITY_CONFLICT", field: "segment_windows", message: "a recurring identity cannot be silently replaced" }]);
+      continue;
+    }
+    snapshot = productions.recordLockedBlock(productionId, {
+      kind: identity.kind, key, label: identity.label, text: identity.text,
+      source: { method: "text", ...(sceneId ? { sceneId } : {}), ...(episodeId ? { episodeId } : {}) },
+    }, { kind: "system", id: "novel-identity" }, `novel:${productionId}:${key}`);
+    const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === identity.kind && row.key === key);
+    if (block) created.push(block.id);
+  }
+  return { created, reused };
+}
+
+/** Post-generation QA: resolve the run's candidate, start the native observer when asked, evaluate once recorded. */
+function qualityAssuranceForRun(entry: import("./history.ts").Entry, owner: string | undefined, start: boolean) {
+  const productionId = String(entry.production?.productionId ?? entry.values.production_id ?? "").trim();
+  const sceneId = String(entry.production?.sceneId ?? entry.values.production_scene_id ?? "").trim();
+  if (!productionId || !sceneId) return { status: "unavailable", checksNotPerformed: [
+    "The run is not scoped to a production scene, so no candidate observation can be attached.",
+  ] };
+  if (entry.status !== "succeeded") return { status: "blocked", reason: `run is ${entry.status}, not succeeded`, checksNotPerformed: ["Only a succeeded render can be observed."] };
+  let snapshot = productions.snapshot(productionId);
+  if (!snapshot.scenes.some((scene) => scene.id === sceneId))
+    return { status: "unavailable", checksNotPerformed: [`Scene ${sceneId} was removed from the production.`] };
+  const scene = snapshot.scenes.find((item) => item.id === sceneId);
+  let candidate = Object.values(snapshot.candidates ?? {}).find((item) =>
+    item.sourceRunId === entry.id && item.bindings?.some((binding) => binding.sceneId === sceneId));
+  if (!candidate) {
+    if (!start) return { status: "not_started", action: { method: "POST", note: "Start the native observation for this run." },
+      checksNotPerformed: ["No candidate observation exists for this run yet."] };
+    const windows = (() => {
+      const raw = entry.values.segment_windows;
+      try { return ((typeof raw === "string" ? JSON.parse(raw) : raw)?.windows ?? []) as Array<{ end?: number; prompt?: string }>; } catch { return []; }
+    })();
+    const candidateId = `qa-${entry.id}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 120);
+    const outputs = entry.outputs.map((output) => {
+      const path = history.file(entry.id, output.file, owner) ?? "";
+      const probe = output.type === "video" && path ? probeMedia(path) : null;
+      return { type: output.type as "video" | "image" | "audio" | "text" | "file", file: output.file, name: output.name, path,
+        ...(path ? { hash: hashFile(path) } : {}), ...(probe?.fps ? { fps: probe.fps } : {}),
+        ...(probe?.frameCount ? { frameCount: probe.frameCount } : {}), ...(probe?.duration ? { duration: probe.duration } : {}) };
+    });
+    const video = outputs.find((output) => output.type === "video");
+    const frames = Math.max(5, Number(windows.at(-1)?.end) || video?.frameCount || 175);
+    snapshot = productions.registerCandidate(productionId, {
+      id: candidateId, label: `${entry.app} ${entry.id}`, source: "history", sourceRunId: entry.id, app: entry.app,
+      prompt: String(windows[0]?.prompt ?? entry.values.global_prompt ?? ""),
+      outputs, render: entry.render,
+      bindings: [{ id: `${candidateId}-b001`, sceneId, timelineStartFrame: 0, timelineEndFrame: frames, segmentIndex: 0, runId: entry.id }],
+    }, { kind: "system", id: "quality-assurance" }, `qa-candidate:${entry.id}:${sceneId}`);
+    candidate = Object.values(snapshot.candidates ?? {}).find((item) => item.id === candidateId);
+  }
+  if (!candidate) return { status: "unavailable", checksNotPerformed: ["Candidate registration failed."] };
+  const observationsForCandidate = Object.values(snapshot.observations ?? {})
+    .filter((observation) => observation.candidateId === candidate!.id && observation.report)
+    .sort((a, b) => Number(a.revision ?? 0) - Number(b.revision ?? 0) || a.createdAt.localeCompare(b.createdAt));
+  const latest = observationsForCandidate.at(-1);
+  if (latest?.report) {
+    const expectations = buildRunQaExpectations(entry.values, entry.render);
+    const qa = evaluateObservationReport(latest.report, expectations);
+    return { status: qa.status, phase: "complete", candidateId: candidate.id,
+      observationId: latest.id, observedAt: latest.createdAt,
+      qa, checksNotPerformed: qa.missingChecks };
+  }
+  if (!start) return { status: "pending", candidateId: candidate.id, checksNotPerformed: ["No completed observation is recorded yet."] };
+  const referenceAssetIds: string[] = [];
+  const visualFrames = 6;
+  const job = observations().start(productionId, {
+    sceneId, candidateId: candidate.id, profile: "fast",
+    options: { visual: true, asr: true, comparison: true, visualFrames },
+    referenceAssetIds, requestKey: `qa:${entry.id}:${candidate.id}`,
+  }, { kind: "system", id: "quality-assurance" });
+  return { status: "started", candidateId: candidate.id, jobId: job.id,
+    observer: { requested: "auto", mode: "auto", note: "auto falls back to Riverfield's native observer and Whisper Turbo" },
+    checksNotPerformed: ["QA is running; read get_observation_job / quality-assurance again after it finishes."] };
+}
+
 /** Load only the production data the identity layer needs, with current source hashes. */
 function lockedContext(productionId: string) {
   if (!productionId) return undefined;
@@ -796,6 +897,10 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
       await inference.run(app.name, async () => {
         await native.unload();
         let runValues = values;
+        // New recurring identities declared by the plan become durable before the first compose,
+        // so every later segment reuses the same bytes and hash.
+        const novelIdentities = persistNovelIdentities(runValues);
+        if (novelIdentities) entry.render = { ...(entry.render ?? {}), novelIdentities };
         // Existing productions may predate the registry. A consistent T2V run must not proceed
         // with zero identity protection: analyze only the named assets, reuse cached blocks, and
         // fail clearly if the native observer cannot provide them.
@@ -1719,16 +1824,18 @@ const server = createServer(async (req, res) => {
         const sha256 = createHash("sha256").update(found.system).digest("hex");
         const offsetRaw = url.searchParams.get("offset");
         const limitRaw = url.searchParams.get("limit");
-        if (offsetRaw === null && limitRaw === null) return send(res, 200, { ...found, total, sha256 });
-        // Bounded, exact chunks: an intermediate bridge can truncate a 17k tool result, but a
+        if (offsetRaw === null && limitRaw === null) return send(res, 200, { ...found, total, sha256, maxChunk: MAX_WRITER_CHUNK });
+        // Bounded, exact chunks: an intermediate bridge can truncate a large tool result, but a
         // 1.5k slice plus its cursor survives intact. Reassembly is byte-for-byte.
-        const offset = Math.max(0, Math.min(total, Math.floor(Number(offsetRaw ?? 0)) || 0));
-        const limit = Math.max(1, Math.min(8000, Math.floor(Number(limitRaw ?? 1800)) || 1800));
-        const text = found.system.slice(offset, offset + limit);
-        const next = offset + limit < total ? offset + limit : null;
-        const sections = [...found.system.matchAll(/^#{2,3}\s+(.+)$/gm)].map((match) => ({ title: match[1].trim(), offset: match.index ?? 0 }));
+        const chunk = writerChunk(found.mode, found.system,
+          Math.floor(Number(offsetRaw ?? 0)) || 0, Math.floor(Number(limitRaw ?? DEFAULT_WRITER_CHUNK)) || DEFAULT_WRITER_CHUNK);
+        const verifyLength = url.searchParams.get("assembled_length");
+        const verifySha = url.searchParams.get("assembled_sha256");
+        const verification = verifyLength !== null || verifySha !== null
+          ? verifyWriterAssembly(found.system, { ...(verifyLength !== null ? { length: Number(verifyLength) } : {}), ...(verifySha ? { sha256: verifySha } : {}) })
+          : undefined;
         res.setHeader("cache-control", "no-store");
-        return send(res, 200, { mode: found.mode, total, sha256, offset, limit, text, next_offset: next, complete: next === null, sections });
+        return send(res, 200, { ...chunk, maxChunk: MAX_WRITER_CHUNK, ...(verification ? { verification } : {}) });
       }
       if (area === "south-park") {
         // The imported South Park show assets (character models, location models), a personal
@@ -1780,6 +1887,53 @@ const server = createServer(async (req, res) => {
         if (id && req.method === "GET" && !sub) {
           const plan = plans.get(id);
           return plan ? send(res, 200, plan) : send(res, 404, { error: "unknown or expired plan" });
+        }
+        if (id && (req.method === "GET" || req.method === "POST") && sub === "preflight") {
+          const plan = plans.get(id);
+          if (!plan) return send(res, 404, { error: "unknown or expired plan" });
+          const app = byId.get(plan.app);
+          if (!app) return send(res, 400, { error: `plan app ${plan.app} is not installed` });
+          const values = valuesFromPlan(plan, {});
+          let report: LockedBlockReport | undefined;
+          let composedValues: Record<string, unknown> = values;
+          if (plan.productionId) {
+            const context = lockedContext(plan.productionId);
+            if (context) {
+              const composed = applyLockedBlocks({ app, values, snapshot: context.snapshot, allowStale: true, allowStyleConflict: true });
+              report = composed.report;
+              composedValues = composed.values;
+            }
+          }
+          const includePrompts = url.searchParams.get("include_prompts") === "1";
+          const spec = (() => { try { return JSON.parse(String(composedValues.segment_windows ?? values.segment_windows)); } catch { return undefined; } })();
+          const windows = Array.isArray(spec?.windows) ? spec.windows : [];
+          const prompts = windows.map((window: { prompt?: unknown }) => String(window?.prompt ?? ""));
+          const promptValidation = validatePromptPlan(prompts, windows as Array<{ start?: number; end?: number; prompt?: string }>);
+          const blocked = [
+            ...(!promptValidation.performed ? [`Prompt validation was not performed: ${promptValidation.reason ?? "no written prompts"}.`] : []),
+            ...(promptValidation.status === "failed" ? promptValidation.issues.filter((issue) => issue.code !== "pacing").map((issue) => issue.message) : []),
+            ...(report?.style?.status === "conflict" ? report.style.conflicts.map((conflict) => conflict.message) : []),
+            ...(report?.missing ?? []).map((item) => `No locked block for ${item.label}; analyse it or declare a typed novel identity before rendering.`),
+            ...(report?.warnings ?? []).filter((warning) => /has no canonical block/.test(warning)),
+            ...(report?.issues ?? []),
+          ];
+          return send(res, 200, {
+            plan: planSummary(plan), mode: plan.mode, app: plan.app,
+            composed: Boolean(report?.applied), promptValidation,
+            style: report?.style ?? null,
+            missing: report?.missing ?? [], unapproved: report?.unapproved ?? [],
+            warnings: [...new Set([...(report?.warnings ?? []), ...((report?.style?.warnings) ?? [])])],
+            segments: (report?.segments ?? windows.map((_: unknown, index: number) => ({ index, used: [], identities: {}, pacing: null, issues: [], warnings: [] })))
+              .map((segment: Record<string, any>) => ({ index: segment.index, promptSha256: segment.promptSha256, promptChars: segment.promptChars,
+                used: segment.used, identities: segment.identities, pacing: segment.pacing, style: segment.style, novel: segment.novel,
+                issues: segment.issues, warnings: segment.warnings, ...(includePrompts ? { prompt: prompts[segment.index] } : {}) })),
+            ready: Boolean(report?.applied) && promptValidation.performed && promptValidation.status !== "failed" && blocked.length === 0,
+            blocking: [...new Set(blocked)],
+            checksNotPerformed: [
+              "This preflight composes and audits text only; it does not render or inspect pixels.",
+              ...(!report?.applied ? ["No locked identity registry was composed for this plan."] : []),
+            ],
+          });
         }
         if (id && req.method === "PUT" && !sub) {
           const body = await (await toRequest(req, 16)).json().catch(() => null);
@@ -1928,6 +2082,9 @@ const server = createServer(async (req, res) => {
             const plan = plans.get(planId);
             if (!plan) throw new InputError("Unknown or expired plan. Call plan_segments again.");
             if (plan.app !== app.id) throw new InputError(`Plan ${plan.id} belongs to ${plan.app}, not ${app.id}.`);
+            const validation = validatePromptPlan(plan.windows.map((window) => window.prompt), plan.windows);
+            if (!validation.performed || validation.status === "failed")
+              throw new InputError(`PLAN_NOT_VALIDATED: ${validation.reason ?? (validation.issues.filter((issue) => issue.code !== "pacing").map((issue) => issue.message).join(" ") || "the plan's prompts failed validation")}`);
             try { values = valuesFromPlan(plan, values); }
             catch (error) { throw new InputError((error as Error).message); }
             planAudit = { id: plan.id, hash: plan.hash, revision: plan.revision };
@@ -2008,6 +2165,8 @@ const server = createServer(async (req, res) => {
             return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
           }
           let lockedReport: LockedBlockReport | undefined;
+          // Declared recurring identities exist before this request composes its prompts.
+          const novelIdentities = persistNovelIdentities(resolved);
           // A zero-registry production is initialized inside startRun with visible progress.
           // Composing here would either block the HTTP request for minutes or run twice.
           if (resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true" && !autoInitContext(app, resolved)) {
@@ -2017,7 +2176,7 @@ const server = createServer(async (req, res) => {
             enforceLockedApproval(lockedReport, resolved);
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
-          const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}) };
+          const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };
           view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
             ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V });
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
@@ -2072,6 +2231,13 @@ const server = createServer(async (req, res) => {
         if (req.method === "GET" && id && !sub) {
           const e = history.get(id, me);
           return e ? send(res, 200, { ...e, ...indexProductionRun(e, me) }) : send(res, 404, { error: "unknown run" });
+        }
+        if ((req.method === "GET" || req.method === "POST") && id && sub === "quality-assurance") {
+          localAccess(req);
+          const e = history.get(id, me);
+          if (!e) return send(res, 404, { error: "unknown run" });
+          const result = qualityAssuranceForRun(e, me, req.method === "POST");
+          return send(res, req.method === "POST" && result.status === "started" ? 202 : 200, { runId: e.id, ...result });
         }
         if (req.method === "POST" && id && sub === "production") {
           const preview = history.get(id, me);

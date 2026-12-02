@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadRegistry } from "../server/registry.ts";
-import { WRITER_MODES, writerModes, writerSystemPrompt } from "../server/prompt-writer.ts";
+import { MAX_WRITER_CHUNK, WRITER_MODES, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "../server/prompt-writer.ts";
+import { createHash } from "node:crypto";
 import { reviewPlan } from "../server/review-plan.ts";
 import { H3DirectorForMode } from "../server/h3-plan.ts";
 import { plainBatchValues } from "../server/director-request.ts";
@@ -58,4 +59,35 @@ test("a plain batch run writes its own prompts unless the caller restates the en
   assert.equal(merged.production_id, "suite-404");
   assert.equal(merged.flex_mode, "fl2va");
   assert.equal(merged.render_profile, "build");
+});
+
+test("prompt_writer chunks are bounded and reassemble byte-for-byte with a verifiable hash", () => {
+  const writer = byId("prompt-enhancer");
+  const guide = writerSystemPrompt(writer, "t2va")!.system;
+  assert.ok(guide.length > 8000, "the guide is large enough to need more than one chunk");
+  let offset = 0;
+  const pieces: string[] = [];
+  const hashes = new Set<string>();
+  for (let guard = 0; guard < 100; guard += 1) {
+    const chunk = writerChunk("t2va", guide, offset, 1500);
+    assert.ok(chunk.limit <= MAX_WRITER_CHUNK);
+    assert.ok(chunk.text.length <= MAX_WRITER_CHUNK);
+    assert.equal(chunk.sha256.length, 64);
+    hashes.add(chunk.sha256);
+    pieces.push(chunk.text);
+    if (chunk.next_offset === null) break;
+    assert.ok(chunk.next_offset > chunk.offset, "the cursor always advances");
+    offset = chunk.next_offset;
+  }
+  assert.equal(pieces.join(""), guide);
+  assert.equal(hashes.size, 1, "every chunk names the same complete guide");
+  const assembled = pieces.join("");
+  const verified = verifyWriterAssembly(guide, { length: assembled.length, sha256: createHash("sha256").update(assembled).digest("hex") });
+  assert.equal(verified.verified, true);
+  const short = verifyWriterAssembly(guide, { length: assembled.length - 1 });
+  assert.equal(short.verified, false);
+  assert.match(short.problems[0], /does not match/);
+  // A caller asking for more than the safe bound still gets a bounded chunk.
+  const capped = writerChunk("t2va", guide, 0, 8000);
+  assert.equal(capped.limit, MAX_WRITER_CHUNK);
 });

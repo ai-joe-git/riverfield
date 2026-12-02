@@ -23,8 +23,7 @@ import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { promptGuidance } from "./prompt-guidance.ts";
-import {H3DirectorForMode,directorBatchInput,planH3,planH3Windows,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
-import {allocateWindows} from "../server/pacing.ts";
+import {H3DirectorForMode,directorBatchInput,planSegmentRequest,planDirectorSegments,directorRequest,directorValues,directorDurations,DIRECTOR_DEFAULTS,DIRECTOR_MANAGED_INPUTS,DIRECTOR_DELIVERY} from "../server/h3-plan.ts";
 import {windowBudget} from "../server/pacing.ts";
 import {staleOverlay} from "../server/locked-blocks.ts";
 import {planSegmentWindows, valuesFromPlan, type DirectorPlan} from "../server/plan-store.ts";
@@ -248,16 +247,19 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("plan_segments", {
     title: "Plan Director windows with the selected app",
-    description: "Validate a Director timeline and return a durable plan_id. The plan owns its exact adaptive windows, prompts, speech budgets and pacing; execute it with run_app({plan_id, values:{...render settings}}) without copying or retransmitting the timeline. The compact reply is intentional: a large timeline stays server-side and cannot be truncated in transport. Use include_timeline:true only when you really need the raw segment_windows. Scenes use hard cuts by default. Use mode t2v (or fl2va with no endpoints) for pure text-to-video and never attach references to it. With no app, the FL2VA/T2V/Ref2VA modes use the pi-H3 DWD Director. An explicit Pika app uses fixed native windows. If you omit prompts, the returned plan is not ready: call plan_segments again with one prompt per required window. No generation.",
+    description: "Validate a Director timeline and return a durable plan_id. The plan owns its exact adaptive windows, prompts, speech budgets and pacing; execute it with run_app({plan_id, values:{...render settings}}) without copying or retransmitting the timeline. Always call preflight_plan before a long or expensive run and repair every blocking item. The compact reply is intentional: a large timeline stays server-side and cannot be truncated in transport. Use include_timeline:true only when you really need the raw segment_windows. Scenes use hard cuts by default; overlap_frames:0 is the default and never disables content sizing. Use mode t2v (or fl2va with no endpoints) for pure text-to-video and never attach references to it. Pass segment_identities (one per prompt) to bind on-screen characters, off-screen speakers, mentions, real props and novel recurring identities explicitly instead of relying on prompt-name inference. With no app, the FL2VA/T2V/Ref2VA modes use the pi-H3 DWD Director. An explicit Pika app uses fixed native windows. If you omit prompts, the returned plan is not ready: call plan_segments again with one prompt per required window. No generation.",
     inputSchema:{ ...directorRequest.shape, app:z.enum(["pika-studio-director","h3-studio-director-flash","h3-piflow-director","studio-director"]).optional(),
       mode:z.enum(["fl2va","i2v","t2v","ref2va"]).optional(),
       segment_seconds:z.number().min(.5).max(60).optional(), overlap_frames:z.number().int().min(0).max(3591).optional().describe("Native H3 Directors except Pika. Defaults to 0 (hard cuts). Explicit overlap is reserved for extending the same continuous camera take, for example beyond 15 seconds."),
+      segment_identities:z.array(z.record(z.string(),z.any())).max(64).optional().describe("Optional typed identity bindings, one entry per prompt: {characters, speakers, mentioned, props, setting, style, camera, voices, variants, novel}. When present, Riverfield never infers the cast from prompt text. characters are on-screen, speakers are off-screen voices, mentioned are named but not shown, props are real props that must be tracked. novel declares a recurring new identity {kind,key,label,text,recurring} so it gets its own block instead of mapping to an existing one."),
       production_id:z.string().max(160).optional().describe("Scope the plan to a production; execution inherits it."),
       production_scene_id:z.string().max(160).optional().describe("Scope the plan to a production scene; execution inherits it."),
       include_timeline:z.boolean().optional().describe("Also return the raw segment_windows string. Off by default so the result stays small.") },
     annotations:{readOnlyHint:true},
-  },async ({app: selectedApp,mode,segment_seconds,overlap_frames,production_id,production_scene_id,include_timeline,...args})=>{
+  },async ({app: selectedApp,mode,segment_seconds,overlap_frames,production_id,production_scene_id,include_timeline,segment_identities,...args})=>{
     try {
+      if (segment_identities && segment_identities.length !== args.prompts.length)
+        throw new InputError("segment_identities must have one entry per prompt.");
       const referencePictures = args.images.length || args.segment_images?.some(images => images.length);
       const app = selectedApp ?? H3DirectorForMode[mode === "ref2va" || (!mode && referencePictures) ? "ref2va" : "fl2va"];
       const planMode = app === "pika-studio-director" ? "pika" : (mode ?? (referencePictures ? "ref2va" : "t2v"));
@@ -271,6 +273,7 @@ export function build(base=BASE): McpServer {
           requiredPrompts: plan.requiredPrompts ?? windows.length,
           requiredWords: plan.requiredWords ?? windows.map((window: Any) => windowBudget(window.end - window.start)),
           pacing: plan.pacing,
+          ...(plan.promptValidation !== undefined ? { promptValidation: plan.promptValidation } : {}),
           ...(args.total_seconds !== undefined ? { requestedSeconds: args.total_seconds } : {}),
           ...extra,
         });
@@ -284,24 +287,23 @@ export function build(base=BASE): McpServer {
         if (!built.segment_windows) throw new InputError("Pika needs completed prompts before a plan can be executed.");
         return await finish(built, JSON.parse(built.segment_windows).windows);
       }
-      const seconds=segment_seconds??7.3;
-      const one=planH3({seconds,overlap_frames,prompts:["Draft"]});
-      const estimate=args.total_seconds?Math.round((args.total_seconds*24-one.overlapFrames)/(one.segmentFrames-one.overlapFrames)):1;
-      const count=args.prompts.length||Math.max(1,Math.min(64,estimate));
-      // A caller who supplied completed prompts did not ask for one global segment length:
-      // size each window from its own content, exactly like the adaptive planner. An explicit
-      // segment_seconds (or a single native window) keeps the manual fixed-length escape hatch.
-      const adaptive = args.prompts.length > 0 && segment_seconds === undefined && overlap_frames === undefined;
-      const allocation = adaptive ? allocateWindows(args.prompts, { totalSeconds: args.total_seconds }) : undefined;
-      const plan=allocation
-        ? planH3Windows({ ...args, lengths: allocation.windows.map((window) => window.length), overlap_frames: 0, total_seconds: undefined })
-        : planH3({...args,seconds,overlap_frames,total_seconds:undefined,prompts:args.prompts.length?args.prompts:Array(count).fill("Draft")});
-      const spec=JSON.parse(plan.segment_windows).windows as Any[];
-      // A plan created before its prompts exist must stay visibly not ready.
-      const windows = spec.map((window) => ({ ...window, prompt: args.prompts.length ? window.prompt : "" }));
+      const built = planSegmentRequest({ ...args, segment_seconds, overlap_frames, segment_identities });
+      const { plan, windows, count, allocation } = built;
       const extra = allocation ? { shortfallSeconds: allocation.shortfallSeconds, overrunSeconds: allocation.overrunSeconds, ...(allocation.note ? { note: allocation.note } : {}) } : {};
       return await finish({ ...plan, requiredPrompts: count }, windows, extra);
     } catch(e) {return fail(e);}
+  });
+
+  server.registerTool("preflight_plan", {
+    title: "Preflight a Director plan without rendering",
+    description: "Compose and audit the exact final prompts a plan would submit, with no GPU. Returns compact per-segment evidence: composed prompt sha256/length, injected block ids and hashes, resolved identities (on-screen, off-screen speaker, mentioned), pacing, style resolution, prompt validation and every blocking issue. Set include_prompts:true only when you need the full composed text for inspection. A plan is not ready while any item in blocking is present.",
+    inputSchema: { plan_id: z.string().max(80).describe("plan_id returned by plan_segments"),
+      include_prompts: z.boolean().optional().describe("include each full composed prompt; off by default so the reply stays small") },
+    annotations: { readOnlyHint: true },
+  }, async ({ plan_id, include_prompts }) => {
+    try {
+      return text(await call(`/api/plans/${encodeURIComponent(plan_id)}/preflight${include_prompts ? "?include_prompts=1" : ""}`));
+    } catch (e) { return fail(e); }
   });
 
   server.registerTool("list_apps", {
@@ -364,14 +366,19 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("prompt_writer", {
     title: "Native prompt-writer instructions",
-    description: "The complete native writer system prompt for a mode (t2va, i2va, fl2va, l2va, ref2va), returned in exact bounded chunks so no bridge can truncate it. pi-H3 runs with the inline enhancer off, so fetch this before writing prompts. Start at offset 0; while next_offset is not null, call again with offset=next_offset and concatenate text in order. The sha256 identifies the complete guide; sections gives its heading offsets. Never read Riverfield's local source files: these chunks are the authoritative prompt. Call with no mode to list the installed modes.",
+    description: "The complete native writer system prompt for a mode (t2va, i2va, fl2va, l2va, ref2va), returned in exact bounded chunks so no bridge can truncate it. pi-H3 runs with the inline enhancer off, so fetch this before writing prompts. Start at offset 0; while next_offset is not null, call again with offset=next_offset and concatenate text in order. The reply carries total, sha256, complete and maxChunk; a chunk is never larger than 2000 characters. Before writing, pass assembled_length and assembled_sha256 (of your concatenation) to verify completeness. Never read Riverfield's local source files: these chunks are the authoritative prompt. Call with no mode to list the installed modes.",
     inputSchema: { mode: z.enum(["t2va","i2va","fl2va","l2va","ref2va"]).optional().describe("the authoring mode; fl2va for text or first/last frames, ref2va for ordered references"),
       offset: z.number().int().min(0).optional().describe("exact character offset; use next_offset from the previous chunk"),
-      limit: z.number().int().min(1).max(8000).optional().describe("chunk size; defaults to 1500 characters to fit intermediate bridges") },
-  }, async ({ mode, offset = 0, limit = 1500 }) => {
+      limit: z.number().int().min(1).max(2000).optional().describe("chunk size; defaults to 1500 characters. The maximum is 2000 so no bridge can truncate it"),
+      assembled_length: z.number().int().min(0).optional().describe("length of the guide you reassembled; verification fails unless it matches total"),
+      assembled_sha256: z.string().min(64).max(64).optional().describe("sha256 of the guide you reassembled; verification fails unless it matches the authoritative sha256") },
+  }, async ({ mode, offset = 0, limit = 1500, assembled_length, assembled_sha256 }) => {
     try {
       if (!mode) return text(await call("/api/prompt-writer"));
-      return text(await call(`/api/prompt-writer?mode=${encodeURIComponent(mode)}&offset=${offset}&limit=${limit}`));
+      const query = new URLSearchParams({ mode, offset: String(offset), limit: String(limit) });
+      if (assembled_length !== undefined) query.set("assembled_length", String(assembled_length));
+      if (assembled_sha256 !== undefined) query.set("assembled_sha256", assembled_sha256);
+      return text(await call(`/api/prompt-writer?${query}`));
     } catch (e) { return fail(e); }
   });
 
@@ -846,11 +853,12 @@ export function build(base=BASE): McpServer {
 
   server.registerTool("review_run", {
     title: "Review a finished render",
-    description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. It also returns the exact locked-block versions used and the checks that were not performed. Pass depth='deep' when the user explicitly asks for a deeper review: shot-by-shot prompt adherence, reference fidelity, faces and hands, motion continuity, per-shot sync and artefacts. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
+    description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. It also returns the exact locked-block versions used and the checks that were not performed. When the run is production-scoped it starts the native observer (with ASR and comparison; auto falls back to Riverfield's observer) and returns QA evidence, or an explicit list of checks that are still missing. Pass qa:'off' only when the user explicitly does not want post-generation QA. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
     inputSchema: { id: z.string().describe("history entry id returned by run_app"),
       request_id: z.string().max(200).optional().describe("the idempotency key, when the id was not kept"),
-      depth: z.enum(["quick","deep"]).optional().describe("quick (default) or deep when the user asks for it") },
-  }, async ({ id, request_id, depth }) => {
+      depth: z.enum(["quick","deep"]).optional().describe("quick (default) or deep when the user asks for it"),
+      qa: z.enum(["auto","off"]).optional().describe("auto starts native post-generation QA when the run is production-scoped") },
+  }, async ({ id, request_id, depth, qa = "auto" }) => {
     let runId = id;
     try {
       runId = id ?? (request_id ? await runForRequest(request_id) : undefined);
@@ -869,16 +877,40 @@ export function build(base=BASE): McpServer {
       }
       const locked = (v.render as Any)?.lockedBlocks;
       const initialization = (v.render as Any)?.lockedBlocksInitialization;
+      let qualityAssurance: Any = { status: "off", checksNotPerformed: ["Post-generation QA was explicitly disabled for this review."] };
+      if (qa !== "off") {
+        qualityAssurance = await call(`/api/history/${encodeURIComponent(runId)}/quality-assurance`);
+        if (qualityAssurance?.status === "not_started") {
+          qualityAssurance = await call(`/api/history/${encodeURIComponent(runId)}/quality-assurance`, { method: "POST" });
+        }
+      }
       return text({ id: v.id, app: v.app, status: v.status, render: v.render ?? null, outputs, probes,
         lockedBlocksInitialization: initialization ? { policy: initialization.policy, analyzed: initialization.analyzed, cached: initialization.cached, created: initialization.created, warnings: initialization.warnings, incomplete: initialization.incomplete } : null,
         lockedBlocks: locked ? { protocol: locked.protocol, applied: locked.applied,
-          segments: (locked.segments ?? []).map((segment: Any) => ({ index: segment.index, used: segment.used, warnings: segment.warnings, issues: segment.issues })),
-          warnings: locked.warnings, missing: locked.missing, unapproved: locked.unapproved } : null,
+          segments: (locked.segments ?? []).map((segment: Any) => ({ index: segment.index, used: segment.used, warnings: segment.warnings, issues: segment.issues,
+            promptSha256: segment.promptSha256, promptChars: segment.promptChars, identities: segment.identities, pacing: segment.pacing })),
+          style: locked.style ?? null, warnings: locked.warnings, missing: locked.missing, unapproved: locked.unapproved } : null,
+        qualityAssurance,
         checksNotPerformed: [
           ...(!locked ? ["Locked block composition was not recorded for this run."] : []),
-          "Pixel-level identity, wardrobe, prop and voice checks require analyze_scene or a human frame inspection; this contract does not inspect frames by itself.",
+          ...(qualityAssurance?.checksNotPerformed ?? []),
+          "Pixel-level identity, wardrobe, prop and voice checks require the observation evidence returned here or a human frame inspection.",
         ],
         ...reviewPlan({ seconds, depth }) });
+    } catch (e) { return unknownRun(e, runId ?? "(none)"); }
+  });
+
+  server.registerTool("get_run_qa", {
+    title: "Read post-generation QA for a finished run",
+    description: "Poll the run's native observer QA. It returns pass/warn/fail/incomplete only from real evidence: visual identity, prop and style checks, the ASR transcript and dialogue alignment, timing and comparison findings. missingChecks lists every check that was not performed; an incomplete run is never a pass. Call again after get_observation_job reports the job finished. Never claim a check this tool did not perform.",
+    inputSchema: { id: z.string().describe("history entry id returned by run_app"),
+      request_id: z.string().max(200).optional().describe("the idempotency key, when the id was not kept") },
+  }, async ({ id, request_id }) => {
+    let runId = id;
+    try {
+      runId = id ?? (request_id ? await runForRequest(request_id) : undefined);
+      if (!runId) throw new InputError("Pass the run id run_app returned, or its request_id.");
+      return text(await call(`/api/history/${encodeURIComponent(runId)}/quality-assurance`));
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
