@@ -89,7 +89,7 @@ Manual:
 
 ```bash
 cd ComfyUI/custom_nodes
-git clone https://github.com/ai-joe-git/riverfield-comfy-nodes
+git clone https://github.com/ai-joe-git/riverfield-nodes
 ```
 
 Restart ComfyUI. The nodes appear under the **RiverField** category.

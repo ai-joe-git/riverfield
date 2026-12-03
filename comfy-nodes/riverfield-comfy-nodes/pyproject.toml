@@ -7,7 +7,7 @@ dependencies = ["ffmpeg-python"]
 dynamic = []
 
 [project.urls]
-Repository = "https://github.com/ai-joe-git/riverfield-comfy-nodes"
+Repository = "https://github.com/ai-joe-git/riverfield-nodes"
 
 [tool.comfy]
 PublisherId = "ai-joe-git"
