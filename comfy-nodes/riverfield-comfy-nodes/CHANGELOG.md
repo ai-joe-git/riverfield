@@ -1,14 +1,21 @@
 # Changelog
 
-## 0.3.0
+## 1.0.0
 
+- Republished under the registry id `riverfield-nodes`. The previous id,
+  `riverfield-comfy-nodes`, had every 0.2.x version flagged and never became
+  installable; the code is unchanged.
 - Add **RiverField H3 DWD Segment Sampler** (`RiverFieldH3DWDVideoSampler` and
   `RiverFieldH3DWDSegmentArchive`): runs the pi-Flow DWD decoder on the native Director
-  segment plan. This is the node the published 0.2.x archive was missing, so installing
-  from the registry left `DWD Decode` unresolved.
-- `RiverFieldH3Planner`: the planner document now keeps the media slot indices, and the
+  segment plan. The 0.2.x archives never shipped it, so installing left `DWD Decode`
+  unresolved.
+- `RiverFieldH3Planner`: the planner document keeps the media slot indices, and the
   window helper follows the pi-H3 1.5 segment grid.
-- README: document the DWD sampler and state the ComfyUI version the pack is tested on.
+- README: document the DWD sampler and the install command.
+
+## 0.3.0
+
+- Add the H3 DWD segment sampler and align the planner with the pi-H3 1.5 grid.
 
 ## 0.2.2
 

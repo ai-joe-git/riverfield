@@ -83,7 +83,7 @@ resume after a crash.
 
 ## Install
 
-ComfyUI Manager: search for **RiverField**, or install `riverfield-comfy-nodes`.
+ComfyUI Manager: search for **RiverField**, or install `riverfield-nodes`.
 
 Manual:
 
