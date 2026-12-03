@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts the H3 SLA Attention node in every MiniMax H3 workflow, ROCm side.
 
-The node (H3SLAAttentionROCM, custom_nodes/comfyui-h3-sla-attention-rocm) goes right after
+The node (H3SLAAttentionROCM, custom_nodes/riverfield-sla-attention) goes right after
 the last LoRA of the model chain, or right after the diffusion model when there is none:
 
     UNETLoader -> [LoraLoaderModelOnly ...] -> H3 SLAAttentionROCM -> BasicGuider / BasicScheduler
