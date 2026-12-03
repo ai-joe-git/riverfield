@@ -1,8 +1,9 @@
 # RiverField ComfyUI nodes
 
-Small, self-contained nodes used by the [RiverField](https://github.com/ai-joe-git/riverfield)
-studio. None of them modify another pack's files; the two planners only build the JSON
-documents that existing packs already expect as widgets.
+Nodes used by the [RiverField](https://github.com/ai-joe-git/riverfield) studio. None of
+them modify another pack's files; the planners only build the JSON documents that existing
+packs already expect as widgets, and the DWD sampler wires an existing decoder into the
+native Director segment pipeline.
 
 ## Nodes
 
@@ -22,6 +23,25 @@ Builds the `timeline_data` document of the MiniMax H3 **Material Planner**
 | `audio_mode`, `video_audio`, `two_stage`, `upscaler`, `high_steps`, `advanced_timeline_json` | planner options |
 
 Output: `timeline_data` (string). Windows are snapped to H3-legal `5 + 17n` frame lengths.
+
+### RiverField H3 DWD Segment Sampler
+
+Runs LakonLab's pi-Flow **DWD** decoder on the native Director segment plan, so a
+multi-segment H3 timeline decodes in single-stage mode at a fraction of the dense sampler's
+memory. It reads the `MINIMAX_H3_FINITE_SEGMENT_PLAN` the pi-Flow Director produces and emits
+the segment archive that pack expects.
+
+| Input | What it is |
+| --- | --- |
+| `model`, `clip`, `vae`, `audio_vae` | the loaded H3 stack |
+| `finite_plan` | segment plan from the Director |
+| `sampler`, `sigmas`, `seed` | sampler settings |
+| `continue_audio_latent` | carry the audio latent from one segment to the next |
+| `ref_image_size` | `match` or `max` for the reference frame |
+
+Requires ComfyUI-piFlow, which owns `MiniMaxH3FiniteSegmentVideoSampler` and
+`MiniMaxH3SegmentVideoArchive`. The node does not import it; it resolves the classes at run
+time and says so explicitly if the pack is missing.
 
 ### RiverField LTX Planner
 
