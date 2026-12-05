@@ -63,6 +63,14 @@ start_service() {
     failure "Le service $name ne répond pas sur le port $port."
 }
 
+# Avant qu'aucun service ne démarre : vérifie les deux paquets RiverField et réapplique
+# les patchs des packs tiers qu'une mise à jour de node efface en silence. Un échec ici
+# ne bloque pas le démarrage, il est journalisé et sla-guard le signale ensuite.
+if [[ -f local/restore-comfy.sh ]]; then
+    printf 'Vérification des nodes ComfyUI…\n'
+    bash local/restore-comfy.sh || printf 'restore-comfy : échec partiel, voir ci-dessus\n'
+fi
+
 start_service backend
 start_service web
 start_service mcp
