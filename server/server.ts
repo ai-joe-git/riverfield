@@ -1875,6 +1875,24 @@ const server = createServer(async (req, res) => {
         }
         return send(res, 404, { error: "not found" });
       }
+      if (area === "voices") {
+        // The imported LibriVox character voices: one JSON index plus the clips under
+        // out/voices/media. A personal casting library; readable on the LAN like the others.
+        lanAccess(req);
+        const base = join(outDir, "voices");
+        if (req.method === "GET" && !id) {
+          const file = join(base, "index.json");
+          if (!existsSync(file)) return send(res, 404, { error: "the voice library is not imported yet: run scripts/import-librivox-voices.py --download" });
+          return sendFile(req, res, file, "private, no-cache");
+        }
+        if ((req.method === "GET" || req.method === "HEAD") && id === "audio" && sub) {
+          if (!/^[A-Za-z0-9_-]+\.wav$/.test(sub)) return send(res, 400, { error: "invalid audio path" });
+          const file = join(base, "media", sub);
+          if (!existsSync(file)) return send(res, 404, { error: "not found" });
+          return sendFile(req, res, file, "private, max-age=86400");
+        }
+        return send(res, 404, { error: "not found" });
+      }
       if (area === "plans") {
         localAccess(req);
         if (guard.hosted) return send(res, 403, { error: "Durable Director plans are local-only" });
