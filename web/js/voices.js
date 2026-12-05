@@ -5,12 +5,25 @@
 //    reference-audio slot.
 // Source: /api/voices (local, out/voices only).
 import { el, icon, debounce, api, toast } from "./util.js";
+import { primeMedia, setValue } from "./workspace.js";
 
 const PAGE = 80;
 const state = { query: "", gender: "", age: "", delivery: "acted", licence: "", limit: PAGE };
 let library = null;
 let player = null;          // one <audio> for the whole page
 let playing = null;         // the row currently playing
+
+// The clone app takes the reference clip and its transcript; our clips ship both.
+async function useInClone(v) {
+  try {
+    if (!await primeMedia("tts-omni-clone", "voice", v.url, v.file)) return;
+    setValue("tts-omni-clone", "transcript", v.transcript || "");
+    location.hash = "#/app/tts-omni-clone";
+    toast("Reference voice loaded");
+  } catch {
+    toast("Could not load that voice", { error: true });
+  }
+}
 
 const copy = (text, label = "Copied") =>
   navigator.clipboard?.writeText(text).then(() => toast(label), () => toast("Clipboard refused", { error: true }));
@@ -76,10 +89,12 @@ function openVoice(v) {
         el("div", { class: "dim", style: { fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" } }, "Transcript"),
         el("div", { style: { fontSize: "13px", lineHeight: "1.5" } }, v.transcript)) : null,
       el("div", { class: "dim", style: { fontSize: "12px" } },
-        "Download the WAV and drop it in an app's reference-audio slot to give a character this voice. ",
+        "OmniVoice clone loads the clip and its transcript in one click. ",
         "The reader is a LibriVox volunteer: use it for a character, never to pass a synthetic voice off as them.")),
     el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "6px 18px 18px" } },
-      el("a", { class: "btn lime", href: v.url, download: v.file }, icon("download"), "Download WAV"),
+      el("button", { class: "btn lime", type: "button", onclick: () => { close(); useInClone(v); } },
+        icon("audio"), "Use in OmniVoice clone"),
+      el("a", { class: "btn ghost", href: v.url, download: v.file }, icon("download"), "Download WAV"),
       el("button", { class: "btn ghost", type: "button", onclick: () => copy(v.url, "Link copied") }, icon("copy"), "Copy link"),
       v.transcript ? el("button", { class: "btn ghost", type: "button", onclick: () => copy(v.transcript, "Transcript copied") }, icon("file"), "Copy transcript") : null,
       el("button", { class: "btn ghost", type: "button", onclick: close }, "Close")));

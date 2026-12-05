@@ -1044,4 +1044,20 @@ export function workspaceView(appId) {
 
 /** For the viewer's "Recreate" and the feed's "Try again". */
 export function setTab(tab) { wsTab = tab; }
+
+/** Prefill a media slot from a URL before the workspace mounts (the Voices page uses this). */
+export async function primeMedia(appId, inputId, url, name) {
+  const app = byId.get(appId);
+  const inp = app?.inputs.find((i) => i.id === inputId);
+  if (!inp) return false;
+  return setFile(app, inp, await fileFromUrl(url, name));
+}
+
+export function setValue(appId, inputId, value) {
+  const app = byId.get(appId);
+  if (!app) return;
+  const f = formFor(app);
+  f.values[inputId] = value;
+  persist(app);
+}
 export { submit as submitApp, hoverPlay, playWhenVisible };
