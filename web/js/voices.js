@@ -12,11 +12,11 @@ const state = { query: "", gender: "", age: "", delivery: "acted", licence: "", 
 
 // The dataset tags accents in `style` (and sometimes only in the description).
 const ACCENTS = [
+  ["Scottish", ["scottish"]], ["Irish", ["irish"]], ["Cockney", ["cockney"]], ["Welsh", ["welsh"]],
+  ["Canadian", ["canadian"]], ["South African", ["south african"]], ["Australian", ["australian"]],
+  ["New Zealand", ["new zealand"]], ["Indian", ["indian"]], ["French", ["french"]],
+  ["German", ["german"]], ["Foreign / other", ["foreign"]],
   ["British", ["british", "english"]], ["American", ["american", "southern"]],
-  ["Scottish", ["scottish"]], ["Irish", ["irish"]], ["Cockney", ["cockney"]],
-  ["Welsh", ["welsh"]], ["Canadian", ["canadian"]], ["South African", ["south african"]],
-  ["Australian", ["australian"]], ["New Zealand", ["new zealand"]], ["Indian", ["indian"]],
-  ["French", ["french"]], ["German", ["german"]], ["Foreign / other", ["foreign"]],
 ];
 const accentOf = (v) => {
   const text = `${(v.style ?? []).join(" ")} ${v.description ?? ""}`.toLowerCase();
