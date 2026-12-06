@@ -23,7 +23,6 @@ The pi-H3 1.5 adapter, loader and sampler audit is documented in
 | `reshoot-turbo` | Re-shoot with the 4-step Ref2V LoRA instead of the 8-step one | H3 + CrossView | — |
 | `music-turbo`, `music-turbo-hq` | MiniMax Music 3 with its 8-step turbo LoRA, at 8 and 12 steps | Music 3 | 111 s / 181 s for 20 s |
 | `music-yue2`, `music-yue2-cover` | YuE2 songs and covers, 23-language vocals, from the user's own workflows | YuE2 3B | 22 s / 26 s |
-| `tts`, `tts-clone` | Chatterbox: 23 languages, voice cloning from 5 s | Chatterbox 500M | 4.1 s / 4.6 s |
 | `tts-omni`, `tts-omni-clone` | OmniVoice: voice design from attributes, cloning, 600+ languages | OmniVoice 0.6B | 4.1 s / 4.7 s |
 | `moss-turbo` | MOSS-Image with its 8-step LoRA, guidance 1.0–1.8, steps 8–15 | MOSS int8 | 96 s for 1 MP |
 | `moss-turbo-jib-mix` | MOSS Turbo on the uncensored **Jib Mix Moss Realistic V2** checkpoint: the same 8-step LoRA, guidance 1.0–1.8, steps 8–15, **18+** badge. Jib Mix is a local Civitai file, so it counts toward VRAM but is not in the `image-moss` pack | MOSS int8 (Jib Mix) | — (example: 8 steps, 1.0 MP) |
@@ -55,8 +54,7 @@ RiverField turns ComfyUI into a studio: image, video, VFX, audio and 3D apps wit
 queue and an agent. On top of upstream Freefield it adds:
 
 - **New studios** — a **3D studio** (TRELLIS.2 or Pixal3D to a textured GLB, Idol to a Gaussian splat),
-  **Lipsync** (LTX-2.5 image-and-audio to video), and **four text-to-speech apps** (Chatterbox and OmniVoice,
-  cloning and voice design).
+  **Lipsync** (LTX-2.5 image-and-audio to video), and **two text-to-speech apps** (OmniVoice, cloning and voice design).
 - **More H3 and music** — turbo variants of MiniMax H3 and MiniMax Music 3, YuE2 songs and covers, the complete
   **MiniMax H3 reference pipeline**, and the H3 Flash family.
 - **Directing** — a **Material Planner** editing panel with two director apps: free-form, and a locked Pika

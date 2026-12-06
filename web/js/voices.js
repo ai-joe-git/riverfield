@@ -8,18 +8,42 @@ import { el, icon, debounce, api, toast } from "./util.js";
 import { primeMedia, setValue } from "./workspace.js";
 
 const PAGE = 80;
-const state = { query: "", gender: "", age: "", delivery: "acted", licence: "", limit: PAGE };
+const state = { query: "", gender: "", age: "", delivery: "acted", licence: "", accent: "", limit: PAGE };
+
+// The dataset tags accents in `style` (and sometimes only in the description).
+const ACCENTS = [
+  ["British", ["british", "english"]], ["American", ["american", "southern"]],
+  ["Scottish", ["scottish"]], ["Irish", ["irish"]], ["Cockney", ["cockney"]],
+  ["Welsh", ["welsh"]], ["Canadian", ["canadian"]], ["South African", ["south african"]],
+  ["Australian", ["australian"]], ["New Zealand", ["new zealand"]], ["Indian", ["indian"]],
+  ["French", ["french"]], ["German", ["german"]], ["Foreign / other", ["foreign"]],
+];
+const accentOf = (v) => {
+  const text = `${(v.style ?? []).join(" ")} ${v.description ?? ""}`.toLowerCase();
+  return ACCENTS.find(([, words]) => words.some((w) => text.includes(w)))?.[0] ?? "";
+};
 let library = null;
 let player = null;          // one <audio> for the whole page
 let playing = null;         // the row currently playing
 
-// The clone app takes the reference clip and its transcript; our clips ship both.
-async function useInClone(v) {
+// Every app that takes an audio input can receive the clip; the clone app also gets its transcript.
+let audioApps = null;
+function appsWithAudio() {
+  audioApps ??= api("/api/apps").then((d) => (d.apps ?? []).filter((a) => (a.inputs ?? []).some((i) => i.type === "audio")))
+    .catch(() => []);
+  return audioApps;
+}
+
+async function useIn(appId, v) {
   try {
-    if (!await primeMedia("tts-omni-clone", "voice", v.url, v.file)) return;
-    setValue("tts-omni-clone", "transcript", v.transcript || "");
-    location.hash = "#/app/tts-omni-clone";
-    toast("Reference voice loaded");
+    const app = (await appsWithAudio()).find((a) => a.id === appId);
+    const slot = app?.inputs.find((i) => i.type === "audio");
+    if (!slot) return toast("That app has no audio input", { error: true });
+    if (!await primeMedia(appId, slot.id, v.url, v.file)) return;
+    const said = app.inputs.find((i) => i.type === "textarea" && /transcript|ref_text/.test(i.id));
+    if (said && v.transcript) setValue(appId, said.id, v.transcript);
+    location.hash = `#/app/${appId}`;
+    toast(said && v.transcript ? "Voice and transcript loaded" : "Reference voice loaded");
   } catch {
     toast("Could not load that voice", { error: true });
   }
@@ -73,6 +97,10 @@ function openVoice(v) {
     borderRadius: "14px", background: "#101014", color: "inherit", overflow: "hidden" } });
   const close = () => dialog.close();
   const audio = el("audio", { src: v.url, controls: "true", preload: "metadata", style: { width: "100%", display: "block" } });
+  const picker = el("select", { "aria-label": "Use this voice in", style: { minWidth: "210px" } });
+  appsWithAudio().then((apps) => {
+    for (const a of apps) picker.append(el("option", { value: a.id, selected: a.id === "tts-omni-clone" ? "selected" : null }, a.name));
+  });
   dialog.append(
     el("div", { style: { display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "flex-start", padding: "16px 18px 8px" } },
       el("div", { style: { display: "grid", gap: "3px", minWidth: "0" } },
@@ -89,11 +117,12 @@ function openVoice(v) {
         el("div", { class: "dim", style: { fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" } }, "Transcript"),
         el("div", { style: { fontSize: "13px", lineHeight: "1.5" } }, v.transcript)) : null,
       el("div", { class: "dim", style: { fontSize: "12px" } },
-        "OmniVoice clone loads the clip and its transcript in one click. ",
+        "Pick an app: the clone app also receives the transcript. ",
         "The reader is a LibriVox volunteer: use it for a character, never to pass a synthetic voice off as them.")),
     el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap", padding: "6px 18px 18px" } },
-      el("button", { class: "btn lime", type: "button", onclick: () => { close(); useInClone(v); } },
-        icon("audio"), "Use in OmniVoice clone"),
+      el("button", { class: "btn lime", type: "button", onclick: () => { close(); useIn(picker.value, v); } },
+        icon("audio"), "Use in…"),
+      picker,
       el("a", { class: "btn ghost", href: v.url, download: v.file }, icon("download"), "Download WAV"),
       el("button", { class: "btn ghost", type: "button", onclick: () => copy(v.url, "Link copied") }, icon("copy"), "Copy link"),
       v.transcript ? el("button", { class: "btn ghost", type: "button", onclick: () => copy(v.transcript, "Transcript copied") }, icon("file"), "Copy transcript") : null,
@@ -116,6 +145,7 @@ function controls(onChange) {
   const rows = library?.voices ?? [];
   const count = (key) => rows.reduce((m, v) => m.set(v[key], (m.get(v[key]) ?? 0) + 1), new Map());
   const gender = count("gender"), age = count("age"), delivery = count("delivery"), licence = count("license");
+  const accents = ACCENTS.map(([name]) => [name, rows.filter((v) => accentOf(v) === name).length]).filter(([, n]) => n);
   const withCount = (map) => [...map].filter(([k]) => k).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${k} · ${n}`]);
   const search = el("input", { type: "search", placeholder: "Character, reader, book, style, transcript…",
     value: state.query, "aria-label": "Search voices", style: { minWidth: "260px", flex: "1 1 260px" } });
@@ -125,6 +155,7 @@ function controls(onChange) {
     select("Gender", state.gender, withCount(gender), (v) => { state.gender = v; onChange(); }),
     select("Age", state.age, withCount(age), (v) => { state.age = v; onChange(); }),
     select("Delivery", state.delivery, withCount(delivery), (v) => { state.delivery = v; onChange(); }),
+    select("Accent", state.accent, accents.map(([n, c]) => [n, `${n} · ${c}`]), (v) => { state.accent = v; onChange(); }),
     select("Licence", state.licence, withCount(licence), (v) => { state.licence = v; onChange(); }));
 }
 
@@ -136,7 +167,7 @@ export function voicesView() {
 
   const draw = () => {
     if (!library) return;
-    const key = `${state.gender}|${state.age}|${state.delivery}|${state.licence}|${state.query}`;
+    const key = `${state.gender}|${state.age}|${state.delivery}|${state.licence}|${state.accent}|${state.query}`;
     if (key !== lastKey) { lastKey = key; state.limit = PAGE; }
     stop();
     const needle = state.query.toLowerCase();
@@ -145,6 +176,7 @@ export function voicesView() {
       (!state.age || v.age === state.age) &&
       (!state.delivery || v.delivery === state.delivery) &&
       (!state.licence || v.license === state.licence) &&
+      (!state.accent || accentOf(v) === state.accent) &&
       (!needle || `${title(v)} ${v.description} ${v.transcript} ${v.reader} ${v.book} ${(v.style ?? []).join(" ")}`
         .toLowerCase().includes(needle)));
     if (!rows.length) {

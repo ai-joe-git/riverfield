@@ -306,24 +306,13 @@ références MiniMax H3 dans un seul graphe.
 Mesuré ici : **264 s** pour 2 s en 4 steps sans aucune référence (0,4 MP), et le run à références
 ci-dessus.
 
-## Audio : Text to Speech (Chatterbox)
+## Audio : Text to Speech (OmniVoice)
 
+Chatterbox (`tts`, `tts-clone`, le node `ComfyUI-Chatterbox` et son patch de chunking) a été retiré
+le 6 décembre 2026 : OmniVoice clone mieux et couvre le même usage. Les deux apps restantes sont
+`tts-omni` (design par attributs) et `tts-omni-clone` (référence + transcript).
 
-Deux apps ajoutées, sur **ComfyUI-Chatterbox** (wildminder, Apache-2.0) et les poids
-**Chatterbox** de Resemble AI (MIT, 23 langues) :
-
-| App | Entrées | Sortie |
-|---|---|---|
-| `tts` | texte, langue, expressivité, seed | voix (voix par défaut du modèle) |
-| `tts-clone` | extrait de voix de référence + texte, langue, expressivité | la même voix lit le texte |
-
-Les poids (~5 Go) se téléchargent tout seuls au premier run dans
-`ComfyUI/models/tts/chatterbox/`. Mesuré ici : **4,1 s** pour une phrase en `tts`,
-**4,6 s** en `tts-clone` (modèle chaud). Le nœud tourne sur ROCm ; la seule dépendance
-ajoutée au venv est `s3tokenizer` (+ `onnx`, `ml_dtypes`, `protobuf`).
-
-
-### OmniVoice (design et clonage, 600+ langues)
+## OmniVoice (design et clonage, 600+ langues)
 
 `ComfyUI-OmniVoice-TTS` (Saganaki22, MIT) + poids **OmniVoice** de k2-fsa (Apache-2.0, 0.6B) :
 
