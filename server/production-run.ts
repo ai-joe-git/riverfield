@@ -16,6 +16,7 @@ export type RenderResult = { candidateId: string; jobId?: string };
 export type ObservationResult = { observationId: string; report?: ObservationReport; evidenceReferences?: string[] };
 export type ReviewResult = { reviewId: string; coverageComplete?: boolean };
 export type ValidationResult = { ok: boolean; errors?: string[] };
+export type AutonomyVerdict = { action: "accept" | "regenerate" | "stop"; reason?: string; findings?: string[] };
 export type RunAdapters = {
   startRender?(context: RunContext): Promise<RunHandle<RenderResult>>;
   reconcileRender?(jobId: string, context: RunContext): Promise<RenderResult | null>;
@@ -25,6 +26,8 @@ export type RunAdapters = {
   startReview?(context: RunContext): Promise<RunHandle<ReviewResult>>;
   reconcileReview?(jobId: string, context: RunContext): Promise<ReviewResult | null>;
   cancel?(jobId: string, context: RunContext): Promise<void>;
+  /** Autonomous draft gate: the studio evaluates evidence-backed QA and accepts or repairs. */
+  decide?(context: RunContext): Promise<AutonomyVerdict>;
 };
 
 const now = () => new Date().toISOString();
@@ -160,7 +163,7 @@ export class ProductionRunEngine {
     }
     return this.update(productionId, run, { status: "canceled", stage: "awaiting_human", budget: this.settleActiveClock(run.budget) }, `run:${run.id}:cancel`);
   }
-  async decide(productionId: string, runId: string, sceneId: string, decision: "approved" | "rejected" | "replace" | "reuse", note = "", observationId?: string): Promise<ProductionRun> {
+  async decide(productionId: string, runId: string, sceneId: string, decision: "approved" | "rejected" | "replace" | "reuse", note = "", observationId?: string, actor: "human" | "studio" = "human"): Promise<ProductionRun> {
     let run = this.run(productionId, runId);
     const index = run.scenePlan.findIndex((scene) => scene.sceneId === sceneId);
     if (index < 0) throw new ProductionRunError("UNKNOWN_RUN_SCENE", `Unknown scene ${sceneId}`);
@@ -178,13 +181,13 @@ export class ProductionRunEngine {
         status: "approved",
         acceptedObservation: {
           observationId: accepted!.observation.id, revision: accepted!.revision, sourceHash: accepted!.sourceHash,
-          selection: accepted!.selection, selectedAt: now(), selectedBy: "human",
+          selection: accepted!.selection, selectedAt: now(), selectedBy: actor,
         },
       });
     } else if (decision === "rejected") run = this.markScene(run, index, { status: "rejected" });
     else run = this.markScene(run, index, { status: "planned", attempts: current.attempts + 1 });
-    run = { ...run, decisions: [...run.decisions, { id: `decision-${Date.now()}`, sceneId, decision, note, actor: "human", at: now() }] };
-    this.store.recordProductionRunDecision(productionId, runId, { sceneId, decision, note, actor: "human" }, this.actor, `run:${runId}:decision:${sceneId}:${decision}`);
+    run = { ...run, decisions: [...run.decisions, { id: `decision-${Date.now()}`, sceneId, decision, note, actor, at: now() }] };
+    this.store.recordProductionRunDecision(productionId, runId, { sceneId, decision, note, actor }, this.actor, `run:${runId}:decision:${sceneId}:${decision}:${actor}`);
     run = this.run(productionId, runId);
     if (decision === "approved" || decision === "reuse") {
       const state = deriveObservedState(accepted!.observation.id, accepted!.report);
@@ -344,6 +347,36 @@ export class ProductionRunEngine {
         continue;
       }
       if (scene.status === "validated") {
+        if (run.autonomy === "draft") {
+          // One autonomous scene per advance call: the studio controller updates its progress,
+          // records the QA ledger, and resumes. A stop keeps every artifact and media file.
+          run = this.markScene(run, index, { status: "awaiting_human" });
+          run = this.update(productionId, run, { stage: "deterministic_validation" }, `run:${run.id}:autonomy-check:${scene.sceneId}`);
+          if (!this.adapters.decide) return this.fail(productionId, run, new ProductionRunError("RUN_AUTONOMY_GATE_MISSING", "An autonomous draft needs a QA decision adapter"));
+          let verdict: AutonomyVerdict;
+          try { verdict = await this.adapters.decide({ run, scene: run.scenePlan[index], sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "qa", scene.attempts) }); }
+          catch (error) { return this.fail(productionId, run, error as Error); }
+          if (verdict.action === "accept") {
+            run = await this.decide(productionId, runId, scene.sceneId, "approved", verdict.reason ?? "autonomous draft acceptance after evidence-backed QA", undefined, "studio");
+            return run;
+          }
+          if (verdict.action === "regenerate") {
+            run = this.update(productionId, run, {
+              scenePlan: run.scenePlan.map((item, i) => i === index ? {
+                ...item, status: "planned", candidateId: undefined, observationIds: [], continuityReviewIds: [],
+                validation: undefined, errors: [...item.errors, verdict.reason ?? "QA requested a targeted regeneration"],
+              } : item),
+              provisionalFacts: run.provisionalFacts.map((fact) => fact.sceneId === scene.sceneId ? { ...fact, status: "invalidated" } : fact),
+              stage: "render", budget: this.settleActiveClock(run.budget),
+            }, `run:${run.id}:autonomy-regenerate:${scene.sceneId}:${scene.attempts}`);
+            return run;
+          }
+          run = this.update(productionId, run, {
+            status: "paused", stage: "awaiting_human", budget: this.settleActiveClock(run.budget),
+            errors: [...run.errors, verdict.reason ?? `QA could not accept ${scene.sceneId}`],
+          }, `run:${run.id}:autonomy-stop:${scene.sceneId}`);
+          return run;
+        }
         if (scene.seniorReview === true && run.budget.seniorReviewBatchesUsed < run.budget.maxSeniorReviewBatches && this.adapters.startReview) {
           try { run = this.reserve(run, "senior_review", scene); } catch (error) { return this.fail(productionId, run, error as Error); }
           const handle = await this.adapters.startReview({ run, scene, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "review", scene.attempts) });

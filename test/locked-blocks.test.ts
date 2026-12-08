@@ -95,6 +95,20 @@ test("a hand-written prompt that starts with its shot header keeps one header an
   } finally { fx.cleanup(); }
 });
 
+test("a one-line native prompt receives the canonical blocks immediately after [Shot 1]", () => {
+  const fx = fixture(); try {
+    const blocks = blocksOf(fx.store);
+    const raw = "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a wide shot of the playground. Eric looks up at the bin. Eric (S1) says: <d>[English] One star?!</d> overall_soundscape: Room tone. non_diegetic_music: N/A";
+    const composed = composeLockedPrompt({ variable: raw, blocks, selection: { characters: ["ERIC"], props: ["BIN"] } });
+    const shot = composed.prompt.indexOf("[Shot 1]");
+    const style = composed.prompt.indexOf("STYLE, fixed:");
+    const action = composed.prompt.indexOf("Live-action, cinematic");
+    assert.ok(shot >= 0 && style > shot, "the blocks follow the shot header");
+    assert.ok(action > style, "the writer's opening description stays after the canonical blocks");
+    assert.deepEqual(composed.issues, []);
+  } finally { fx.cleanup(); }
+});
+
 test("the composer is idempotent and strips an LLM copy before re-injecting the registry bytes", () => {
   const fx = fixture(); try {
     const blocks = blocksOf(fx.store);

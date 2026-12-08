@@ -1,0 +1,325 @@
+// The studio's creative writer. A local open-weights model does story and dialogue; this module
+// owns the contract: bounded context per act, a strict JSON shape, deterministic repair and a
+// never-blocking fallback. It never writes the final H3 prompt: the native H3 writer does that.
+import type { ActScaffold, ScaffoldScene } from "./studio-plan.ts";
+import { normalizeDialogue, normalizeShots, validateScreenplay, type ScriptValidation } from "./studio-plan.ts";
+import type { StudioIdentityCast } from "./studio-types.ts";
+import type { StudioDialogue, StudioScenePlan, StudioShot } from "./studio-types.ts";
+
+export type StudioWriteMode = "outline" | "repair" | "revise";
+
+/** Injected in production by Runner.generateText; a fake in tests. */
+export type StudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number }) => Promise<string>;
+
+export const STUDIO_WRITER_MODES: StudioWriteMode[] = ["outline", "repair", "revise"];
+
+export const STUDIO_WRITER_SYSTEM: Record<StudioWriteMode, string> = {
+  outline: `You are the showrunner and head writer of a professional film and television studio.
+You write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.
+
+Rules:
+- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.
+- Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no "in this scene".
+- Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).
+- Use cinematic coverage: establishing shots, reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves. Do not write one static two-shot per scene.
+- Describe only what a camera can see or a microphone can hear. No internal thoughts.
+- Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in "characters" with its own key.
+- Every scene has a concrete location, a physical action, and a consequence.
+- The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.
+- Language of all dialogue: the requested language.`,
+  repair: `You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.
+Fix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as "TBD" or "Scene continues". Do not summarise. Preserve the cast keys.`,
+  revise: `You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise.`,
+};
+
+export type OutlineContext = {
+  brief: string;
+  title: string;
+  franchise?: string;
+  cast: StudioIdentityCast[];
+  scaffold: ActScaffold;
+  chunk: { act: number; from: number; to: number };
+  actTitle: string;
+  actPurpose: string;
+  language: string;
+  tone: string;
+  audience: string;
+  style: string;
+  previous: string;
+  secondsPerScene: number;
+};
+
+const jsonShape = `{
+  "title": "episode title",
+  "logline": "one sentence",
+  "actTitle": "a real act title, not 'Act I'",
+  "scenes": [
+    {
+      "title": "scene title (a place or an event, never 'Scene 1')",
+      "location": "specific place",
+      "characters": ["CAST_KEY"],
+      "synopsis": "one sentence, spoiler included",
+      "action": "what physically happens in this scene, in two or three sentences",
+      "seconds": 15,
+      "soundscape": "ambient and action sound, one sentence",
+      "music": "non-diegetic music, or N/A",
+      "beats": [
+        { "description": "what the camera sees and what happens", "camera": "shot size and movement", "speaker": "CAST_KEY", "line": "spoken line" },
+        { "description": "...", "camera": "..." }
+      ]
+    }
+  ]
+}`;
+
+export function buildOutlinePrompt(context: OutlineContext) {
+  const count = context.chunk.to - context.chunk.from + 1;
+  return [
+    `EPISODE: ${context.title}${context.franchise ? ` (${context.franchise})` : ""}`,
+    `COMMISSION: ${context.brief}`,
+    `LANGUAGE: ${context.language}`,
+    `TONE: ${context.tone || "the tone the commission implies"}`,
+    `AUDIENCE: ${context.audience || "general"}`,
+    `VISUAL STYLE: ${context.style || "derive it from the commission and the cast"}`,
+    `ACT: ${context.actTitle} — ${context.actPurpose}`,
+    `WRITE SCENES ${context.chunk.from}–${context.chunk.to} of the episode (exactly ${count} scenes).`,
+    `APPROXIMATE LENGTH PER SCENE: ${context.secondsPerScene} seconds. Total for this act: ${Math.round(context.secondsPerScene * count)} seconds.`,
+    `CAST (use these exact keys): ${context.cast.map((row) => `${row.key} = ${row.name}${row.actor ? ` (${row.actor})` : ""}`).join("; ") || "invent a small original cast and declare each key"}`,
+    context.previous ? `STORY SO FAR (do not repeat it):\n${context.previous}` : "This is the opening of the episode.",
+    "",
+    "OUTPUT JSON SHAPE:",
+    "Be compact: synopsis <= 25 words, action <= 40 words, 2-3 beats per scene, no repeated descriptions.",
+    jsonShape,
+    "",
+    "HARD CONSTRAINTS:",
+    `- Exactly ${count} scenes, in chronological order, each carrying its realistic duration in "seconds" (around ${context.secondsPerScene}).`,
+    "- 2 to 4 beats per scene. A beat is one camera shot. Put dialogue in the beat that speaks it.",
+    "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
+    "- Every spoken line must fit its scene: about 2.5 words per second of that scene, never more than 3.2.",
+    "- Scene action must be physically playable with the declared cast and location; no crowd you did not cast.",
+    "- No scene may be pure setup with no change. Cut it or give it a turn.",
+    "",
+    "Return the JSON object now.",
+  ].join("\n");
+}
+
+/** Tolerant JSON extraction: the model may wrap it in prose or a code fence. */
+export function extractJson(text: string): unknown {
+  const body = String(text ?? "").replace(/^[\s\S]*?```(?:json)?\s*/i, (match) => match.includes("```") ? "" : match).replace(/```[\s\S]*$/i, "");
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  const candidate = (start >= 0 && end > start ? body.slice(start, end + 1) : body)
+    .replace(/,\s*([}\]])/g, "$1")
+    .replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  return JSON.parse(candidate);
+}
+
+const asText = (value: unknown, fallback = "") => cleanText(typeof value === "string" ? value : value == null ? fallback : String(value));
+const cleanText = (value: string) => value.replace(/\s+/g, " ").trim();
+
+export type ParsedChunk = {
+  title?: string;
+  logline?: string;
+  actTitle?: string;
+  scenes: Array<{
+    title: string; location: string; characters: string[]; synopsis: string; action: string;
+    seconds: number; soundscape: string; music: string; shots: StudioShot[]; dialogue: StudioDialogue[];
+  }>;
+};
+
+export function parseOutline(text: string, context: { castKeys: string[]; fallbackSeconds: number }): ParsedChunk {
+  const raw = extractJson(text) as Record<string, unknown>;
+  const rows = Array.isArray(raw?.scenes) ? raw.scenes : Array.isArray(raw) ? raw : [];
+  const scenes = rows.slice(0, 12).map((item, index) => {
+    const row = (item ?? {}) as Record<string, unknown>;
+    const rawCast = context.castKeys.map((key) => key.toUpperCase());
+    const characters = (Array.isArray(row.characters) ? row.characters : [])
+      .map((key) => String(key).toUpperCase().replace(/[^A-Z0-9_]/g, "_"))
+      .map((key) => rawCast.find((known) => known === key) ?? rawCast.find((known) => known.startsWith(key) || key.startsWith(known.split("_")[0])) ?? key)
+      .filter(Boolean).slice(0, 8);
+    const beats = Array.isArray(row.beats) ? row.beats : Array.isArray(row.shots) ? row.shots : [];
+    const shots = normalizeShots(beats, index + 1);
+    const dialogue = normalizeDialogue(
+      Array.isArray(row.dialogue) ? row.dialogue : beats.map((beat) => (beat && typeof beat === "object"
+        ? { speaker: (beat as Record<string, unknown>).speaker, line: (beat as Record<string, unknown>).line } : null)).filter(Boolean),
+      context.castKeys);
+    const seconds = Number(row.seconds);
+    return {
+      title: asText(row.title, `Scene ${index + 1}`).slice(0, 120),
+      location: asText(row.location, "the established location").slice(0, 160),
+      characters: characters.length ? characters : [...new Set(dialogue.map((line) => line.speaker))].filter((key) => key !== "AMBIENT"),
+      synopsis: asText(row.synopsis, "").slice(0, 600),
+      action: asText(row.action, "").slice(0, 1800),
+      seconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(150, Math.max(3, seconds)) : context.fallbackSeconds,
+      soundscape: asText(row.soundscape, "").slice(0, 500),
+      music: asText(row.music, "N/A").slice(0, 500),
+      shots, dialogue,
+    };
+  });
+  if (!scenes.length) throw new Error("The writer returned no scenes.");
+  return {
+    ...(typeof raw?.title === "string" ? { title: asText(raw.title).slice(0, 160) } : {}),
+    ...(typeof raw?.logline === "string" ? { logline: asText(raw.logline).slice(0, 600) } : {}),
+    ...(typeof raw?.actTitle === "string" ? { actTitle: asText(raw.actTitle).slice(0, 80) } : {}),
+    scenes,
+  };
+}
+
+/** Deterministic, never-failing filler used only after a real writer failure; reported as such. */
+export function fallbackScenes(brief: string, scaffold: ScaffoldScene[], cast: StudioIdentityCast[], actOf: (sceneNumber: number) => { title: string; purpose: string }): StudioScenePlan[] {
+  const sentences = brief.split(/(?<=[.!?])\s+|\n+/).map(cleanText).filter(Boolean);
+  const castKeys = cast.map((row) => row.key);
+  return scaffold.map((scene, index) => {
+    const sentence = sentences[index % Math.max(1, sentences.length)] || brief;
+    const lead = castKeys[index % Math.max(1, castKeys.length)] ?? "AMBIENT";
+    const second = castKeys[(index + 1) % Math.max(1, castKeys.length)] ?? lead;
+    const shots: StudioShot[] = [
+      { id: `s${String(scene.number).padStart(3, "0")}-shot1`, description: `${actOf(scene.number).title}: ${sentence}`, camera: "wide establishing shot, slow push in" },
+      { id: `s${String(scene.number).padStart(3, "0")}-shot2`, description: `${second} reacts while ${lead} holds the moment.`, camera: "close-up, static" },
+    ];
+    return {
+      id: scene.id, number: scene.number, act: scene.act, title: scene.title,
+      location: "the established setting", characters: [lead], synopsis: sentence,
+      action: `${sentence} ${second === lead ? "" : `${second} reacts.`}`.trim(),
+      dialogue: [{ speaker: lead, line: sentence.slice(0, 140) }],
+      shots, targetSeconds: scene.targetSeconds, transition: "cut",
+      soundscape: "Room ambience and the physical sounds of the action.", music: "N/A",
+      status: "written", errors: ["written by the deterministic fallback, not by the language model"],
+    };
+  });
+}
+
+export type WriterResult = {
+  scenes: StudioScenePlan[];
+  title?: string;
+  logline?: string;
+  actTitles: Record<number, string>;
+  writerNotes: string[];
+  usedFallback: boolean;
+  validation: ScriptValidation;
+};
+
+export class StudioWriter {
+  private readonly complete: StudioComplete;
+  private readonly log: (message: string) => void;
+  constructor(complete: StudioComplete, options: { log?: (message: string) => void } = {}) {
+    this.complete = complete;
+    this.log = options.log ?? (() => undefined);
+  }
+
+  private async attempt(context: OutlineContext, scenes: number, previousError?: string): Promise<{ parsed: ParsedChunk; text: string }> {
+    const prompt = buildOutlinePrompt(context) + (previousError
+      ? `\n\nYour previous answer was rejected: ${previousError}\nReturn a corrected JSON object with exactly ${scenes} scenes.` : "");
+    const text = await this.complete({ mode: "outline", prompt, maxTokens: 4096 });
+    return { parsed: parseOutline(text, { castKeys: context.cast.map((row) => row.key), fallbackSeconds: context.secondsPerScene }), text };
+  }
+
+  async writeEpisode(input: {
+    brief: string; title: string; franchise?: string; cast: StudioIdentityCast[]; scaffold: ActScaffold;
+    scaffoldScenes: ScaffoldScene[]; actInfo: (act: number) => { title: string; purpose: string };
+    language: string; tone: string; audience: string; style: string; onProgress?: (done: number, total: number, act: number) => void;
+  }): Promise<WriterResult> {
+    const all: StudioScenePlan[] = [];
+    const actTitles: Record<number, string> = {};
+    const writerNotes: string[] = [];
+    let usedFallback = false;
+    let title = input.title;
+    let logline = "";
+    let storySoFar = "";
+    const chunks = input.scaffold.writerChunks;
+    for (const [chunkIndex, chunk] of chunks.entries()) {
+      const act = input.scaffold.acts[chunk.act - 1];
+      const slots = input.scaffoldScenes.slice(chunk.from - 1, chunk.to);
+      const context: OutlineContext = {
+        brief: input.brief, title, ...(input.franchise ? { franchise: input.franchise } : {}),
+        cast: input.cast, scaffold: input.scaffold, chunk, actTitle: actTitles[chunk.act] ?? act.title,
+        actPurpose: act.purpose, language: input.language, tone: input.tone, audience: input.audience,
+        style: input.style, previous: storySoFar.slice(-3000), secondsPerScene: input.scaffold.secondsPerScene,
+      };
+      let parsed: ParsedChunk | undefined;
+      let failure = "";
+      for (let attempt = 0; attempt < 2 && !parsed; attempt += 1) {
+        try {
+          parsed = (await this.attempt(context, slots.length, failure || undefined)).parsed;
+          if (parsed.scenes.length < slots.length) {
+            failure = `Only ${parsed.scenes.length} scenes were returned; ${slots.length} are required.`;
+            parsed = undefined;
+          }
+        } catch (error) {
+          failure = (error as Error).message;
+          this.log(`studio writer: chunk ${chunkIndex + 1} attempt ${attempt + 1} failed: ${failure}`);
+        }
+      }
+      if (!parsed) {
+        usedFallback = true;
+        writerNotes.push(`Writer fallback used for scenes ${chunk.from}–${chunk.to}: ${failure}`);
+        parsed = { scenes: fallbackScenes(input.brief, slots, input.cast, input.actInfo).map((scene) => ({
+          title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
+          action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
+          shots: scene.shots, dialogue: scene.dialogue,
+        })) };
+      }
+      if (parsed.title) title = parsed.title;
+      if (parsed.logline) logline = parsed.logline;
+      if (parsed.actTitle) actTitles[chunk.act] = parsed.actTitle;
+      for (const [offset, slot] of slots.entries()) {
+        const written = parsed.scenes[offset];
+        if (!written) continue;
+        const scene: StudioScenePlan = {
+          id: slot.id, number: slot.number, act: slot.act, title: written.title || slot.title,
+          location: written.location, characters: written.characters,
+          synopsis: written.synopsis || written.action, action: written.action,
+          dialogue: written.dialogue, shots: written.shots,
+          targetSeconds: slot.targetSeconds, transition: offset === slots.length - 1 && chunkIndex === chunks.length - 1 ? "end" : "cut",
+          soundscape: written.soundscape, music: written.music, status: "written", attempts: 0,
+        };
+        all.push(scene);
+      }
+      storySoFar += `\nScenes ${chunk.from}–${chunk.to}: ` + parsed.scenes.map((scene) => `${scene.title} — ${scene.synopsis || scene.action}`).join(" | ");
+      input.onProgress?.(chunkIndex + 1, chunks.length, chunk.act);
+    }
+    // A missing scene slot is a blocking defect; fill it from the fallback and say so.
+    for (const slot of input.scaffoldScenes) {
+      if (all.some((scene) => scene.id === slot.id)) continue;
+      usedFallback = true;
+      writerNotes.push(`Scene ${slot.number} was missing after writing; filled by the fallback.`);
+      const filled = fallbackScenes(input.brief, [slot], input.cast, input.actInfo)[0];
+      all.push(filled);
+    }
+    all.sort((a, b) => a.number - b.number);
+    const validation = validateScreenplay(all, { requestedSeconds: input.scaffold.acts.reduce((sum, act) => sum + act.seconds, 0), castKeys: input.cast.map((row) => row.key), language: input.language });
+    return { scenes: all, ...(title !== input.title ? { title } : {}), ...(logline ? { logline } : {}), actTitles, writerNotes, usedFallback, validation };
+  }
+
+  /** Repair only blocking defects once; never loop on subjective notes. */
+  async repair(scenes: StudioScenePlan[], issues: ScriptValidation["issues"], ctx: { castKeys: string[]; language: string }): Promise<StudioScenePlan[]> {
+    const blocking = issues.filter((issue) => issue.blocking);
+    if (!blocking.length) return scenes;
+    try {
+      const payload = {
+        scenes: scenes.map((scene) => ({
+          id: scene.id, number: scene.number, title: scene.title, location: scene.location,
+          characters: scene.characters, synopsis: scene.synopsis, action: scene.action, seconds: scene.targetSeconds,
+          soundscape: scene.soundscape, music: scene.music,
+          beats: scene.shots.map((shot) => ({
+            description: shot.description,
+            camera: shot.camera,
+            ...(shot.speaker ? { speaker: shot.speaker } : {}),
+            ...(shot.line ? { line: shot.line } : {}),
+          })),
+        })),
+      };
+      const text = await this.complete({ mode: "repair", maxTokens: 4096,
+        prompt: `LANGUAGE: ${ctx.language}\nCAST KEYS: ${ctx.castKeys.join(", ")}\nISSUES:\n${blocking.map((issue) => `- scene ${issue.scene}: ${issue.message}`).join("\n")}\n\nSCREENPLAY JSON:\n${JSON.stringify(payload)}` });
+      const parsed = parseOutline(text, { castKeys: ctx.castKeys, fallbackSeconds: 10 });
+      const byId = new Map(parsed.scenes.map((scene) => [scene.title, scene]));
+      return scenes.map((scene) => {
+        const fix = parsed.scenes.find((row) => cleanText(row.title) === cleanText(scene.title)) ?? byId.get(scene.title);
+        if (!fix) return scene;
+        return { ...scene, action: fix.action || scene.action, dialogue: fix.dialogue.length ? fix.dialogue : scene.dialogue,
+          shots: fix.shots.length ? fix.shots : scene.shots, characters: fix.characters.length ? fix.characters : scene.characters };
+      });
+    } catch {
+      return scenes;
+    }
+  }
+}

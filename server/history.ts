@@ -221,15 +221,17 @@ export function patienceFor(e: unknown, patience: number): number {
  * start) drops one or two, so the wait is picked up again, for up to `patience` of continuous failures, before the
  * run is called lost. */
 export async function waitPatiently(job: { wait(timeoutMs?: number): Promise<unknown> }, timeoutMs: number, patience = 10 * 60 * 1000,
-  log: (msg: string) => void = () => {}): Promise<void> {
+  log: (msg: string) => void = () => {}, cancelled?: () => boolean): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let firstFailure: number | null = null;
   let failures = 0;
   for (;;) {
+    if (cancelled?.()) return;
     try {
       await job.wait(Math.max(1000, deadline - Date.now()));
       return;
     } catch (e) {
+      if (cancelled?.()) return;
       if (!isTransient(e) || Date.now() >= deadline) throw e;
       firstFailure ??= Date.now();
       if (Date.now() - firstFailure > patienceFor(e, patience)) throw e;
@@ -460,7 +462,7 @@ export class History {
       const jobTimeoutMs = Number(process.env.RIVERFIELD_JOB_TIMEOUT_MS) > 0
         ? Number(process.env.RIVERFIELD_JOB_TIMEOUT_MS)
         : 48 * 3600 * 1000;
-      await waitPatiently(job, jobTimeoutMs, 10 * 60 * 1000, (msg) => console.warn(`[history] ${entry.id}: ${msg}`));
+      await waitPatiently(job, jobTimeoutMs, 10 * 60 * 1000, (msg) => console.warn(`[history] ${entry.id}: ${msg}`), () => this.removed.has(entry.id));
       this.onContact();
     } catch (e) {
       waitError = e;

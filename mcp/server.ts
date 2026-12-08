@@ -455,6 +455,78 @@ export function build(base=BASE): McpServer {
     catch(e) { return fail(e); }
   });
 
+  const studioOptionsShape = z.object({
+    profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps; production = 0.97 MP, 4 steps. Default build."),
+    app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
+    language: z.string().max(60).optional(),
+    style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
+    tone: z.string().max(300).optional(),
+    audience: z.string().max(120).optional(),
+    pure_t2v: z.boolean().optional().describe("Default true. Set false only when reference conditioning is explicitly required."),
+    seed: z.number().int().min(0).max(281474976710655).optional(),
+    max_renders_per_scene: z.number().int().min(1).max(8).optional().describe("Targeted regeneration budget per scene. Default 3."),
+    max_total_renders: z.number().int().min(1).max(2000).optional(),
+    wall_clock_minutes: z.number().int().min(5).max(43200).optional(),
+    review_checkpoints: z.boolean().optional().describe("Stop at each accepted scene for human review. Default false: autonomous draft."),
+    references: z.array(z.string().max(160)).max(12).optional().describe("Explicit production asset IDs used as references when pure_t2v is false."),
+  });
+  const studioIdShape = z.object({ studio_id: z.string().min(1).max(200).describe("The studioId returned by studio_produce.") });
+
+  server.registerTool("studio_produce", {
+    title: "Commission a complete autonomous production",
+    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene at 0.4 MP with the pi-H3 1.5 DWD Build & Test pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only.",
+    inputSchema: {
+      brief: z.string().min(8).max(8000).describe("The commission. Example: 'Create a hilarious new 3-minute episode of The Big Bang Theory.'"),
+      duration_seconds: z.number().min(20).max(36000).optional().describe("Target runtime. Default 180. The final cut is reported against this; it is never padded."),
+      title: z.string().max(160).optional().describe("Optional production title override."),
+      production_id: z.string().max(160).optional().describe("Continue an existing Production Engine universe instead of resolving one."),
+      request_id: z.string().max(200).optional().describe("Idempotency key; retry returns the same studio."),
+      options: studioOptionsShape.optional(),
+    },
+  }, async ({ brief, duration_seconds, title, production_id, request_id, options }) => {
+    try {
+      return text(await call("/api/studio", { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" },
+        body: JSON.stringify({ brief, ...(duration_seconds !== undefined ? { duration_seconds } : {}), ...(title ? { title } : {}),
+          ...(production_id ? { production_id } : {}), ...(request_id ? { command_key: request_id } : {}), ...(options ? { options } : {}) }) }), true);
+    } catch (e) { return fail(e); }
+  });
+
+  server.registerTool("studio_status", {
+    title: "Read an autonomous production",
+    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations and the delivery receipt. Compact; never the screenplay or the full prompt text. Poll this instead of History.",
+    inputSchema: { ...studioIdShape.shape },
+    annotations: { readOnlyHint: true },
+  }, async ({ studio_id }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}`), true); } catch (e) { return fail(e); }
+  });
+
+  server.registerTool("studio_control", {
+    title: "Pause, resume or cancel an autonomous production",
+    description: "Durable controls for a studio production. Resume continues from the persisted checkpoint and reconciles an in-flight render instead of duplicating it. Cancel keeps every completed scene.",
+    inputSchema: { ...studioIdShape.shape, action: z.enum(["pause", "resume", "cancel"]) },
+  }, async ({ studio_id, action }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/control`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ action }) }), true); }
+    catch (e) { return fail(e); }
+  });
+
+  server.registerTool("studio_revise", {
+    title: "Revise a scene or request a re-cut",
+    description: "Recompile one rejected or unsatisfactory scene from explicit notes, then continue the same durable production. Use after studio_status reports an unresolved defect or when the user asks for a specific creative change. Does not restart completed scenes.",
+    inputSchema: { ...studioIdShape.shape, scene_id: z.string().max(160).optional(), instructions: z.string().min(3).max(2000) },
+  }, async ({ studio_id, scene_id, instructions }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/revise`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ ...(scene_id ? { scene_id } : {}), instructions }) }), true); }
+    catch (e) { return fail(e); }
+  });
+
+  server.registerTool("studio_delivery", {
+    title: "Get the delivered episode",
+    description: "The authoritative delivery object: final video path and accessible media reference, requested and actual duration, render profile, QA summary, limitations and artifact IDs. No History search is needed. Fails explicitly until the studio has assembled a video.",
+    inputSchema: { ...studioIdShape.shape },
+    annotations: { readOnlyHint: true },
+  }, async ({ studio_id }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/delivery`), true); } catch (e) { return fail(e); }
+  });
+
   server.registerTool("run_app", {
     title: "Run a studio app",
     description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission, and automatically initializes missing blocks from the named assets (cached analysis, drafts under the default auto policy; locked_blocks_policy=require_approved refuses drafts, off is the explicit opt-out). Call locked_blocks to inspect, approve or force analysis, and write only the variable action, dialogue and sound. Execute a validated plan_segments handle with plan_id and render settings only: the plan owns its windows, prompts and scope, so never retransmit the timeline. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 1.5 DWD is the default video pipeline: 0.4 MP and the 1.5 2-step adapter in Build & Test, or 0.97 MP and the 1.5 4-step adapter in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. If the user explicitly says to disable the ComfyUI prompt enhancer, pass prompt_enhancer:false and write the prompts yourself; Riverfield honors it and still applies the canonical identity composer and pacing. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",

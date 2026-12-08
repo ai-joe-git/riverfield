@@ -1,5 +1,10 @@
 # Phase 3 — Autonomous Production Loop Architecture
 
+> **Current architecture (6 December 2026):** the durable engine described here is now driven by
+> the Autonomous Studio (`docs/studio-architecture.md`). An autonomous **draft** accepts or
+> regenerates scenes from evidence-backed QA and delivers an assembled episode; it never approves
+> canon. The human-only canonical boundary below is unchanged.
+
 No autonomous loop was implemented or launched in this phase. This document prepares the
 first real end-to-end production loop without authorizing unrestricted regeneration.
 

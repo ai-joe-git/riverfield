@@ -1,7 +1,8 @@
 {
   "pack": "prompt-h3",
   "apps": [
-    "prompt-enhancer"
+    "prompt-enhancer",
+    "studio-writer"
   ],
   "download_gb": 17.29,
   "needs_hf_token": false,
@@ -16,7 +17,34 @@
       "gated": false,
       "license": "Apache-2.0",
       "used_by": [
-        "prompt-enhancer"
+        "prompt-enhancer",
+        "studio-writer"
+      ]
+    },
+    {
+      "repo": "local/Qwen3.5-9B",
+      "file": "text_encoders/qwen3.5_9b_uncensored_w4a8.safetensors",
+      "dir": "text_encoders",
+      "gb": 6,
+      "name": "qwen3.5_9b_uncensored_w4a8.safetensors",
+      "gated": false,
+      "license": "Apache-2.0",
+      "optional": true,
+      "used_by": [
+        "studio-writer"
+      ]
+    },
+    {
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "dir": "text_encoders",
+      "gb": 18,
+      "name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "gated": false,
+      "license": "Apache-2.0",
+      "optional": true,
+      "used_by": [
+        "studio-writer"
       ]
     }
   ]

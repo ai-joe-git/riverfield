@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ProductionStore } from "../server/production-store.ts";
+import {
+  ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities,
+} from "../server/studio-identity.ts";
+
+const actor = { kind: "agent" as const, id: "test" };
+const library = {
+  imported: "2026-08-09",
+  characters: [
+    { id: "sheldon-cooper", name: "Sheldon Cooper", actor: "Jim Parsons", franchise: "The Big Bang Theory", status: "good" },
+    { id: "leonard-hofstadter", name: "Leonard Hofstadter", actor: "Johnny Galecki", franchise: "The Big Bang Theory", status: "good" },
+    { id: "penny", name: "Penny", actor: "Kaley Cuoco", franchise: "The Big Bang Theory", status: "good" },
+    { id: "unusable", name: "Unusable Character", franchise: "The Big Bang Theory", status: "bad" },
+    { id: "tony", name: "Tony Soprano", actor: "James Gandolfini", franchise: "The Sopranos", status: "good" },
+  ],
+};
+
+function fixture() {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-studio-identity-"));
+  mkdirSync(join(out, "known-characters"), { recursive: true });
+  writeFileSync(join(out, "known-characters", "index.json"), JSON.stringify(library));
+  const store = new ProductionStore(out);
+  return { out, store };
+}
+
+test("a named franchise resolves from its tested characters, not a fuzzy title", () => {
+  const { out } = fixture();
+  const loaded = loadCharacterLibrary(out);
+  assert.equal(loaded.characters.length, 5);
+  assert.equal(resolveFranchise("Create a hilarious new 3-minute episode of The Big Bang Theory.", loaded).franchise, "The Big Bang Theory");
+  assert.equal(resolveFranchise("Sheldon and Leonard argue about the thermostat.", loaded).franchise, "The Big Bang Theory");
+  assert.equal(resolveFranchise("A quiet documentary about alpine lichen.", loaded).franchise, undefined);
+});
+
+test("a production is created once and re-resolved by title", () => {
+  const { store } = fixture();
+  const brief = "Create a hilarious new 3-minute episode of The Big Bang Theory.";
+  const first = resolveProduction(store, { brief, title: "The Big Bang Theory" });
+  assert.equal(first.created, true);
+  const second = resolveProduction(store, { brief, title: "The Big Bang Theory" });
+  assert.equal(second.created, false);
+  assert.equal(second.productionId, first.productionId);
+  assert.equal(second.seasonId, first.seasonId);
+  assert.equal(second.episodeId, first.episodeId);
+  assert.equal(store.snapshot(first.productionId).episodes.length, 1);
+});
+
+test("the cast is the named library characters plus tested good cast, never the unusable ones", () => {
+  const { out, store } = fixture();
+  const libraryRows = loadCharacterLibrary(out);
+  const resolved = resolveProduction(store, { brief: "The Big Bang Theory episode", title: "The Big Bang Theory" });
+  const snapshot = store.snapshot(resolved.productionId);
+  const cast = resolveCast({ brief: "Sheldon and Leonard argue with Penny about the thermostat.", franchise: "The Big Bang Theory", library: libraryRows, snapshot });
+  assert.deepEqual(cast.cast.map((row) => row.key), ["SHELDON_COOPER", "LEONARD_HOFSTADTER", "PENNY"]);
+  assert.deepEqual(cast.namedInBrief, ["Sheldon Cooper", "Leonard Hofstadter", "Penny"]);
+  assert.ok(cast.cast.every((row) => row.source === "character-library"));
+});
+
+test("identity blocks are created as drafts, reused, and an approved block is never rewritten", () => {
+  const { out, store } = fixture();
+  const resolved = resolveProduction(store, { brief: "The Big Bang Theory", title: "The Big Bang Theory" });
+  const snapshot = store.snapshot(resolved.productionId);
+  const cast = resolveCast({ brief: "Sheldon and Leonard", franchise: "The Big Bang Theory", library: loadCharacterLibrary(out), snapshot });
+  const identity = ensureIdentityBlocks(store, {
+    productionId: resolved.productionId, episodeId: resolved.episodeId, cast: cast.cast,
+    style: "live-action sitcom", settings: [{ key: "LOBBY", name: "Lobby", description: "A hotel lobby." }],
+  });
+  assert.equal(identity.approval, "draft");
+  assert.equal(identity.cast.length, 3);
+  assert.ok(identity.cast.every((row) => row.blockId));
+  assert.equal(identity.settings[0].blockId !== undefined, true);
+
+  const block = store.snapshot(resolved.productionId).lockedBlocks[identity.cast[0].blockId!];
+  store.approveLockedBlock(resolved.productionId, block.id, actor, "approve");
+  const again = ensureIdentityBlocks(store, {
+    productionId: resolved.productionId, episodeId: resolved.episodeId, cast: cast.cast,
+    style: "a different style", settings: [{ key: "LOBBY", name: "Lobby", description: "Ignored." }],
+  });
+  const after = store.snapshot(resolved.productionId).lockedBlocks;
+  assert.equal(after[block.id].text, block.text);
+  assert.equal(after[block.id].status, "approved");
+  assert.equal(after[block.id].version, block.version);
+  assert.equal(again.cast.find((row) => row.key === "SHELDON_COOPER")!.blockId, block.id);
+});
+
+test("typed segment identities resolve to registry keys", () => {
+  const { out, store } = fixture();
+  const resolved = resolveProduction(store, { brief: "The Big Bang Theory", title: "The Big Bang Theory" });
+  const snapshot = store.snapshot(resolved.productionId);
+  const cast = resolveCast({ brief: "Sheldon and Leonard", franchise: "The Big Bang Theory", library: loadCharacterLibrary(out), snapshot });
+  const identity = ensureIdentityBlocks(store, {
+    productionId: resolved.productionId, episodeId: resolved.episodeId, cast: cast.cast,
+    style: "sitcom", settings: [{ key: "APARTMENT", name: "Apartment", description: "The apartment." }],
+  });
+  assert.deepEqual(segmentIdentities({ characters: ["SHELDON_COOPER", "UNKNOWN"] }, identity), {
+    characters: ["SHELDON_COOPER"], setting: "APARTMENT", style: "STUDIO_STYLE",
+  });
+});

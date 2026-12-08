@@ -1,0 +1,220 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ProductionStore } from "../server/production-store.ts";
+import { StudioService } from "../server/studio.ts";
+import { loadRegistry } from "../server/registry.ts";
+import type { RunAdapters, RunContext } from "../server/production-run.ts";
+import type { Runner } from "../server/runner.ts";
+
+const actor = { kind: "agent" as const, id: "test" };
+const library = {
+  characters: [
+    { id: "sheldon-cooper", name: "Sheldon Cooper", actor: "Jim Parsons", franchise: "The Big Bang Theory", status: "good" },
+    { id: "leonard-hofstadter", name: "Leonard Hofstadter", actor: "Johnny Galecki", franchise: "The Big Bang Theory", status: "good" },
+  ],
+};
+
+const screenplay = () => JSON.stringify({
+  title: "The Container Clause",
+  logline: "Sheldon discovers the one container that was not labelled.",
+  actTitle: "The Clause",
+  scenes: [1, 2].map((n) => ({
+    title: n === 1 ? "The Empty Fridge" : "The Signed Clause",
+    location: "Sheldon and Leonard's apartment",
+    characters: ["SHELDON_COOPER", "LEONARD_HOFSTADTER"],
+    synopsis: n === 1 ? "Sheldon finds his dinner gone." : "Leonard signs a new clause without reading it.",
+    action: n === 1 ? "Sheldon opens the fridge and finds his labelled container empty while Leonard freezes with a fork." : "Sheldon types a new clause while Leonard signs the agreement with a smirk.",
+    seconds: 15, soundscape: "Fridge hum and a fork on a plate.", music: "N/A",
+    beats: [
+      { description: "Sheldon opens the fridge; the shelf is empty.", camera: "wide, slow push in" },
+      { description: "Leonard freezes with a fork halfway to his mouth.", camera: "reaction close-up", speaker: "LEONARD_HOFSTADTER", line: "It was in the communal zone." },
+      { description: "Sheldon holds up the empty container.", camera: "insert", speaker: "SHELDON_COOPER", line: "There is no communal zone!" },
+    ],
+  })),
+});
+
+function fakeRunner(calls: { writer: number; enhancer: number }) {
+  return {
+    async generateText(app: { id: string }) {
+      if (app.id === "studio-writer") { calls.writer += 1; return screenplay(); }
+      calls.enhancer += 1;
+      return "integrated_multimodal_description: [Shot 1] Live-action sitcom, a wide shot of the apartment. Sheldon (S1) says: <d>[English] There is no communal zone!</d> [Shot 2] At 00:04.000, the camera cuts to a close-up of Leonard (S2) who says: <d>[English] It was in the communal zone.</d> overall_soundscape: Fridge hum. non_diegetic_music: N/A";
+    },
+  } as unknown as Runner;
+}
+
+function report(sceneId: string, candidateId: string, hash: string, productionId: string) {
+  return {
+    schemaVersion: 1, reportVersion: 1, productionId, episodeId: "ignored", sceneId, candidateId,
+    sourceOutputHash: hash, bindingIds: [], timebase: "final-output",
+    technical: { sourcePath: "", sourceHash: hash, sourceVerified: true, fps: 24, frameCount: 360, duration: 15, audioStreams: [], sceneStartFrame: 0, sceneEndFrame: 360, sceneStartSeconds: 0, sceneEndSeconds: 15 },
+    shots: [], evidence: [],
+    visual: { characters: [{ description: "Sheldon Cooper, tall, short dark hair", identityMatch: "matches", evidenceIds: [] }],
+      props: [], actions: [], expressions: [], composition: [], stylisticEffects: [{ description: "live-action sitcom lighting", evidenceIds: [] }],
+      artifacts: [], uncertainties: [], claims: [], openingState: { description: "apartment", evidenceIds: [] }, closingState: { description: "apartment", evidenceIds: [] } },
+    dialogue: { provider: "whisper-turbo", text: "There is no communal zone!", utterances: [], limitations: [], evidenceIds: [] },
+    comparison: { findings: [], proposedChanges: [], limitations: [], comparedAt: "", comparisonPromptVersion: "t" },
+    dialogueAlignment: { matches: [], unmatchedTranscript: [], unmatchedIntended: [], limitations: [], evidenceIds: [] },
+    observedEvents: [], confidence: "probable", uncertainties: [], limitations: [], stages: [],
+  } as any;
+}
+
+const qaHistory = (runId: string) => ({
+  id: runId,
+  values: { segment_windows: JSON.stringify({ windows: [{ start: 0, end: 360, prompt: "[Shot 1] Sheldon says: <d>[English] There is no communal zone!</d>" }] }) },
+  render: { lockedBlocks: { segments: [{ identities: { characters: ["SHELDON_COOPER"], speakers: [], props: [] } }], style: { medium: { STUDIO_STYLE: ["live-action sitcom"] } } } },
+});
+
+function fakeAdapters(store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[] }): (decide: (context: RunContext) => Promise<{ action: "accept" | "regenerate" | "stop" }>) => RunAdapters {
+  return (decide) => ({
+    decide,
+    async startRender(context) {
+      state.renders += 1;
+      const id = `history-${context.scene.sceneId}-${state.renders}`;
+      return { jobId: id, async wait() {
+        const candidateId = `candidate-${context.scene.sceneId}-${state.renders}`;
+        store.registerCandidate(state.productionId, {
+          id: candidateId, label: context.scene.title, source: "history", sourceRunId: id,
+          outputs: (() => {
+            const file = join(state.outDir, "history", "fixtures", `candidate-${state.renders}.mp4`);
+            copyFileSync(join(state.outDir, "history", "fixtures", "source.mp4"), file);
+            return [{ type: "video" as const, file: "export.mp4", name: "export.mp4", path: file }];
+          })(),
+          bindings: [{ id: `${candidateId}-b1`, sceneId: context.scene.sceneId, segmentIndex: 0, timelineStartFrame: 0, timelineEndFrame: 360 }],
+        }, actor, candidateId);
+        return { candidateId };
+      } };
+    },
+    async reconcileRender(_jobId, context) { return { candidateId: `candidate-${context.scene.sceneId}` }; },
+    async startObservation(context) {
+      const id = `observation-${context.scene.sceneId}-${state.renders}`;
+      return { jobId: id, async wait() {
+        const data = report(context.scene.sceneId, context.scene.candidateId!, "hash", state.productionId);
+        const findings = state.findings?.splice(0);
+        if (findings?.length) data.comparison.findings = findings;
+        store.recordObservation(state.productionId, { id, sceneId: context.scene.sceneId, candidateId: context.scene.candidateId, text: "observed", report: data }, actor, id);
+        return { observationId: id, report: data };
+      } };
+    },
+    async validate() { return { ok: true }; },
+  });
+}
+
+function serviceFor(out: string, store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[] }) {
+  const calls = { writer: 0, enhancer: 0 };
+  const service = new StudioService({
+    store, runner: fakeRunner(calls), apps: new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app])),
+    outDir: out, library, autoStart: false, historyEntry: qaHistory,
+    liveAdapters: fakeAdapters(store, state),
+    concatMany: async (paths) => {
+      assert.equal(paths.length, 2);
+      return { id: "assembled", outputs: [{ file: "export.mp4", path: join(out, "assembled.mp4"), type: "video", metadata: { duration: 30, width: 1280, height: 720 } }] };
+    },
+    log: () => undefined,
+  });
+  return { service, calls };
+}
+
+function fixture() {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-studio-service-"));
+  mkdirSync(join(out, "known-characters"), { recursive: true });
+  writeFileSync(join(out, "known-characters", "index.json"), JSON.stringify(library));
+  // A real 24 fps video with native audio so candidate registration probes real media.
+  mkdirSync(join(out, "history", "fixtures"), { recursive: true });
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=64x36:r=24:d=1",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+    join(out, "history", "fixtures", "source.mp4")]);
+  const store = new ProductionStore(out);
+  return { out, store };
+}
+
+test("one commission writes, compiles, renders, QA-checks, assembles and delivers an episode", async () => {
+  const { out, store } = fixture();
+  try {
+    const state = { productionId: "", renders: 0, outDir: out };
+    const { service, calls } = serviceFor(out, store, state);
+    const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
+    state.productionId = receipt.productionId;
+    assert.equal(receipt.status, "queued");
+    assert.equal(receipt.stage, "write");
+    assert.equal(receipt.requestedDurationSeconds, 30);
+    assert.equal(receipt.progress!.scenesTotal, 2);
+
+    await service.drive(receipt.productionId, receipt.runId);
+
+    const snapshot = store.snapshot(receipt.productionId);
+    const run = snapshot.productionRuns[receipt.runId];
+    assert.equal(run.status, "completed", JSON.stringify(run.errors));
+    assert.equal(run.scenePlan.length, 2);
+    assert.ok(run.scenePlan.every((scene) => scene.status === "approved"));
+    assert.ok(run.scenePlan.every((scene) => typeof scene.renderConfig.segment_windows === "string"));
+    assert.equal(calls.writer, 1);
+    assert.equal(calls.enhancer, 2);
+    assert.equal(state.renders, 2);
+    assert.equal(snapshot.revision, 0, "an autonomous draft never changes canonical memory");
+    assert.equal(run.autonomy, "draft");
+
+    const delivery = service.delivery(receipt.studioId);
+    assert.equal(delivery.video.file, "export.mp4");
+    assert.equal(delivery.requestedDurationSeconds, 30);
+    assert.equal(delivery.actualDurationSeconds, 30);
+    assert.equal(delivery.profile, "build");
+    assert.equal(delivery.megapixels, 0.4);
+    assert.equal(delivery.steps, 2);
+    assert.equal(delivery.qa.status, "pass");
+    assert.equal(delivery.qa.checksNotPerformed.length, 0);
+    assert.equal(delivery.scenes, 2);
+
+    const status = service.status(receipt.studioId);
+    assert.equal(status.status, "completed");
+    assert.equal(status.scenes.length, 2);
+    assert.equal(status.scenes[0].qa, "pass");
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("the QA gate regenerates one scene with a confirmed defect and keeps the earlier scene", async () => {
+  const { out, store } = fixture();
+  try {
+    const state = { productionId: "", renders: 0, outDir: out, findings: [
+      { category: "character", classification: "confirmed", expected: "Sheldon Cooper", observed: "a man named Penny", evidenceIds: ["frame"] },
+    ] as any[] };
+    const { service } = serviceFor(out, store, state);
+    const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
+    state.productionId = receipt.productionId;
+    await service.drive(receipt.productionId, receipt.runId);
+    const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
+    assert.equal(run.status, "completed", JSON.stringify(run.errors));
+    assert.equal(state.renders, 3, "one targeted re-render, never a whole-episode restart");
+    assert.equal(run.decisions.filter((decision) => decision.actor === "studio").length, 2);
+    assert.equal(run.studio!.qa.failures, 0, "the repaired scene passed");
+    assert.equal(store.snapshot(receipt.productionId).revision, 0);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a stopped QA defect leaves a resumable run and never delivers bad media", async () => {
+  const { out, store } = fixture();
+  try {
+    const state = { productionId: "", renders: 0, outDir: out, findings: [
+      { category: "character", classification: "confirmed", expected: "Sheldon Cooper", observed: "a man named Penny", evidenceIds: ["frame"] },
+      { category: "character", classification: "confirmed", expected: "Sheldon Cooper", observed: "a man named Penny", evidenceIds: ["frame"] },
+      { category: "character", classification: "confirmed", expected: "Sheldon Cooper", observed: "a man named Penny", evidenceIds: ["frame"] },
+      { category: "character", classification: "confirmed", expected: "Sheldon Cooper", observed: "a man named Penny", evidenceIds: ["frame"] },
+    ] as any[] };
+    const { service } = serviceFor(out, store, state);
+    // Every attempt is defective: the third accepted budget is exhausted.
+    (service as any).deps.concatMany = async () => { throw new Error("must not assemble a failed draft"); };
+    const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30, options: { maxRendersPerScene: 1 } });
+    state.productionId = receipt.productionId;
+    await service.drive(receipt.productionId, receipt.runId);
+    const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
+    assert.equal(run.status, "paused");
+    assert.equal(run.stage, "awaiting_human");
+    assert.equal(run.studio!.delivery, undefined);
+    assert.ok(run.errors.some((error) => /Rejected|budget/i.test(error)));
+    assert.equal(store.snapshot(receipt.productionId).revision, 0);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

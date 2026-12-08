@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QwenVisualObserver } from "../server/observer-inference.ts";
+import { QwenVisualObserver, repairObserverJson } from "../server/observer-inference.ts";
 import type { App } from "../server/registry.ts";
 import type { Runner } from "../server/runner.ts";
 import type { ObservationReport } from "../server/production-types.ts";
@@ -101,4 +101,11 @@ test("invalid model JSON retains its raw text for the failed stage", async () =>
       frames: [{ id: "frame-0001", kind: "opening_frame", file: "frame.jpg", path: image, timestampSeconds: 0, frame: 0 }],
     }), (error: any) => error.rawText === "{ not valid json");
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+
+test("the visual observer repairs a missing array close and trailing commas", () => {
+  const raw = '{"characters":[],"actions":[{"description":"one","evidence_ids":["image-01"}],"props":[],}';
+  const repaired = JSON.parse(repairObserverJson(raw));
+  assert.deepEqual(repaired.actions, [{ description: "one", evidence_ids: ["image-01"] }]);
 });

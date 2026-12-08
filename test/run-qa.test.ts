@@ -65,7 +65,7 @@ test("an ASR-skipped render is incomplete, not a pass, and says which checks are
 
 test("a comparison finding names an unexpected character and a wrong prop with evidence", () => {
   const qa = evaluateObservationReport(report({ ...complete, comparison: { ...complete.comparison, findings: [
-    { id: "f1", category: "character", expected: "Reiko", observed: "a different woman in a green coat", classification: "confirmed", rationale: "substitution", evidenceIds: ["f2"] },
+    { id: "f1", category: "character", expected: "Reiko", observed: "Penny, a different woman in a green coat", classification: "confirmed", rationale: "substitution", evidenceIds: ["f2"] },
     { id: "f2", category: "prop", expected: "a cream brochure", observed: "a smartphone", classification: "probable", rationale: "wrong prop", evidenceIds: ["f3"] },
   ] } }), expectations);
   assert.equal(qa.status, "fail");
@@ -102,4 +102,48 @@ test("run expectations come from the recorded composed prompts and locked identi
   assert.deepEqual(built.dialogue[0].lines, ["Exactly. That is the mystery."]);
   assert.equal(built.dialogue[0].endSeconds, 7);
   assert.deepEqual(built.style?.medium, ["anime"]);
+});
+
+
+test("a confirmed tracked prop mismatch blocks, an incidental prop does not", () => {
+  const tracked = { ...complete, comparison: { ...complete.comparison, findings: [
+    { id: "f9", category: "prop", expected: "BROCHURE", observed: "a smartphone", classification: "confirmed", rationale: "swap", evidenceIds: ["f3"] },
+  ] } };
+  const blocking = evaluateObservationReport(report(tracked), expectations);
+  assert.equal(blocking.status, "fail");
+  assert.ok(blocking.findings.some((finding) => finding.category === "prop" && finding.severity === "fail"));
+
+  const incidental = { ...complete, comparison: { ...complete.comparison, findings: [
+    { id: "f10", category: "prop", expected: "plastic fork", observed: "white fork", classification: "confirmed", rationale: "colour", evidenceIds: ["f3"] },
+  ] } };
+  const warned = evaluateObservationReport(report(incidental), expectations);
+  assert.equal(warned.status, "warn");
+  assert.ok(warned.findings.some((finding) => finding.category === "prop" && finding.severity === "warn"));
+});
+
+
+test("a generic subject description is not a confirmed character substitution", () => {
+  const qa = evaluateObservationReport(report({ ...complete, comparison: { ...complete.comparison, findings: [
+    { id: "f11", category: "character", expected: "Sheldon Cooper", observed: "a man with short dark hair and a purple button-down shirt", classification: "confirmed", rationale: "generic visual description", evidenceIds: ["f3"] },
+  ] } }), { ...expectations, characters: ["SHELDON_COOPER", "LEONARD_HOFSTADTER"] });
+  assert.equal(qa.status, "warn");
+  assert.ok(qa.findings.some((finding) => finding.category === "character" && finding.severity === "warn"));
+  assert.ok(!qa.findings.some((finding) => finding.category === "character" && finding.severity === "fail"));
+});
+
+test("an observed subject that names the expected character is not a mismatch", () => {
+  const qa = evaluateObservationReport(report({ ...complete, comparison: { ...complete.comparison, findings: [
+    { id: "f12", category: "character", expected: "Sheldon Cooper", observed: "Sheldon Cooper in a purple button-down shirt", classification: "confirmed", rationale: "match", evidenceIds: ["f3"] },
+  ] } }), { ...expectations, characters: ["SHELDON_COOPER"] });
+  assert.ok(!qa.findings.some((finding) => finding.category === "character" && /Sheldon/.test(finding.message)));
+});
+
+
+test("a confirmed creative deviation is recorded but does not hard-fail an autonomous draft", () => {
+  const qa = evaluateObservationReport(report({ ...complete, comparison: { ...complete.comparison, findings: [
+    { id: "f13", category: "creative_deviation", expected: "the labelled container", observed: "The man in the tan jacket is holding a blue bowl.", classification: "confirmed", rationale: "creative difference", evidenceIds: ["f3"] },
+  ] } }), expectations);
+  assert.equal(qa.status, "warn");
+  assert.ok(qa.findings.some((finding) => finding.category === "style" && finding.severity === "warn"));
+  assert.ok(!qa.findings.some((finding) => finding.severity === "fail"));
 });

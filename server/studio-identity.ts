@@ -1,0 +1,232 @@
+// Resolve who and where a production is, before writing a line. Existing tested identities are
+// reused, never re-invented: the MiniMax-H3 character library, the production's own assets and its
+// Locked Block registry. Original characters become text-defined draft blocks with their own keys.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ProductionSnapshot } from "./production-types.ts";
+import type { ProductionStore } from "./production-store.ts";
+import type { StudioIdentityCast, StudioIdentityState } from "./studio-types.ts";
+
+export type LibraryCharacter = {
+  id: string; name: string; actor?: string; franchise: string; status: string;
+  prompt?: string; poster?: string; clip?: string;
+};
+export type CharacterLibrary = { imported?: string; characters: LibraryCharacter[] };
+
+const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+const norm = (value: string) => clean(value).toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, "");
+const keyOf = (name: string) => clean(name).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
+const words = (value: string) => norm(value).split(/\s+/).filter((word) => word.length >= 4);
+/** "Sheldon" must find "Sheldon Cooper" without treating a surname as a franchise token. */
+const mentions = (text: string, name: string) => words(name)
+  .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+
+export function loadCharacterLibrary(outDir: string): CharacterLibrary {
+  const file = join(outDir, "known-characters", "index.json");
+  if (!existsSync(file)) return { characters: [] };
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as CharacterLibrary;
+    return { ...raw, characters: Array.isArray(raw.characters) ? raw.characters : [] };
+  } catch {
+    return { characters: [] };
+  }
+}
+
+export type FranchiseResolution = {
+  franchise?: string;
+  characters: LibraryCharacter[];
+  score: number;
+  productionId?: string;
+};
+
+/** Match an explicit franchise, or a brief naming several of its characters. No fuzzy guessing. */
+export function resolveFranchise(brief: string, library: CharacterLibrary, productions: Array<{ id: string; title: string; logline?: string }> = []): FranchiseResolution {
+  const text = norm(brief);
+  const byFranchise = new Map<string, LibraryCharacter[]>();
+  for (const character of library.characters) {
+    const rows = byFranchise.get(character.franchise) ?? [];
+    rows.push(character);
+    byFranchise.set(character.franchise, rows);
+  }
+  let best: FranchiseResolution = { characters: [], score: 0 };
+  for (const [franchise, characters] of byFranchise) {
+    let score = 0;
+    if (text.includes(norm(franchise))) score += 12;
+    for (const character of characters) {
+      if (mentions(text, character.name)) score += 4;
+    }
+    if (score > best.score) best = { franchise, characters, score };
+  }
+  // An existing production whose title is named is a stronger signal than a library guess.
+  for (const production of productions) {
+    if (text.includes(norm(production.title)) && norm(production.title).length >= 4) {
+      const characters = byFranchise.get(production.title) ?? [];
+      return { franchise: production.title, characters, score: 20, productionId: production.id };
+    }
+  }
+  // "SUITE 404" is an original Riverfield production, not a library franchise.
+  const suite = productions.find((production) => /\bsuite\s*404\b/i.test(brief) && /suite\s*404/i.test(production.title));
+  if (suite) return { ...best, productionId: suite.id, score: Math.max(best.score, 15) };
+  return best.score >= 4 ? best : { characters: [], score: 0 };
+}
+
+export type StudioProduction = {
+  productionId: string;
+  seasonId: string;
+  episodeId: string;
+  created: boolean;
+  title: string;
+};
+
+const uniqueId = (store: ProductionStore, base: string) => {
+  let id = base;
+  for (let n = 2; store.list().some((row) => row.id === id); n += 1) id = `${base}-${n}`;
+  return id;
+};
+
+/** Find the production this brief belongs to, or create an original one. Idempotent by command key. */
+export function resolveProduction(store: ProductionStore, input: {
+  brief: string; title?: string; franchise?: string; style?: string; commandKey?: string; existingProductionId?: string;
+}): StudioProduction {
+  const actor = { kind: "agent" as const, id: "studio" };
+  const title = clean(input.title || input.franchise || briefTitle(input.brief)) || "Untitled Studio Production";
+  const snapshotFor = (id: string) => store.snapshot(id);
+  let productionId = input.existingProductionId;
+  if (!productionId) {
+    const match = store.list().find((row) => norm(row.title) === norm(title) ||
+      (input.franchise && norm(row.title) === norm(input.franchise)));
+    productionId = match?.id;
+  }
+  let created = false;
+  if (!productionId) {
+    productionId = uniqueId(store, title.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").replace(/[\s_]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "studio-production");
+    store.createProduction({ id: productionId, title, logline: input.brief,
+      ...(input.style ? { style: input.style } : {}) }, actor, input.commandKey ? `${input.commandKey}:production` : undefined);
+    created = true;
+  } else {
+    const snap = snapshotFor(productionId);
+    if (!snap.production.logline && input.brief) store.updateProduction(productionId, { logline: input.brief }, actor, `studio:logline:${productionId}`);
+    if (input.style && !snap.production.style) store.updateProduction(productionId, { style: input.style }, actor, `studio:style:${productionId}`);
+  }
+  const snap = snapshotFor(productionId);
+  const season = [...snap.seasons].sort((a, b) => a.number - b.number)[0] ??
+    store.createSeason(productionId, { number: 1, title: "Season 01" }, actor, `studio:season:${productionId}:1`).seasons[0];
+  const current = store.snapshot(productionId);
+  const episode = [...current.episodes].filter((row) => row.seasonId === season.id).sort((a, b) => a.number - b.number)[0] ??
+    store.createEpisode(productionId, { seasonId: season.id, number: 1, title: "E01" }, actor, `studio:episode:${productionId}:1`).episodes[0];
+  return { productionId, seasonId: season.id, episodeId: episode.id, created, title: store.snapshot(productionId).production.title };
+}
+
+/** "Create a hilarious new 3-minute episode of The Big Bang Theory." → "The Big Bang Theory". */
+export function briefTitle(brief: string) {
+  const explicit = /\b(?:episode|series|show|film|movie|production)\s+(?:of|called|titled|named)\s+["“']?([^"”'.,!?]+)/i.exec(brief)
+    ?? /\b(?:of|called|titled|named)\s+["“']([^"”']+)["”']/i.exec(brief);
+  if (explicit?.[1]) return clean(explicit[1]).replace(/^(the|a|an)\s+/i, (m) => m);
+  const subject = brief.replace(/^[^A-Za-z0-9]*/, "").slice(0, 80);
+  return clean(subject.split(/[.,!?;]/)[0] ?? subject).split(/\s+/).slice(0, 8).join(" ") || "Studio Production";
+}
+
+export type CastResolution = {
+  cast: StudioIdentityCast[];
+  franchise?: string;
+  namedInBrief: string[];
+};
+
+/**
+ * The cast is the intersection of the brief's named subjects and the library/production cast,
+ * completed by the franchise's tested good characters. The writer may add an original recurring
+ * character, which is then declared explicitly rather than mapped onto a similar name.
+ */
+export function resolveCast(input: {
+  brief: string; franchise?: string; library: CharacterLibrary; snapshot: ProductionSnapshot; limit?: number;
+}): CastResolution {
+  const text = norm(input.brief);
+  const limit = input.limit ?? 6;
+  const pool = input.franchise ? input.library.characters.filter((character) => character.franchise === input.franchise) : [];
+  const ranked = [...pool].sort((a, b) => {
+    const named = (character: LibraryCharacter) => mentions(text, character.name) ? 1 : 0;
+    return named(b) - named(a) || (b.status === "good" ? 1 : 0) - (a.status === "good" ? 1 : 0);
+  }).filter((character) => character.status === "good" || mentions(text, character.name));
+  const namedInBrief = ranked.filter((character) => mentions(text, character.name)).map((character) => character.name);
+  const chosen = ranked.slice(0, limit);
+  const cast: StudioIdentityCast[] = chosen.map((character) => ({
+    key: keyOf(character.name), name: character.name, source: "character-library",
+    libraryId: character.id, actor: character.actor,
+    description: `${character.name}${character.actor ? `, portrayed by ${character.actor},` : ""} from ${character.franchise}.${character.status === "good" ? " Tested as rendering consistently in MiniMax-H3." : ""}`,
+    recurring: true,
+  }));
+  // Production assets that are already characters join the cast when the brief names them.
+  for (const asset of Object.values(input.snapshot.assets ?? {})) {
+    if (asset.kind !== "image" || !/character|cast|actor/i.test(`${asset.category ?? ""} ${asset.tags?.join(" ") ?? ""}`)) continue;
+    if (!mentions(text, asset.label)) continue;
+    const key = keyOf(asset.label);
+    if (cast.some((row) => row.key === key)) continue;
+    cast.push({ key, name: asset.label, source: "production-asset", description: `From the production asset ${asset.label}.`,
+      blockId: Object.values(input.snapshot.lockedBlocks ?? {}).find((block) => block.kind === "CHARACTER" && block.source.assetIds.includes(asset.id))?.id,
+      recurring: true });
+  }
+  return { cast, ...(input.franchise ? { franchise: input.franchise } : {}), namedInBrief };
+}
+
+/** Reuse a block by key/label; create a draft otherwise. Approved canonical text is never rewritten. */
+export function ensureIdentityBlocks(store: ProductionStore, input: {
+  productionId: string; episodeId: string; cast: StudioIdentityCast[]; style: string; settings: Array<{ key: string; name: string; description: string }>;
+}): StudioIdentityState {
+  const actor = { kind: "agent" as const, id: "studio-identity" };
+  const snap = store.snapshot(input.productionId);
+  const blocks = Object.values(snap.lockedBlocks ?? {});
+  const blockFor = (kind: string, key: string, label: string) => blocks.find((block) => block.status !== "archived" && block.kind === kind &&
+    (block.key.toUpperCase() === key.toUpperCase() || norm(block.label) === norm(label)));
+  const cast = input.cast.map((row) => {
+    const existing = blockFor("CHARACTER", row.key, row.name);
+    if (existing) return { ...row, blockId: existing.id };
+    const created = store.recordLockedBlock(input.productionId, {
+      kind: "CHARACTER", key: row.key, label: row.name, text: row.description,
+      source: { method: "text", ...(row.libraryId ? { promptVersion: `character-library:${row.libraryId}` } : {}), episodeId: input.episodeId },
+    }, actor, `studio:block:${row.key}:v1`).lockedBlocks;
+    const block = Object.values(created).find((item) => item.kind === "CHARACTER" && item.key === row.key)!;
+    return { ...row, blockId: block.id };
+  });
+  const settings = input.settings.map((row) => {
+    const existing = blockFor("SETTING", row.key, row.name);
+    if (existing) return { ...row, blockId: existing.id };
+    const created = store.recordLockedBlock(input.productionId, {
+      kind: "SETTING", key: row.key, label: row.name, text: row.description, isDefault: true,
+      source: { method: "text", episodeId: input.episodeId },
+    }, actor, `studio:block:${row.key}:v1`).lockedBlocks;
+    const block = Object.values(created).find((item) => item.kind === "SETTING" && item.key === row.key)!;
+    return { ...row, blockId: block.id };
+  });
+  const existingStyle = blocks.find((block) => block.kind === "STYLE" && (block.isDefault || norm(block.key) === "STUDIO_STYLE"));
+  if (!existingStyle && input.style) {
+    store.recordLockedBlock(input.productionId, {
+      kind: "STYLE", key: "STUDIO_STYLE", label: `${input.style} house style`, text: input.style, isDefault: true,
+      source: { method: "text" },
+    }, actor, "studio:block:STUDIO_STYLE:v1");
+  }
+  const after = store.snapshot(input.productionId);
+  const all = Object.values(after.lockedBlocks ?? {});
+  const relevant = all.filter((block) => block.kind === "STYLE" || cast.some((row) => row.blockId === block.id) || settings.some((row) => row.blockId === block.id));
+  const approved = relevant.filter((block) => block.status === "approved").length;
+  return {
+    ...(input.cast.length ? {} : {}),
+    productionTitle: after.production.title,
+    style: input.style,
+    cast, settings,
+    approval: relevant.length && approved === relevant.length ? "approved" : approved ? "partly-approved" : "draft",
+  };
+}
+
+/** Typed identities for one segment; the composer injects exactly these blocks. */
+export function segmentIdentities(scene: { characters: string[]; location?: string }, identity: StudioIdentityState, explicit?: { key: string }) {
+  const castKeys = new Set(identity.cast.map((row) => row.key));
+  const characters = [...new Set(scene.characters.map((key) => key.toUpperCase()))].filter((key) => castKeys.has(key));
+  const setting = explicit
+    ?? identity.settings.find((row) => scene.location && row.name.toLowerCase() === scene.location.toLowerCase())
+    ?? (identity.settings.length === 1 ? identity.settings[0] : undefined);
+  return {
+    characters,
+    ...(setting?.key ? { setting: setting.key } : {}),
+    style: "STUDIO_STYLE",
+  };
+}

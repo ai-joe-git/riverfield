@@ -123,11 +123,46 @@ function productionCard(item) {
       el("span", { class: "prod-open" }, "Open production", icon("chevR"))));
 }
 
+/** Commission a complete episode. The server writes, renders, QA-checks and assembles it. */
+export function openStudioCommission(onCreated) {
+  const dialog = modal("Autonomous studio", "A creative brief and a runtime. Riverfield resolves the cast, writes, directs, renders, checks and delivers the episode. No other setup is required.");
+  const brief = field("Creative brief", "", "textarea");
+  brief.input.rows = 5;
+  brief.input.placeholder = "Create a hilarious new 3-minute episode of The Big Bang Theory.";
+  const seconds = field("Runtime (seconds)", "180", "number");
+  const title = field("Title (optional)", "");
+  const profile = el("select", { "aria-label": "Render profile" },
+    el("option", { value: "build" }, "Build & Test — 0.4 MP, 2-step DWD"),
+    el("option", { value: "production" }, "Production — 0.97 MP, 4-step DWD"));
+  const language = field("Language", "English");
+  const style = field("Style (optional)", "");
+  const checkpoints = el("label", { class: "ag-check" }, el("input", { type: "checkbox" }), el("span", {}, "Stop at every accepted scene for review (off = autonomous draft)"));
+  const create = el("button", { class: "btn lime", type: "button" }, icon("spark"), "Commission the episode");
+  create.onclick = async () => {
+    create.disabled = true;
+    try {
+      const receipt = await api("/api/studio", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        brief: brief.input.value.trim(), duration_seconds: Number(seconds.input.value) || 180,
+        ...(title.input.value.trim() ? { title: title.input.value.trim() } : {}),
+        options: { profile: profile.value, language: language.input.value.trim() || "English", style: style.input.value.trim(), review_checkpoints: checkpoints.querySelector("input").checked },
+      }) });
+      dialog.close();
+      toast(`Commissioned ${receipt.title || "the episode"}`);
+      onCreated?.(receipt.productionId, receipt);
+    } catch (error) { toast(error.message, { error: true }); create.disabled = false; }
+  };
+  dialog.append(el("div", { class: "ag-dialog-form" }, brief.node, seconds.node, title.node, profile, language.node, style.node, checkpoints,
+    el("p", { class: "help" }, "The cut is reported against the requested runtime and is never padded. Existing franchises resolve their tested characters automatically.")),
+    el("div", { class: "row" }, create, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel")));
+  dialog.showModal();
+}
+
 export function productionsView() {
   const node = el("div", { class: "page production-page" });
   const body = el("div", { class: "prod-grid" });
   const resume = el("a", { class: "pill-link", href: "#/productions", hidden: true }, icon("clock"), "Resume last production");
   const newButton = el("button", { class: "btn lime", type: "button", onclick: () => openCreateProduction((id) => { location.hash = `#/productions/${encodeURIComponent(id)}`; }) }, icon("plus"), "New production");
+  const studioButton = el("button", { class: "btn", type: "button", onclick: () => openStudioCommission((id) => { location.hash = `#/productions/${encodeURIComponent(id)}?tab=studio`; }) }, icon("spark"), "Autonomous studio");
   const draw = async () => {
     body.replaceChildren(el("div", { class: "empty" }, "Loading productions…"));
     try {
@@ -151,7 +186,7 @@ export function productionsView() {
     el("div", { class: "prod-library-head" },
       el("div", {}, el("span", { class: "tag dark" }, icon("film"), "PRODUCTION ENGINE"), el("h1", { class: "display" }, "Productions"),
         el("p", {}, "Persistent universes, scenes and canonical memory. Directors remain your execution clients.")),
-      el("div", { class: "row" }, resume, newButton)),
+      el("div", { class: "row" }, resume, studioButton, newButton)),
     body);
   void draw();
   return { node, active: "productions", title: "Productions · RiverField" };
@@ -1013,7 +1048,7 @@ export function productionView(productionId) {
     const cover = coverFor(snap);
     const progress = snap.scenes.length ? Math.round((Object.values(snap.sceneDecisions).filter((decision) => decision.status === "canon").length / snap.scenes.length) * 100) : 0;
     const tabs = el("div", { class: "prod-tabs", role: "tablist" },
-      ...[["episodes", "Episodes"], ["bible", "Production Bible"], ["assets", "Assets"], ["blocks", "Locked blocks"], ["runs", "Production Run"], ["continuity", "Continuity"], ["history", "Canon history"]].map(([id, label]) =>
+      ...[["episodes", "Episodes"], ["studio", "Autonomous studio"], ["bible", "Production Bible"], ["assets", "Assets"], ["blocks", "Locked blocks"], ["runs", "Production Run"], ["continuity", "Continuity"], ["history", "Canon history"]].map(([id, label]) =>
         el("button", { type: "button", role: "tab", "aria-selected": String(state.tab === id), onclick: () => { state.tab = id; if (id === "history") void loadHistory(); paint(); } }, label)));
     const head = el("div", { class: "prod-hero" },
       coverNode(cover, snap.production.title),
@@ -1030,8 +1065,50 @@ export function productionView(productionId) {
         el("div", { class: "prod-progress wide" }, el("i", { style: { width: `${progress}%` } }), el("span", {}, `${progress}% canonical`))));
     body.replaceChildren(head, el("div", { class: "prod-studio-bar" }, tabs,
       el("div", { class: "row" }, el("button", { class: "btn small ghost", type: "button", onclick: reload }, icon("redo"), "Refresh"))),
-      state.tab === "episodes" ? episodesPanel(snap) : state.tab === "bible" ? biblePanel(snap) : state.tab === "assets" ? assetsPanel(snap) : state.tab === "blocks" ? blocksPanel(snap) : state.tab === "runs" ? runsPanel(snap) : state.tab === "continuity" ? continuityPanel(snap) : historyPanel(snap));
+      state.tab === "episodes" ? episodesPanel(snap) : state.tab === "studio" ? studioPanel(snap) : state.tab === "bible" ? biblePanel(snap) : state.tab === "assets" ? assetsPanel(snap) : state.tab === "blocks" ? blocksPanel(snap) : state.tab === "runs" ? runsPanel(snap) : state.tab === "continuity" ? continuityPanel(snap) : historyPanel(snap));
   };
+  function studioPanel(snap) {
+    const runs = Object.values(snap.productionRuns || {}).filter((run) => run.studio).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const panel = el("div", { class: "prod-section" });
+    const head = el("div", { class: "prod-toolbar" },
+      el("div", {}, el("h2", {}, "Autonomous studio"), el("p", { class: "help" }, "One brief, one durable production: screenplay, native H3 prompts, scene renders, evidence-backed QA, repair and assembly.")),
+      el("button", { class: "btn lime", type: "button", onclick: () => openStudioCommission(() => reload()) }, icon("spark"), "New episode"));
+    panel.append(head);
+    if (!runs.length) { panel.append(el("div", { class: "prod-empty" }, icon("film"), el("h3", {}, "No autonomous production yet"), el("p", {}, "Commission one above. It runs in the background and survives a reopened page or a restarted studio."))); return panel; }
+    const run = runs[0];
+    const studio = run.studio;
+    const progress = studio.progress || {};
+    const delivery = studio.delivery;
+    const qa = studio.qa || {};
+    const percent = progress.percent || 0;
+    const card = el("div", { class: "prod-studio-run" },
+      el("div", { class: "prod-studio-head" },
+        el("div", {}, el("span", { class: "tag lime" }, progress.stage || run.stage), el("h3", {}, studio.title), el("p", { class: "help" }, studio.brief)),
+        el("div", { class: "row" }, el("span", { class: "tag dark" }, `${run.status}`), el("span", { class: "tag dark" }, `${studio.requestedDurationSeconds}s requested`), el("span", { class: "tag dark" }, `${studio.identity?.approval || "draft"} identities`))),
+      el("div", { class: "prod-progress wide" }, el("i", { style: { width: `${percent}%` } }), el("span", {}, `${percent}% · ${progress.completedScenes || 0}/${progress.scenesTotal || 0} scenes`)),
+      el("div", { class: "prod-scene-list studio" }, ...(studio.scenes || []).map((scene) => el("div", { class: "prod-studio-scene" },
+        el("b", {}, `${String(scene.number).padStart(2, "0")} · ${scene.title}`),
+        el("span", { class: "tag dark" }, scene.status),
+        scene.qa ? el("span", { class: `tag ${scene.qa.status === "pass" ? "lime" : scene.qa.status === "fail" ? "red" : "dark"}` }, `QA ${scene.qa.status}`) : null,
+        el("small", {}, `${(scene.windowSeconds || []).reduce((sum, value) => sum + value, 0).toFixed(1)}s · ${(scene.prompts || []).length} window(s)`)))),
+      qa.status ? el("div", { class: "row" }, el("span", { class: "tag dark" }, `QA ${qa.status}`), el("span", { class: "tag dark" }, `${qa.accepted || 0}/${qa.scenes || 0} accepted`), el("span", { class: "tag dark" }, `${(qa.checksNotPerformed || []).length} check(s) not performed`)) : null,
+      delivery ? el("div", { class: "prod-delivery" },
+        el("video", { src: delivery.video.url, controls: true, preload: "metadata", style: { width: "100%", maxWidth: "720px", borderRadius: "8px" } }),
+        el("p", { class: "help" }, `Delivered ${delivery.actualDurationSeconds?.toFixed?.(1) ?? delivery.actualDurationSeconds}s · ${delivery.profile} · ${delivery.megapixels} MP · ${delivery.steps} steps · seed ${delivery.seed}`)) : null,
+      studio.unresolvedDefects?.length ? el("div", { class: "prod-errors" }, el("b", {}, "Unresolved defects"), ...studio.unresolvedDefects.map((defect) => el("small", {}, defect))) : null,
+      studio.limitations?.length ? el("details", {}, el("summary", {}, `${studio.limitations.length} limitation(s)`), ...studio.limitations.map((line) => el("p", { class: "help" }, line))) : null,
+      el("div", { class: "row" },
+        el("button", { class: "btn small ghost", type: "button", onclick: async () => { try { await api(`/api/studio/${encodeURIComponent(studio.studioId)}/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "pause" }) }); reload(); } catch (error) { toast(error.message, { error: true }); } } }, icon("pause"), "Pause"),
+        el("button", { class: "btn small ghost", type: "button", onclick: async () => { try { await api(`/api/studio/${encodeURIComponent(studio.studioId)}/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "resume" }) }); reload(); } catch (error) { toast(error.message, { error: true }); } } }, icon("play"), "Resume"),
+        el("button", { class: "btn small ghost", type: "button", onclick: async () => { try { await api(`/api/studio/${encodeURIComponent(studio.studioId)}/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cancel" }) }); reload(); } catch (error) { toast(error.message, { error: true }); } } }, icon("x"), "Cancel")));
+    panel.append(card);
+    if (!["completed", "canceled", "needs_attention"].includes(run.status) && !delivery) {
+      const timer = setTimeout(() => { if (node.isConnected && state.tab === "studio") reload(); }, 2500);
+      card.addEventListener("remove", () => clearTimeout(timer));
+    }
+    return panel;
+  }
+
   const loadHistory = async () => {
     try {
       const data = await api(`/api/productions/${encodeURIComponent(productionId)}/events`);

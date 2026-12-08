@@ -1,0 +1,207 @@
+// Autonomous Studio contracts. These types are the durable shape of a commissioned
+// production: the brief, the hierarchical plan, the compiled prompts, the QA ledger and the
+// final delivery. They are persisted inside the Production Engine run so a studio production
+// survives reconnects and process restarts without a second store.
+//
+// This module deliberately has no imports: production-types.ts depends on it.
+
+export const STUDIO_VERSION = 1 as const;
+
+export type StudioStage =
+  | "resolve" | "write" | "plan" | "compile" | "preflight" | "render"
+  | "observe" | "qa" | "repair" | "assemble" | "deliver"
+  | "completed" | "needs_attention" | "canceled";
+
+export type StudioProfile = "build" | "production";
+
+export type StudioOptions = {
+  /** Rendering profile. Autonomous drafts default to Build & Test (0.4 MP, 2-step DWD). */
+  profile: StudioProfile;
+  /** Video app. Defaults to the pi-H3 1.5 Director. */
+  app: string;
+  language: string;
+  aspect: string;
+  /** Requested visual style. Empty means it is derived from the brief/production. */
+  style: string;
+  tone: string;
+  audience: string;
+  /** Pure T2VA unless the caller asked for reference conditioning. */
+  pureT2V: boolean;
+  seed: number;
+  /** Per-scene regeneration budget. */
+  maxRendersPerScene: number;
+  maxTotalRenders: number;
+  /** Wall-clock budget for the whole production, in minutes. */
+  wallClockMinutes: number;
+  /** Stop at each accepted scene for a human review? Off by default: an autonomous draft. */
+  reviewCheckpoints: boolean;
+  /** Existing production assets the caller explicitly wants as references. */
+  references: string[];
+};
+
+export type StudioDialogue = {
+  speaker: string;
+  line: string;
+  /** Off-screen voice: injected as a VOICE identity, never as a visible character. */
+  offscreen?: boolean;
+};
+
+export type StudioShot = {
+  id: string;
+  /** What the camera sees and what happens. Beats are grouped into native windows. */
+  description: string;
+  camera: string;
+  speaker?: string;
+  line?: string;
+};
+
+export type StudioScenePlan = {
+  id: string;
+  number: number;
+  act: number;
+  title: string;
+  location: string;
+  characters: string[];
+  synopsis: string;
+  action: string;
+  dialogue: StudioDialogue[];
+  shots: StudioShot[];
+  targetSeconds: number;
+  transition: "cut" | "end" | "dissolve";
+  soundscape: string;
+  music: string;
+  status: "planned" | "written" | "compiled" | "rendered" | "accepted" | "rejected" | "failed";
+  /** Final H3 window prompts, in order, after the native writer and the identity composer. */
+  prompts?: string[];
+  /** Measured content length of each compiled window, in seconds. */
+  windowSeconds?: number[];
+  compiledAt?: string;
+  qa?: StudioSceneQa;
+  attempts?: number;
+  candidateId?: string;
+  runSceneId?: string;
+  errors?: string[];
+};
+
+export type StudioSceneQa = {
+  status: "pass" | "warn" | "fail" | "incomplete" | "not_run";
+  performed: { visual: boolean; dialogue: boolean; comparison: boolean; alignment: boolean };
+  findings: string[];
+  defects: string[];
+  missingChecks: string[];
+  checkedAt?: string;
+};
+
+export	type StudioIdentityCast = {
+  key: string;
+  name: string;
+  /** Provenance: known-characters, production asset, writer-original. */
+  source: "character-library" | "production-asset" | "writer-original";
+  libraryId?: string;
+  actor?: string;
+  description: string;
+  blockId?: string;
+  recurring: boolean;
+};
+
+export type StudioIdentityState = {
+  franchise?: string;
+  productionTitle: string;
+  style: string;
+  cast: StudioIdentityCast[];
+  settings: Array<{ key: string; name: string; description: string; blockId?: string }>;
+  /** Human-readable note about draft (non-canonical) identity blocks used by the draft. */
+  approval: "draft" | "partly-approved" | "approved";
+};
+
+export type StudioDelivery = {
+  productionId: string;
+  episodeId: string;
+  runId: string;
+  video: { file: string; path: string; url: string; assetId?: string; bytes?: number; sha256?: string };
+  requestedDurationSeconds: number;
+  actualDurationSeconds: number;
+  profile: StudioProfile;
+  app: string;
+  megapixels: number;
+  steps: number;
+  seed: number;
+  resolution?: { width: number; height: number };
+  scenes: number;
+  segments: number;
+  qa: StudioQaSummary;
+  limitations: string[];
+  deliveredAt: string;
+};
+
+export type StudioQaSummary = {
+  status: "pass" | "warn" | "fail" | "incomplete";
+  scenes: number;
+  accepted: number;
+  warnings: number;
+  failures: number;
+  unverified: number;
+  checksPerformed: string[];
+  checksNotPerformed: string[];
+};
+
+export type StudioProgress = {
+  stage: StudioStage;
+  sceneIndex: number;
+  scenesTotal: number;
+  completedScenes: number;
+  percent: number;
+  message?: string;
+  updatedAt: string;
+};
+
+export type StudioState = {
+  version: typeof STUDIO_VERSION;
+  studioId: string;
+  productionId: string;
+  episodeId: string;
+  title: string;
+  logline: string;
+  brief: string;
+  /** The duration the caller asked for. */
+  requestedDurationSeconds: number;
+  /** The duration the plan and the compiled content actually target. */
+  plannedDurationSeconds: number;
+  options: StudioOptions;
+  identity: StudioIdentityState;
+  actCount: number;
+  scenes: StudioScenePlan[];
+  /** Compact review of the screenplay before rendering. */
+  scriptReview: {
+    performed: boolean;
+    issues: string[];
+    repairs: string[];
+    acts: Array<{ index: number; title: string; scenes: number; seconds: number }>;
+    totalSeconds: number;
+  };
+  qa: StudioQaSummary;
+  delivery?: StudioDelivery;
+  limitations: string[];
+  unresolvedDefects: string[];
+  progress: StudioProgress;
+  /** Studio-level command key for idempotent creation. */
+  commandKey?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** The compact answer to a commissioning call. Never a manifest. */
+export type StudioReceipt = {
+  studioId: string;
+  productionId: string;
+  episodeId: string;
+  runId: string;
+  status: "queued" | "running" | "paused" | "needs_attention" | "completed" | "canceled" | "failed";
+  stage: StudioStage;
+  title: string;
+  requestedDurationSeconds: number;
+  plannedDurationSeconds?: number;
+  progress?: { completedScenes: number; scenesTotal: number; percent: number };
+  delivery?: Pick<StudioDelivery, "video" | "actualDurationSeconds" | "qa">;
+  next?: string[];
+};

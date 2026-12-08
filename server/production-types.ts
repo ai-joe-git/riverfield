@@ -785,6 +785,13 @@ export type ProductionRun = {
   profile: ProductionRunProfile;
   status: ProductionRunStatus;
   stage: ProductionRunStage;
+  /**
+   * "manual" (default) stops at every human checkpoint. "draft" is an autonomous draft:
+   * the studio accepts or regenerates each scene from evidence-backed QA, never canonizing it.
+   */
+  autonomy?: "manual" | "draft";
+  /** Hierarchical studio plan, compiled prompts, QA ledger and final delivery. */
+  studio?: import("./studio-types.ts").StudioState;
   scenePlan: ProductionRunScene[];
   selectedApplications: string[];
   referenceAssets: string[];

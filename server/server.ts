@@ -73,6 +73,7 @@ import { ProductionRunEngine } from "./production-run.ts";
 import { LiveProductionRunAdapters, productionJobTimeoutMs, productionTrackingStatus } from "./production-run-live.ts";
 import { WorkspaceProduction, workspaceFingerprint, verifyWorkspaceGraph, verifyWorkspaceReferences, workspacePreparationPreview, workspacePromptHashes } from "./workspace-production.ts";
 import { planProductionRun } from "./production-run-plan.ts";
+import { StudioService } from "./studio.ts";
 import { ObservationError } from "./observation-evidence.ts";
 import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
 import { createObserverApp } from "./observer-app.ts";
@@ -243,6 +244,20 @@ async function unloadNative(label="Unload native agent"){
 }
 const agent=new RiverfieldAgent(outDir,root,inference.run,()=>new StudioMcp(mcpURL),complete,prepareNative);
 const media=new MediaTools(outDir,root);
+let studioService: StudioService | null = null;
+const studio = () => studioService ??= new StudioService({
+  store: productions, runner: getRunner(), apps: byId, outDir,
+  historyEntry: (id) => history.get(id),
+  liveAdapters: (decide) => new LiveProductionRunAdapters({ baseUrl: studioURL, apps: byId, decide }),
+  concatMany: (paths) => media.concatMany(paths),
+  concatFallback: async (paths) => {
+    const result = await media.run({ operation: "concat", paths });
+    if (!("outputs" in result) || !result.outputs?.length) throw new Error("The concat fallback produced no video output.");
+    return { id: result.id, outputs: result.outputs };
+  },
+  archive: archiveProductionOutputs,
+  log: (message) => console.log("[studio]", message),
+});
 function localAccess(req:IncomingMessage){
   if(!["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.socket.remoteAddress||""))throw new InputError("Agent configuration and embedded MCP require a local connection");
   if(!["127.0.0.1","localhost","[::1]"].includes(new URL(`http://${req.headers.host}`).hostname))throw new InputError("Use a localhost URL for local studio controls");
@@ -1035,6 +1050,55 @@ const server = createServer(async (req, res) => {
     }
     if (parts[0] === "api") {
       const [, area, id, sub, arg] = parts;
+      if (area === "studio") {
+        if (req.method === "GET" || req.method === "HEAD") lanAccess(req); else localAccess(req);
+        if (req.method === "GET" && !id) return send(res, 200, { studios: studio().list() });
+        if (req.method === "POST" && !id) {
+          const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;
+          if (!body || typeof body !== "object") throw new InputError("Expected a JSON commission object");
+          const options = body.options && typeof body.options === "object" && !Array.isArray(body.options)
+            ? body.options as Record<string, unknown> : {};
+          return send(res, 202, studio().commission({
+            brief: String(body.brief ?? ""),
+            ...(body.duration_seconds !== undefined ? { durationSeconds: Number(body.duration_seconds) } : {}),
+            ...(typeof body.title === "string" ? { title: body.title } : {}),
+            ...(typeof body.production_id === "string" ? { productionId: body.production_id } : {}),
+            ...(typeof body.command_key === "string" ? { commandKey: body.command_key }
+              : typeof body.request_id === "string" ? { commandKey: body.request_id } : {}),
+            options: {
+              ...(typeof options.profile === "string" ? { profile: options.profile as "build" | "production" } : {}),
+              ...(typeof options.app === "string" ? { app: options.app } : {}),
+              ...(typeof options.language === "string" ? { language: options.language } : {}),
+              ...(typeof options.style === "string" ? { style: options.style } : {}),
+              ...(typeof options.tone === "string" ? { tone: options.tone } : {}),
+              ...(typeof options.audience === "string" ? { audience: options.audience } : {}),
+              ...(typeof options.seed === "number" ? { seed: options.seed } : {}),
+              ...(options.pure_t2v !== undefined ? { pureT2V: options.pure_t2v !== false } : {}),
+              ...(typeof options.max_renders_per_scene === "number" ? { maxRendersPerScene: options.max_renders_per_scene } : {}),
+              ...(typeof options.max_total_renders === "number" ? { maxTotalRenders: options.max_total_renders } : {}),
+              ...(typeof options.wall_clock_minutes === "number" ? { wallClockMinutes: options.wall_clock_minutes } : {}),
+              ...(options.review_checkpoints !== undefined ? { reviewCheckpoints: options.review_checkpoints === true } : {}),
+              ...(Array.isArray(options.references) ? { references: options.references.map(String) } : {}),
+            },
+          }));
+        }
+        if (id && req.method === "GET" && !sub) return send(res, 200, studio().status(id));
+        if (id && req.method === "GET" && sub === "delivery") return send(res, 200, studio().delivery(id));
+        if (id && req.method === "POST" && sub === "control") {
+          const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;
+          const action = String(body?.action ?? "");
+          if (!["pause", "resume", "cancel"].includes(action)) throw new InputError("action must be pause, resume or cancel");
+          return send(res, 200, await studio().control(id, typeof body?.production_id === "string" ? body.production_id : undefined, action as "pause" | "resume" | "cancel"));
+        }
+        if (id && req.method === "POST" && sub === "revise") {
+          const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;
+          return send(res, 202, await studio().revise(id, typeof body?.production_id === "string" ? body.production_id : undefined, {
+            ...(typeof body?.scene_id === "string" ? { sceneId: body.scene_id } : {}),
+            instructions: String(body?.instructions ?? ""),
+          }));
+        }
+        throw new InputError("Unknown studio route");
+      }
       if (area === "productions") {
         // Production Engine is a human-controlled boundary. Browsing a production's assets is
         // allowed from the same private network; every mutation stays local to this machine.
@@ -2433,7 +2497,15 @@ const server = createServer(async (req, res) => {
 void inference.run("Recover existing backend jobs", () => history.resume(
   (jobId) => getRunner().jobs().get(jobId),
   (entry) => entry.production ? productionJobTimeoutMs() : 60 * 60 * 1000,
-)).catch(error => console.error("[recovery]", error));
+)).catch(error => console.error("[recovery]", error)).finally(() => {
+  // Autonomous drafts resume after their History jobs are reattached, never before.
+  try {
+    if (process.env.COMFY_BASE_URL) {
+      const { resumed } = studio().reconcile();
+      if (resumed.length) console.log(`[studio] resumed ${resumed.length} autonomous draft(s)`);
+    }
+  } catch (error) { console.error("[studio] reconcile", error); }
+});
 
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, host, () => console.log(`riverfield on http://${host}:${port} (${apps.length} apps)`

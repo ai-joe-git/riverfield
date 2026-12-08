@@ -1,0 +1,148 @@
+{
+  "$schema": "../../schema/app.schema.json",
+  "id": "studio-writer",
+  "name": "Studio Writer",
+  "section": "utility",
+  "pack": "prompt-h3",
+  "status": "ready",
+  "summary": "The autonomous studio screenwriter: acts, scenes, shots and dialogue in strict JSON, on the local Qwen3.8.",
+  "inputs": [
+    {
+      "id": "mode",
+      "type": "select",
+      "label": "Writing pass",
+      "default": "outline",
+      "help": "Outline writes an act of scenes; repair fixes blocking defects; revise rewrites one scene from notes.",
+      "options": [
+        {
+          "value": "outline",
+          "label": "Outline",
+          "sets": [
+            {
+              "node": "sys",
+              "field": "value",
+              "value": "You are the showrunner and head writer of a professional film and television studio.\nYou write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.\n\nRules:\n- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.\n- Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no \"in this scene\".\n- Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).\n- Use cinematic coverage: establishing shots, reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves. Do not write one static two-shot per scene.\n- Describe only what a camera can see or a microphone can hear. No internal thoughts.\n- Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in \"characters\" with its own key.\n- Every scene has a concrete location, a physical action, and a consequence.\n- The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.\n- Language of all dialogue: the requested language."
+            },
+            {
+              "node": "gen",
+              "field": "max_length",
+              "value": 3000
+            }
+          ]
+        },
+        {
+          "value": "repair",
+          "label": "Repair",
+          "sets": [
+            {
+              "node": "sys",
+              "field": "value",
+              "value": "You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.\nFix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as \"TBD\" or \"Scene continues\". Do not summarise. Preserve the cast keys."
+            },
+            {
+              "node": "gen",
+              "field": "max_length",
+              "value": 3000
+            }
+          ]
+        },
+        {
+          "value": "revise",
+          "label": "Revise",
+          "sets": [
+            {
+              "node": "sys",
+              "field": "value",
+              "value": "You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise."
+            },
+            {
+              "node": "gen",
+              "field": "max_length",
+              "value": 1400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model",
+      "type": "select",
+      "label": "Writer model",
+      "default": "qwen3.5_9b_uncensored_w4a8.safetensors",
+      "options": [
+        {
+          "value": "qwen3.5_9b_uncensored_w4a8.safetensors",
+          "label": "Qwen3.5 9B W4A8 \u2014 fast studio draft"
+        },
+        {
+          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+          "label": "Qwen3.8 27B Heretic W4A8 \u2014 richer, slower"
+        },
+        {
+          "value": "qwen3.8_27b_w4a8.safetensors",
+          "label": "Qwen3.8 27B W4A8 \u2014 balanced, slower"
+        }
+      ],
+      "help": "The studio tries these in order if one checkpoint is not installed. The 9B is the default draft writer.",
+      "bind": [
+        {
+          "node": "clip",
+          "field": "clip_name"
+        }
+      ]
+    },
+    {
+      "id": "prompt",
+      "type": "textarea",
+      "label": "Writing request",
+      "required": true,
+      "default": "",
+      "help": "The studio supplies a bounded act or scene brief. The writer returns only JSON.",
+      "bind": [
+        {
+          "node": "prompt_source",
+          "field": "value"
+        }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "node": "save",
+      "type": "text",
+      "label": "Screenplay JSON"
+    }
+  ],
+  "models": [
+    {
+      "repo": "local/Qwen3.5-9B",
+      "file": "text_encoders/qwen3.5_9b_uncensored_w4a8.safetensors",
+      "dir": "text_encoders",
+      "gb": 6,
+      "phase": "encode",
+      "license": "Apache-2.0",
+      "local": true
+    },
+    {
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "dir": "text_encoders",
+      "gb": 18,
+      "phase": "encode",
+      "license": "Apache-2.0",
+      "local": true,
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_w4a8.safetensors",
+      "dir": "text_encoders",
+      "gb": 17.29,
+      "phase": "encode",
+      "license": "Apache-2.0",
+      "optional": true
+    }
+  ],
+  "notes": "Used by the autonomous studio. It never writes the final H3 prompt: the H3 Prompt Generator does that. No previews: the output is JSON consumed server-side.",
+  "workflow": "workflow.api.json"
+}

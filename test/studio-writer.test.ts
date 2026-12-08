@@ -1,0 +1,112 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildOutlinePrompt, extractJson, parseOutline, STUDIO_WRITER_SYSTEM, StudioWriter } from "../server/studio-writer.ts";
+import { planActs, scaffoldScenes } from "../server/studio-plan.ts";
+import type { StudioIdentityCast } from "../server/studio-types.ts";
+
+const cast: StudioIdentityCast[] = [
+  { key: "SHELDON", name: "Sheldon Cooper", source: "character-library", description: "Sheldon", recurring: true },
+  { key: "LEONARD", name: "Leonard Hofstadter", source: "character-library", description: "Leonard", recurring: true },
+];
+
+const context = {
+  brief: "Create a hilarious 30-second episode of The Big Bang Theory.",
+  title: "The Big Bang Theory", franchise: "The Big Bang Theory", cast,
+  scaffold: planActs(30), chunk: { act: 1, from: 1, to: 2 }, actTitle: "Act I", actPurpose: "land the joke",
+  language: "English", tone: "sharp comedy", audience: "general", style: "sitcom", previous: "", secondsPerScene: 15,
+};
+
+const JSON_SCENES = JSON.stringify({
+  title: "The Roommate Agreement",
+  logline: "Sheldon rewrites the roommate agreement over a burnt dinner.",
+  actTitle: "The Clause",
+  scenes: [
+    {
+      title: "The Burnt Dinner", location: "Sheldon and Leonard's apartment", characters: ["SHELDON", "LEONARD"],
+      synopsis: "Sheldon discovers Leonard has eaten his dinner.", action: "Sheldon opens the fridge and finds his labelled container empty.",
+      seconds: 15,
+      soundscape: "Fridge hum and a fork scraping a plate.", music: "N/A",
+      beats: [
+        { description: "Sheldon opens the fridge; the shelf is empty.", camera: "wide, slow push in" },
+        { description: "Leonard freezes with a fork halfway to his mouth.", camera: "reaction close-up", speaker: "LEONARD", line: "It was in the communal zone." },
+        { description: "Sheldon holds up the empty container.", camera: "insert", speaker: "SHELDON", line: "There is no communal zone!" },
+      ],
+    },
+    {
+      title: "The New Clause", location: "Sheldon and Leonard's apartment", characters: ["SHELDON", "LEONARD"],
+      synopsis: "Sheldon adds a clause and Leonard signs it with a smirk.", action: "Sheldon types while Leonard signs the agreement.",
+      seconds: 15,
+      soundscape: "Keyboard clicks and a pen on paper.", music: "N/A",
+      beats: [
+        { description: "Sheldon types a new clause into a laptop.", camera: "over-the-shoulder" },
+        { description: "Leonard signs without reading.", camera: "close-up on the signature", speaker: "LEONARD", line: "Whatever you say." },
+        { description: "Sheldon smiles, victorious.", camera: "slow zoom on Sheldon", speaker: "SHELDON", line: "Bazinga." },
+      ],
+    },
+  ],
+});
+
+test("the writer contract returns strict JSON and keeps exact dialogue", () => {
+  const prompt = buildOutlinePrompt(context as never);
+  assert.match(prompt, /exactly 2 scenes/);
+  assert.match(prompt, /SHELDON = Sheldon Cooper/);
+  assert.match(prompt, /Return the JSON object now/);
+
+  const parsed = parseOutline("```json\n" + JSON_SCENES + "\n```", { castKeys: ["SHELDON", "LEONARD"], fallbackSeconds: 15 });
+  assert.equal(parsed.title, "The Roommate Agreement");
+  assert.equal(parsed.scenes.length, 2);
+  assert.deepEqual(parsed.scenes[0].dialogue.map((line) => line.speaker), ["LEONARD", "SHELDON"]);
+  assert.equal(parsed.scenes[0].dialogue[0].line, "It was in the communal zone.");
+  assert.equal(parsed.scenes[1].dialogue.at(-1)!.speaker, "SHELDON");
+  assert.equal(parsed.scenes[0].shots.length, 3);
+});
+
+test("trailing commas and smart quotes are repaired before parsing", () => {
+  const value = extractJson('Here you go: {"title": “X”, "scenes": [{"a": 1},],} thanks') as Record<string, unknown>;
+  assert.equal(value.title, "X");
+  assert.ok(Array.isArray(value.scenes));
+});
+
+test("a failed writer falls back deterministically and never blocks the production", async () => {
+  let calls = 0;
+  const writer = new StudioWriter(async () => { calls += 1; throw new Error("model unavailable"); });
+  const scaffold = planActs(30);
+  const result = await writer.writeEpisode({
+    brief: context.brief, title: context.title, franchise: context.franchise, cast,
+    scaffold, scaffoldScenes: scaffoldScenes(scaffold, { productionSlug: "the-big-bang-theory" }),
+    actInfo: (act) => scaffold.acts[act - 1] ?? { title: "Act", purpose: "advance" },
+    language: "English", tone: "comedy", audience: "general", style: "sitcom",
+  });
+  assert.equal(calls, 2, "two bounded retries for the single 30-second act");
+  assert.equal(result.usedFallback, true);
+  assert.equal(result.scenes.length, 2);
+  assert.ok(result.scenes.every((scene) => scene.action.trim().length > 0));
+  assert.ok(result.writerNotes.some((note) => /fallback/i.test(note)));
+});
+
+test("the writer retries once with the parse error and then succeeds", async () => {
+  let calls = 0;
+  const writer = new StudioWriter(async () => {
+    calls += 1;
+    return calls === 1 ? "not json" : JSON_SCENES;
+  });
+  const scaffold = planActs(30);
+  const result = await writer.writeEpisode({
+    brief: context.brief, title: context.title, cast, scaffold,
+    scaffoldScenes: scaffoldScenes(scaffold, { productionSlug: "the-big-bang-theory" }),
+    actInfo: (act) => scaffold.acts[act - 1] ?? { title: "Act", purpose: "advance" },
+    language: "English", tone: "comedy", audience: "general", style: "sitcom",
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.usedFallback, false);
+  assert.equal(result.scenes[0].title, "The Burnt Dinner");
+});
+
+test("the installed studio-writer manifest carries the exact system prompts", () => {
+  const manifest = JSON.parse(readFileSync(join(process.cwd(), "apps", "studio-writer", "app.json"), "utf8"));
+  const mode = manifest.inputs.find((input: { id: string }) => input.id === "mode");
+  const systems = Object.fromEntries(mode.options.map((option: { value: string; sets: Array<{ value: string }> }) => [option.value, option.sets[0].value]));
+  assert.deepEqual(systems, STUDIO_WRITER_SYSTEM);
+});

@@ -125,18 +125,59 @@ function dialogueMatch(expected: string, observed: string, stated?: unknown): "e
 const strings = (value: unknown, max = 24): string[] =>
   Array.isArray(value) ? value.map(String).filter(Boolean).slice(0, max) : [];
 
+/**
+ * Repair the structural mistakes small vision models make most often: a missing `]` before an
+ * object close, a missing `}` before an array close, and trailing commas. The scanner keeps
+ * strings intact, then closes any frame left open. This is deterministic; it never invents a
+ * field or a value.
+ */
+export function repairObserverJson(text: string): string {
+  const out: string[] = [];
+  const stack: string[] = [];
+  let inString = false, escaped = false;
+  for (const char of text) {
+    if (inString) {
+      out.push(char);
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') { inString = true; out.push(char); continue; }
+    if (char === "{" || char === "[") { stack.push(char); out.push(char); continue; }
+    if (char === "}") {
+      while (stack.at(-1) === "[") { out.push("]"); stack.pop(); }
+      if (stack.at(-1) === "{") stack.pop();
+      out.push("}");
+      continue;
+    }
+    if (char === "]") {
+      while (stack.at(-1) === "{") { out.push("}"); stack.pop(); }
+      if (stack.at(-1) === "[") stack.pop();
+      out.push("]");
+      continue;
+    }
+    out.push(char);
+  }
+  if (inString) out.push('"');
+  while (stack.length) out.push(stack.pop() === "{" ? "}" : "]");
+  return out.join("").replace(/,\s*([}\]])/g, "$1");
+}
+
 function jsonObject(text: string): Record<string, unknown> {
   const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
   const first = cleaned.indexOf("{");
   const last = cleaned.lastIndexOf("}");
   if (first < 0 || last <= first) throw new ObservationError("OBSERVER_OUTPUT_INVALID", "The observer did not return a JSON object");
-  try {
-    const parsed = JSON.parse(cleaned.slice(first, last + 1));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
-    return parsed as Record<string, unknown>;
-  } catch (error) {
-    throw new ObservationError("OBSERVER_OUTPUT_INVALID", `The observer returned invalid JSON: ${(error as Error).message}`);
+  const body = cleaned.slice(first, last + 1);
+  for (const candidate of [body, repairObserverJson(body)]) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+      return parsed as Record<string, unknown>;
+    } catch { /* try the repaired form next */ }
   }
+  throw new ObservationError("OBSERVER_OUTPUT_INVALID", "The observer returned invalid JSON even after structural repair");
 }
 
 function parseRaw(text: string): Record<string, unknown> {

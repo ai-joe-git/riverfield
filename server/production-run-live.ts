@@ -6,7 +6,7 @@ import type { App } from "./registry.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import type { RunAdapters, RunContext, RunHandle, RenderResult, ObservationResult, ValidationResult } from "./production-run.ts";
+import type { AutonomyVerdict, RunAdapters, RunContext, RunHandle, RenderResult, ObservationResult, ValidationResult } from "./production-run.ts";
 import type { ObservationReport } from "./production-types.ts";
 import type { FileValue, Values } from "./runner.ts";
 import { H3DirectorForMode, planH3 } from "./h3-plan.ts";
@@ -56,7 +56,11 @@ function stateFixture(map: Record<string, any[]>) {
   return { characters: [], ...(location ? { location } : {}), wetness, props, propStates };
 }
 
-export type LiveRunAdapterOptions = { baseUrl: string; apps?: ReadonlyMap<string, App>; fetchImpl?: typeof fetch; pollMs?: number; maxWaitMs?: number };
+export type LiveRunAdapterOptions = {
+  baseUrl: string; apps?: ReadonlyMap<string, App>; fetchImpl?: typeof fetch; pollMs?: number; maxWaitMs?: number;
+  /** Autonomous draft gate supplied by the studio controller. */
+  decide?: (context: RunContext) => Promise<AutonomyVerdict>;
+};
 
 export class LiveProductionRunAdapters implements RunAdapters {
   private readonly baseUrl: string;
@@ -64,13 +68,19 @@ export class LiveProductionRunAdapters implements RunAdapters {
   private readonly doFetch: typeof fetch;
   private readonly pollMs: number;
   private readonly maxWaitMs: number;
+  private readonly decideHandler?: (context: RunContext) => Promise<AutonomyVerdict>;
   constructor(options: LiveRunAdapterOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
     this.apps = options.apps;
     this.doFetch = options.fetchImpl ?? fetch;
     this.pollMs = options.pollMs ?? 800;
     this.maxWaitMs = options.maxWaitMs ?? productionJobTimeoutMs();
+    this.decideHandler = options.decide;
     if (!Number.isSafeInteger(this.maxWaitMs) || this.maxWaitMs <= 0) throw new RangeError("Invalid production job tracking timeout.");
+  }
+  async decide(context: RunContext): Promise<AutonomyVerdict> {
+    if (!this.decideHandler) throw new Error("LIVE_AUTONOMY_GATE_MISSING: no studio QA gate is configured");
+    return this.decideHandler(context);
   }
   private async request(path: string, init?: RequestInit): Promise<any> {
     const response = await this.doFetch(`${this.baseUrl}${path}`, { ...init, signal: init?.signal ?? AbortSignal.timeout(LIVE_REQUEST_TIMEOUT_MS) });
@@ -108,7 +118,9 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const snapshot = await this.snapshot(context.run.productionId);
     const existing = await this.candidateForRun(snapshot, historyId, context.scene.sceneId);
     if (existing) return { candidateId: existing.id };
-    const candidateId = `run-${context.run.id}-${context.scene.sceneId}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 120);
+    // One candidate per render attempt: a retried scene must never collide with its predecessor.
+    const attemptKey = historyId.split("-").at(-1) ?? String(context.scene.attempts);
+    const candidateId = `run-${context.run.id}-${context.scene.sceneId}-${attemptKey}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 120);
     const frames = Math.max(5, Number(context.scene.renderConfig.target_frames) || Math.round(context.scene.targetDurationSeconds * 24));
     const body = {
       id: candidateId, label: `${context.run.title} / ${context.scene.title}`, runId: historyId,
@@ -117,7 +129,9 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const result = await this.request(`/api/productions/${encodeURIComponent(context.run.productionId)}/candidates`, {
       method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "production-run-live" }, body: JSON.stringify(body),
     });
-    const created = result.candidates?.[candidateId] ?? Object.values(result.candidates ?? {}).find((candidate: any) => candidate.sourceRunId === historyId && candidate.bindings?.some((binding: any) => binding.sceneId === context.scene.sceneId));
+    const created = result.candidates?.[candidateId]
+      ?? Object.values(result.candidates ?? {}).find((candidate: any) => candidate.sourceRunId === historyId && candidate.bindings?.some((binding: any) => binding.sceneId === context.scene.sceneId))
+      ?? (Object.values(result.candidates ?? {}).length === 1 ? Object.values(result.candidates ?? {})[0] : undefined);
     if (!created) throw new Error("LIVE_CANDIDATE_REGISTRATION_FAILED");
     return { candidateId: (created as any).id };
   }

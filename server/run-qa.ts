@@ -6,6 +6,7 @@
 // an ASR transcript, a comparison pass and dialogue alignment. Missing evidence is reported as a
 // missing check, and the caller must not describe the run as verified.
 import type { ObservationReport } from "./production-types.ts";
+import { propFamily } from "./observed-state.ts";
 
 export type RunQaExpectations = {
   characters: string[];
@@ -19,8 +20,34 @@ export type RunQaExpectations = {
 
 const asArray = (value: unknown) => Array.isArray(value) ? value : [];
 
+const NAME_STOPWORDS = new Set(["character", "sheet", "the", "and", "with", "from", "portrayed", "actor", "woman", "man", "person", "young", "older"]);
+const GENERIC_PROPER = new Set(["A", "An", "The", "He", "She", "They", "His", "Her", "Their", "It", "This", "That", "There"]);
+
 /** A block key such as KURODA_MANAGER_CHARACTER_SHEET is owned by its first token. */
 export const identityName = (key: string) => String(key ?? "").split("_")[0].replace(/[-]+/g, " ").trim().toLowerCase();
+
+/** All usable aliases for a character key/name: full name plus distinctive tokens. */
+function aliasesFor(value: string): string[] {
+  const words = String(value ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !NAME_STOPWORDS.has(word));
+  if (!words.length) return [];
+  return [...new Set([words.join(" "), ...words])];
+}
+
+/** Names the observer actually wrote, not generic roles such as "a man". */
+function explicitNames(text: string): string[] {
+  const matches = String(text ?? "").match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})*\b/g) ?? [];
+  return [...new Set(matches.filter((name) => !GENERIC_PROPER.has(name)))];
+}
+
+function aliasesMentioned(text: string, values: Iterable<string>): string | null {
+  const haystack = String(text ?? "").toLowerCase();
+  for (const value of values) {
+    const aliases = aliasesFor(value);
+    if (aliases.some((alias) => alias && haystack.includes(alias))) return value;
+  }
+  return null;
+}
+
 
 /** The intent evidence recorded with the run, independent of the generated pixels. */
 export function buildRunQaExpectations(values: Record<string, unknown>, render: Record<string, unknown> | undefined): RunQaExpectations {
@@ -117,18 +144,50 @@ export function evaluateObservationReport(report: ObservationReport | undefined,
   for (const finding of comparison?.findings ?? []) {
     const evidenceIds = finding.evidenceIds ?? [];
     if (finding.category === "character") {
-      const text = `${finding.expected} ${finding.observed}`.toLowerCase();
-      const expected = [...expectedNames].some((name) => text.includes(name));
-      findings.push({ category: "character", severity: finding.classification === "confirmed" ? "fail" : "warn",
-        message: expected ? `Character mismatch: ${finding.expected} observed as ${finding.observed}.` : `Unexpected or substituted character: ${finding.observed}.`,
+      const observed = String(finding.observed ?? "");
+      const expected = String(finding.expected ?? "");
+      // The observer often describes a subject generically ("a man with short dark hair").
+      // That is not evidence of a substitution. A character finding blocks only when the
+      // observed text names a different expected cast member, or names an unknown person
+      // while the expected identity is absent. Otherwise it stays a warning to review.
+      const mentionedExpected = aliasesMentioned(observed, [expected, ...expectedNames]);
+      const mentionedOther = [...expectedNames].find((name) => name !== identityName(expected) && aliasesMentioned(observed, [name]));
+      const named = explicitNames(observed);
+      const confirmed = finding.classification === "confirmed";
+      if (mentionedExpected) continue;
+      const severity = confirmed && (mentionedOther || named.length) ? "fail" : "warn";
+      findings.push({ category: "character", severity,
+        message: mentionedOther
+          ? `Character substitution: expected ${expected}; observed ${mentionedOther} (${observed}).`
+          : named.length
+            ? `Unrecognised named subject: expected ${expected}; observed ${observed}.`
+            : `Character not confirmed from a generic description: ${observed}.`,
         evidenceIds });
     }
-    if (finding.category === "prop")
-      findings.push({ category: "prop", severity: finding.classification === "confirmed" ? "fail" : "warn",
-        message: `Prop mismatch: expected ${finding.expected}; observed ${finding.observed}.`, evidenceIds });
+    if (finding.category === "prop") {
+      // A prop only blocks a scene when it is a declared, tracked identity and the observed
+      // object belongs to a different prop family. "plastic fork" vs "white fork" is the same
+      // tracked fork with a colour difference, not a substitution.
+      const expectedFamily = propFamily(finding.expected);
+      const observedFamily = propFamily(finding.observed);
+      const tracked = expectations.props.some((prop) => {
+        const family = propFamily(prop);
+        return family && (family === expectedFamily || family === observedFamily);
+      });
+      if (expectedFamily && observedFamily && expectedFamily === observedFamily) {
+        findings.push({ category: "prop", severity: "warn",
+          message: `Prop variation: ${finding.expected} observed as ${finding.observed} (same ${expectedFamily} family).`, evidenceIds });
+      } else {
+        findings.push({ category: "prop", severity: finding.classification === "confirmed" && tracked ? "fail" : "warn",
+          message: `Prop mismatch: expected ${finding.expected}; observed ${finding.observed}.`, evidenceIds });
+      }
+    }
     if (finding.category === "creative_deviation")
-      findings.push({ category: "style", severity: finding.classification === "confirmed" ? "fail" : "warn",
-        message: `Style/creative drift: ${finding.observed}.`, evidenceIds });
+      // Creative deviation is a subjective judgement. It is recorded for the reviewer, but it
+      // never blocks an autonomous draft on its own; only explicit canonical-medium
+      // contradictions are reported separately below.
+      findings.push({ category: "style", severity: "warn",
+        message: `Creative deviation: ${finding.observed}.`, evidenceIds });
     if (finding.category === "dialogue")
       findings.push({ category: "dialogue", severity: "warn", message: `Dialogue deviation: ${finding.observed}.`, evidenceIds });
     if (finding.category === "continuity" || finding.category === "coverage")

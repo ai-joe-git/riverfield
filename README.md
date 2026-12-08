@@ -4,6 +4,26 @@ Open-source Higgsfield on ComfyUI: every app is one folder, every model is open 
 
 **RiverField is a fork of [Freefield](https://github.com/neuregex/freefield) by Sammir Femat (neuregex), MIT.**
 
+## Autonomous Studio
+
+One brief and one runtime are enough. Riverfield resolves the franchise and its tested characters,
+writes and directs the episode, compiles native H3 prompts with canonical identities, renders scene
+by scene with pi-H3 1.5 DWD (Build & Test, 0.4 MP, 2 steps), observes and QA-checks every scene,
+repairs what is recoverable, assembles the episode and delivers it. The production is durable and
+resumable; a restart never duplicates a render. Canonical approval remains a human CLI action.
+
+```text
+MCP:  studio_produce({ brief, duration_seconds }) → studio_status → studio_delivery
+HTTP: POST /api/studio                          → GET /api/studio/:id → .../delivery
+UI:   Productions → Autonomous studio
+```
+
+`duration_seconds` accepts 30 seconds, 3 minutes, 30 minutes or longer. Existing franchises,
+SUITE 404 and entirely original productions share the same hierarchy:
+Production → Season → Episode → Act → Scene → Segment → Shot.
+
+Architecture, QA policy, MCP surface and limitations: [`docs/studio-architecture.md`](docs/studio-architecture.md).
+
 ## RiverField apps
 
 RiverField adds these apps on top of upstream Freefield. Every app is a folder in `apps/`, with an API-format workflow and a manifest.

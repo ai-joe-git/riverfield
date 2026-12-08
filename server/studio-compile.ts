@@ -1,0 +1,196 @@
+// Compile one written scene into the exact native H3 request Riverfield will render.
+//
+// The creative intent stays the writer's. The native H3 writer turns it into an H3 prompt; the
+// Locked Block composer injects the registry's bytes afterwards; the plan owns the frame geometry.
+// Every step has a deterministic fallback so a wording failure never silently changes the model,
+// the conditioning mode or the render settings.
+import { applyLockedBlocks } from "./locked-blocks.ts";
+import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
+import { allocateWindows } from "./pacing.ts";
+import { groupShotsIntoWindows } from "./studio-plan.ts";
+import type { App } from "./registry.ts";
+import type { ProductionSnapshot } from "./production-types.ts";
+import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
+
+export type PromptRunner = { generateText(app: App, values: Record<string, unknown>, signal?: AbortSignal): Promise<string> };
+
+const clean = (value: string) => String(value ?? "")
+  .replace(/^[\s\S]*?<\/(?:think|analysis)>/i, "")
+  .replace(/```[a-z]*\n?/gi, "")
+  .replace(/```/g, "")
+  .replace(/\s+/g, " ").trim();
+
+const languageTag = (language: string) => {
+  const value = language.trim();
+  if (!value) return "English";
+  return value.charAt(0).toUpperCase() + value.slice(1);
+};
+
+function windowBrief(scene: StudioScenePlan, windowShots: ReturnType<typeof groupShotsIntoWindows>[number], input: {
+  identity: StudioIdentityState; style: string; tone: string; language: string; seconds: number; index: number; count: number;
+}) {
+  const cast = new Map(input.identity.cast.map((row) => [row.key, row]));
+  const shotLines = windowShots.shots.map((shot, i) => {
+    const speaker = shot.speaker ? cast.get(shot.speaker)?.name ?? shot.speaker : shot.line ? cast.get(scene.characters[0] ?? "")?.name ?? "" : "";
+    return `Shot ${i + 1} — ${shot.description}${shot.camera ? ` Camera: ${shot.camera}.` : ""}${shot.line ? ` ${speaker || "A character"} says verbatim: "${shot.line}"` : ""}`;
+  });
+  return [
+    `Write ONE MiniMax-H3 audiovisual prompt for one continuous window of ${input.seconds.toFixed(1)} seconds (window ${input.index + 1} of ${input.count}).`,
+    `Programme: ${input.identity.productionTitle}. Location: ${scene.location}. Visual style: ${input.style}. Tone: ${input.tone}.`,
+    `Scene: ${scene.title} — ${scene.synopsis || scene.action}`,
+    `Spoken language inside <d> tags: ${languageTag(input.language)}.`,
+    "",
+    ...shotLines,
+    "",
+    `Sound design: ${scene.soundscape || "natural ambience and physical action."}`,
+    `Non-diegetic music: ${scene.music || "N/A"}.`,
+    "",
+    "Requirements:",
+    `- The window lasts ${input.seconds.toFixed(1)} seconds. Keep the dialogue word-for-word and preserve every speaker identity.`,
+    "- Use the native H3 structure: integrated_multimodal_description, overall_soundscape, non_diegetic_music.",
+    "- Number shots [Shot 1], [Shot 2] with a cut time inside the window. Match the camera moves above; add a reaction or insert shot when it serves the beat.",
+    "- Do not add characters, props, subtitles, captions, logos or on-screen text that the scene does not contain.",
+    "- Do not describe a different location or a different visual medium.",
+    "- Output only the prompt, no commentary.",
+  ].join("\n");
+}
+
+/** A valid H3 prompt when no writer model is available. It keeps the scene's own words. */
+export function deterministicH3Prompt(scene: StudioScenePlan, windowShots: ReturnType<typeof groupShotsIntoWindows>[number], input: { style: string; language: string; seconds: number }) {
+  const tag = languageTag(input.language);
+  let cursor = 0;
+  const parts = windowShots.shots.map((shot, index) => {
+    const when = index === 0 ? "[Shot 1]" : `[Shot ${index + 1}] At ${(cursor / 24).toFixed(3).padStart(6, "0")} seconds, the camera cuts to`;
+    cursor += Math.max(1, Math.round((windowShots.targetSeconds * 24) / windowShots.shots.length));
+    const line = shot.line ? ` ${shot.speaker ? shot.speaker.replace(/_/g, " ") : "The character"} says: <d>[${tag}] ${shot.line}</d>` : "";
+    return `${when} ${shot.camera ? `${shot.camera}. ` : ""}${shot.description}${line}`;
+  });
+  return [
+    `integrated_multimodal_description: ${parts.join(" ")}`,
+    `overall_soundscape: ${scene.soundscape || "Ambient room tone and the physical sounds of the action."}`,
+    `non_diegetic_music: ${scene.music || "N/A"}`,
+  ].join("\n").replace(/\s+/g, " ").trim();
+}
+
+export type CompiledScene = {
+  prompts: string[];
+  seconds: number;
+  frames: number;
+  segmentWindows: string;
+  fallbackWindows: number;
+  warnings: string[];
+  issues: string[];
+  promptValidation: ReturnType<typeof validatePromptPlan>;
+};
+
+/**
+ * Compile a scene with the native writer, then compose canonical identities. `global_prompt` is
+ * never used here: the scene owns its exact windows.
+ */
+export async function compileScene(input: {
+  scene: StudioScenePlan;
+  identity: StudioIdentityState;
+  snapshot: ProductionSnapshot;
+  directorApp: App;
+  enhancer?: App;
+  runner?: PromptRunner;
+  model?: string;
+  /** Installed H3 writer checkpoints to try in order. */
+  models?: string[];
+  language: string;
+  style: string;
+  tone: string;
+  pureT2V: boolean;
+  signal?: AbortSignal;
+  log?: (message: string) => void;
+}): Promise<CompiledScene> {
+  const windows = groupShotsIntoWindows(input.scene);
+  const warnings: string[] = [];
+  let fallbackWindows = 0;
+  const prompts: string[] = [];
+  for (const [index, windowShots] of windows.entries()) {
+    let prompt = "";
+    if (input.enhancer && input.runner) {
+      const candidates = [...new Set([...(input.models ?? []), ...(input.model ? [input.model] : []), ""])];
+      const brief = windowBrief(input.scene, windowShots, {
+        identity: input.identity, style: input.style, tone: input.tone, language: input.language,
+        seconds: windowShots.targetSeconds, index, count: windows.length,
+      });
+      for (const model of candidates) {
+        try {
+          prompt = clean(await input.runner.generateText(input.enhancer, {
+            prompt_mode: input.pureT2V ? "t2va" : "ref2va", ...(model ? { model } : {}), prompt: brief,
+          }, input.signal));
+          if (prompt) break;
+        } catch (error) {
+          const message = (error as Error).message ?? "";
+          warnings.push(`Native H3 writer (${model || "default"}) failed for ${input.scene.title}, window ${index + 1}: ${message}`);
+          if (!/not on the backend|model file|CLIPLoader|not found/i.test(message)) break;
+        }
+      }
+    }
+    if (!prompt || prompt.length < 20 || /^(sorry|i cannot|as an ai)/i.test(prompt)) {
+      prompt = deterministicH3Prompt(input.scene, windowShots, { style: input.style, language: input.language, seconds: windowShots.targetSeconds });
+      fallbackWindows += 1;
+    }
+    prompts.push(prompt);
+  }
+  // The writer targets the scene duration; content that cannot fill it stays shorter and is
+  // reported, never padded with silence or slow motion.
+  const totalSeconds = windows.reduce((sum, window) => sum + window.targetSeconds, 0);
+  // Prefer the written content's own length. Stretching a sparse scene to the scaffold
+  // duration is exactly the slow-motion/padded-pause failure the pacing contract forbids.
+  const contentAllocation = allocateWindows(prompts, { language: input.language });
+  const targetAllocation = allocateWindows(prompts, { totalSeconds, language: input.language });
+  const contentIsShorter = contentAllocation.plannedFrames + 36 < targetAllocation.plannedFrames;
+  const allocation = contentIsShorter ? contentAllocation : targetAllocation;
+  if (contentIsShorter)
+    warnings.push(`${input.scene.title}: the written content fills ${(allocation.plannedFrames / 24).toFixed(2)}s of the ${totalSeconds.toFixed(2)}s scene; the cut is content-sized instead of padded or stretched.`);
+  else if (allocation.shortfallSeconds > 1.2)
+    warnings.push(`${input.scene.title}: ${allocation.shortfallSeconds.toFixed(1)}s of the planned ${totalSeconds.toFixed(1)}s cannot be filled by the written content; the cut will run shorter instead of padding it.`);
+  const setting = input.identity.settings.find((row) => row.name.toLowerCase() === input.scene.location.toLowerCase())
+    ?? input.identity.settings[0];
+  const identities = windows.map(() => ({
+    characters: input.scene.characters,
+    ...(setting ? { setting: setting.key } : {}),
+    style: "STUDIO_STYLE",
+  }));
+  const plan = planH3Windows({
+    lengths: allocation.windows.map((window) => window.length),
+    prompts,
+    segment_identities: identities,
+  });
+  let segmentWindows = plan.segment_windows;
+  let composed = prompts;
+  let issueRows: string[] = [];
+  try {
+    const applied = applyLockedBlocks({
+      app: input.directorApp,
+      snapshot: input.snapshot,
+      values: {
+        production_id: input.snapshot.production.id,
+        production_scene_id: input.scene.id,
+        flex_mode: input.pureT2V ? "fl2va" : "ref2va",
+        ...(input.pureT2V ? { conditioning: "t2v", t2v: true } : {}),
+        segment_windows: segmentWindows,
+      },
+    });
+    segmentWindows = String(applied.values.segment_windows ?? segmentWindows);
+    const parsed = JSON.parse(segmentWindows) as { windows: Array<{ prompt: string }> };
+    composed = parsed.windows.map((window) => window.prompt);
+    warnings.push(...applied.report.warnings);
+    issueRows = applied.report.segments.flatMap((segment) => segment.issues.map((issue) => `window ${segment.index + 1}: ${issue}`));
+  } catch (error) {
+    // The composer refusing an identity is a blocking defect, not a licence to render unguarded.
+    throw new Error(`The identity composer rejected ${input.scene.title}: ${(error as Error).message}`);
+  }
+  const promptValidation = validatePromptPlan(composed, JSON.parse(segmentWindows).windows, { language: input.language });
+  if (promptValidation.status === "failed" || promptValidation.status === "not_performed") {
+    const detail = promptValidation.issues.map((issue) => issue.message).join(" ");
+    throw new Error(`Prompt preflight rejected ${input.scene.title}: ${detail || promptValidation.reason || "the composed prompt is not renderable"}`);
+  }
+  return { prompts: composed, seconds: plan.seconds, frames: plan.frames, segmentWindows,
+    fallbackWindows,
+    warnings: [...new Set([...warnings, ...promptValidation.issues.map((issue) => issue.message)])],
+    issues: issueRows, promptValidation };
+}

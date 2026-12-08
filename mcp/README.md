@@ -1,8 +1,41 @@
 # RiverField MCP
 
-An agent can drive the studio the way the web UI does: list apps, read their inputs, start a run,
-wait for it, take the files. It is a thin client of RiverField's own API — no ComfyUI knowledge here,
-and nothing new to learn about the backend.
+**Start here: `studio_produce`.** One creative brief and one runtime commission a complete
+production. Riverfield resolves the franchise and its tested characters, writes and directs the
+episode, compiles native H3 prompts, renders scene by scene, QA-checks, repairs and delivers the
+assembled video. Do not orchestrate `plan_segments` / `run_app` / `wait_job` / `review_run` for an
+ordinary production; they remain available for explicit manual control and experiments.
+
+```jsonc
+// 1. commission (returns immediately)
+{ "brief": "Create a hilarious new 3-minute episode of The Big Bang Theory.",
+  "duration_seconds": 180 }
+// 2. poll studio_status with the returned studio_id
+// 3. read studio_delivery for the final video and QA summary
+```
+
+| Studio tool | What it does |
+|---|---|
+| `studio_produce` | commission a complete episode from a brief and a duration; existing franchises and original universes |
+| `studio_status` | durable stage, scene progress, per-scene QA, script review, limitations |
+| `studio_control` | pause, resume or cancel; resume reconciles an in-flight render instead of duplicating it |
+| `studio_revise` | rewrite and re-render one scene from explicit notes, then continue |
+| `studio_delivery` | authoritative delivery object: final video path/URL, durations, profile, QA, limitations |
+
+Optional overrides are documented in the tool schema (profile, app, language, style, tone, seed,
+per-scene render budget, wall-clock budget, review checkpoints, references). None is required.
+
+The Studio is also available as `POST /api/studio`, with `GET /api/studio/:id`,
+`POST /api/studio/:id/control`, `POST /api/studio/:id/revise` and `GET /api/studio/:id/delivery`.
+See [`../docs/studio-architecture.md`](../docs/studio-architecture.md).
+
+---
+
+## Advanced: manual studio control
+
+An agent can still drive the studio the way the web UI does: list apps, read their inputs, start a
+run, wait for it, take the files. It is a thin client of RiverField's own API — no ComfyUI knowledge
+here, and nothing new to learn about the backend.
 
 `./start.sh` launches it with the app: **http://127.0.0.1:3010/mcp** (HTTP, streamable).
 `./run-mcp.sh --stdio` is the same server over stdio, for clients that spawn it (opencode, Claude

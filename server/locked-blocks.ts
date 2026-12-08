@@ -448,6 +448,18 @@ function insertPrefix(variable: string, prefix: string, seconds?: number): strin
   const preamble = text.slice(0, field.index).trim();
   const body = (field[1] ?? "").replace(/^(\s*\[Shot\s+1\]\s*[0-9.:–-]+\s*(?:seconds?|s)\.)[ \t]+(\S)/i, "$1\n$2");
   const lines = body.split(/\r?\n/);
+  const shotLine = lines.findIndex((line) => /\[Shot\s+1\]/i.test(line));
+  if (shotLine >= 0) {
+    // Native writers often put the whole description on one line. Insert the canonical blocks
+    // directly after the [Shot 1] header, keeping the writer's opening sentence after them.
+    const line = lines[shotLine];
+    const at = line.search(/\[Shot\s+1\]/i);
+    const header = /\[Shot\s+1\]/i.exec(line)![0];
+    const rest = line.slice(at + header.length).replace(/^[\s.:–-]+/, "").trim();
+    const before = lines.slice(0, shotLine).join("\n").trimEnd();
+    const after = lines.slice(shotLine + 1).join("\n").trimStart();
+    return `${preamble ? `${preamble}\n` : ""}${head}\n${before ? `${before}\n` : ""}${header}\n${prefix}${rest ? `\n${rest}` : ""}${after ? `\n${after}` : ""}`.trim();
+  }
   let insertAt = 0;
   for (const [index, line] of lines.entries()) {
     if (/^\s*\[Shot\s+1\]/i.test(line)) { insertAt = index + 1; break; }

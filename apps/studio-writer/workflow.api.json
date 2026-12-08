@@ -1,0 +1,77 @@
+{
+  "clip": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_uncensored_w4a8.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "Load Qwen3.8 studio writer"
+    }
+  },
+  "sys": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "You are the showrunner and head writer of a professional film and television studio.\nYou write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.\n\nRules:\n- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.\n- Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no \"in this scene\".\n- Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).\n- Use cinematic coverage: establishing shots, reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves. Do not write one static two-shot per scene.\n- Describe only what a camera can see or a microphone can hear. No internal thoughts.\n- Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in \"characters\" with its own key.\n- Every scene has a concrete location, a physical action, and a consequence.\n- The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.\n- Language of all dialogue: the requested language."
+    },
+    "_meta": {
+      "title": "Studio writer system prompt"
+    }
+  },
+  "gen": {
+    "class_type": "TextGenerateV2",
+    "inputs": {
+      "clip": [
+        "clip",
+        0
+      ],
+      "prompt": [
+        "prompt_source",
+        0
+      ],
+      "system_prompt": [
+        "sys",
+        0
+      ],
+      "max_length": 3000,
+      "sampling_mode": "on",
+      "sampling_mode.temperature": 0.7,
+      "sampling_mode.top_k": 64,
+      "sampling_mode.top_p": 0.9,
+      "sampling_mode.min_p": 0.05,
+      "sampling_mode.repetition_penalty": 1.05,
+      "sampling_mode.presence_penalty": 0,
+      "sampling_mode.seed": 0,
+      "thinking": false,
+      "use_default_template": true,
+      "mtp": "auto"
+    },
+    "_meta": {
+      "title": "Write the screenplay JSON"
+    }
+  },
+  "prompt_source": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": ""
+    },
+    "_meta": {
+      "title": "Writing request"
+    }
+  },
+  "save": {
+    "class_type": "SaveText",
+    "inputs": {
+      "text": [
+        "gen",
+        0
+      ],
+      "filename_prefix": "riverfield/studio-writer",
+      "format": "txt"
+    },
+    "_meta": {
+      "title": "Save screenplay JSON"
+    }
+  }
+}

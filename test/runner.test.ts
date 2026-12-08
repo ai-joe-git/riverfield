@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { loadRegistry } from "../server/registry.ts";
 import { applyInputs, explainSubmitError, InputError, renderTemplate, resolveValues, Runner, type Settable } from "../server/runner.ts";
 
@@ -267,10 +269,12 @@ test("h3-long-shot follows the LoRA: Pika keeps its ladder, turbo LoRAs get thei
 test("the extra Qwen3.8 uncensored prompt models are selectable wherever Qwen3.8-27B is", () => {
   // The installed uncensored 27B W4A8. Huihui-Qwen3.8-27B-abliterated_int8_convrot was dropped
   // once that file left the box: the registry only lists encoders it can actually load.
+  const encoders = join(process.env.COMFYUI_ROOT || "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI", "models/text_encoders");
   const files = [
     "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
     "qwen3.8_27b_w4a8.safetensors",
-  ];
+  ].filter((file) => existsSync(join(encoders, file)));
+  assert.ok(files.includes("qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"), "the installed heretic encoder must be offered");
   const pe = byId("h3-image").inputs.find((i) => i.id === "pe_model")!;
   for (const file of files) assert.ok(pe.options?.some((o) => o.value === file), `h3-image: pe_model lacks ${file}`);
   const clip = byId("studio-director").inputs.find((i) => i.id === "clip_name")!;
