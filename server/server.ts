@@ -989,7 +989,7 @@ const DONE = ["succeeded", "failed", "canceled", "expired", "lost"];
 let admitting = 0;
 const activeRuns = () => history.list(undefined, 50).filter((e) => !DONE.includes(e.status)).length + admitting;
 
-let gpuCache: { at: number; body: unknown } | null = null;
+let gpuCache: { at: number; body: unknown; warm: boolean } | null = null;
 async function gpuStatus(withDevice = false) {
   const configured = Boolean(process.env.COMFY_BASE_URL);
   const host = configured ? (guard.hosted ? "Modal" : new URL(process.env.COMFY_BASE_URL!).host) : null;
@@ -1000,16 +1000,21 @@ async function gpuStatus(withDevice = false) {
     inference_blocked: queue.blocked, last_contact: lastContact ? new Date(lastContact).toISOString() : null,
     waking: waking ? { seconds: Math.round((Date.now() - waking.since) / 1000), error: waking.error ?? null } : null,
     running, demo: guard.hosted ? guard.status(running) : null };
-  // only on request and only while warm: looking never starts a GPU, and the background poll never touches it
-  if (!withDevice || !warm || !configured) return { ...base, device: null };
-  if (gpuCache && Date.now() - gpuCache.at < 5000) return { ...base, device: gpuCache.body };
+  // only on request. Looking still never starts a GPU: /riverfield/status reads the worker's
+  // /system_stats and fails when it is parked. It does NOT require a recent job first, so the
+  // monitor can show VRAM as soon as the worker is up (a restart used to look permanently cold).
+  if (!withDevice || !configured) return { ...base, device: null };
+  if (gpuCache && Date.now() - gpuCache.at < 5000) return { ...base, warm: base.warm || gpuCache.warm, device: gpuCache.body };
   let device: unknown = null;
+  let probed = false;
   try {
     const r = getRunner();
     const res = await fetch(`${r.baseUrl}/riverfield/status`, {
       headers: r.token ? { authorization: `Bearer ${r.token}` } : {}, signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
+      contact();
+      probed = true;
       const s = (await res.json()) as { app?: string; comfyui?: { devices?: { name?: string; vram_total?: number; vram_free?: number }[] } };
       const d = s.comfyui?.devices?.[0];
       device = { app: s.app ?? null, name: d?.name ?? null,
@@ -1017,8 +1022,8 @@ async function gpuStatus(withDevice = false) {
         vram_used_gb: d?.vram_total && d.vram_free !== undefined ? +((d.vram_total - d.vram_free) / 2 ** 30).toFixed(1) : null };
     }
   } catch { /* status is best effort */ }
-  gpuCache = { at: Date.now(), body: device };
-  return { ...base, device };
+  gpuCache = { at: Date.now(), body: device, warm: probed };
+  return { ...base, warm: base.warm || probed, device };
 }
 
 function wake() {
