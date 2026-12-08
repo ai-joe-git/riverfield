@@ -123,7 +123,7 @@ const fail = (e: unknown) => {
 };
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
-const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu"]);
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu", "comfyui"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";
@@ -1050,11 +1050,25 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("gpu", {
     title: "GPU and backend status",
-    description: "Read-only monitoring: is the backend warm, which app is loaded, whether an inference is active, and how much VRAM is in use. It probes an already-running worker and never starts a parked one.",
+    description: "Read-only monitoring: is the backend warm, which app is loaded, whether an inference is active, and how much VRAM is in use. It probes an already-running worker and never starts a parked one (use comfyui start for that).",
     inputSchema: { device: z.boolean().optional().describe("include VRAM figures (default true; false skips the device probe)") },
   }, async ({ device }) => {
     try {
       return text(await call(`/api/gpu?device=${device === false ? "0" : "1"}`), true);
+    } catch (e) { return fail(e); }
+  });
+
+  registerTool("comfyui", {
+    title: "Inspect, start or restart the ComfyUI worker",
+    description: "Control-plane for the local ComfyUI worker on :8189. status reports whether it is running and its port; start wakes a parked worker (the gateway spawns ComfyUI and waits); restart stops and relaunches it, for a render that failed with 'Could not reach ComfyUI' or a page that no longer answers. A worker started by ./start.sh stays resident until ./stop.sh; only an explicit restart parks it. Never runs a generation.",
+    inputSchema: { action: z.enum(["status", "start", "restart"]).describe("status (default), start, or restart") },
+    annotations: { readOnlyHint: false },
+  }, async ({ action }) => {
+    try {
+      if (action === "status") return text(await call("/api/gpu/workspace"), true);
+      return text(await call(action === "restart" ? "/api/gpu/restart" : "/api/gpu/wake", {
+        method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: "{}",
+      }), true);
     } catch (e) { return fail(e); }
   });
 

@@ -100,6 +100,9 @@ function studio(received: any[] = []) {
     if (url.pathname === "/api/history/job-1/production") { received.push({ production: await request.json() as any }); return send({ id: "job-2", app: "z-image", status: "starting", preview: "job-1", render: { profile: "production" }, lineage: { preview: "job-1" } }); }
     if (url.pathname === "/api/history/job-1") return send({ id: "job-1", app: "z-image", status: "succeeded", outputs: [{ file: "out-01.png", type: "image" }], inputs: [] });
     if (url.pathname === "/api/media") { received.push({ media: await request.json() as any }); return send({ id: "m1", outputs: [] }); }
+    if (url.pathname === "/api/gpu/workspace") return send({ managed: true, state: "running", port: 8189, queue: { running: 0, pending: 0 } });
+    if (url.pathname === "/api/gpu/wake" && req.method === "POST") { received.push({ gpu: "wake" }); return send({ managed: true, state: "running", port: 8189 }); }
+    if (url.pathname === "/api/gpu/restart" && req.method === "POST") { received.push({ gpu: "restart" }); return send({ managed: true, state: "running", port: 8189 }); }
     res.writeHead(404); res.end("{}");
   });
   return { server, received };
@@ -258,7 +261,12 @@ test("the default MCP surface is the studio tools plus the read-only GPU probe",
   const client = new StudioMcp(url);
   try {
     const names = (await client.tools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, ["gpu", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text"]);
+    assert.deepEqual(names, ["comfyui", "gpu", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text"]);
+    const status = resultData(await client.call("comfyui", { action: "status" }));
+    assert.equal(status.state, "running");
+    assert.equal(status.port, 8189);
+    const restarted = resultData(await client.call("comfyui", { action: "restart" }));
+    assert.equal(restarted.state, "running");
   } finally {
     await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
   }

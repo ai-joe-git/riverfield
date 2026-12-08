@@ -180,7 +180,10 @@ blue `#8DB4FF` accent with cyan and violet supports, and mint `#58E6B1` only for
 `:root` block of `web/app.css`.
 
 `./start.sh` starts the backend (ComfyUI + comfy-api-proxy + gateway), the web app and the MCP; `./stop.sh` stops
-them. `./update.sh` updates from **RiverField origin/main**, fast-forward only, then applies available local
+them. ComfyUI then stays resident on `:8189` until `./stop.sh`: the studio no longer parks it behind your back.
+`./start.sh --on-demand` starts it cold instead and lets the studio park the worker before a harness LLM task;
+the MCP's `comfyui` tool (`status`, `start`, `restart`) can bring it back at any time.
+`./update.sh` updates from **RiverField origin/main**, fast-forward only, then applies available local
 overlays and validates. `./update.sh --check-upstream` only fetches and lists recent **Freefield** commits;
 it never merges them. See [the synchronization policy](docs/upstream-sync.md).
 After a **ComfyUI-Manager** update, run `./local/restore-comfy.sh` (it recopies the `riverfield-*` nodes and

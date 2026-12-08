@@ -1,6 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
+import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { assertTrustedReferences } from "./asset-audit.ts";
 // @ts-ignore Shared browser/server mode resolver.
@@ -20,6 +21,8 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 //   DELETE /api/history/:id                  forget it (and its files)
 //   GET    /api/gpu[?device=1]               is the backend warm? (never wakes it; device=1 adds VRAM in use, only when warm)
 //   POST   /api/gpu/wake                     start the GPU container now, while you prepare inputs
+//   POST   /api/gpu/restart                  stop and relaunch the managed ComfyUI worker
+//   GET    /api/gpu/workspace                managed worker state (running, parked, port)
 //   GET    /api/jobs/:id[/outputs/:oid]      raw SDK job view (kept for scripts)
 //   GET    /api/flags                        lab examples marked "mediocre" from the UI (lab/flags.json)
 //   POST   /api/flags                        JSON { key, mediocre, note? }: mark or unmark one example
@@ -1042,22 +1045,38 @@ async function gpuStatus(withDevice = false) {
   return { ...base, warm: probed, device };
 }
 
-function wake() {
-  if (waking && !waking.error) return;
+async function wake(signal?: AbortSignal) {
+  if (waking && !waking.error) return null;
   const r = getRunner();   // throws without COMFY_BASE_URL: the caller answers 400
-  waking = { since: Date.now() };
-  const started = waking;
-  fetch(`${r.baseUrl}/health`, { signal: AbortSignal.timeout(15 * 60 * 1000) })
-    .then((res) => {
+  const started = waking = { since: Date.now() };
+  try {
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(new URL(r.baseUrl).hostname);
+    let state: { managed?: boolean; state?: string; port?: number } | null = null;
+    if (local) {
+      // The local gateway owns ComfyUI: ask it to spawn the worker and wait for readiness.
+      state = await r.wakeWorkspace(signal);
+    } else {
+      // Hosted backend: touching /health is what brings the container out of scale-to-zero.
+      const res = await fetch(`${r.baseUrl}/health`, {
+        signal: AbortSignal.any([AbortSignal.timeout(15 * 60_000), ...(signal ? [signal] : [])]),
+      });
       if (!res.ok) throw new Error(`/health answered ${res.status}`);
-      contact();
-      if (waking === started) waking = null;
-    })
-    .catch((e) => { if (waking === started) waking = { ...started, error: (e as Error).message }; });
+    }
+    contact();
+    if (waking === started) waking = null;
+    return state;
+  } catch (e) {
+    if (waking === started) waking = { ...started, error: (e as Error).message };
+    throw e;
+  }
 }
 
-// The studio text task is performed by the harness LLM: free the media worker first.
-studioTextTasks.setRelease(async () => { await getRunner().workspaceComfy(true); });
+// The studio text task is performed by the harness LLM. In manual mode the worker stays
+// resident: only `./start.sh --on-demand` lets the studio park it and hand the GPU over.
+studioTextTasks.setRelease(async () => {
+  if (comfyWorkerStaysResident()) return;
+  await getRunner().workspaceComfy(true);
+});
 
 const server = createServer(async (req, res) => {
   try {
@@ -2492,6 +2511,8 @@ const server = createServer(async (req, res) => {
           const park = req.method === "POST";
           if (park && (req.headers.origin || req.headers["x-riverfield-workspace"] !== "1"))
             return send(res, 403, { error: "Workspace worker control requires a local application request" });
+          if (park && comfyWorkerStaysResident())
+            return send(res, 409, { error: "ComfyUI stays resident after ./start.sh; run ./stop.sh, or restart Riverfield with --on-demand to let the studio park it" });
           if (!process.env.COMFY_BASE_URL) return send(res, 200, { managed: false });
           const state = inference.snapshot();
           if (park && (activeRuns() || state.active || state.waiting.length))
@@ -2502,9 +2523,22 @@ const server = createServer(async (req, res) => {
           if (!response.ok) return send(res, response.status, { error: await response.text() });
           return send(res, 200, await response.json());
         }
-        if (req.method === "POST" && id === "wake") {
-          try { wake(); } catch (e) { throw new InputError((e as Error).message); }
-          return send(res, 202, await gpuStatus());
+        if (req.method === "POST" && (id === "wake" || id === "restart")) {
+          localAccess(req);
+          if (guard.hosted) return send(res, 403, { error: "ComfyUI worker controls are local-only" });
+          if (id === "restart" && activeRuns())
+            return send(res, 409, { error: "Riverfield still has active or queued work" });
+          try {
+            if (id === "restart") {
+              // An explicit restart is the one action allowed to park even when the worker
+              // is meant to stay resident: stop it, then let the gateway start it again.
+              const parked = await getRunner().workspaceComfy(true);
+              if (![404, 405].includes(parked.status) && !parked.ok)
+                return send(res, parked.status, { error: (await parked.text()).slice(0, 500) });
+            }
+            const state = await wake();
+            return send(res, id === "restart" ? 200 : 202, { ...(state ?? {}), gpu: await gpuStatus(true) });
+          } catch (e) { throw new InputError((e as Error).message); }
         }
       }
       if (area === "flags" && parts.length === 2) {

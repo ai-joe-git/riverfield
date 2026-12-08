@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Launch the local studio. ComfyUI opens for manual use unless --on-demand is supplied.
+# Launch the local studio. ComfyUI opens and stays resident on :8189 until ./stop.sh,
+# unless --on-demand is supplied (cold start; the studio may park the worker for the harness LLM).
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=local/service-lifecycle.sh
@@ -9,6 +10,11 @@ if [[ "$#" -gt 1 || ( -n "$mode" && "$mode" != "--on-demand" ) ]]; then
     printf 'Usage: ./start.sh [--on-demand]\n' >&2
     exit 2
 fi
+
+# Manual start keeps ComfyUI resident on :8189 until ./stop.sh: the studio never parks it
+# behind your back. --on-demand starts it cold and lets the studio park the worker before a
+# harness LLM task, so the GPU can be handed over.
+if [[ "$mode" == "--on-demand" ]]; then export RIVERFIELD_COMFY_KEEP=0; else export RIVERFIELD_COMFY_KEEP=1; fi
 
 mkdir -p "$RIVERFIELD_LOG"
 exec > >(tee -a "$RIVERFIELD_LOG/start.log") 2>&1

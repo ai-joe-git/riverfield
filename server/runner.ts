@@ -427,6 +427,26 @@ export class Runner {
     });
   }
 
+  /**
+   * Start the managed Workspace worker through the gateway and wait for it to answer.
+   * The gateway spawns ComfyUI, waits for its port and returns its state; a 404/405 means
+   * this backend is not a local gateway, so there is nothing to start.
+   */
+  async wakeWorkspace(signal?: AbortSignal): Promise<{ managed?: boolean; state?: string; port?: number }> {
+    const gateway = new URL(this.baseUrl);
+    if (gateway.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(gateway.hostname))
+      return { managed: false };
+    const res = await this.doFetch(new URL("/riverfield/workspace-comfy/wake", gateway), {
+      method: "POST", redirect: "error",
+      headers: { "content-type": "application/json", ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
+      body: "{}",
+      signal: AbortSignal.any([AbortSignal.timeout(15 * 60_000), ...(signal ? [signal] : [])]),
+    });
+    if (res.status === 404 || res.status === 405) return { managed: false };
+    if (!res.ok) throw new Error(`gateway wake answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return (await res.json()) as { managed?: boolean; state?: string; port?: number };
+  }
+
   /** A managed LLM must not be loaded on top of cached media models. No silent 404 fallback. */
   async release(signal?:AbortSignal):Promise<void>{
     const response=await this.doFetch(`${this.baseUrl}/riverfield/release`,{method:"POST",headers:{"content-type":"application/json",...(this.token?{authorization:`Bearer ${this.token}`}:{})},body:"{}",signal:AbortSignal.any([AbortSignal.timeout(60000),...(signal?[signal]:[])])}).catch(error=>{
