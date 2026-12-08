@@ -1087,6 +1087,7 @@ const server = createServer(async (req, res) => {
               : typeof body.request_id === "string" ? { commandKey: body.request_id } : {}),
             options: {
               ...(typeof options.profile === "string" ? { profile: options.profile as "build" | "production" } : {}),
+              ...(options.production_confirmed === true ? { productionConfirmed: true } : {}),
               ...(typeof options.app === "string" ? { app: options.app } : {}),
               ...(typeof options.language === "string" ? { language: options.language } : {}),
               ...(typeof options.style === "string" ? { style: options.style } : {}),

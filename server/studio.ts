@@ -63,6 +63,7 @@ export type CommissionInput = {
 
 const DEFAULT_OPTIONS: StudioOptions = {
   profile: "build",
+  productionConfirmed: false,
   app: "h3-piflow-director",
   language: "English",
   aspect: "16:9",
@@ -82,7 +83,7 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
   const merged = { ...DEFAULT_OPTIONS, ...overrides };
   return {
     ...merged,
-    profile: merged.profile === "production" ? "production" : "build",
+    profile: merged.profile === "production" && merged.productionConfirmed === true ? "production" : "build",
     pureT2V: merged.pureT2V !== false,
     maxRendersPerScene: clamp(Math.round(merged.maxRendersPerScene), 1, 8),
     maxTotalRenders: clamp(Math.round(merged.maxTotalRenders), 1, 2000),
@@ -220,7 +221,9 @@ export class StudioService {
       identity: identityState, actCount: scaffold.actCount, scenes: scenePlans,
       scriptReview: { performed: false, issues: [], repairs: [], acts: scaffold.acts.map((act) => ({ index: act.index, title: act.title, scenes: act.sceneCount, seconds: act.seconds })), totalSeconds: 0 },
       qa: { status: "incomplete", scenes: scenePlans.length, accepted: 0, warnings: 0, failures: 0, unverified: 0, checksPerformed: [], checksNotPerformed: [] },
-      limitations: [], unresolvedDefects: [],
+      limitations: input.options?.profile === "production" && options.productionConfirmed !== true
+        ? ["Production was requested without production_confirmed; Build & Test (0.4 MP, 2 steps) was used."]
+        : [], unresolvedDefects: [],
       progress: { stage: "write", sceneIndex: 0, scenesTotal: scenePlans.length, completedScenes: 0, percent: 0, updatedAt: now() },
       ...(input.commandKey ? { commandKey: input.commandKey } : {}),
       createdAt: now(), updatedAt: now(),

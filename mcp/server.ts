@@ -466,7 +466,8 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
   });
 
   const studioOptionsShape = z.object({
-    profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps, 864x480; production = 0.97 MP, 4 steps, 1344x768. Both are 16:9 (Widescreen). Default build. No aspect ratio is passed."),
+    profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps, 864x480; production = 0.97 MP, 4 steps, 1344x768. Both are 16:9 (Widescreen). Default build. Production is used only when production_confirmed is also true."),
+    production_confirmed: z.boolean().optional().describe("Set true only when the user explicitly asked for a production-quality master. Without it, production is ignored and Build & Test (0.4 MP, 2 steps) is used."),
     app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
     language: z.string().max(60).optional(),
     style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
@@ -484,7 +485,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("studio_produce", {
     title: "Commission a complete autonomous production",
-    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene with the pi-H3 1.5 DWD pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only. The frame is fixed and explicit: 16:9 (Widescreen), 864x480 at 2 steps in build, 1344x768 at 4 steps in production. There is no aspect-ratio parameter and no ratio discovery: the studio always uses 16:9 (Widescreen).",
+    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene with the pi-H3 1.5 DWD pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only. Production is ignored unless options.production_confirmed is true; otherwise Build & Test (0.4 MP, 2 steps) is used. The frame is fixed and explicit: 16:9 (Widescreen), 864x480 at 2 steps in build, 1344x768 at 4 steps in production. There is no aspect-ratio parameter and no ratio discovery: the studio always uses 16:9 (Widescreen).",
     inputSchema: {
       brief: z.string().min(8).max(64000).describe("The commission. Example: 'Create a hilarious new 3-minute episode of The Big Bang Theory.' A long source script is accepted up to 64k characters; the writer still works from bounded scene contexts."),
       duration_seconds: z.number().min(20).max(36000).optional().describe("Target runtime. Default 180. The final cut is reported against this; it is never padded."),

@@ -17,6 +17,8 @@ export type StudioProfile = "build" | "production";
 export type StudioOptions = {
   /** Rendering profile. Autonomous drafts default to Build & Test (0.4 MP, 2-step DWD). */
   profile: StudioProfile;
+  /** Production is only allowed when the caller explicitly confirms it. */
+  productionConfirmed: boolean;
   /** Video app. Defaults to the pi-H3 1.5 Director. */
   app: string;
   language: string;
