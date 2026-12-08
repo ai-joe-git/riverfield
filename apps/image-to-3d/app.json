@@ -1,7 +1,6 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "image-to-3d",
-  "hidden": true,
   "name": "Image to 3D",
   "section": "3d",
   "pack": "3d",

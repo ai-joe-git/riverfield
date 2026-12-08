@@ -1,7 +1,6 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "music-yue2",
-  "hidden": true,
   "name": "YuE2",
   "section": "audio",
   "pack": "audio-yue2",

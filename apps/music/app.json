@@ -1,7 +1,6 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "music",
-  "hidden": true,
   "name": "Music",
   "section": "audio",
   "pack": "audio",

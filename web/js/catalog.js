@@ -146,7 +146,7 @@ export function studioOf(app) {
   return "apps";
 }
 
-const DEFAULT_APP = { image: "h3-image", video: "h3-piflow-t2v", audio: "tts-omni", "3d": "" };
+const DEFAULT_APP = { image: "h3-image", video: "h3-piflow-t2v", audio: "tts-omni", "3d": "image-to-3d" };
 export function lastAppFor(studio) {
   const id = store.get(`last.${studio}`);
   if (id && byId.has(id)) return id;

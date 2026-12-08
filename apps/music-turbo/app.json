@@ -1,7 +1,6 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "music-turbo",
-  "hidden": true,
   "name": "Music Turbo",
   "section": "audio",
   "pack": "audio",
