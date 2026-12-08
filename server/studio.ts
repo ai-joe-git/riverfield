@@ -17,6 +17,7 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, type StudioComplete } from "./studio-writer.ts";
+import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import {
   STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -64,6 +65,7 @@ export type CommissionInput = {
 const DEFAULT_OPTIONS: StudioOptions = {
   profile: "build",
   productionConfirmed: false,
+  textTasks: false,
   app: "h3-piflow-director",
   language: "English",
   aspect: "16:9",
@@ -181,6 +183,8 @@ export class StudioService {
       style: options.style,
       ...(input.commandKey ? { commandKey: input.commandKey } : {}),
     });
+    if (options.textTasks) studioTextTasks.enable(identity.productionId);
+    else studioTextTasks.disable(identity.productionId);
     const snapshot = this.deps.store.snapshot(identity.productionId);
     const castResolution = resolveCast({ brief, ...(franchise.franchise ? { franchise: franchise.franchise } : {}), library: this.library, snapshot });
     if (!castResolution.cast.length && franchise.franchise) {
@@ -326,7 +330,11 @@ export class StudioService {
     productionId = run.productionId;
     const engine = this.engineFor(run.studio!);
     if (action === "pause") await engine.pause(productionId, studioId);
-    else if (action === "cancel") await engine.cancel(productionId, studioId);
+    else if (action === "cancel") {
+      studioTextTasks.cancelProduction(productionId);
+      studioTextTasks.disable(productionId);
+      await engine.cancel(productionId, studioId);
+    }
     else {
       if (["awaiting_human", "failed"].includes(run.status))
         throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
@@ -346,7 +354,7 @@ export class StudioService {
     if (scene.status === "accepted") throw new Error("That scene is already accepted; revise before delivery or name another scene.");
     const notes = clean(input.instructions).slice(0, 2000);
     if (!notes) throw new Error("A revision needs instructions.");
-    const writer = new StudioWriter(this.complete(), { log: (message) => this.log(message) });
+    const writer = new StudioWriter(this.complete(studio), { log: (message) => this.log(message) });
     const revised = await this.reviseScene(writer, scene, notes, studio);
     const nextScenes = studio.scenes.map((row) => row.id === scene.id ? revised : row);
     const runScene = this.runScene(productionId, revised, studio.options, studio.identity);
@@ -362,7 +370,7 @@ export class StudioService {
   }
 
   private async reviseScene(writer: StudioWriter, scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
-    const text = await this.complete()({
+    const text = await this.complete(studio)({
       mode: "revise", maxTokens: 2500,
       prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n\nSCENE JSON:\n${JSON.stringify({
         title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
@@ -384,7 +392,15 @@ export class StudioService {
     }
   }
 
-  private complete(): StudioComplete {
+  private complete(studio: StudioState): StudioComplete {
+    if (studio.options.textTasks) {
+      return async ({ mode, prompt, maxTokens }) => studioTextTasks.request({
+        productionId: studio.productionId, studioId: studio.studioId,
+        kind: `screenplay_${mode}` as "screenplay_outline" | "screenplay_repair" | "screenplay_revise",
+        system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
+        ...(maxTokens ? { maxTokens } : {}), responseFormat: "json",
+      });
+    }
     const appId = this.deps.writerApp ?? "studio-writer";
     const app = this.deps.apps.get(appId) ?? this.deps.apps.get("prompt-enhancer");
     if (!app) throw new Error(`The studio writer app ${appId} is not installed.`);
@@ -445,7 +461,7 @@ export class StudioService {
       const scaffold = planActs(studio.requestedDurationSeconds);
       const produced = slugifyTitle(studio.title);
       const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug: "e01" });
-      const writer = new StudioWriter(this.complete(), { log: (message) => this.log(message) });
+      const writer = new StudioWriter(this.complete(studio), { log: (message) => this.log(message) });
       const result = await writer.writeEpisode({
         brief: studio.brief, title: studio.title, ...(studio.identity.franchise ? { franchise: studio.identity.franchise } : {}),
         cast: studio.identity.cast, scaffold, scaffoldScenes: placeholders,
@@ -521,6 +537,11 @@ export class StudioService {
           ],
           language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
           pureT2V: studio.options.pureT2V,
+          ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number }) => studioTextTasks.request({
+            productionId, studioId: studio.studioId, kind: "h3_prompt",
+            system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
+            images: [], audio: [], videos: [], responseFormat: "text",
+          }) } : {}),
           log: (message) => this.log(message),
         });
         compiled.push({ ...scene, prompts: result.prompts, windowSeconds: result.prompts.map((_, i) => {

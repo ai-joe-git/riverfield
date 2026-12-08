@@ -19,6 +19,8 @@ export type StudioOptions = {
   profile: StudioProfile;
   /** Production is only allowed when the caller explicitly confirms it. */
   productionConfirmed: boolean;
+  /** The harness LLM performs the text/vision tasks declared by the MCP instead of ComfyUI. */
+  textTasks: boolean;
   /** Video app. Defaults to the pi-H3 1.5 Director. */
   app: string;
   language: string;

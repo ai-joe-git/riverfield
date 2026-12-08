@@ -123,7 +123,7 @@ const fail = (e: unknown) => {
 };
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
-const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "gpu"]);
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";
@@ -468,6 +468,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
   const studioOptionsShape = z.object({
     profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps, 864x480; production = 0.97 MP, 4 steps, 1344x768. Both are 16:9 (Widescreen). Default build. Production is used only when production_confirmed is also true."),
     production_confirmed: z.boolean().optional().describe("Set true only when the user explicitly asked for a production-quality master. Without it, production is ignored and Build & Test (0.4 MP, 2 steps) is used."),
+    text_tasks: z.boolean().optional().describe("Default true over MCP: the studio publishes each writer/prompt/analysis task in studio_status.pending_text_task and waits for studio_text. Set false only to let Riverfield run those text jobs on ComfyUI (slow; the harness LLM is preferred)."),
     app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
     language: z.string().max(60).optional(),
     style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
@@ -485,7 +486,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("studio_produce", {
     title: "Commission a complete autonomous production",
-    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene with the pi-H3 1.5 DWD pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only. Production is ignored unless options.production_confirmed is true; otherwise Build & Test (0.4 MP, 2 steps) is used. The frame is fixed and explicit: 16:9 (Widescreen), 864x480 at 2 steps in build, 1344x768 at 4 steps in production. There is no aspect-ratio parameter and no ratio discovery: the studio always uses 16:9 (Widescreen).",
+    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene with the pi-H3 1.5 DWD pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Over MCP, text_tasks defaults to true: the studio will return pending_text_task entries for the screenplay, the H3 prompts and the image analyses; answer each with your own LLM via studio_text. No ComfyUI text job is launched. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only. Production is ignored unless options.production_confirmed is true; otherwise Build & Test (0.4 MP, 2 steps) is used. The frame is fixed and explicit: 16:9 (Widescreen), 864x480 at 2 steps in build, 1344x768 at 4 steps in production. There is no aspect-ratio parameter and no ratio discovery: the studio always uses 16:9 (Widescreen).",
     inputSchema: {
       brief: z.string().min(8).max(64000).describe("The commission. Example: 'Create a hilarious new 3-minute episode of The Big Bang Theory.' A long source script is accepted up to 64k characters; the writer still works from bounded scene contexts."),
       duration_seconds: z.number().min(20).max(36000).optional().describe("Target runtime. Default 180. The final cut is reported against this; it is never padded."),
@@ -496,19 +497,34 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     },
   }, async ({ brief, duration_seconds, title, production_id, request_id, options }) => {
     try {
+      const mergedOptions = { ...(options ?? {}), text_tasks: options?.text_tasks ?? true };
       return text(await call("/api/studio", { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" },
         body: JSON.stringify({ brief, ...(duration_seconds !== undefined ? { duration_seconds } : {}), ...(title ? { title } : {}),
-          ...(production_id ? { production_id } : {}), ...(request_id ? { command_key: request_id } : {}), ...(options ? { options } : {}) }) }), true);
+          ...(production_id ? { production_id } : {}), ...(request_id ? { command_key: request_id } : {}), options: mergedOptions }) }), true);
     } catch (e) { return fail(e); }
   });
 
   registerTool("studio_status", {
     title: "Read an autonomous production",
-    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations, the delivery receipt and a live GPU/VRAM block. Compact; never the screenplay or the full prompt text. Poll this instead of History.",
+    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations, the delivery receipt and a live GPU/VRAM block. Compact; never the screenplay or the full prompt text. Poll this instead of History. When pending_text_task is present, answer it with your own LLM and call studio_text.",
     inputSchema: { ...studioIdShape.shape },
     annotations: { readOnlyHint: true },
   }, async ({ studio_id }) => {
     try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}`), true); } catch (e) { return fail(e); }
+  });
+
+  registerTool("studio_text", {
+    title: "Answer a pending studio text task",
+    description: "When studio_status returns pending_text_task, perform it with YOUR OWN LLM: use task.system verbatim as the system prompt and task.prompt as the user prompt. Read task.images/task.audio/task.videos when present (the model must support those inputs). Return exactly the requested text or JSON; then call this tool with the task_id and the produced text. Never call a ComfyUI image analyser or prompt generator for this task.",
+    inputSchema: {
+      studio_id: z.string().min(1).max(200).describe("The studioId returned by studio_produce."),
+      task_id: z.string().min(1).max(200).describe("pending_text_task.id from studio_status."),
+      text: z.string().min(1).max(500000).describe("The exact text/JSON produced by your LLM."),
+    },
+  }, async ({ studio_id, task_id, text: answer }) => {
+    try {
+      return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/text`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ task_id, text: answer }) }), true);
+    } catch (e) { return fail(e); }
   });
 
   registerTool("studio_control", {

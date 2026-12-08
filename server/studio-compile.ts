@@ -9,6 +9,7 @@ import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
 import { allocateWindows } from "./pacing.ts";
 import { groupShotsIntoWindows } from "./studio-plan.ts";
 import { segmentIdentities } from "./studio-identity.ts";
+import { resolveNativeWriter } from "./workspace-writer.ts";
 import type { App } from "./registry.ts";
 import type { ProductionSnapshot } from "./production-types.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
@@ -104,6 +105,8 @@ export async function compileScene(input: {
   pureT2V: boolean;
   signal?: AbortSignal;
   log?: (message: string) => void;
+  /** The harness LLM writes this window; when set, ComfyUI is never asked for text. */
+  textTask?: (request: { system: string; prompt: string; maxTokens?: number }) => Promise<string>;
 }): Promise<CompiledScene> {
   const windows = groupShotsIntoWindows(input.scene);
   const warnings: string[] = [];
@@ -117,16 +120,25 @@ export async function compileScene(input: {
         identity: input.identity, style: input.style, tone: input.tone, language: input.language,
         seconds: windowShots.targetSeconds, index, count: windows.length,
       });
-      for (const model of candidates) {
+      if (input.textTask) {
         try {
-          prompt = clean(await input.runner.generateText(input.enhancer, {
-            prompt_mode: input.pureT2V ? "t2va" : "ref2va", ...(model ? { model } : {}), prompt: brief,
-          }, input.signal));
-          if (prompt) break;
+          const system = resolveNativeWriter(input.enhancer, input.pureT2V ? "t2va" : "ref2va").system;
+          prompt = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096 }));
         } catch (error) {
-          const message = (error as Error).message ?? "";
-          warnings.push(`Native H3 writer (${model || "default"}) failed for ${input.scene.title}, window ${index + 1}: ${message}`);
-          if (!/not on the backend|model file|CLIPLoader|not found/i.test(message)) break;
+          warnings.push(`The harness writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+        }
+      } else {
+        for (const model of candidates) {
+          try {
+            prompt = clean(await input.runner.generateText(input.enhancer, {
+              prompt_mode: input.pureT2V ? "t2va" : "ref2va", ...(model ? { model } : {}), prompt: brief,
+            }, input.signal));
+            if (prompt) break;
+          } catch (error) {
+            const message = (error as Error).message ?? "";
+            warnings.push(`Native H3 writer (${model || "default"}) failed for ${input.scene.title}, window ${index + 1}: ${message}`);
+            if (!/not on the backend|model file|CLIPLoader|not found/i.test(message)) break;
+          }
         }
       }
     }

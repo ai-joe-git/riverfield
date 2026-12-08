@@ -1,4 +1,5 @@
 import { observeWithWorkspace, workspaceAsr, type WorkspaceObserver } from "./workspace-observer.ts";
+import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 // Phase 1 — Riverfield Audiovisual Observer.
 // A job operates on one immutable candidate binding set, extracts cached evidence, runs
 // evidence-only inference through the shared queue, records an immutable observation report,
@@ -36,6 +37,25 @@ import {
   assertObserverModalities, observerModel, type ObserverModel,
 } from "./observer-models.ts";
 import { COMPARISON_PROMPT_VERSION, OBSERVER_PROMPT_VERSION, OBSERVER_VERSION } from "./observer-prompts.ts";
+
+
+/** Publish one observer request to the harness LLM instead of running Qwen in ComfyUI. */
+function brokerObserverComplete(productionId: string, directory: string) {
+  return async (values: Record<string, unknown>, signal?: AbortSignal) => {
+    const files = (pattern: RegExp) => Object.entries(values)
+      .filter(([key]) => pattern.test(key))
+      .map(([, value]) => taskFile(value, directory))
+      .filter((path): path is string => Boolean(path));
+    const text = await studioTextTasks.request({
+      productionId, kind: "qa_observation",
+      system: String(values.system_prompt ?? ""), prompt: String(values.prompt ?? ""),
+      images: files(/^(?:frame|image)\d+$/i), audio: files(/^audio\d+$/i), videos: files(/^video\d+$/i),
+      ...(values.max_output_tokens !== undefined ? { maxTokens: Number(values.max_output_tokens) } : {}),
+      responseFormat: "text", signal,
+    });
+    return { text };
+  };
+}
 
 export type ObservationJobStatus = "queued" | "running" | "succeeded" | "failed" | "canceled" | "lost";
 export type ObservationOptions = {
@@ -557,12 +577,14 @@ export class ObservationManager {
 
       const visualModel = job.modelBindings?.visual ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.visualModel || DEFAULT_OBSERVER_MODEL_ID));
       const comparisonModel = job.modelBindings?.comparison ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.comparisonModel || DEFAULT_OBSERVER_MODEL_ID));
+      const textTaskDir = join(artifactDir ?? join(process.env.RIVERFIELD_OUT || "out", "studio-text-tasks"), "text-tasks");
+      const brokerComplete = studioTextTasks.isEnabled(job.productionId) ? brokerObserverComplete(job.productionId, textTaskDir) : undefined;
       const visualBackend: VisualObserver = this.visualObserver ?? this.observer ?? new QwenVisualObserver(
         this.runner, createObserverApp(visualModel), {
           model: workspace?.chat.model ?? visualModel.file, clipType: visualModel.clipType, maxImages: 9, maxReferenceImages: Math.max(0, 9 - job.options.visualFrames),
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: visualModel.file, quantization: visualModel.quantization, clipType: visualModel.clipType, family: visualModel.family } }),
+          ...(brokerComplete ? { complete: brokerComplete } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: visualModel.file, quantization: visualModel.quantization, clipType: visualModel.clipType, family: visualModel.family } }),
         });
       const comparisonBackend: SceneComparator = this.comparator ??
         (this.observer?.compare ? this.observer as SceneComparator : undefined) ??
@@ -570,7 +592,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(brokerComplete ? { complete: brokerComplete } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
 
       const nativeInputs: NonNullable<ObservationReport["observer"]["nativeInputs"]> = {};
@@ -931,13 +953,14 @@ export class ObservationManager {
       this.stage(job, "resolve", "running"); this.stage(job, "resolve", "succeeded");
       this.stage(job, "evidence", "skipped"); this.stage(job, "asr", "skipped"); this.stage(job, "visual", "skipped");
       const comparisonModel = job.modelBindings?.comparison ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.comparisonModel || DEFAULT_OBSERVER_MODEL_ID));
+      const seniorBroker = studioTextTasks.isEnabled(job.productionId) ? brokerObserverComplete(job.productionId, join(process.env.RIVERFIELD_OUT || "out", "studio-text-tasks", "text-tasks")) : undefined;
       const comparisonBackend: SceneComparator = this.comparator ??
         (this.observer?.compare ? this.observer as SceneComparator : undefined) ??
         new QwenVisualObserver(this.runner, createObserverApp(comparisonModel), {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(seniorBroker ? { complete: seniorBroker } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
       const intendedBrief = extractCandidateBrief(candidate, bindings, scene.summary);
       const dialogueAlignment = alignDialogue(intendedBrief.utterances, sourceReport.dialogue);

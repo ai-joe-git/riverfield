@@ -1,5 +1,6 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
+import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { assertTrustedReferences } from "./asset-audit.ts";
 // @ts-ignore Shared browser/server mode resolver.
@@ -869,6 +870,17 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
   // analyses are bounded by the explicit maximum; a transient worker restart is retried instead
   // of failing the whole render.
   const complete = async (input: Record<string, unknown>, signal?: AbortSignal) => {
+    if (studioTextTasks.isEnabled(context.productionId)) {
+      const image = taskFile(input.frame1, join(outDir, "studio-text-tasks"));
+      const text = await studioTextTasks.request({
+        productionId: context.productionId, kind: "asset_analysis",
+        system: String(input.system_prompt ?? ""), prompt: String(input.prompt ?? ""),
+        images: image ? [image] : [], audio: [], videos: [],
+        ...(input.max_output_tokens ? { maxTokens: Number(input.max_output_tokens) } : {}),
+        responseFormat: "text", signal,
+      });
+      return { text };
+    }
     let last: unknown;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -1088,6 +1100,7 @@ const server = createServer(async (req, res) => {
             options: {
               ...(typeof options.profile === "string" ? { profile: options.profile as "build" | "production" } : {}),
               ...(options.production_confirmed === true ? { productionConfirmed: true } : {}),
+              ...(options.text_tasks !== undefined ? { textTasks: options.text_tasks === true } : {}),
               ...(typeof options.app === "string" ? { app: options.app } : {}),
               ...(typeof options.language === "string" ? { language: options.language } : {}),
               ...(typeof options.style === "string" ? { style: options.style } : {}),
@@ -1103,9 +1116,24 @@ const server = createServer(async (req, res) => {
             },
           }));
         }
-        // GPU/VRAM is part of the studio status an agent polls: it must not need a second
-        // low-level call to see whether the worker is warm or the card is busy.
-        if (id && req.method === "GET" && !sub) return send(res, 200, { ...studio().status(id), gpu: await gpuStatus(true) });
+        // GPU/VRAM and the pending harness text task are part of the studio status an agent
+        // polls: one call shows the card and the exact writer/prompt/analysis request.
+        if (id && req.method === "GET" && !sub) {
+          const status = studio().status(id);
+          const pending = studioTextTasks.pendingFor(String(status.productionId ?? ""), id);
+          return send(res, 200, { ...status, pending_text_task: pending[0] ?? null, gpu: await gpuStatus(true) });
+        }
+        if (id && req.method === "POST" && sub === "text") {
+          const body = await (await toRequest(req, 64)).json().catch(() => null) as { task_id?: unknown; text?: unknown } | null;
+          if (!body || typeof body.task_id !== "string" || !body.task_id || typeof body.text !== "string")
+            throw new InputError("Expected { task_id, text }");
+          const status = studio().status(id);
+          const pending = studioTextTasks.pendingFor(String(status.productionId ?? ""), id);
+          if (!pending.some((task) => task.id === body.task_id))
+            throw new InputError("Unknown or expired text task for this studio");
+          studioTextTasks.submit(body.task_id, body.text);
+          return send(res, 200, { accepted: true, task_id: body.task_id });
+        }
         if (id && req.method === "GET" && sub === "delivery") return send(res, 200, studio().delivery(id));
         if (id && req.method === "POST" && sub === "control") {
           const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;
