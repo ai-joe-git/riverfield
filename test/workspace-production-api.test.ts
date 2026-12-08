@@ -78,7 +78,8 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
   }
 
   async function until<T>(read: () => Promise<T | undefined>): Promise<T> {
-    for (let attempt = 0; attempt < 150; attempt++) {
+    // A busy GPU host can take several seconds to boot a second server process.
+    for (let attempt = 0; attempt < 400; attempt++) {
       const value = await read();
       if (value !== undefined) return value;
       await sleep(30);

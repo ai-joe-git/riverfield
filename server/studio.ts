@@ -285,6 +285,7 @@ export class StudioService {
         id: scene.id, number: scene.number, act: scene.act, title: scene.title, status: scene.status,
         seconds: scene.windowSeconds?.reduce((sum, value) => sum + value, 0) ?? scene.targetSeconds,
         ...(scene.qa ? { qa: scene.qa.status, findings: scene.qa.findings.slice(0, 4) } : {}),
+        ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
       })),
       qa: studio.qa,
       limitations: studio.limitations,
@@ -523,7 +524,8 @@ export class StudioService {
         compiled.push({ ...scene, prompts: result.prompts, windowSeconds: result.prompts.map((_, i) => {
           const spec = JSON.parse(result.segmentWindows) as { windows: Array<{ start: number; end: number }> };
           return (spec.windows[i].end - spec.windows[i].start) / 24;
-        }), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues] });
+        }), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues],
+          warnings: [...(scene.warnings ?? []), ...result.warnings] });
         this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
       }
       const runScenes: ProductionRunScene[] = compiled.map((scene) => this.runScene(productionId, scene, studio.options, studio.identity));
@@ -536,10 +538,14 @@ export class StudioService {
         runScenes[index].targetDurationSeconds = Math.round((scene.windowSeconds ?? [scene.targetSeconds]).reduce((sum, value) => sum + value, 0) * 100) / 100;
       }
       const validation = validateScreenplay(compiled, { requestedSeconds: studio.requestedDurationSeconds, castKeys: studio.identity.cast.map((row) => row.key), language: studio.options.language });
+      // A scene whose written place has no canonical block must be visible before the cut ships:
+      // it is rendered with its own description, not pinned to another room.
+      const unpinned = compiled.flatMap((scene) => (scene.warnings ?? [])
+        .filter((warning) => /no canonical SETTING block matches/.test(warning)));
       studio = this.patch(studio, runId, {
         scenes: compiled, scriptReview: { ...studio.scriptReview, totalSeconds: Math.round(compiled.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100 },
         progress: { ...this.progress(studio, run, "render", "starting the GPU render"), stage: "render" },
-        limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message)],
+        limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned],
       }, "compiled");
       this.deps.store.updateProductionRun(productionId, runId, {
         scenePlan: runScenes, stage: "render", status: "prepared",
@@ -779,10 +785,11 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
     const length = Math.max(5, lengths[index] ?? Math.round(scene.targetSeconds * 24 / Math.max(1, prompts.length)));
     const start = index === 0 ? 0 : position;
     position = start + length;
-    const setting = identity.settings.find((row) => clean(row.name).toLowerCase() === clean(scene.location).toLowerCase()) ?? identity.settings[0];
+    // Same rule as the compiler: a place is bound only when a block names it. Falling back to
+    // the first registered room put the hotel elevator inside an apartment or a pachinko parlor.
+    const selection = segmentIdentities(scene, identity);
     windows.push({
-      start, end: position, prompt,
-      identities: { characters: scene.characters, ...(setting ? { setting: setting.key } : {}), style: "STUDIO_STYLE" },
+      start, end: position, prompt, identities: selection,
       images: references.map((_, index) => index), audios: [],
     });
   }
@@ -793,4 +800,4 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
   };
 }
 
-export { STUDIO_WRITER_SYSTEM, segmentIdentities };
+export { STUDIO_WRITER_SYSTEM, buildSegmentWindows, segmentIdentities };

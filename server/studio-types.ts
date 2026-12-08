@@ -81,6 +81,8 @@ export type StudioScenePlan = {
   candidateId?: string;
   runSceneId?: string;
   errors?: string[];
+  /** Non-blocking compile warnings a reviewer must see (unpinned location, content shortfall). */
+  warnings?: string[];
 };
 
 export type StudioSceneQa = {
