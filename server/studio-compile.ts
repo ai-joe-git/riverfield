@@ -186,10 +186,15 @@ export async function compileScene(input: {
     throw new Error(`The identity composer rejected ${input.scene.title}: ${(error as Error).message}`);
   }
   const promptValidation = validatePromptPlan(composed, JSON.parse(segmentWindows).windows, { language: input.language });
-  if (promptValidation.status === "failed" || promptValidation.status === "not_performed") {
-    const detail = promptValidation.issues.map((issue) => issue.message).join(" ");
+  // An under-filled window is a pacing warning, not a renderable defect: the cut is already
+  // content-sized and is never padded with silence. Only empty or over-long prompts block.
+  const blockingIssues = promptValidation.issues.filter((issue) => issue.code !== "pacing");
+  if (promptValidation.status === "not_performed" || (promptValidation.status === "failed" && blockingIssues.length)) {
+    const detail = (blockingIssues.length ? blockingIssues : promptValidation.issues).map((issue) => issue.message).join(" ");
     throw new Error(`Prompt preflight rejected ${input.scene.title}: ${detail || promptValidation.reason || "the composed prompt is not renderable"}`);
   }
+  const pacingWarnings = promptValidation.issues.filter((issue) => issue.code === "pacing").map((issue) => issue.message);
+  if (pacingWarnings.length) warnings.push(`${input.scene.title}: pacing remains sparse; the cut is content-sized and is not padded. ${pacingWarnings.join(" ")}`);
   return { prompts: composed, seconds: plan.seconds, frames: plan.frames, segmentWindows,
     fallbackWindows,
     warnings: [...new Set([...warnings, ...promptValidation.issues.map((issue) => issue.message)])],
