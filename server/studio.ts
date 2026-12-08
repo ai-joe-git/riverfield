@@ -167,7 +167,7 @@ export class StudioService {
     }
     const brief = clean(input.brief);
     if (!brief || brief.length < 8) throw new Error("A studio commission needs a creative brief of at least a few words.");
-    if (brief.length > 8000) throw new Error("The brief is limited to 8,000 characters.");
+    if (brief.length > 64000) throw new Error("The brief is limited to 64,000 characters.");
     const durationSeconds = durationOf(input.durationSeconds);
     const options = studioOptions(input.options);
     if (options.references.length && input.options?.pureT2V === undefined) options.pureT2V = false;
