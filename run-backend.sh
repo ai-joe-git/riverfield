@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # RiverField backend on the local ROCm ComfyUI.
 #
-#   ComfyUI :8189  (par défaut ; 8188 reste à ton ComfyUI de 15_RUN_COMFYUI_ROCM101.sh,
-#                   même venv et mêmes flags)
+#   ComfyUI :8189  (port fixe ; 8181 reste à ton ComfyUI de 15_RUN_COMFYUI_ROCM101.sh,
+#                   même venv et mêmes flags. Si un ComfyUI Riverfield écoute déjà sur
+#                   :8189, on s'y ATTACHE : aucun second worker, la file GPU sérialise.)
 #   comfy-api-proxy :8190   (Comfy API v2, no auth)
 #   gateway :8000           (RIVERFIELD_TOKEN, unloads the GPU when the app changes)
 #
@@ -13,26 +14,42 @@ RIVERFIELD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMFY_ROOT="/home/zardoz/comfyui-vanilla-gfx1151"
 COMFYUI="$COMFY_ROOT/ComfyUI"
 VENV="$COMFY_ROOT/.venv-r101"
-COMFY_PORT="${COMFY_PORT:-8189}"   # 8189 par défaut ; 8188 reste à ton ComfyUI de 15_RUN
+COMFY_PORT="${COMFY_PORT:-8189}"   # port fixe ; 8181 reste à ton ComfyUI de 15_RUN
+PROXY_PORT="${PROXY_PORT:-$((COMFY_PORT + 1))}"
 GATEWAY_PORT="${GATEWAY_PORT:-8000}"
 
-free_port() {  # le premier port libre à partir de $1 (ton ComfyUI de 15_RUN... occupe souvent 8188)
-  local p="$1"
-  while (echo > "/dev/tcp/127.0.0.1/$p") 2>/dev/null; do p=$((p + 1)); done
-  echo "$p"
+port_busy() { (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+comfy_bridge_ready() {  # the custom node every Riverfield ComfyUI exposes
+  curl -fsS -m 3 "http://127.0.0.1:$1/riverfield-memory/status" >/dev/null 2>&1
 }
-COMFY_PORT="$(free_port "$COMFY_PORT")"
-PROXY_PORT="$(free_port $((COMFY_PORT + 1)))"
-if (echo > "/dev/tcp/127.0.0.1/$GATEWAY_PORT") 2>/dev/null; then
+
+# One fixed port, never a second worker. If a Riverfield-capable ComfyUI already listens,
+# Riverfield attaches to it: the GPU queue serializes the work, nothing is respawned.
+COMFY_EXTERNAL=0
+if port_busy "$COMFY_PORT"; then
+  if comfy_bridge_ready "$COMFY_PORT"; then
+    COMFY_EXTERNAL=1
+    echo "== ComfyUI déjà en écoute sur :$COMFY_PORT → Riverfield s'y attache (aucun second lancement)"
+  else
+    echo "ERROR: le port $COMFY_PORT est occupé par un service qui n'est pas un ComfyUI Riverfield." >&2
+    ss -ltnp "sport = :$COMFY_PORT" >&2 2>/dev/null || true
+    exit 1
+  fi
+fi
+if port_busy "$PROXY_PORT"; then
+  echo "ERROR: le port $PROXY_PORT du proxy ComfyUI est déjà occupé (instance Riverfield précédente ?)." >&2
+  ss -ltnp "sport = :$PROXY_PORT" >&2 2>/dev/null || true
+  exit 1
+fi
+if port_busy "$GATEWAY_PORT"; then
   echo "ERROR: le port $GATEWAY_PORT du gateway est occupé (COMFY_BASE_URL dans .env pointe dessus)"
   exit 1
 fi
 LOG_DIR="${RIVERFIELD_LOG:-/tmp/opencode/riverfield}"
 PORT_FILE="$LOG_DIR/ports.env"
 mkdir -p "$LOG_DIR"
-printf 'COMFY_PORT=%s\nPROXY_PORT=%s\nGATEWAY_PORT=%s\n' "$COMFY_PORT" "$PROXY_PORT" "$GATEWAY_PORT" > "$PORT_FILE"
-export COMFY_PORT PROXY_PORT GATEWAY_PORT
-[[ "$COMFY_PORT" != "8189" ]] && echo "== 8189 occupé (ton ComfyUI de 15_RUN ?) → RiverField démarre le sien sur :$COMFY_PORT"
+printf 'COMFY_PORT=%s\nPROXY_PORT=%s\nGATEWAY_PORT=%s\nCOMFY_EXTERNAL=%s\n' "$COMFY_PORT" "$PROXY_PORT" "$GATEWAY_PORT" "$COMFY_EXTERNAL" > "$PORT_FILE"
+export COMFY_PORT PROXY_PORT GATEWAY_PORT RIVERFIELD_COMFY_EXTERNAL="$COMFY_EXTERNAL"
 
 set -a
 # shellcheck disable=SC1091
@@ -81,7 +98,11 @@ wait_http() {  # url, timeout
   done
 }
 
-echo "== ComfyUI :$COMFY_PORT (ROCm 10.1, starts on demand)"
+if [[ "$COMFY_EXTERNAL" == "1" ]]; then
+  echo "== ComfyUI :$COMFY_PORT (instance existante attachée, aucun second worker)"
+else
+  echo "== ComfyUI :$COMFY_PORT (ROCm 10.1, starts on demand)"
+fi
 # Acknowledge /free completion before Riverfield reloads its managed llama.cpp model.
 mkdir -p "$COMFYUI/custom_nodes/riverfield-memory-bridge"
 cp "$RIVERFIELD_DIR/local/riverfield-memory-bridge/__init__.py" "$COMFYUI/custom_nodes/riverfield-memory-bridge/__init__.py"
@@ -102,6 +123,8 @@ cp "$RIVERFIELD_DIR/local/riverfield-memory-bridge/__init__.py" "$COMFYUI/custom
 # sert à rien (aucun transfert PCIe) : elle empêche juste le noyau de récupérer la mémoire.
 export PYTORCH_HIP_ALLOC_CONF="${PYTORCH_HIP_ALLOC_CONF:-expandable_segments:True}"
 COMFY_PID_FILE="$LOG_DIR/comfy-worker.pid"
+# An attached worker belongs to another process: never leave a stale ownership marker.
+[[ "$COMFY_EXTERNAL" == "1" ]] && rm -f "$COMFY_PID_FILE"
 
 # Échantillonneur mémoire : si ça retombe, on saura qui consomme quoi (RAM dispo, RSS du
 # backend, GTT utilisé par le GPU). Écrit toutes les 5 s dans $LOG_DIR/mem.log.
@@ -124,6 +147,7 @@ until (echo > "/dev/tcp/127.0.0.1/$PROXY_PORT") 2>/dev/null; do sleep 1; done
 echo "== gateway :$GATEWAY_PORT"
 RIVERFIELD_TOKEN="$RIVERFIELD_TOKEN" \
 COMFYUI_URL="http://127.0.0.1:$COMFY_PORT" \
+RIVERFIELD_COMFY_EXTERNAL="$COMFY_EXTERNAL" \
 RIVERFIELD_MANAGED_COMFY_DIR="$COMFYUI" \
 RIVERFIELD_MANAGED_COMFY_PID_FILE="$COMFY_PID_FILE" \
 PROXY_URL="http://127.0.0.1:$PROXY_PORT" \

@@ -32,6 +32,9 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188")
+# Attach mode: a ComfyUI already listens on the fixed port (started earlier, or by the user).
+# Riverfield proxies to it and never spawns, retires or kills a second worker.
+COMFY_EXTERNAL = os.environ.get("RIVERFIELD_COMFY_EXTERNAL") == "1"
 PROXY_URL = os.environ.get("PROXY_URL", "http://127.0.0.1:8189")
 TOKEN = os.environ.get("RIVERFIELD_TOKEN", "")
 ALLOW_OPEN = os.environ.get("RIVERFIELD_ALLOW_OPEN") == "1"
@@ -44,7 +47,7 @@ log = logging.getLogger("gateway")
 class ComfyWorker:
     """Own only the worker spawned by the local Riverfield launcher."""
 
-    def __init__(self, session: ClientSession, directory: str, pid_file: str):
+    def __init__(self, session: ClientSession, directory: str, pid_file: str, external: bool = False):
         self.session = session
         self.directory = directory
         self.pid_file = Path(pid_file)
@@ -52,11 +55,16 @@ class ComfyWorker:
         if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
             raise ValueError("The managed ComfyUI worker requires a literal loopback HTTP port")
         self.port = endpoint.port
+        self.external = external
         self.process = None
         self.ready = False
         self.token = ""
 
     async def bridge(self) -> dict:
+        if self.external:
+            async with self.session.get(f"{COMFYUI_URL}/riverfield-memory/status", timeout=ClientTimeout(total=4)) as response:
+                response.raise_for_status()
+                return await response.json()
         process = self.process
         if not process or process.returncode is not None:
             raise web.HTTPConflict(text="Riverfield's ComfyUI worker is not running")
@@ -68,6 +76,10 @@ class ComfyWorker:
         return state
 
     async def status(self) -> dict:
+        if self.external:
+            if not self.ready:
+                return {"managed": False, "external": True, "state": "parked"}
+            return {"managed": False, "external": True, "state": "running", "comfyui": await self.bridge()}
         if self.process is None or self.process.returncode is not None:
             return {"managed": True, "state": "parked"}
         if not self.ready:
@@ -75,6 +87,17 @@ class ComfyWorker:
         return {"managed": True, "state": "running", "comfyui": await self.bridge()}
 
     async def start(self) -> bool:
+        if self.external:
+            # Never spawn a second worker: verify the instance already on the fixed port.
+            if not self.ready:
+                try:
+                    await self.bridge()
+                except (ClientError, asyncio.TimeoutError, web.HTTPException) as error:
+                    raise web.HTTPServiceUnavailable(
+                        text=f"The ComfyUI on port {self.port} is not reachable: {error}")
+                self.ready = True
+                log.info("attached to the ComfyUI already listening on :%s", self.port)
+            return False
         if self.process and self.process.returncode is None:
             if self.ready:
                 return False
@@ -104,6 +127,9 @@ class ComfyWorker:
             raise
 
     async def park(self) -> dict:
+        if self.external:
+            # Riverfield did not start this instance; it must never retire it.
+            return await self.status()
         if self.process and self.process.returncode is None and self.ready:
             async with self.session.post(f"{COMFYUI_URL}/riverfield-memory/retire",
                                          headers={"X-Riverfield-Worker-Token": self.token},
@@ -122,6 +148,9 @@ class ComfyWorker:
 
     async def stop(self) -> None:
         self.ready = False
+        if self.external:
+            # Leave the attached instance running: it does not belong to this gateway.
+            return
         process = self.process
         if process and process.returncode is None:
             try:
@@ -153,8 +182,14 @@ class Pantry:
         self.frees = 0
 
     async def ensure_worker(self) -> None:
-        if self.worker and await self.worker.start():
+        if not self.worker:
+            return
+        if await self.worker.start():
             self.models, self.app = None, None
+        if self.worker.external and self.models is None:
+            # The attached instance already loaded something we did not choose: the first app
+            # switch must free the GPU once, after the queue drains.
+            self.models = "unknown"
 
     async def wake_workspace(self) -> dict:
         if not self.worker:
@@ -356,7 +391,7 @@ async def on_startup(app: web.Application) -> None:
     app["session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=30), auto_decompress=False)
     directory = os.environ.get("RIVERFIELD_MANAGED_COMFY_DIR")
     pid_file = os.environ.get("RIVERFIELD_MANAGED_COMFY_PID_FILE")
-    worker = ComfyWorker(app["session"], directory, pid_file) if directory and pid_file else None
+    worker = ComfyWorker(app["session"], directory, pid_file, external=COMFY_EXTERNAL) if directory and pid_file else None
     app["pantry"] = Pantry(app["session"], worker)
 
 

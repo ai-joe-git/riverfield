@@ -86,7 +86,11 @@ if [[ "$mode" != "--on-demand" ]]; then
     if ! comfy_port=$(printf '%s' "$state" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"]=="running"; print(int(d["port"]))'); then
         failure "Le gateway n’a pas confirmé que ComfyUI est prêt."
     fi
-    printf 'ComfyUI prêt : http://127.0.0.1:%s/\n' "$comfy_port"
+    if printf '%s' "$state" | python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("external") else 1)'; then
+        printf 'ComfyUI existant sur :%s (attaché, aucun second lancement)\n' "$comfy_port"
+    else
+        printf 'ComfyUI prêt : http://127.0.0.1:%s/\n' "$comfy_port"
+    fi
 else
     printf 'ComfyUI démarre à la demande.\n'
 fi
