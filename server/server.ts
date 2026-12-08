@@ -1052,6 +1052,9 @@ function wake() {
     .catch((e) => { if (waking === started) waking = { ...started, error: (e as Error).message }; });
 }
 
+// The studio text task is performed by the harness LLM: free the media worker first.
+studioTextTasks.setRelease(async () => { await getRunner().workspaceComfy(true); });
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://local");

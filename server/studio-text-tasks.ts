@@ -34,12 +34,18 @@ type Pending = { task: StudioTextTask; resolve: (text: string) => void; reject: 
 export class StudioTextTasks {
   private pending = new Map<string, Pending>();
   private enabled = new Set<string>();
+  /** Release the media GPU before publishing a task, so the harness model can run. */
+  private release?: () => Promise<void>;
 
   enable(productionId: string) { this.enabled.add(productionId); }
   disable(productionId: string) { this.enabled.delete(productionId); }
   isEnabled(productionId: string) { return this.enabled.has(productionId); }
+  setRelease(release: () => Promise<void>) { this.release = release; }
 
   async request(input: Omit<StudioTextTask, "id" | "createdAt"> & { signal?: AbortSignal }): Promise<string> {
+    // A text/vision task needs the harness LLM, not the video worker. Park the managed ComfyUI
+    // worker first and ignore a 409: an active render keeps its GPU and the task simply waits.
+    if (this.release) await this.release().catch(() => {});
     const { signal, ...fields } = input;
     const task: StudioTextTask = { ...fields, id: `text-${randomUUID()}`, createdAt: new Date().toISOString() };
     return new Promise<string>((resolve, reject) => {
