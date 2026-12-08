@@ -123,7 +123,7 @@ const fail = (e: unknown) => {
 };
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
-const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery"]);
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "gpu"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";
@@ -503,7 +503,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("studio_status", {
     title: "Read an autonomous production",
-    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations and the delivery receipt. Compact; never the screenplay or the full prompt text. Poll this instead of History.",
+    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations, the delivery receipt and a live GPU/VRAM block. Compact; never the screenplay or the full prompt text. Poll this instead of History.",
     inputSchema: { ...studioIdShape.shape },
     annotations: { readOnlyHint: true },
   }, async ({ studio_id }) => {
@@ -1033,11 +1033,11 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("gpu", {
     title: "GPU and backend status",
-    description: "Is the backend warm, which app is loaded, and how much VRAM is in use.",
-    inputSchema: { device: z.boolean().optional().describe("include VRAM figures (only when warm)") },
+    description: "Read-only monitoring: is the backend warm, which app is loaded, whether an inference is active, and how much VRAM is in use. It probes an already-running worker and never starts a parked one.",
+    inputSchema: { device: z.boolean().optional().describe("include VRAM figures (default true; false skips the device probe)") },
   }, async ({ device }) => {
     try {
-      return text(await call(`/api/gpu${device ? "?device=1" : ""}`));
+      return text(await call(`/api/gpu?device=${device === false ? "0" : "1"}`), true);
     } catch (e) { return fail(e); }
   });
 

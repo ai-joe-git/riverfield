@@ -1102,7 +1102,9 @@ const server = createServer(async (req, res) => {
             },
           }));
         }
-        if (id && req.method === "GET" && !sub) return send(res, 200, studio().status(id));
+        // GPU/VRAM is part of the studio status an agent polls: it must not need a second
+        // low-level call to see whether the worker is warm or the card is busy.
+        if (id && req.method === "GET" && !sub) return send(res, 200, { ...studio().status(id), gpu: await gpuStatus(true) });
         if (id && req.method === "GET" && sub === "delivery") return send(res, 200, studio().delivery(id));
         if (id && req.method === "POST" && sub === "control") {
           const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;

@@ -250,7 +250,7 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
   }
 });
 
-test("the default MCP surface is the five studio tools only", async () => {
+test("the default MCP surface is the studio tools plus the read-only GPU probe", async () => {
   const { server: api } = studio();
   api.listen(0, "127.0.0.1"); await once(api, "listening");
   const base = `http://127.0.0.1:${(api.address() as any).port}`;
@@ -258,7 +258,7 @@ test("the default MCP surface is the five studio tools only", async () => {
   const client = new StudioMcp(url);
   try {
     const names = (await client.tools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, ["studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status"]);
+    assert.deepEqual(names, ["gpu", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status"]);
   } finally {
     await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
   }
