@@ -898,15 +898,15 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("wait_job", {
     title: "Wait for a job",
-    description: "Poll a run until it finishes and return its outputs with absolute paths. The first pure-T2V run on an existing production can spend several minutes initializing canonical identity blocks before the render starts: pass timeout_s up to 3600. The job progress node says which stage is running.",
+    description: "Poll a run until it finishes and return its outputs with absolute paths. By default it waits until the job actually finishes, however long that takes (an inference may run for hours); pass timeout_s only to bound a deliberately short poll. The first pure-T2V run on an existing production can spend several minutes initializing canonical identity blocks before the render starts. The job progress node says which stage is running.",
     inputSchema: {
       id: z.string().optional().describe("history entry id returned by run_app"),
       request_id: z.string().max(200).optional().describe("the idempotency key it was submitted with, when the id was not kept"),
-      timeout_s: z.number().int().min(5).max(3600).optional().describe("give up after this many seconds (default 600)"),
+      timeout_s: z.number().int().min(5).max(604800).optional().describe("optional bound in seconds; omitted means no deadline, wait for the real end"),
       poll_s: z.number().min(1).max(30).optional().describe("seconds between checks (default 3)"),
     },
   }, async ({ id, request_id, timeout_s, poll_s },extra) => {
-    const deadline = Date.now() + (timeout_s ?? 600) * 1000;
+    const deadline = timeout_s === undefined ? Number.POSITIVE_INFINITY : Date.now() + timeout_s * 1000;
     const every = (poll_s ?? 3) * 1000;
     let runId = id;
     try {
@@ -1402,7 +1402,7 @@ async function main() {
           return res.end(JSON.stringify({ error: "Workspace worker controls require a local application request" }));
         }
         const response = await fetch(new URL(url, studio), {
-          method: req.method, redirect: "error", signal: AbortSignal.timeout(req.method === "POST" ? 32_000 : 7_000),
+          method: req.method, redirect: "error",
           headers: { "x-riverfield-workspace": "1" },
         });
         const body = await response.text();
