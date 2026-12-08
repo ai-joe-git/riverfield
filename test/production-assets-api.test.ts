@@ -1,3 +1,5 @@
+// These tests exercise the engineering surface; external agents get the studio surface.
+process.env.RIVERFIELD_MCP_SURFACE = "full";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer, type Server } from "node:http";

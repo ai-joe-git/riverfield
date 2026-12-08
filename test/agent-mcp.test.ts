@@ -4,6 +4,9 @@ import {createServer, type Server } from "node:http";
 import {once} from "node:events";
 import {StreamableHTTPServerTransport} from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {build} from "../mcp/server.ts";
+
+// These tests exercise the engineering surface; external agents get the smaller studio surface.
+process.env.RIVERFIELD_MCP_SURFACE = "full";
 import {StudioMcp,resultData} from "../server/agent-mcp.ts";
 
 /** A stub studio API, so the real MCP server can be exercised without ComfyUI or a GPU. */
@@ -102,9 +105,9 @@ function studio(received: any[] = []) {
   return { server, received };
 }
 
-async function serve(base: string) {
+async function serve(base: string, surface?: "studio" | "full") {
   const http = createServer(async (req, res) => {
-    const mcp = build(base);   // one server per request, exactly like mcp/server.ts
+    const mcp = build(base, surface);   // one server per request, exactly like mcp/server.ts
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { void transport.close(); void mcp.close(); });
     await mcp.connect(transport);
@@ -242,6 +245,20 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
 
     await client.call("media", { operation: "probe", path: "/etc/hostname" });
     assert.equal(received.at(-1).media.operation, "probe", "media is exposed through the same MCP server");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
+  }
+});
+
+test("the default MCP surface is the five studio tools only", async () => {
+  const { server: api } = studio();
+  api.listen(0, "127.0.0.1"); await once(api, "listening");
+  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+  const { http, url } = await serve(base, "studio");
+  const client = new StudioMcp(url);
+  try {
+    const names = (await client.tools()).map((tool) => tool.name).sort();
+    assert.deepEqual(names, ["studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status"]);
   } finally {
     await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
   }

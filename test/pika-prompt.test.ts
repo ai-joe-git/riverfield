@@ -1,3 +1,5 @@
+// These tests exercise the engineering surface; external agents get the studio surface.
+process.env.RIVERFIELD_MCP_SURFACE = "full";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";

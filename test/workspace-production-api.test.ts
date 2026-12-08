@@ -91,6 +91,7 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     log = "";
     child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "server/server.ts"], {
       env: { ...process.env, PORT: String(port), RIVERFIELD_HOST: "127.0.0.1", RIVERFIELD_OUT: out, COMFY_BASE_URL: backendUrl,
+        RIVERFIELD_MCP_SURFACE: "full",
         RIVERFIELD_PASSCODE: "", RIVERFIELD_MAX_ACTIVE: "0", RIVERFIELD_MAX_RUNS_PER_DAY: "0", RIVERFIELD_PRODUCTION_JOB_TIMEOUT_MS: "1800" },
       stdio: ["ignore", "pipe", "pipe"],
     });

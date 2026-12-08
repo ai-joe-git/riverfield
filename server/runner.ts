@@ -47,7 +47,7 @@ function coerce(input: Input, raw: unknown): unknown {
       if (input.multiple) return picks(input, raw);
       const opts = input.options ?? [];
       const hit = opts.find((o) => o.value === raw || String(o.value) === String(raw));
-      if (!hit) throw new InputError(`${input.id}: "${String(raw)}" is not one of the options`);
+      if (!hit) throw new InputError(`${input.id}: "${String(raw)}" is not one of the options (${opts.map((o) => JSON.stringify(o.value)).join(", ")})`);
       return hit.value;
     }
     default:

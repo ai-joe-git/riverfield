@@ -122,8 +122,18 @@ const fail = (e: unknown) => {
  return {content:[{type:"text" as const,text:data?JSON.stringify(data):`Error: ${e instanceof Error?e.message:String(e)}`}],...(data?{structuredContent:data}:{}),isError:true};
 };
 
-export function build(base=BASE): McpServer {
+/** The only tools an external agent gets by default. The rest are engineering tools. */
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery"]);
+
+/** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
+export type McpSurface = "studio" | "full";
+export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MCP_SURFACE === "full" ? "full" : "studio"): McpServer {
   const call=(path:string,init?:RequestInit)=>api(path,init,base);
+  // A small tool list is part of the contract: an external agent must not have to choose between
+  // sixty low-level calls when one commission handles the whole production.
+  const registerTool = ((name: string, ...rest: any[]) =>
+    surface === "full" || STUDIO_TOOLS.has(name) ? (server.registerTool as any)(name, ...rest) : undefined
+  ) as typeof server.registerTool;
   async function registeredFiles(app: Any, values: Any, files: Record<string, string>, ids?: Record<string, string>) {
     if (!ids || Object.keys(ids).length === 0) return files;
     const productionId = String(values.production_id || "").trim();
@@ -245,7 +255,7 @@ export function build(base=BASE): McpServer {
 
   const server = new McpServer({ name: "riverfield", version: "1.0.0" });
 
-  server.registerTool("plan_segments", {
+  registerTool("plan_segments", {
     title: "Plan Director windows with the selected app",
     description: "Validate a Director timeline and return a durable plan_id. The plan owns its exact adaptive windows, prompts, speech budgets and pacing; execute it with run_app({plan_id, values:{...render settings}}) without copying or retransmitting the timeline. Always call preflight_plan before a long or expensive run and repair every blocking item. The compact reply is intentional: a large timeline stays server-side and cannot be truncated in transport. Use include_timeline:true only when you really need the raw segment_windows. Scenes use hard cuts by default; overlap_frames:0 is the default and never disables content sizing. Use mode t2v (or fl2va with no endpoints) for pure text-to-video and never attach references to it. Pass segment_identities (one per prompt) to bind on-screen characters, off-screen speakers, mentions, real props and novel recurring identities explicitly instead of relying on prompt-name inference. With no app, the FL2VA/T2V/Ref2VA modes use the pi-H3 1.5 DWD Director. An explicit Pika app uses fixed native windows. If you omit prompts, the returned plan is not ready: call plan_segments again with one prompt per required window. No generation.",
     inputSchema:{ ...directorRequest.shape, app:z.enum(["pika-studio-director","h3-studio-director-flash","h3-piflow-director","studio-director"]).optional(),
@@ -294,7 +304,7 @@ export function build(base=BASE): McpServer {
     } catch(e) {return fail(e);}
   });
 
-  server.registerTool("preflight_plan", {
+  registerTool("preflight_plan", {
     title: "Preflight a Director plan without rendering",
     description: "Compose and audit the exact final prompts a plan would submit, with no GPU. Returns compact per-segment evidence: composed prompt sha256/length, injected block ids and hashes, resolved identities (on-screen, off-screen speaker, mentioned), pacing, style resolution, prompt validation and every blocking issue. Set include_prompts:true only when you need the full composed text for inspection. A plan is not ready while any item in blocking is present.",
     inputSchema: { plan_id: z.string().max(80).describe("plan_id returned by plan_segments"),
@@ -306,7 +316,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_apps", {
+  registerTool("list_apps", {
     title: "Find Riverfield apps",
     description: "Find one page of apps by name or capability. Filter by query, section or status. Use nextOffset to page or get_app for one exact manifest.",
     inputSchema: {
@@ -332,7 +342,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_app", {
+  registerTool("get_app", {
     title: "Describe an app",
     description: "The full manifest of one app: every input with its type, defaults and options, the outputs, the models and the notes. Read this before run_app.",
     inputSchema: { app: z.string().describe("app id, e.g. create-image") },
@@ -364,7 +374,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("prompt_writer", {
+  registerTool("prompt_writer", {
     title: "Native prompt-writer instructions",
     description: "The complete native writer system prompt for a mode (t2va, i2va, fl2va, l2va, ref2va), returned in exact bounded chunks so no bridge can truncate it. pi-H3 1.5 runs with the inline enhancer off, so fetch this before writing prompts. Start at offset 0; while next_offset is not null, call again with offset=next_offset and concatenate text in order. The reply carries total, sha256, complete and maxChunk; a chunk is never larger than 2000 characters. Before writing, pass assembled_length and assembled_sha256 (of your concatenation) to verify completeness. Never read Riverfield's local source files: these chunks are the authoritative prompt. Call with no mode to list the installed modes.",
     inputSchema: { mode: z.enum(["t2va","i2va","fl2va","l2va","ref2va"]).optional().describe("the authoring mode; fl2va for text or first/last frames, ref2va for ordered references"),
@@ -382,7 +392,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("south_park_assets", {
+  registerTool("south_park_assets", {
     title: "South Park show assets",
     description: "The installed South Park reference library: character models and location models imported from southpark.wiki.gg (reference use only, never training). Use it to pick an exact character or location name for a prompt, then describe that asset precisely. Returns compact rows; the pictures live behind /api/south-park.",
     inputSchema: {
@@ -403,7 +413,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("known_characters", {
+  registerTool("known_characters", {
     title: "MiniMax-H3 known characters",
     description: "The installed MiniMax-H3 character corpus: which named characters and real actors H3 actually renders recognizably, with their actor, franchise and a prompt scaffold. Use it before promising a likeness in a prompt: status good means the name renders, onthefence is borderline, bad is a known failure. Returns compact rows; the clips and face posters live behind /api/known-characters.",
     inputSchema: {
@@ -426,7 +436,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("plan_director_batches", {
+  registerTool("plan_director_batches", {
     title: "Plan a hard-cut H3 Director sequence",
     description: "Save hard-cut batches from seconds and a brief with exact dialogue. Use imageAssetIds for ordered Ref2VA references, or firstFrameAssetId and optional lastFrameAssetId for FL2VA opening and closing images already saved in the production. FL2VA (including I2V and T2V) uses pi-H3 Director. Ref2VA uses Flash H3 Director. Use episodeId and sceneId when known. Returns batch handles with their exact app IDs, without rendering.",
     inputSchema: { ...directorBatchInput.shape,
@@ -446,7 +456,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("assemble_director_batches", {
+  registerTool("assemble_director_batches", {
     title: "Assemble completed Director batches in episode order",
     description: "Losslessly assemble one successful History video per saved batch. Validates job provenance, audio, video format and planned frame counts. Returns one complete video in order.",
     inputSchema: {planId:z.string().uuid(),segments:z.array(z.object({id:z.string(),file:z.string()})).min(1).max(64)},
@@ -456,7 +466,7 @@ export function build(base=BASE): McpServer {
   });
 
   const studioOptionsShape = z.object({
-    profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps; production = 0.97 MP, 4 steps. Default build."),
+    profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps, 864x480; production = 0.97 MP, 4 steps, 1344x768. Both are 16:9 (Widescreen). Default build. No aspect ratio is passed."),
     app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
     language: z.string().max(60).optional(),
     style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
@@ -472,9 +482,9 @@ export function build(base=BASE): McpServer {
   });
   const studioIdShape = z.object({ studio_id: z.string().min(1).max(200).describe("The studioId returned by studio_produce.") });
 
-  server.registerTool("studio_produce", {
+  registerTool("studio_produce", {
     title: "Commission a complete autonomous production",
-    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene at 0.4 MP with the pi-H3 1.5 DWD Build & Test pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only.",
+    description: "THE high-level entry point. Give a natural-language creative brief and the target duration; Riverfield resolves the production and its tested character library, writes the screenplay, compiles native H3 prompts with canonical identities, renders scene by scene with the pi-H3 1.5 DWD pipeline, observes and QA-checks every scene, repairs recoverable defects, assembles the episode and returns a durable studioId. It returns immediately; poll studio_status. Do NOT orchestrate run_app/plan_segments for an ordinary production. Existing franchises are resolved automatically; an original production is created when none matches. Optional overrides only. The frame is fixed and explicit: 16:9 (Widescreen), 864x480 at 2 steps in build, 1344x768 at 4 steps in production. There is no aspect-ratio parameter and no ratio discovery: the studio always uses 16:9 (Widescreen).",
     inputSchema: {
       brief: z.string().min(8).max(8000).describe("The commission. Example: 'Create a hilarious new 3-minute episode of The Big Bang Theory.'"),
       duration_seconds: z.number().min(20).max(36000).optional().describe("Target runtime. Default 180. The final cut is reported against this; it is never padded."),
@@ -491,7 +501,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("studio_status", {
+  registerTool("studio_status", {
     title: "Read an autonomous production",
     description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations and the delivery receipt. Compact; never the screenplay or the full prompt text. Poll this instead of History.",
     inputSchema: { ...studioIdShape.shape },
@@ -500,7 +510,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}`), true); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("studio_control", {
+  registerTool("studio_control", {
     title: "Pause, resume or cancel an autonomous production",
     description: "Durable controls for a studio production. Resume continues from the persisted checkpoint and reconciles an in-flight render instead of duplicating it. Cancel keeps every completed scene.",
     inputSchema: { ...studioIdShape.shape, action: z.enum(["pause", "resume", "cancel"]) },
@@ -509,7 +519,7 @@ export function build(base=BASE): McpServer {
     catch (e) { return fail(e); }
   });
 
-  server.registerTool("studio_revise", {
+  registerTool("studio_revise", {
     title: "Revise a scene or request a re-cut",
     description: "Recompile one rejected or unsatisfactory scene from explicit notes, then continue the same durable production. Use after studio_status reports an unresolved defect or when the user asks for a specific creative change. Does not restart completed scenes.",
     inputSchema: { ...studioIdShape.shape, scene_id: z.string().max(160).optional(), instructions: z.string().min(3).max(2000) },
@@ -518,7 +528,7 @@ export function build(base=BASE): McpServer {
     catch (e) { return fail(e); }
   });
 
-  server.registerTool("studio_delivery", {
+  registerTool("studio_delivery", {
     title: "Get the delivered episode",
     description: "The authoritative delivery object: final video path and accessible media reference, requested and actual duration, render profile, QA summary, limitations and artifact IDs. No History search is needed. Fails explicitly until the studio has assembled a video.",
     inputSchema: { ...studioIdShape.shape },
@@ -527,7 +537,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/delivery`), true); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("run_app", {
+  registerTool("run_app", {
     title: "Run a studio app",
     description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission, and automatically initializes missing blocks from the named assets (cached analysis, drafts under the default auto policy; locked_blocks_policy=require_approved refuses drafts, off is the explicit opt-out). Call locked_blocks to inspect, approve or force analysis, and write only the variable action, dialogue and sound. Execute a validated plan_segments handle with plan_id and render settings only: the plan owns its windows, prompts and scope, so never retransmit the timeline. Use the app returned by the Director plan. For a single shot use h3-piflow-flf2v, h3-piflow-i2v or h3-piflow-t2v for first/last-frame, image-to-video or text-to-video respectively. pi-H3 1.5 DWD is the default video pipeline: 0.4 MP and the 1.5 2-step adapter in Build & Test, or 0.97 MP and the 1.5 4-step adapter in Production, both without upscale, and with the inline prompt enhancer off unless prompt_enhancer is set true. If the user explicitly says to disable the ComfyUI prompt enhancer, pass prompt_enhancer:false and write the prompts yourself; Riverfield honors it and still applies the canonical identity composer and pacing. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for pi-H3: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it.",
     inputSchema: {
@@ -561,7 +571,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("prepare_app_run", {
+  registerTool("prepare_app_run", {
     title: "Prepare render prompts on the active local writer",
     description: "Internal BlackRiver integration. Prepare and persist an audited render without starting ComfyUI. Do not call this when the user asked to disable the native prompt enhancer: use run_app with prompt_enhancer:false and write the prompts yourself.",
     inputSchema: { app:z.string(), values:z.record(z.string(),z.any()).optional(), files:z.record(z.string(),z.string()).optional(),
@@ -578,7 +588,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("production_scope", {
+  registerTool("production_scope", {
     title: "Find a production's seasons, episodes, scenes and reference assets",
     description: "Start here for an existing production. Use episodeId to narrow scenes. Use assetCategory or assetQuery and assetsOnly:true for compact, paged reference IDs and paths.",
     inputSchema: {
@@ -623,7 +633,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("locked_blocks", {
+  registerTool("locked_blocks", {
     title: "Canonical production identity blocks",
     description: "Riverfield's Locked Block Protocol registry: STYLE, CHARACTER, SETTING, PROP, VOICE and CAMERA identity text, transcribed from the actual production assets. Call list before writing a production episode so you know which identities exist and which are stale or unapproved. analyze starts an asynchronous identity-transcription job and returns immediately with a job_id: the native observer takes tens of seconds per image, so poll action:'job' with that jobId until status is succeeded/partial/failed. Never retry the analyze call while a job is running; use its id or request_id. A pure-T2V run_app on an existing production initializes missing blocks automatically in the background (the job progress says 'Preparing locked identity blocks'), so you normally do not need to analyze manually. The result is a draft until a human approves it. Use draft for an original production with no usable image, edit to correct a description, approve/unlock/archive to manage the canonical state, and preview to see exactly what Riverfield will inject. Riverfield always re-injects the registry's bytes after your rewrite when values.production_id is set: write only the scene action, dialogue and sound, never copy or paraphrase a block.",
     inputSchema: {
@@ -681,7 +691,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_productions", {
+  registerTool("list_productions", {
     title: "List productions",
     description: "List persistent Production Engine universes. Read-only; canonical approvals are not exposed through MCP.",
     inputSchema: {},
@@ -690,7 +700,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call("/api/productions")); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("create_production", {
+  registerTool("create_production", {
     title: "Create a production",
     description: "Create a draft production universe (series or film). This is organizational, not a canonical approval. Use create_season, create_episode and create_scene next.",
     inputSchema: {
@@ -706,7 +716,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_production", {
+  registerTool("get_production", {
     title: "Read a production summary",
     description: "Read production identity, revision and record counts. Use production_scope for hierarchy and references, get_scene_context for continuity, or includeSnapshot only for an explicit full export.",
     inputSchema: { productionId: z.string(), includeSnapshot: z.boolean().optional() },
@@ -726,7 +736,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("create_season", {
+  registerTool("create_season", {
     title: "Create a season",
     description: "Create a season inside a production. No canonical content is approved.",
     inputSchema: { productionId: z.string(), number: z.number().int().positive(), title: z.string().min(1), id: z.string().optional() },
@@ -734,7 +744,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/seasons`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("create_episode", {
+  registerTool("create_episode", {
     title: "Create an episode",
     description: "Create a draft episode inside a season. No canonical content is approved.",
     inputSchema: { productionId: z.string(), seasonId: z.string(), number: z.number().int().positive(), title: z.string().min(1), status: z.enum(["draft", "active", "archived"]).optional(), id: z.string().optional() },
@@ -747,7 +757,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("create_scene", {
+  registerTool("create_scene", {
     title: "Create a scene",
     description: "Create a draft scene inside an episode. Candidates and decisions are separate.",
     inputSchema: {
@@ -763,7 +773,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_scene_context", {
+  registerTool("get_scene_context", {
     title: "Get canonical scene context",
     description: "Return typed, bounded Identity/State/Episodic/Narrative memory and recent canonical scenes. This is independent of the chosen writer or video engine.",
     inputSchema: {
@@ -780,7 +790,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("register_candidate", {
+  registerTool("register_candidate", {
     title: "Register an immutable candidate",
     description: "Index a succeeded history run as an immutable render candidate. Outputs stay in history; nothing is copied. Bindings use final-output frame ranges and can cover several scenes. Returns the exact candidate_id and binding IDs to use with analyze_scene. No scene obtains canonical status automatically.",
     inputSchema: {
@@ -809,7 +819,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("record_scene_observation", {
+  registerTool("record_scene_observation", {
     title: "Record an observation",
     description: "Record observed evidence or a human note against a scene/candidate. An observation is never canonical by itself; it can be referenced by a later proposal.",
     inputSchema: {
@@ -821,7 +831,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/observations`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("propose_canonical_changes", {
+  registerTool("propose_canonical_changes", {
     title: "Propose canonical changes",
     description: "Create a proposed scene decision and/or Identity/State/Episodic/Narrative facts. This is only a proposal: it cannot approve itself. A human must run the interactive approval CLI. Expected revision, exact candidate, scene and changes are fingerprinted.",
     inputSchema: {
@@ -840,7 +850,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/proposals`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("render_production", {
+  registerTool("render_production", {
     title: "Render Production from a preview",
     description: "Promote a succeeded H3 Director Build & Test preview to a new Production generation. The preview's exact creative payload (timeline, prompts, references, seed, checkpoint, sampler, steps, aspect) is preserved; only rendering parameters change (default 0.3 MP and RelayVSR x2, with off/x4 optional). Both outputs stay in history and are linked. This is a new generation, NOT a pixel-identical reconstruction of the preview.",
     inputSchema: {
@@ -865,7 +875,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("job", {
+  registerTool("job", {
     title: "Job status",
     description: "One run: status, progress, queue position, and the outputs already written (with absolute paths). Accepts the history id run_app returned, or the request_id the run was submitted with.",
     inputSchema: { id: z.string().optional().describe("history entry id returned by run_app"),
@@ -886,7 +896,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
-  server.registerTool("wait_job", {
+  registerTool("wait_job", {
     title: "Wait for a job",
     description: "Poll a run until it finishes and return its outputs with absolute paths. The first pure-T2V run on an existing production can spend several minutes initializing canonical identity blocks before the render starts: pass timeout_s up to 3600. The job progress node says which stage is running.",
     inputSchema: {
@@ -923,7 +933,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
-  server.registerTool("review_run", {
+  registerTool("review_run", {
     title: "Review a finished render",
     description: "The review contract for one finished run. Quick by default and systematic: playback, identity drift, wardrobe/set, audio and lip sync, checked on three sampled frames. It also returns the exact locked-block versions used and the checks that were not performed. When the run is production-scoped it starts the native observer (with ASR and comparison; auto falls back to Riverfield's observer) and returns QA evidence, or an explicit list of checks that are still missing. Pass qa:'off' only when the user explicitly does not want post-generation QA. Extract every returned timestamp with media (operation frame) and inspect it before reporting; never claim a check you did not perform.",
     inputSchema: { id: z.string().describe("history entry id returned by run_app"),
@@ -972,7 +982,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
-  server.registerTool("get_run_qa", {
+  registerTool("get_run_qa", {
     title: "Read post-generation QA for a finished run",
     description: "Poll the run's native observer QA. It returns pass/warn/fail/incomplete only from real evidence: visual identity, prop and style checks, the ASR transcript and dialogue alignment, timing and comparison findings. missingChecks lists every check that was not performed; an incomplete run is never a pass. Call again after get_observation_job reports the job finished. Never claim a check this tool did not perform.",
     inputSchema: { id: z.string().describe("history entry id returned by run_app"),
@@ -986,7 +996,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return unknownRun(e, runId ?? "(none)"); }
   });
 
-  server.registerTool("cancel_job", {
+  registerTool("cancel_job", {
     title: "Cancel a job",
     description: "Ask the backend to stop a run.",
     inputSchema: { id: z.string().describe("history entry id") },
@@ -997,7 +1007,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("history", {
+  registerTool("history", {
     title: "Recent runs",
     description: "The studio's history, newest first: what was run, with what values, and where the files are.",
     inputSchema: {
@@ -1021,7 +1031,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("gpu", {
+  registerTool("gpu", {
     title: "GPU and backend status",
     description: "Is the backend warm, which app is loaded, and how much VRAM is in use.",
     inputSchema: { device: z.boolean().optional().describe("include VRAM figures (only when warm)") },
@@ -1031,7 +1041,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("examples", {
+  registerTool("examples", {
     title: "Lab examples",
     description: "The example each app ships with: the values and input files that made it. Use it as a working starting point for run_app.",
     inputSchema: { app: z.string().describe("app id") },
@@ -1047,7 +1057,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_observer_models", {
+  registerTool("list_observer_models", {
     title: "List installed observer models",
     description: "Discover the observer checkpoints installed under ComfyUI text_encoders, their exact filenames, CLIPLoader recipe, quantization and proven input modalities. Read-only; it does not load weights or start inference.",
     annotations: { readOnlyHint: true },
@@ -1055,7 +1065,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call("/api/observer-models")); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_observer_profiles", {
+  registerTool("list_observer_profiles", {
     title: "List observer profiles",
     description: "List the Fast, Detailed, Senior and Experimental Audiovisual observer profiles. Profiles supply defaults; custom model selection and inference controls remain available. This tool is read-only.",
     annotations: { readOnlyHint: true },
@@ -1063,7 +1073,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call("/api/observer-profiles")); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_production_runs", {
+  registerTool("list_production_runs", {
     title: "List production runs",
     description: "List durable production runs with their plan, stage, budget, jobs, candidates, provisional facts and human decisions. Read-only; no inference.",
     inputSchema: { productionId: z.string() },
@@ -1072,7 +1082,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("plan_production_run", {
+  registerTool("plan_production_run", {
     title: "Plan a production run",
     description: "Create an editable scene plan from a natural-language brief using existing production context and trusted assets. Planning creates no scenes, candidates or inference.",
     inputSchema: { productionId: z.string(), brief: z.string().min(1), sceneCount: z.number().int().min(1).max(8).optional(), profile: z.enum(["build", "production"]).optional(), seasonId: z.string().optional(), episodeId: z.string().optional(), selectedApp: z.string().optional() },
@@ -1081,7 +1091,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/plan`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("create_production_run", {
+  registerTool("create_production_run", {
     title: "Create a prepared production run",
     description: "Persist a prepared run from a plan or brief. It does not start rendering or inference. A human must later authorize the run and every human approval boundary.",
     inputSchema: { productionId: z.string(), title: z.string().min(1), brief: z.string().optional(), runId: z.string().optional(), budget: z.record(z.string(), z.any()).optional(), plan: z.record(z.string(), z.any()).optional(), commandKey: z.string().optional() },
@@ -1089,7 +1099,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_production_run", {
+  registerTool("get_production_run", {
     title: "Read a production run",
     description: "Read one durable run: scope, plan, budget ledger, stage, persisted job ids, candidates, observation revisions, reviews, provisional state, decisions and errors.",
     inputSchema: { productionId: z.string(), runId: z.string(), request_id:z.string().max(200).optional() },
@@ -1098,7 +1108,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/${encodeURIComponent(runId)}${request_id?"?requestKey="+encodeURIComponent(request_id):""}`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("prepare_production_render", {
+  registerTool("prepare_production_render", {
     title:"Prepare the current production scene with the BlackRiver local writer",
     description:"Prepare and return the final prompts for the current scene revision, including its references and approved continuity. Pass preparationId to the background render after review. This tool only writes prompts.",
     inputSchema:{productionId:z.string(),runId:z.string(),writer:localWriter.optional()},
@@ -1107,7 +1117,7 @@ export function build(base=BASE): McpServer {
     catch(e){return fail(e);}
   });
 
-  server.registerTool("control_production_run", {
+  registerTool("control_production_run", {
     title: "Start, pause, resume or cancel a production run",
     description: "Durable run controls. A fresh scene uses the native ComfyUI enhancer by default. A supplied preparation_id reuses its saved prompts. Resuming an existing job keeps its original prompts.",
     inputSchema: { productionId: z.string(), runId: z.string(), action: z.enum(["start", "pause", "resume", "cancel"]), background:z.boolean().optional(), request_id:z.string().max(200).optional(), preparation_id:z.string().uuid().optional(), use_riverfield_enhancer:z.boolean().optional(), workspace_observation_mode:z.enum(["defer", "local"]).optional(), workspace_observer:z.unknown().optional() },
@@ -1115,7 +1125,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/${encodeURIComponent(runId)}/${action}`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ ...params, use_riverfield_enhancer: params.use_riverfield_enhancer ?? true }) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("decide_production_run_scene", {
+  registerTool("decide_production_run_scene", {
     title: "Record a production run decision",
     description: "Record explicit human review for a run scene. Approval advances the run plan; it does not canonize a candidate. Rejection/replacement invalidates downstream provisional assumptions without deleting media.",
     inputSchema: { productionId: z.string(), runId: z.string(), sceneId: z.string(), decision: z.enum(["approved", "rejected", "replace", "reuse"]), note: z.string().optional() },
@@ -1123,7 +1133,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/runs/${encodeURIComponent(runId)}/decide`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("list_continuity_reviews", {
+  registerTool("list_continuity_reviews", {
     title: "List continuity reviews",
     description: "Immutable, non-canonical continuity reviews for a production, linked to exact observations, scene bindings and candidates. Read-only.",
     inputSchema: { productionId: z.string() },
@@ -1132,7 +1142,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/continuity-reviews`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_continuity_review", {
+  registerTool("get_continuity_review", {
     title: "Read a continuity review",
     description: "One immutable continuity review with reviewer configuration, evidence references, states, findings and limitations. Read-only.",
     inputSchema: { productionId: z.string(), reviewId: z.string() },
@@ -1141,7 +1151,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/continuity-reviews/${encodeURIComponent(reviewId)}`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("prepare_continuity_review", {
+  registerTool("prepare_continuity_review", {
     title: "Prepare a continuity review",
     description: "Record an immutable prepared (or completed) continuity review from existing observations. This never launches inference, changes candidates, canonizes, or regenerates media. Pass the exact observation revision and source hash; sceneIds and observations are required.",
     inputSchema: {
@@ -1165,7 +1175,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/continuity-reviews`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("run_senior_continuity_review", {
+  registerTool("run_senior_continuity_review", {
     title: "Run one senior continuity review",
     description: "Execute the production-independent senior review using an explicit deterministic baseline. Requires confirm=true. It never retries automatically, never regenerates media, and never approves or canonizes.",
     inputSchema: {
@@ -1177,7 +1187,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/continuity-reviews/run-senior`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_asset_correction_decisions", {
+  registerTool("get_asset_correction_decisions", {
     title: "Read asset correction decisions",
     description: "Read human decisions on the prepared asset correction batch. A decision never applies metadata automatically. Read-only.",
     inputSchema: {},
@@ -1186,7 +1196,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call("/api/asset-corrections/decisions")); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_asset_audit", {
+  registerTool("get_asset_audit", {
     title: "Read asset catalogue audit",
     description: "Semantic asset catalogue audit: trusted assets, proposed corrections, review-required assets and the historical P6 reference warning. Proposals do not alter original media or reports. Read-only.",
     inputSchema: { productionId: z.string() },
@@ -1234,7 +1244,7 @@ export function build(base=BASE): McpServer {
     return payload;
   };
 
-  server.registerTool("analyze_scene", {
+  registerTool("analyze_scene", {
     title: "Analyze a scene candidate",
     description: "Start an explicit, evidence-only observation of one immutable candidate and one scene binding set. observer:'auto' uses the BlackRiver workspace when it can do the requested visual/ASR work, otherwise it falls back to Riverfield's installed observer and Whisper Turbo; observer:'native' always uses the native path. If the desktop reports no ready BlackRiver model, call analyze_scene_native instead of skipping quality assurance. It does not approve or canonize anything.",
     inputSchema: { ...observationInputSchema, observer: z.enum(["auto", "native", "workspace"]).optional().describe("auto (fallback when the workspace observer is incomplete), native (force Riverfield's observer), workspace (require the desktop model)"),
@@ -1247,7 +1257,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("analyze_scene_native", {
+  registerTool("analyze_scene_native", {
     title: "Analyze a scene with Riverfield's native observer",
     description: "The explicit fallback when BlackRiver's local observer model is not ready. Runs Riverfield's installed multimodal observer and Whisper Turbo on the local ComfyUI backend against the same immutable candidate and cached FFmpeg evidence. Use this instead of abandoning QA: it needs no BlackRiver model selection. It does not approve or canonize anything.",
     inputSchema: observationInputSchema,
@@ -1260,7 +1270,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("find_observation_job", {
+  registerTool("find_observation_job", {
     title: "Recover a previously submitted observation",
     description: "Read the observation receipt for one exact request key without submitting a job.",
     inputSchema: {productionId:z.string(), request_id:z.string().min(1).max(200)},
@@ -1272,7 +1282,7 @@ export function build(base=BASE): McpServer {
     } catch(e) { return fail(e); }
   });
 
-  server.registerTool("get_observation_job", {
+  registerTool("get_observation_job", {
     title: "Observation job status",
     description: "Read a durable observation job: stage, percent, failures, evidence directory and the observation id once recorded.",
     inputSchema: { id: z.string() },
@@ -1281,7 +1291,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/observation-jobs/${encodeURIComponent(id)}`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("cancel_observation_job", {
+  registerTool("cancel_observation_job", {
     title: "Cancel an observation",
     description: "Cancel a running observation. Already extracted evidence is retained and the candidate is untouched.",
     inputSchema: { id: z.string() },
@@ -1289,7 +1299,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/observation-jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_scene_observations", {
+  registerTool("get_scene_observations", {
     title: "Read scene observations",
     description: "All immutable manual and automated observations for one scene, ordered by revision. Structured reports are never canonical facts.",
     inputSchema: { productionId: z.string(), sceneId: z.string() },
@@ -1298,7 +1308,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/scenes/${encodeURIComponent(sceneId)}/observations`)); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("get_observation_evidence", {
+  registerTool("get_observation_evidence", {
     title: "Read observation evidence",
     description: "Read the exact saved observation job. view=report returns a bounded page of transcript, visual claims or comparison findings plus stages; view=evidence lists frame and audio evidence. Inspect the returned stage statuses before claiming QA.",
     inputSchema: { jobId: z.string(), view: z.enum(["report","evidence"]).default("evidence"), section: z.enum(["dialogue","visual","comparison"]).default("dialogue"), offset: z.number().int().min(0).default(0) },
@@ -1331,7 +1341,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("compare_scene", {
+  registerTool("compare_scene", {
     title: "Read the observation comparison",
     description: "Read the comparison already produced by an observation: intended scene, observed evidence, canonical opening context, findings and proposed changes. This does not canonize or approve.",
     inputSchema: { productionId: z.string(), sceneId: z.string(), observationId: z.string().optional() },
@@ -1346,7 +1356,7 @@ export function build(base=BASE): McpServer {
     } catch (e) { return fail(e); }
   });
 
-  server.registerTool("propose_observed_state_changes", {
+  registerTool("propose_observed_state_changes", {
     title: "Prepare observed changes",
     description: "Turn the proposed State/Episodic/Narrative changes of a structured observation into a normal canonical proposal. A human must still approve it through the interactive CLI; this tool cannot canonize.",
     inputSchema: { productionId: z.string(), observationId: z.string() },
@@ -1354,7 +1364,7 @@ export function build(base=BASE): McpServer {
     try { return text(await call(`/api/productions/${encodeURIComponent(productionId)}/observations/${encodeURIComponent(observationId)}/propose`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: "{}" })); } catch (e) { return fail(e); }
   });
 
-  server.registerTool("media",{
+  registerTool("media",{
     title:"Scoped local media utilities",
     description:"Generic CPU probe/frame/concat/mix. Paths must be existing History media, user Agent uploads, web examples or outputs of this tool. No arbitrary shell/filters. probe returns dimensions/duration/audio; frame extracts one timestamp; concat normalizes and exports H264/AAC MP4; mix combines up to four audio streams. Single-frame inspection is available past 120 seconds (up to 4.2 MP). Concat and mix are bounded to 120 seconds. Outputs are real files reusable by run_app.",
     inputSchema:{operation:z.enum(["probe","frame","concat","mix"]),path:z.string().optional(),paths:z.array(z.string()).max(8).optional(),seconds:z.number().min(0).max(36000).optional(),volumes:z.array(z.number().min(0).max(2)).max(4).optional()},
