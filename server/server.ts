@@ -1016,7 +1016,7 @@ async function gpuStatus(withDevice = false) {
   // /system_stats and fails when it is parked. It does NOT require a recent job first, so the
   // monitor can show VRAM as soon as the worker is up (a restart used to look permanently cold).
   if (!withDevice || !configured) return { ...base, device: null };
-  if (gpuCache && Date.now() - gpuCache.at < 5000) return { ...base, warm: base.warm || gpuCache.warm, device: gpuCache.body };
+  if (gpuCache && Date.now() - gpuCache.at < 5000) return { ...base, warm: gpuCache.warm, device: gpuCache.body };
   let device: unknown = null;
   let probed = false;
   try {
@@ -1025,17 +1025,21 @@ async function gpuStatus(withDevice = false) {
       headers: r.token ? { authorization: `Bearer ${r.token}` } : {}, signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
-      contact();
-      probed = true;
-      const s = (await res.json()) as { app?: string; comfyui?: { devices?: { name?: string; vram_total?: number; vram_free?: number }[] } };
+      const s = (await res.json()) as { app?: string; comfyui?: { error?: unknown; devices?: { name?: string; vram_total?: number; vram_free?: number }[] } };
       const d = s.comfyui?.devices?.[0];
-      device = { app: s.app ?? null, name: d?.name ?? null,
-        vram_total_gb: d?.vram_total ? +(d.vram_total / 2 ** 30).toFixed(1) : null,
-        vram_used_gb: d?.vram_total && d.vram_free !== undefined ? +((d.vram_total - d.vram_free) / 2 ** 30).toFixed(1) : null };
+      // A reachable gateway with a parked ComfyUI is not a warm GPU. Only a real device
+      // answer makes the card warm; otherwise the harness must be free to load its model.
+      if (d) {
+        contact();
+        probed = true;
+        device = { app: s.app ?? null, name: d.name ?? null,
+          vram_total_gb: d.vram_total ? +(d.vram_total / 2 ** 30).toFixed(1) : null,
+          vram_used_gb: d.vram_total && d.vram_free !== undefined ? +((d.vram_total - d.vram_free) / 2 ** 30).toFixed(1) : null };
+      }
     }
   } catch { /* status is best effort */ }
   gpuCache = { at: Date.now(), body: device, warm: probed };
-  return { ...base, warm: base.warm || probed, device };
+  return { ...base, warm: probed, device };
 }
 
 function wake() {
