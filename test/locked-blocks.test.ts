@@ -7,7 +7,7 @@ import { ProductionStore } from "../server/production-store.ts";
 import {
   blockLine, blockStaleness, composeLockedPrompt, enforcePureT2V, isPureT2V, makeLockedBlock,
   missingIdentities, reviseLockedBlock, staleOverlay, validateComposedPrompt, applyLockedBlocks,
-  activeBlocks, collectNovelIdentities, unboundSpeakers,
+  activeBlocks, collectNovelIdentities, inferSelection, unboundSpeakers,
 } from "../server/locked-blocks.ts";
 import { planDirectorBatches } from "../server/h3-plan.ts";
 import { buildProductionContext } from "../server/production-context.ts";
@@ -294,6 +294,18 @@ test("generic words such as control or bathroom never summon unrelated props", (
   const composed = composeLockedPrompt({ variable: "A dim maintenance control room with breaker panels and a mop bucket.", blocks: [bathroom, passion] });
   assert.deepEqual(composed.used.filter((block) => block.kind === "PROP"), []);
   assert.doesNotMatch(composed.prompt, /chrome levers|red lever/);
+});
+
+test("a place is matched by its distinctive name, never a production number or a generic modifier", () => {
+  const elevator = makeLockedBlock("suite-404", { kind: "SETTING", key: "SUITE_404_ELEVATOR_INTERIOR_MASTER", label: "Suite 404 Elevator Interior Master", text: "a mauve paneled elevator car with brushed-metal doors." }, actor);
+  const hallway = makeLockedBlock("suite-404", { kind: "SETTING", key: "SUITE_404_HALLWAY_MASTER", label: "Suite 404 Hallway Master", text: "a narrow hotel corridor with maroon doors." }, actor);
+  const diner = makeLockedBlock("suite-404", { kind: "SETTING", key: "SUITE_404_LATE_NIGHT_DINER_MASTER", label: "Suite 404 Late Night Diner Master", text: "a diner with cream walls and beige tiles." }, actor);
+  const blocks = [elevator, hallway, diner];
+  // "Late-1990s" and "at night" are ordinary prose, not the diner; the parlor has no block at all.
+  assert.equal(inferSelection("A neon-lit pachinko parlor at night, late-1990s hand-painted OVA.", blocks).setting, undefined);
+  assert.equal(inferSelection("A tracking shot down the narrow hotel hallway.", blocks).setting, hallway.id);
+  // A production with one place still pins it; a production with several never guesses.
+  assert.equal(inferSelection("A neon-lit pachinko parlor.", [elevator]).setting, elevator.id);
 });
 
 test("typed bindings distinguish on-screen characters, off-screen speakers and mentions", () => {

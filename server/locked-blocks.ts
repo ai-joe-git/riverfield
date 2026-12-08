@@ -223,7 +223,9 @@ const normRef = (value: string) => slug(value);
 export function blockName(block: LockedBlock): string {
   if (block.kind === "CHARACTER" || block.kind === "VOICE")
     return normRef(String(block.key ?? "").split("_")[0] ?? block.label ?? "");
-  const words = normRef(block.label).split("-").filter((word) => word.length >= 3 && !STOP_ALIASES.has(word));
+  // A leading numeric token is a production number ("Suite 404 ..."), never the identity's name:
+  // keeping it would name every place in the production "404" and defeat name matching.
+  const words = normRef(block.label).split("-").filter((word) => word.length >= 3 && !/^\d+$/.test(word) && !STOP_ALIASES.has(word));
   return words[0] ?? normRef(String(block.key ?? "").split("_")[0] ?? block.label ?? "");
 }
 
@@ -269,6 +271,22 @@ const defaultBlock = (blocks: LockedBlock[], kind: LockedBlockKind) => {
   return rows.find((block) => block.isDefault) ?? (rows.length === 1 ? rows[0] : undefined);
 };
 
+/** Head nouns that describe no particular place ("the elevator interior" vs "the interior"). */
+const GENERIC_PLACE_HEADS = new Set([
+  "interior", "exterior", "space", "area", "place", "environment", "location", "main", "master",
+]);
+
+/**
+ * The distinctive name of a place: its final meaningful label word ("Suite 404 Late Night Diner
+ * Master" names a "Diner"). A generic modifier ("Late", "Night") or a shared production number is
+ * never a name, so ordinary prose cannot pull in an unrelated room.
+ */
+function placeName(block: LockedBlock): string {
+  const words = normRef(block.label).split("-")
+    .filter((word) => word.length >= 3 && !/^\d+$/.test(word) && !STOP_ALIASES.has(word) && !GENERIC_PLACE_HEADS.has(word));
+  return words.at(-1) ?? blockName(block);
+}
+
 /**
  * Conservative fallback when a caller supplies no typed bindings. It matches only the block's
  * own canonical name (or its full label/key), never a shared filename token. A character named
@@ -284,7 +302,7 @@ export function inferSelection(prompt: string, blocks: LockedBlock[]): LockedSel
     const singleWord = !label.includes("-");
     return (singleWord && mentions(text, block.label)) || mentions(text, String(block.label).replace(/[-_]+/g, " "));
   }).map((block) => block.id);
-  const setting = active("SETTING").find((block) => mentions(text, blockName(block)))?.id
+  const setting = active("SETTING").find((block) => mentions(text, placeName(block)) || mentions(text, block.label))?.id
     ?? defaultBlock(blocks, "SETTING")?.id;
   const style = defaultBlock(blocks, "STYLE")?.id;
   const camera = defaultBlock(blocks, "CAMERA")?.id;

@@ -187,11 +187,15 @@ export function ensureIdentityBlocks(store: ProductionStore, input: {
     const block = Object.values(created).find((item) => item.kind === "CHARACTER" && item.key === row.key)!;
     return { ...row, blockId: block.id };
   });
+  // A production with several places has no implicit default: marking one would inject that room
+  // into every scene whose location has no block of its own. A single place needs no flag at all.
+  const hasDefaultSetting = blocks.some((block) => block.kind === "SETTING" && block.isDefault);
   const settings = input.settings.map((row) => {
     const existing = blockFor("SETTING", row.key, row.name);
     if (existing) return { ...row, blockId: existing.id };
     const created = store.recordLockedBlock(input.productionId, {
-      kind: "SETTING", key: row.key, label: row.name, text: row.description, isDefault: true,
+      kind: "SETTING", key: row.key, label: row.name, text: row.description,
+      isDefault: input.settings.length === 1 && !hasDefaultSetting,
       source: { method: "text", episodeId: input.episodeId },
     }, actor, `studio:block:${row.key}:v1`).lockedBlocks;
     const block = Object.values(created).find((item) => item.kind === "SETTING" && item.key === row.key)!;

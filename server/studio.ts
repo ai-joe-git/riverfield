@@ -419,8 +419,11 @@ export class StudioService {
         continue;
       }
       const description = `${name}. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
+      // Never make the first written location a production-wide default: a later scene in an
+      // unregistered place must keep its own description instead of inheriting this room.
       const created = this.deps.store.recordLockedBlock(studio.productionId, {
-        kind: "SETTING", key, label: name, text: description, isDefault: settings.length === 0,
+        kind: "SETTING", key, label: name, text: description,
+        isDefault: settings.length === 0 && studio.scenes.length === 1,
         source: { method: "text", episodeId: studio.episodeId },
       }, { kind: "agent", id: "studio-identity" }, `studio:setting:${key}`).lockedBlocks;
       const block = Object.values(created).find((row) => row.kind === "SETTING" && row.key === key)!;

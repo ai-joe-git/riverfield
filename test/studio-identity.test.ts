@@ -88,6 +88,26 @@ test("identity blocks are created as drafts, reused, and an approved block is ne
   assert.equal(again.cast.find((row) => row.key === "SHELDON_COOPER")!.blockId, block.id);
 });
 
+test("a production with several places has no implicit default and an unknown location is not guessed", () => {
+  const { out, store } = fixture();
+  const resolved = resolveProduction(store, { brief: "Suite 404", title: "Suite 404" });
+  const snapshot = store.snapshot(resolved.productionId);
+  const cast = resolveCast({ brief: "Nobody", library: loadCharacterLibrary(out), snapshot });
+  const identity = ensureIdentityBlocks(store, {
+    productionId: resolved.productionId, episodeId: resolved.episodeId, cast: cast.cast, style: "anime",
+    settings: [
+      { key: "ELEVATOR", name: "Elevator Interior", description: "A paneled elevator car." },
+      { key: "HALLWAY", name: "Hallway", description: "A narrow hotel corridor." },
+      { key: "PARLOR", name: "Pachinko Parlor", description: "A neon pachinko parlor." },
+    ],
+  });
+  const settings = Object.values(store.snapshot(resolved.productionId).lockedBlocks).filter((block) => block.kind === "SETTING");
+  assert.equal(settings.filter((block) => block.isDefault).length, 0, "no room is a production-wide default");
+  assert.equal(segmentIdentities({ characters: [], location: "Hallway" }, identity).setting, "HALLWAY");
+  assert.equal(segmentIdentities({ characters: [], location: "Tokyo Alley" }, identity).setting, undefined,
+    "a place with no block keeps its written description instead of inheriting an unrelated room");
+});
+
 test("typed segment identities resolve to registry keys", () => {
   const { out, store } = fixture();
   const resolved = resolveProduction(store, { brief: "The Big Bang Theory", title: "The Big Bang Theory" });

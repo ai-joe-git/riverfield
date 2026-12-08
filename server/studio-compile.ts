@@ -8,6 +8,7 @@ import { applyLockedBlocks } from "./locked-blocks.ts";
 import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
 import { allocateWindows } from "./pacing.ts";
 import { groupShotsIntoWindows } from "./studio-plan.ts";
+import { segmentIdentities } from "./studio-identity.ts";
 import type { App } from "./registry.ts";
 import type { ProductionSnapshot } from "./production-types.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
@@ -148,13 +149,13 @@ export async function compileScene(input: {
     warnings.push(`${input.scene.title}: the written content fills ${(allocation.plannedFrames / 24).toFixed(2)}s of the ${totalSeconds.toFixed(2)}s scene; the cut is content-sized instead of padded or stretched.`);
   else if (allocation.shortfallSeconds > 1.2)
     warnings.push(`${input.scene.title}: ${allocation.shortfallSeconds.toFixed(1)}s of the planned ${totalSeconds.toFixed(1)}s cannot be filled by the written content; the cut will run shorter instead of padding it.`);
-  const setting = input.identity.settings.find((row) => row.name.toLowerCase() === input.scene.location.toLowerCase())
-    ?? input.identity.settings[0];
-  const identities = windows.map(() => ({
-    characters: input.scene.characters,
-    ...(setting ? { setting: setting.key } : {}),
-    style: "STUDIO_STYLE",
-  }));
+  // A canonical SETTING is injected only when it actually names the scene's location. Falling
+  // back to the first registry entry pins an unrelated room (a hotel elevator) into every scene
+  // and contradicts the written geography, so a location with no block keeps its own description.
+  const selection = segmentIdentities(input.scene, input.identity);
+  if (!selection.setting && input.identity.settings.length)
+    warnings.push(`${input.scene.title}: no canonical SETTING block matches "${input.scene.location}"; the scene keeps its written location and its geography is not pinned.`);
+  const identities = windows.map(() => selection);
   const plan = planH3Windows({
     lengths: allocation.windows.map((window) => window.length),
     prompts,
