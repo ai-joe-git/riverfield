@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "smoke-invert",
+  "hidden": true,
   "name": "Smoke test (file input)",
   "section": "utility",
   "pack": "core",

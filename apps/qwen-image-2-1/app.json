@@ -1,6 +1,7 @@
 {
  "$schema": "../../schema/app.schema.json",
  "id": "qwen-image-2-1",
+ "hidden": true,
  "name": "Qwen-Image 2.1",
  "section": "image",
  "pack": "image",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "face-swap",
+  "hidden": true,
   "name": "Face Swap",
   "section": "image",
   "summary": "Puts the face from a second photo onto the first; for faces you own or have permission to use.",

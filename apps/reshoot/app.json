@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "reshoot",
+  "hidden": true,
   "name": "Re-shoot",
   "section": "video",
   "pack": "video-h3",

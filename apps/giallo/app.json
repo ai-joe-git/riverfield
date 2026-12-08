@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "giallo",
+  "hidden": true,
   "name": "Giallo Horror",
   "section": "image",
   "summary": "A 1970s Italian giallo film still: red and blue gels, deep shadows, no blood.",

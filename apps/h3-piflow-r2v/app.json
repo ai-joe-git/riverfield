@@ -472,10 +472,6 @@
         {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 INT8 ConvRot"
-        },
-        {
-          "value": "minimax_h3_ref2va_pruned_w6a8.safetensors",
-          "label": "MiniMax H3 REF2VA W6A8 (16 GB)"
         }
       ],
       "bind": [
@@ -517,14 +513,6 @@
         {
           "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
           "label": "Lynnreal light INT8"
-        },
-        {
-          "value": "minimax_h3_video_vae_int8_convrot.safetensors",
-          "label": "Video VAE INT8 (2.8 GB)"
-        },
-        {
-          "value": "minimax_h3_video_vae_fp16.safetensors",
-          "label": "Video VAE FP16 (5.2 GB)"
         }
       ],
       "bind": [
@@ -884,33 +872,6 @@
       "gb": 2.19,
       "phase": "denoise",
       "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.81,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_fp16.safetensors",
-      "dir": "vae",
-      "gb": 5.21,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "local/MiniMax-H3-W6A8",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.98,
-      "phase": "denoise",
-      "local": true,
-      "optional": true
     }
   ],
   "credits": [

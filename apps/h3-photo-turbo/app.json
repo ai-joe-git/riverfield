@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-photo-turbo",
+  "hidden": true,
   "name": "H3 Photo to Video Turbo",
   "section": "video",
   "summary": "Animates a photo into a clip with its own sound on MiniMax H3 with taomate's 3-step turbo LoRA: a sixth of the steps.",

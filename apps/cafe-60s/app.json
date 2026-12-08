@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "cafe-60s",
+  "hidden": true,
   "name": "60s Cafe",
   "section": "image",
   "summary": "You in a 1960s cafe: period clothes, chrome counter, film grain.",

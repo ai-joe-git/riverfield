@@ -287,7 +287,7 @@ export function sequentialDirectorView(app, f) {
         if (!seg.prompt.trim()) continue;
         const body=new FormData();
         body.append("prompt",seg.prompt);body.append("prompt_context",promptContextAt(i));
-        body.append("enhancer_model",f.values.enhancer_model || defaultOf(app,"enhancer_model","qwen3.8_27b_w4a8.safetensors"));
+        body.append("enhancer_model",f.values.enhancer_model || defaultOf(app,"enhancer_model","qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"));
         body.append("index","0");
         let firstFrame=null;try{firstFrame=await firstFileFor(i);}catch{}
         if(firstFrame)body.append("image",firstFrame,firstFrame.name);

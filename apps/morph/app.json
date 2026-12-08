@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "morph",
+  "hidden": true,
   "name": "Transformations",
   "section": "video",
   "pack": "video-ltx25",

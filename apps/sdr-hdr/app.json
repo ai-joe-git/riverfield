@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "sdr-hdr",
+  "hidden": true,
   "name": "SDR to HDR",
   "section": "video",
   "pack": "video-ltx25",

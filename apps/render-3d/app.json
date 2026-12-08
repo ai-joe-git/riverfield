@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "render-3d",
+  "hidden": true,
   "name": "3D Render",
   "section": "image",
   "summary": "A stylized 3D render of your photo: clay-like materials, soft studio light.",

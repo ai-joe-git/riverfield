@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "character-angles",
+  "hidden": true,
   "name": "Character Angles",
   "section": "image",
   "pack": "qwen",

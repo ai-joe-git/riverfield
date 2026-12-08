@@ -670,16 +670,8 @@
       "id": "pe_model",
       "type": "select",
       "label": "Prompt-expansion model",
-      "default": "qwen3.8_27b_w4a8.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
-        {
-          "value": "qwen3.8_27b_w4a8.safetensors",
-          "label": "Qwen3.8-27B w4a8 — default, reference PE model"
-        },
-        {
-          "value": "Huihui-Qwen3.8-27B-abliterated_int8_convrot.safetensors",
-          "label": "Huihui Qwen3.8-27B abliterated int8 — uncensored"
-        },
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
           "label": "Qwen3.8-27B uncensored heretic w4a8 v2 — 17.9 GB"
@@ -742,14 +734,6 @@
       "phase": "encode",
       "license": "Apache-2.0",
       "local": true
-    },
-    {
-      "repo": "Comfy-Org/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_w4a8.safetensors",
-      "dir": "text_encoders",
-      "gb": 17.29,
-      "phase": "encode",
-      "license": "Apache-2.0"
     },
     {
       "repo": "Comfy-Org/MiniMax-H3-Image",

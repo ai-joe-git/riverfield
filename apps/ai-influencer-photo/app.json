@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "ai-influencer-photo",
+  "hidden": true,
   "name": "AI Influencer · Your Photo",
   "section": "image",
   "summary": "Your own face as the influencer: change hair, style, extras and scene, the face stays (FLUX 3 Klein, one reference).",

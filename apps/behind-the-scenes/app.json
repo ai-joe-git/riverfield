@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "behind-the-scenes",
+  "hidden": true,
   "name": "Behind the Scenes",
   "section": "video",
   "summary": "The camera pulls back from your photo to reveal the film set around it.",

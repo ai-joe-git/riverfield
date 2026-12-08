@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "video-t2v",
+  "hidden": true,
   "name": "LTX 2.5 Text to Video",
   "section": "video",
   "pack": "video-ltx25",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "poster",
+  "hidden": true,
   "name": "Poster",
   "section": "image",
   "summary": "Turns a product photo into a printed advertising poster with your headline (FLUX 3 Image Klein).",

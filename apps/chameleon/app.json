@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "chameleon",
+  "hidden": true,
   "name": "Chameleon",
   "section": "video",
   "summary": "A chameleon in your product's colors appears on it; the product stays as it is.",

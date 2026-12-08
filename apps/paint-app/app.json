@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "paint-app",
+  "hidden": true,
   "name": "Paint App",
   "section": "image",
   "summary": "Your photo redrawn in a 1990s computer paint program.",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "comic-book",
+  "hidden": true,
   "name": "Comic Book",
   "section": "image",
   "summary": "Your photo as a comic book panel: ink lines, halftone, a caption box.",

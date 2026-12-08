@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "talking",
+  "hidden": true,
   "name": "Talking Avatar",
   "section": "video",
   "pack": "video-ltx25",

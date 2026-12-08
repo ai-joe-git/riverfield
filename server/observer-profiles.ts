@@ -20,7 +20,7 @@ export type ObserverProfile = {
 };
 
 const FAST = "gemma4-12b-heretic-w4a8";
-const DETAILED = "qwen3.8-27b-w4a8";
+const DETAILED = "qwen3.8-27b-heretic-w4a8";
 
 export const OBSERVER_PROFILES: ObserverProfile[] = [
   {

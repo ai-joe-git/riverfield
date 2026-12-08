@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "moss-turbo",
+  "hidden": true,
   "name": "MOSS Turbo",
   "section": "image",
   "pack": "image-moss",

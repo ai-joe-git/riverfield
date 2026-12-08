@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "victory-card",
+  "hidden": true,
   "name": "Victory Card",
   "section": "image",
   "summary": "Your face on a playing card in a winning poker hand.",

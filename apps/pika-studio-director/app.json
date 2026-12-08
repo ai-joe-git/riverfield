@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "pika-studio-director",
+  "hidden": true,
   "name": "Pika Studio Director",
   "section": "video",
   "pack": "video-h3",

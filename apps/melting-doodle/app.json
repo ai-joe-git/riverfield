@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "melting-doodle",
+  "hidden": true,
   "name": "Melting Doodle",
   "section": "video",
   "summary": "Cartoon doodles appear over your photo and melt down the frame.",

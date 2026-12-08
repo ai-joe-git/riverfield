@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "smoke",
+  "hidden": true,
   "name": "Smoke test",
   "section": "utility",
   "pack": "core",

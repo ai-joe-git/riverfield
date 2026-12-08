@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "brick-toy",
+  "hidden": true,
   "name": "Brick Toy",
   "section": "image",
   "summary": "The subject of your photo rebuilt from interlocking plastic bricks.",

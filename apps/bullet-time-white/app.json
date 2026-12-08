@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "bullet-time-white",
+  "hidden": true,
   "name": "Bullet Time White",
   "section": "video",
   "summary": "Puts the subject mid-jump on a white studio backdrop, then freezes time and circles the camera around them.",

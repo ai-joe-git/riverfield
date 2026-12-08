@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "billboard",
+  "hidden": true,
   "name": "Billboard",
   "section": "image",
   "summary": "Your photo on a giant lit billboard over a city street.",

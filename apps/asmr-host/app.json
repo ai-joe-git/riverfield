@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "asmr-host",
+  "hidden": true,
   "name": "ASMR Host",
   "section": "video",
   "summary": "You hosting an ASMR studio with a big microphone and fairy lights.",

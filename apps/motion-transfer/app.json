@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "motion-transfer",
+  "hidden": true,
   "name": "Motion Transfer",
   "section": "video",
   "pack": "video-wan",

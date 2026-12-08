@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "graffiti-ad",
+  "hidden": true,
   "name": "Graffiti Ad",
   "section": "image",
   "summary": "Your product as a spray-paint graffiti mural on a brick wall.",

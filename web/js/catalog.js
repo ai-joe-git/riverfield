@@ -14,7 +14,7 @@ export async function loadCatalog() {
   const d = await api("/api/apps");
   draftsAllowed = Boolean(d.drafts);
   hosted = Boolean(d.hosted);
-  apps = d.apps.filter((a) => DEV || (!a.id.startsWith("smoke") && a.status !== "draft"));
+  apps = d.apps.filter((a) => !a.hidden && (DEV || (!a.id.startsWith("smoke") && a.status !== "draft")));
   byId.clear();
   for (const a of apps) byId.set(a.id, a);
   return apps;
@@ -52,7 +52,7 @@ export const VIDEO_TABS = [
 export const videoTabOf = (id) => VIDEO_TABS.find((tab) => tab.apps.includes(id))?.id ?? null;
 
 /** Shown in the top bar next to the studios, like a store's front window. */
-export const FEATURED = [{ id: "recast", tag: "featured" }, { id: "speak", tag: "new" }, { id: "relight", tag: null }];
+export const FEATURED = [{ id: "h3-piflow-flf2v", tag: "featured" }, { id: "h3-piflow-director", tag: "new" }, { id: "ltx-director", tag: null }];
 
 /** The open models behind the apps, for the top bar's menus. `file` is a piece of the model file's name: an app that
  *  downloads a matching file uses the model. `app` runs the model on its own. Order matters for modelOf(): an app is
@@ -113,14 +113,9 @@ export function menuGroups(studio) {
 
 /** Big cards on the Explore page, in this order when they have an example. */
 // the hosted demo opens with these, each loaded with its lab example: quick first, then the big video models
-export const START_HERE = ["face-swap", "morph", "mixed-media", "dub", "reshoot"];
+export const START_HERE = ["h3-piflow-i2v", "h3-piflow-flf2v"];
 export const HERO = [
-  "h3-piflow-flf2v", "h3-piflow-i2v", "h3-studio-director-flash",
-  "ltx-director", "image-to-3d", "gaussian-splat", "lipsync",
-  "tts-omni", "music-yue2", "relayvsr-upscale", "cinema-video",
-  "h3-video-flash", "effects", "recast", "motion-transfer", "speak",
-  "camera-moves", "talking", "transitions", "vfx-day-to-night",
-  "video-t2v", "relight", "styles",
+  "h3-piflow-flf2v", "h3-piflow-i2v", "h3-piflow-director", "ltx-director", "h3-image",
 ];
 
 /** Every app uses the left control panel; only the Material Planner has its own
@@ -151,7 +146,7 @@ export function studioOf(app) {
   return "apps";
 }
 
-const DEFAULT_APP = { image: "z-image", video: "video", audio: "music", "3d": "image-to-3d" };
+const DEFAULT_APP = { image: "h3-image", video: "h3-piflow-t2v", audio: "tts-omni", "3d": "" };
 export function lastAppFor(studio) {
   const id = store.get(`last.${studio}`);
   if (id && byId.has(id)) return id;

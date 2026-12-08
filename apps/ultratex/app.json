@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "ultratex",
+  "hidden": true,
   "name": "UltraTex 3D Texture",
   "section": "3d",
   "higgsfield_feature": "3D",

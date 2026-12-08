@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "extend-video",
+  "hidden": true,
   "name": "Extend Video",
   "section": "video",
   "summary": "Continues a clip from its last frame with MiniMax H3, sound included, and joins the new part after it.",

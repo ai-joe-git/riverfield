@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "expand-image",
+  "hidden": true,
   "name": "Expand Image",
   "section": "image",
   "summary": "Grows a photo past its edges: FLUX 3 Image Klein draws only the new border, so the original stays as it was.",

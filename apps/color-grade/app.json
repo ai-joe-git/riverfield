@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "color-grade",
+  "hidden": true,
   "name": "Color Grade",
   "section": "image",
   "summary": "Six color grades for a photo: teal and orange, vintage film, noir, pastel, B&W, golden hour.",

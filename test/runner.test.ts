@@ -621,7 +621,7 @@ test("H3 Image Edit uses the stable p-H3-Image graph and cuts empty references",
   const vae = app.inputs.find((i) => i.id === "vae_name")!;
   assert.deepEqual(vae.options?.map((o) => o.value), ["p-h3-image_vae_int8_convrot.safetensors"], "the edit app uses the p-h3-image VAE");
   const unet = app.inputs.find((i) => i.id === "unet_name")!;
-  assert.deepEqual(unet.options?.map((o) => o.value), ["minimax_h3_fl2va_pruned_int8_convrot.safetensors", "minimax_h3_fl2va_pruned_w6a8.safetensors"], "the p-h3 LoRA rides the FL2VA base");
+  assert.deepEqual(unet.options?.map((o) => o.value), ["minimax_h3_fl2va_pruned_int8_convrot.safetensors"], "the p-h3 LoRA rides the installed FL2VA base");
 
   const src = { bytes: new Uint8Array([1]), name: "source.png" };
   const ref2 = { bytes: new Uint8Array([2]), name: "ref2.png" };

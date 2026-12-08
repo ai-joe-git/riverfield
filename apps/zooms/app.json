@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "zooms",
+  "hidden": true,
   "name": "Zooms",
   "section": "image",
   "summary": "Zoom levels of one image, from a wide view to an extreme close-up.",

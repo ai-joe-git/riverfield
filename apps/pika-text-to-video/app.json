@@ -1,5 +1,6 @@
 {
   "id": "pika-text-to-video",
+  "hidden": true,
   "name": "Pika Text to Video",
   "section": "video",
   "pack": "video-h3",

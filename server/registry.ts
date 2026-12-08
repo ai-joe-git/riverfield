@@ -60,6 +60,8 @@ export type ApiWorkflow = Record<string, ApiNode>;
 export type AppManifest = {
   id: string;
   name: string;
+  /** Archived from the picker and the MCP catalog, still resolvable by id for old runs/tests. */
+  hidden?: boolean;
   section: "image" | "video" | "audio" | "3d" | "utility";
   summary?: string;
   /** optional content badge, e.g. 18+ for an uncensored model */

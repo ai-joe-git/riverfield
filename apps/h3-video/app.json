@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-video",
+  "hidden": true,
   "name": "H3 Video",
   "section": "video",
   "summary": "A clip with its own sound from a prompt, on MiniMax H3: speech in quotes, sound effects and music come out of the same model.",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "outfit-shot",
+  "hidden": true,
   "name": "Outfit Shot",
   "section": "image",
   "summary": "A studio fashion shot of a garment on a model from your photo.",

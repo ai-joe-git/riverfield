@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "idol",
+  "hidden": true,
   "name": "Idol",
   "section": "video",
   "summary": "Your K-pop idol moment: spotlights, wind, confetti, a pose.",

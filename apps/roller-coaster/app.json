@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "roller-coaster",
+  "hidden": true,
   "name": "Roller Coaster",
   "section": "video",
   "summary": "You on a roller coaster: the photo turns into the ride, same face.",

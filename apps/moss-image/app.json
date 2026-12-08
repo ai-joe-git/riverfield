@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "moss-image",
+  "hidden": true,
   "name": "Layout Image",
   "section": "image",
   "pack": "image-moss",

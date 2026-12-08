@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "moss-turbo-jib-mix",
+  "hidden": true,
   "name": "MOSS Turbo Jib Mix",
   "section": "image",
   "pack": "image-moss",

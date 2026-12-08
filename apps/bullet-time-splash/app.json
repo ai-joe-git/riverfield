@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "bullet-time-splash",
+  "hidden": true,
   "name": "Bullet Time Splash",
   "section": "video",
   "summary": "Bursts frozen water around the subject, then circles the camera through the suspended drops.",

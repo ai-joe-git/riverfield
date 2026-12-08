@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "vfx-water",
+  "hidden": true,
   "name": "Water Simulation",
   "section": "video",
   "pack": "video-ltx25",

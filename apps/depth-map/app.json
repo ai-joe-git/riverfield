@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "depth-map",
+  "hidden": true,
   "name": "Depth Map",
   "section": "image",
   "summary": "A depth map (or a normal map) of any photo, from MoGe-2's geometry estimate.",

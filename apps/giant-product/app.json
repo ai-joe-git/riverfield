@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "giant-product",
+  "hidden": true,
   "name": "Giant Product",
   "section": "image",
   "summary": "Your product as a giant monument over a city skyline, people tiny at its base.",

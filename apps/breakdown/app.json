@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "breakdown",
+  "hidden": true,
   "name": "Breakdown",
   "section": "image",
   "summary": "The subject of your photo taken apart into labeled components, knolling style.",

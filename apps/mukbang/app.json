@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "mukbang",
+  "hidden": true,
   "name": "Mukbang",
   "section": "video",
   "summary": "You at a table full of food, eating for the camera.",

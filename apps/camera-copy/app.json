@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "camera-copy",
+  "hidden": true,
   "name": "Camera Copy",
   "section": "video",
   "pack": "video-ltx25",

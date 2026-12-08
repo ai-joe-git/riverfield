@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-photo",
+  "hidden": true,
   "name": "H3 Photo to Video",
   "section": "video",
   "summary": "Animates a photo into a clip with its own sound on MiniMax H3; the clip keeps the photo's shape.",

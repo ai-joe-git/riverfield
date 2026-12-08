@@ -81,12 +81,8 @@
       "id": "model",
       "type": "select",
       "label": "Prompt model",
-      "default": "qwen3.8_27b_w4a8.safetensors",
+      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "options": [
-        {
-          "value": "qwen3.8_27b_w4a8.safetensors",
-          "label": "Qwen3.8 27B W4A8 — balanced"
-        },
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
           "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
@@ -387,14 +383,6 @@
     }
   ],
   "models": [
-    {
-      "repo": "Comfy-Org/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_w4a8.safetensors",
-      "dir": "text_encoders",
-      "gb": 17.29,
-      "phase": "encode",
-      "license": "Apache-2.0"
-    },
     {
       "repo": "local/Qwen3.8-27B",
       "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",

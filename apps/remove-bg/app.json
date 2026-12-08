@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "remove-bg",
+  "hidden": true,
   "name": "Remove Background",
   "section": "image",
   "pack": "upscale",

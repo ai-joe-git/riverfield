@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "commercial-faces",
+  "hidden": true,
   "name": "Commercial Faces",
   "section": "image",
   "summary": "Campaign portraits of you: skincare, corporate, sportswear or editorial.",

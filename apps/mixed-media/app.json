@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "mixed-media",
+  "hidden": true,
   "name": "Mixed Media",
   "section": "video",
   "pack": "video-ltx25",

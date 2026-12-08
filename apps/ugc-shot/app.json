@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "ugc-shot",
+  "hidden": true,
   "name": "UGC Shot",
   "section": "image",
   "summary": "A casual phone photo of a hand holding your product, like a social media post.",

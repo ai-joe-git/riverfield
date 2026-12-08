@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "packshot",
+  "hidden": true,
   "name": "Packshot",
   "section": "image",
   "summary": "The closing frame of an ad: your product centered on a clean gradient with room for a tagline.",

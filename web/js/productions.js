@@ -1216,7 +1216,7 @@ export function productionView(productionId) {
           episodeId: chosen[0].report?.episodeId, sceneIds,
           bindingIds: chosen.flatMap((o) => o.report?.bindingIds || []), candidateIds: chosen.map((o) => o.candidateId),
           observations: chosen.map((o) => ({ observationId: o.id, sceneId: o.sceneId, revision: o.report.reportVersion, sourceHash: o.report.sourceOutputHash })),
-          reviewer: { model: "qwen3.8_27b_w4a8.safetensors", kind: "qwen", configuration: { profile: "senior" } },
+          reviewer: { model: "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors", kind: "qwen", configuration: { profile: "senior" } },
           status: "prepared", findings: [], correctionPlans: [], limitations: ["Prepared from existing observations; no supervisor inference launched."],
         }) });
         dialog.close(); toast("Continuity review prepared."); reload?.();

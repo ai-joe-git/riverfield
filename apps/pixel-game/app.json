@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "pixel-game",
+  "hidden": true,
   "name": "Pixel Game",
   "section": "image",
   "summary": "Your scene redrawn as 16-bit pixel art with a game HUD.",

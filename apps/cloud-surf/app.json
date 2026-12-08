@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "cloud-surf",
+  "hidden": true,
   "name": "Cloud Surf",
   "section": "video",
   "summary": "You surfing across pink clouds at sunset, same face.",

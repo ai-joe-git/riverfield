@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "bullet-time-scene",
+  "hidden": true,
   "name": "Bullet Time Scene",
   "section": "video",
   "summary": "Freezes the moment and circles the camera around the subject, in their own scene (Wan 2.1 + Bullet Time LoRA).",

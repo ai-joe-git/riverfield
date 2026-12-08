@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "cinema-video",
+  "hidden": true,
   "name": "Cinema Studio Video",
   "section": "video",
   "pack": "video-ltx25",

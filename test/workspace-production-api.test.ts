@@ -128,11 +128,11 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal(parkRequests, 0);
     assert.equal((await park({ "x-riverfield-workspace": "1" })).status, 200);
     assert.equal(parkRequests, 1);
-    const app = "h3-studio-director-flash";
+    const app = "h3-piflow-director";
     // Automation now plans every conditioning mode on the pi-H3 DWD Director, so the batch
     // fixture follows the plan rather than the standalone writer check above.
     const batchApp = "h3-piflow-director";
-    const standalone = await tool("prepare_app_run", { app, writer, values: { prompt_enhancer: false, global_prompt: "A paper boat floats.", steps: 8 } });
+    const standalone = await tool("prepare_app_run", { app, writer, values: { prompt_enhancer: false, global_prompt: "A paper boat floats.", steps: 4 } });
     assert.equal(standalone.isError, false, JSON.stringify(standalone.data));
     assert.equal(standalone.data.values.global_prompt, rewritten);
     assert.equal(standalone.data.values.prompt_enhancer, false);
@@ -147,7 +147,7 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal((await json(production + "/episodes", { id: episodeId, seasonId, number: 1, title: "Episode" })).status, 201);
     assert.equal((await json(production + "/scenes", { id: sceneId, episodeId, number: 1, title: "Scene" })).status, 201);
     const plan = (await json(production + "/runs/plan", { brief: "A paper boat floats.", profile: "build", sceneCount: 1, selectedApp: app, sceneIds: [sceneId] })).body.plan;
-    plan.scenes[0].renderConfig.steps = 8;
+    plan.scenes[0].renderConfig.steps = 4;
     assert.equal((await json(production + "/runs", { runId, plan })).status, 201);
     const missing = await control("no-preparation", "start", { use_riverfield_enhancer: false });
     assert.equal(missing.isError, true);

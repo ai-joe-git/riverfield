@@ -60,8 +60,8 @@ test("pi-H3 Director exposes REF2VA and lets either DiT family run in either mod
  for(const option of mode.options!) assert.ok(!option.sets?.some((s:any)=>s.node==="1"),"the mode must not own the checkpoint");
  const unet=pi.inputs.find(i=>i.id==="unet_name")!;
  const files=unet.options!.map(o=>String(o.value));
- for(const f of ["minimax_h3_fl2va_pruned_int8_convrot.safetensors","minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-                 "minimax_h3_fl2va_pruned_w6a8.safetensors","minimax_h3_ref2va_pruned_w6a8.safetensors"]) assert.ok(files.includes(f),f);
+ // Only the installed INT8 ConvRot checkpoints are selectable; the old w6a8 files are gone.
+ for(const f of ["minimax_h3_fl2va_pruned_int8_convrot.safetensors","minimax_h3_ref2va_pruned_int8_convrot.safetensors"]) assert.ok(files.includes(f),f);
  assert.equal(directorConditioningMode(resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false})),"fl2va");
  // REF2VA flips the conditioning and the writer, and leaves the FL2VA DiT in place.
  const ref=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:true,flex_mode:"ref2va",unet_name:"minimax_h3_fl2va_pruned_int8_convrot.safetensors"});

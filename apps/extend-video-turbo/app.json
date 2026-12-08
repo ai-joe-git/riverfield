@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "extend-video-turbo",
+  "hidden": true,
   "name": "Extend Video Turbo",
   "section": "video",
   "summary": "Continues a clip from its last frame with MiniMax H3 and taomate's 3-step turbo LoRA, sound included.",

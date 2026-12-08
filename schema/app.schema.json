@@ -24,6 +24,10 @@
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
       "description": "Must match the folder name."
     },
+    "hidden": {
+      "type": "boolean",
+      "description": "Archived from the picker and the MCP catalog. The manifest stays loadable by id for old runs, tests and a later restore."
+    },
     "name": {
       "type": "string",
       "minLength": 1,

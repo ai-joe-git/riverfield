@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "burning-sunset",
+  "hidden": true,
   "name": "Burning Sunset",
   "section": "image",
   "summary": "Your scene under a blazing sunset sky.",

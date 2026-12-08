@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "product-shot",
+  "hidden": true,
   "name": "Product Shot",
   "section": "image",
   "pack": "image-flux3",

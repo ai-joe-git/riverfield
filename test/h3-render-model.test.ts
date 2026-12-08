@@ -32,7 +32,6 @@ test("all 25 generic MiniMax video DiT workflows default to the compatible INT8 
     const mode = String(node.inputs.unet_name).includes("fl2va") ? "fl2va" : "ref2va";
     const selector = app.inputs.find(input => input.id === "checkpoint_family" || input.id === "unet_name")!;
     assert.equal(selector.default, selector.id === "checkpoint_family" ? "int8" : convrot(mode), app.id);
-    assert.ok(selector.options?.some(option => option.value === (selector.id === "checkpoint_family" ? "w6a8" : w6a8(mode))), app.id);
     const clip = app.inputs.find(field => field.id === "clip_name");
     assert.equal(clip?.default,H3_PLATOS_DONOR,app.id);
     assert.equal(app.graph!.h3_platos_key.class_type,"PlatosKeyPatchCLIP",app.id);

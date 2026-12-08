@@ -234,7 +234,7 @@ export class QwenVisualObserver implements VisualObserver, SceneComparator {
   private readonly workspace: boolean;
   private readonly complete: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number }>;
   constructor(runner: Runner, app: App, options: ObserverBackendOptions = {}) {
-    this.model = options.model ?? "qwen3.8_27b_w4a8.safetensors";
+    this.model = options.model ?? "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors";
     this.clipType = options.clipType ?? "stable_diffusion";
     this.maxImages = Math.max(1, Math.min(9, options.maxImages ?? 9));
     this.maxReferenceImages = Math.max(0, Math.min(9, options.maxReferenceImages ?? 9));

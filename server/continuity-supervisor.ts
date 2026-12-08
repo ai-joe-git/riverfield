@@ -44,7 +44,7 @@ function readImage(image: any) { return imageValue(image.derivativePath ?? image
 export async function runSeniorContinuityReview(input: SeniorContinuityInput): Promise<SeniorContinuityResult> {
   const snapshot = input.store.snapshot(input.productionId);
   const plan = buildContinuityPlan(snapshot, { preparedReviewId: input.preparedReviewId, baselineReviewId: input.baselineReviewId, ...(input.maxImages !== undefined ? { maxImages: input.maxImages } : {}), ...(input.humanAuditFindings ? { humanAuditFindings: input.humanAuditFindings } : {}), verifyFiles: true });
-  const model = observerModel("qwen3.8-27b-w4a8");
+  const model = observerModel("qwen3.8-27b-heretic-w4a8");
   const app = createObserverApp(model);
   const config = { model: model.file, modelId: model.id, temperature: 0.1, maxOutputTokens: 4096, topK: 64, topP: 0.9, seed: 0, thinking: false, audioMode: "transcript-only", textBasedOnly: false };
   const startedAt = now(); const started = Date.now();

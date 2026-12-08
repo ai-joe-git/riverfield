@@ -449,10 +449,6 @@
         {
           "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 FL2VA int8 — p-h3 base"
-        },
-        {
-          "value": "minimax_h3_fl2va_pruned_w6a8.safetensors",
-          "label": "MiniMax H3 FL2VA W6A8 (16 GB)"
         }
       ],
       "help": "The MiniMax H3 FL2VA transformer that the p-h3-image LoRA turns into an editor.",
@@ -616,15 +612,6 @@
       "gb": 1.9,
       "phase": "denoise",
       "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "local/MiniMax-H3-W6A8",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_w6a8.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.98,
-      "phase": "denoise",
-      "local": true,
-      "optional": true
     },
     {
       "repo": "local/Qwen3.8-27B",

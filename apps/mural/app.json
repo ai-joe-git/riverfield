@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "mural",
+  "hidden": true,
   "name": "Street Mural",
   "section": "image",
   "summary": "You hand-painted on a large street mural.",

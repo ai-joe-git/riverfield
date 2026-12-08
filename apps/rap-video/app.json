@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "rap-video",
+  "hidden": true,
   "name": "Rap Video",
   "section": "video",
   "summary": "A rap music video of you: low angle, stage lights, smoke, a beat.",

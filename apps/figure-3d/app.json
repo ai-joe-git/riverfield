@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "figure-3d",
+  "hidden": true,
   "name": "3D Figure",
   "section": "image",
   "summary": "Your photo as a collectible figure in a blister pack on a shelf.",

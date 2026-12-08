@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "fridge-ad",
+  "hidden": true,
   "name": "Fridge Ad",
   "section": "image",
   "summary": "Your product inside an illuminated display fridge, condensation on the glass.",

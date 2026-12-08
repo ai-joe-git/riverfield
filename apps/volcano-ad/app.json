@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "volcano-ad",
+  "hidden": true,
   "name": "Volcano Ad",
   "section": "video",
   "summary": "The background turns into an erupting volcano behind your product.",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "speak",
+  "hidden": true,
   "name": "Speak",
   "section": "video",
   "pack": "video-ltx25",

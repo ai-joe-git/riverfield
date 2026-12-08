@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "macro-scene",
+  "hidden": true,
   "name": "Macro Scene",
   "section": "image",
   "summary": "An extreme macro close-up of your product in a natural setting: stone, leaves, sand or ice.",

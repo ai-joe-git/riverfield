@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "j-poster",
+  "hidden": true,
   "name": "J-Poster",
   "section": "image",
   "summary": "A Japanese-style graphic poster of you.",

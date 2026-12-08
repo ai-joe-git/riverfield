@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-video-turbo",
+  "hidden": true,
   "name": "H3 Video Turbo",
   "section": "video",
   "summary": "A clip with its own sound from a prompt, on MiniMax H3 with taomate's 3-step turbo LoRA: a sixth of the steps of the plain app.",

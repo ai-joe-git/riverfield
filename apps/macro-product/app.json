@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "macro-product",
+  "hidden": true,
   "name": "Macro Product",
   "section": "image",
   "summary": "A macro photograph of one detail of your product: texture, edges and label filling the frame.",

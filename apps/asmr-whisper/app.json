@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "asmr-whisper",
+  "hidden": true,
   "name": "ASMR Whisper",
   "section": "video",
   "summary": "You whispering and tapping in a classic ASMR clip.",

@@ -37,19 +37,19 @@ type KnownModel = Omit<ObserverModel, "sizeGb" | "installed" | "compatible" | "m
   expected: Record<ObserverModality, boolean>;
 };
 
-export const DEFAULT_OBSERVER_MODEL_ID = "qwen3.8-27b-w4a8";
+export const DEFAULT_OBSERVER_MODEL_ID = "qwen3.8-27b-heretic-w4a8";
 
 /** Static descriptor for the internal app manifest; discovery remains the authority at runtime. */
 export const DEFAULT_OBSERVER_MODEL: ObserverModel = {
   id: DEFAULT_OBSERVER_MODEL_ID,
-  file: "qwen3.8_27b_w4a8.safetensors",
-  label: "Qwen3.8 27B · w4a8",
+  file: "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+  label: "Qwen3.8 27B Heretic · w4a8",
   family: "qwen",
-  repo: "Qwen/Qwen3.8-27B",
-  license: "Apache-2.0",
+  repo: "local/Qwen3.8-27B-Heretic",
+  license: "local",
   clipType: "stable_diffusion",
-  quantization: "w4a8",
-  sizeGb: 17.1,
+  quantization: "w4a8_convrot",
+  sizeGb: 18.0,
   installed: true,
   compatible: true,
   modalities: { text: true, image: true, video: true, audio: false },
@@ -63,17 +63,6 @@ export const DEFAULT_OBSERVER_MODEL: ObserverModel = {
  * TextGenerateV2; it does not load a diffusion model.
  */
 const KNOWN: KnownModel[] = [
-  {
-    id: DEFAULT_OBSERVER_MODEL_ID,
-    file: "qwen3.8_27b_w4a8.safetensors",
-    label: "Qwen3.8 27B · w4a8",
-    family: "qwen",
-    repo: "Qwen/Qwen3.8-27B",
-    license: "Apache-2.0",
-    clipType: "stable_diffusion",
-    quantization: "w4a8",
-    expected: { text: true, image: true, video: true, audio: false },
-  },
   {
     id: "qwen3.8-27b-heretic-w4a8",
     file: "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",

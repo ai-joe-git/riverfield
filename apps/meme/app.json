@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "meme",
+  "hidden": true,
   "name": "Meme Generator",
   "section": "image",
   "summary": "A meme image from a scene and two captions (FLUX 3 Klein).",

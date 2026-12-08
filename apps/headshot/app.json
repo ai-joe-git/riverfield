@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "headshot",
+  "hidden": true,
   "name": "Studio Headshot",
   "section": "image",
   "summary": "A professional studio headshot from one selfie: backdrop and outfit of your choice.",

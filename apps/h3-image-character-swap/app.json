@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-image-character-swap",
+  "hidden": true,
   "name": "MiniMax H3 Image Character Swap",
   "section": "image",
   "higgsfield_feature": "Character Swap",

@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "inpaint",
+  "hidden": true,
   "name": "Inpaint",
   "section": "image",
   "summary": "Paint over the part of a photo to change and describe the change; FLUX 3 Image Klein redraws only what you painted.",

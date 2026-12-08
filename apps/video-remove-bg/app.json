@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "video-remove-bg",
+  "hidden": true,
   "name": "Video Background Remover",
   "section": "video",
   "summary": "Cuts the subject out of every frame of a clip with BiRefNet: the clip over a solid color, with its sound, and the matte for compositing.",

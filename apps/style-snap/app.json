@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "style-snap",
+  "hidden": true,
   "name": "Style Snap",
   "section": "image",
   "summary": "You in a complete new outfit: streetwear, business, gala, athleisure, 70s or monochrome.",

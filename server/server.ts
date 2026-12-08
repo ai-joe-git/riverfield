@@ -497,7 +497,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
       throw new InputError(`Production memory: ${(error as Error).message}`);
     }
   }
-  const model = String(next.enhancer_model || "qwen3.8_27b_w4a8.safetensors");
+  const model = String(next.enhancer_model || enhancer.inputs.find((input) => input.id === "model")?.default || "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors");
   const order = only === undefined ? target.prompts.map((_, i) => i) : [only];
   if (order.some((i) => !Number.isInteger(i) || i < 0 || i >= target.prompts.length)) {
     throw new InputError(`Prompt enhancer segment must be between 0 and ${target.prompts.length - 1}`);
@@ -2030,7 +2030,7 @@ const server = createServer(async (req, res) => {
         // Newly added app folders are discoverable by every MCP client without an agent schema rewrite.
         for(const a of loadRegistry(root).apps)if(!byId.has(a.id)){apps.push(a);byId.set(a.id,a);}
         const order = { image: 0, video: 1, audio: 2, utility: 3 } as Record<string, number>;
-        const sorted = [...apps].sort((a, b) => order[a.section] - order[b.section]
+        const sorted = [...apps].filter((app) => !app.hidden).sort((a, b) => order[a.section] - order[b.section]
           || Number(b.status === "ready") - Number(a.status === "ready") || a.name.localeCompare(b.name));
         const examples = loadExamples();
         return send(res, 200, { apps: sorted.map((a) => ({ ...publicApp(a), example: examples[a.id] ?? null })), drafts: draftsAllowed,

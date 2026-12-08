@@ -111,6 +111,7 @@ test("P4-P6 reviews are immutable first-class revisions and remain non-canonical
   assert.equal(deterministic.canonicalRevision, 0);
   assert.equal(senior.canonicalRevision, 0);
   assert.equal(snapshot.revision, 0);
+  // Historical package: it records the model that ran the review at the time, not today's default.
   assert.equal(senior.reviewer.model, "qwen3.8_27b_w4a8.safetensors");
   assert.deepEqual(senior.findings, []);
   assert.match(senior.limitations.join(" "), /explicit human approval/i);

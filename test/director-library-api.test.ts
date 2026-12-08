@@ -13,7 +13,7 @@ import {resolveNativeWriter} from "../server/workspace-writer.ts";
 import {writerSystemPrompt} from "../server/prompt-writer.ts";
 import {StudioMcp,resultData} from "../server/agent-mcp.ts";
 const listen=async(s:Server)=>{s.listen(0,"127.0.0.1");await once(s,"listening");return (s.address() as {port:number}).port;};
-test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints without GPU work",{timeout:20000},async()=>{
+test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints without GPU work",{timeout:20000},async()=>{
  const out=mkdtempSync("/tmp/director-library-api-"),uploads:string[]=[];let captured!:(graph:any)=>void;
  const dispatch=new Promise<any>(resolve=>captured=resolve);
  const backend=createServer(async(req,res)=>{
@@ -34,9 +34,9 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
  try{
   await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(log)),10000);const inspect=()=>{if(log.includes('riverfield on')){clearTimeout(timer);child.stdout.off('data',inspect);resolve();}};child.stdout.on('data',inspect);inspect();});
   client=new StudioMcp(`http://127.0.0.1:${port}/mcp`);const files:Record<string,string>={};
-  for(let i=1;i<=12;i++){const path=join(out,`image-${i}.png`);writeFileSync(path,Uint8Array.of(i));files[`image${i}`]=path;}
-  const windows=Array.from({length:6},(_,i)=>({start:i*175,end:(i+1)*175,prompt:"Independent scene",images:[],audios:[],first_frame:i*2,last_frame:i*2+1}));
-  const result=await client.call("run_app",{app:"h3-studio-director-flash",files,values:{flex_mode:"fl2va",prompt_enhancer:false,segment_windows:{windows,videos:[],audios:[]}}});assert.ok(!result.isError,JSON.stringify(result));assert.ok(resultData(result).id);
+  for(let i=1;i<=8;i++){const path=join(out,`image-${i}.png`);writeFileSync(path,Uint8Array.of(i));files[`image${i}`]=path;}
+  const windows=Array.from({length:4},(_,i)=>({start:i*175,end:(i+1)*175,prompt:"Independent scene",images:[],audios:[],first_frame:i*2,last_frame:i*2+1}));
+  const result=await client.call("run_app",{app:"h3-piflow-director",files,values:{flex_mode:"fl2va",prompt_enhancer:false,segment_windows:{windows,videos:[],audios:[]}}});assert.ok(!result.isError,JSON.stringify(result));assert.ok(resultData(result).id);
   // The MCP hands the native writer contract to a client that writes the prompts itself.
   const writer=await client.call("prompt_writer",{mode:"ref2va",offset:0,limit:2000});assert.ok(!writer.isError,JSON.stringify(writer));
   assert.match(resultData(writer).text,/subject_definitions/);
@@ -61,26 +61,27 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
   const missing=await client.call("job",{id:"20260101-000000000-0000"});assert.equal(missing.isError,true);
   assert.match(JSON.stringify(resultData(missing)),/Unknown run/);
   let timer:ReturnType<typeof setTimeout>|undefined;const graph=await Promise.race([dispatch,new Promise<never>((_,reject)=>timer=setTimeout(()=>reject(new Error(log)),8000))]);clearTimeout(timer);
-  assert.ok(graph.rfplan.inputs.image12);assert.equal(uploads.length,12);assert.equal(JSON.parse(graph.rfplan.inputs.segment_windows).windows[5].last_frame,11);
+  assert.ok(graph.rfplan.inputs.image8);assert.equal(uploads.length,8);assert.equal(JSON.parse(graph.rfplan.inputs.segment_windows).windows[3].last_frame,7);
   // Prompt-only requests exercise the real routing into the installed native systems.
   const registry=loadRegistry(process.cwd()).apps;
-  const flash = registry.find(app => app.id === "h3-studio-director-flash")!;
-  assert.deepEqual(directorRequestDefaults(flash, {}), {
-    render_profile:"build", steps:8, prompt_enhancer:true, enhancer_model:DIRECTOR_ENHANCER_MODEL,
+  const pi = registry.find(app => app.id === "h3-piflow-director")!;
+  assert.deepEqual(directorRequestDefaults(pi, {}), {
+    prompt_enhancer:false, enhancer_model:DIRECTOR_ENHANCER_MODEL, render_profile:"build",
+    megapixels:0.4, build_megapixels:0.4, build_steps:2,
   });
-  const {production_megapixels,production_upscale} = directorRequestDefaults(flash, {render_profile:"production"});
-  assert.deepEqual([production_megapixels,production_upscale], [0.3,"x2"]);
+  const prod = directorRequestDefaults(pi, {render_profile:"production"});
+  assert.deepEqual([prod.production_megapixels,prod.production_upscale], [0.97,""]);
   const custom = {render_profile:"production",production_megapixels:0.6,production_upscale:"x4",steps:6,prompt_enhancer:false};
-  assert.deepEqual(directorRequestDefaults(flash, custom), {...custom,enhancer_model:DIRECTOR_ENHANCER_MODEL});
+  assert.deepEqual(directorRequestDefaults(pi, custom), {...custom,enhancer_model:DIRECTOR_ENHANCER_MODEL});
   let nativeCapture!:(graph:any)=>void;
   const nativeDispatch=new Promise<any>(resolve=>nativeCapture=resolve);
   captured=nativeCapture;
-  const brief=await client.call("run_app",{app:flash.id,values:{flex_mode:"fl2va",global_prompt:"A paper boat floats."}});
+  const brief=await client.call("run_app",{app:pi.id,values:{flex_mode:"fl2va",global_prompt:"A paper boat floats.",prompt_enhancer:true}});
   assert.ok(!brief.isError,JSON.stringify(brief));
   const jobId=resultData(brief).id;
   const entry=await (await fetch(`http://127.0.0.1:${port}/api/history/${jobId}`)).json() as any;
   assert.equal(entry.render.profile,"build");
-  assert.equal(entry.values.steps,8);
+  assert.equal(entry.values.steps,2);
   const nativeGraph=await nativeDispatch;
   assert.ok(Object.values(nativeGraph).some((node:any)=>node.inputs?.clip_name===DIRECTOR_ENHANCER_MODEL));
   const systemLink=nativeGraph.gen.inputs.system_prompt;
@@ -92,18 +93,18 @@ test("MCP and the real HTTP/SDK pipeline carry twelve selected FL2VA endpoints w
    await new Promise(resolve=>setTimeout(resolve,20));
   }
   for(const [id,mode,endpoint] of [
-    ["h3-studio-director-flash","t2va",{}],
-    ["h3-studio-director-flash","i2va",{first_frame:0}],
-    ["h3-studio-director-flash","l2va",{last_frame:1}],
-    ["h3-studio-director-flash","fl2va",{first_frame:0,last_frame:1}],
+    ["h3-piflow-director","t2va",{}],
+    ["h3-piflow-director","i2va",{first_frame:0}],
+    ["h3-piflow-director","l2va",{last_frame:1}],
+    ["h3-piflow-director","fl2va",{first_frame:0,last_frame:1}],
     ["h3-piflow-director","fl2va",{first_frame:0,last_frame:1}],
     ["ltx-director","first_frame",{}],
   ] as const){
    for(const slot of ["image1","image2"]){const fd=new FormData();fd.append("file",new Blob([Uint8Array.of(1)],{type:"image/png"}),slot+".png");const stored=await fetch(`http://127.0.0.1:${port}/api/directors/${id}/media/${slot}`,{method:"POST",body:fd});assert.equal(stored.status,200);}
    let done!:(graph:any)=>void;const wrote=new Promise<any>(r=>done=r);captured=done;
-   const values={flex_mode:"fl2va",segment_windows:JSON.stringify({windows:[{start:0,end:175,prompt:"A quiet scene",images:id==="ltx-director"?[0]:[],audios:[],...endpoint}]})};
+   const values={flex_mode:"fl2va",prompt_enhancer:true,segment_windows:JSON.stringify({windows:[{start:0,end:175,prompt:"A quiet scene",images:id==="ltx-director"?[0]:[],audios:[],...endpoint}]})};
    const response=fetch(`http://127.0.0.1:${port}/api/directors/${id}/prompts`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({values,index:0})});
-   const promptGraph=await Promise.race([wrote,new Promise<never>((_,reject)=>{const t=setTimeout(()=>reject(new Error(`No ${id} ${mode} writer dispatch`)),5000);t.unref();})]);
+   const promptGraph=await Promise.race([wrote,new Promise<never>((_,reject)=>{const t=setTimeout(async()=>{let info="";try{const r=await response;info=`${r.status} ${(await r.text()).slice(0,300)}`;}catch(e){info=String(e);}reject(new Error(`No ${id} ${mode} writer dispatch: ${info}`));},5000);t.unref();})]);
    const enhancer=registry.find(a=>a.id===(id.startsWith("ltx-")?"ltx-prompt-generator":"prompt-enhancer"))!;
    const link=promptGraph.gen.inputs.system_prompt;assert.equal(promptGraph[link[0]].inputs.value,resolveNativeWriter(enhancer,mode).system,`${id} ${mode}`);
    // The mock intentionally rejects after capture; no writer or video inference exists here.

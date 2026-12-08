@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-flf2v-flash",
+  "hidden": true,
   "name": "H3 First and Last Frame Flash",
   "section": "video",
   "pack": "video-h3-flash",

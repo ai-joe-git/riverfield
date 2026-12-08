@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "photodump",
+  "hidden": true,
   "name": "Photodump",
   "section": "image",
   "summary": "Four photos of you from one photo, in four scenes of an aesthetic, like a feed photo dump, in one run (FLUX 3 Image Klein).",

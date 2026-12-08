@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "upscale",
+  "hidden": true,
   "name": "Upscale Image",
   "section": "image",
   "pack": "upscale",

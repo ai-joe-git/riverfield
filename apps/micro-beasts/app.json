@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "micro-beasts",
+  "hidden": true,
   "name": "Micro-Beasts",
   "section": "image",
   "summary": "You surrounded by tiny cute animals.",

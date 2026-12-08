@@ -146,8 +146,8 @@ test("observer analyzes only the selected scene binding and records a structured
     assert.equal(observation.report?.dialogue?.utterances[0]?.text, "Hello.");
     assert.equal(observation.report?.comparison?.findings[0]?.classification, "confirmed");
     assert.equal(observation.report?.visual?.characters[0]?.identityMatch, "probable");
-    assert.equal(observation.report?.observer?.visualCheckpoint?.file, "qwen3.8_27b_w4a8.safetensors");
-    assert.equal(observation.report?.observer?.comparisonCheckpoint?.file, "qwen3.8_27b_w4a8.safetensors");
+    assert.equal(observation.report?.observer?.visualCheckpoint?.file, "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors");
+    assert.equal(observation.report?.observer?.comparisonCheckpoint?.file, "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors");
     assert.deepEqual(observation.report?.observer?.inputModalities, { text: true, image: true, video: false, audio: false });
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

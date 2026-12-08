@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "game-styles",
+  "hidden": true,
   "name": "Game Styles",
   "section": "image",
   "summary": "You as a character in 12 kinds of video game, from 16-bit pixel art to voxel worlds.",

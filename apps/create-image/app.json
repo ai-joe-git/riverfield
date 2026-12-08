@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "create-image",
+  "hidden": true,
   "name": "Create Image",
   "section": "image",
   "pack": "image-flux3",

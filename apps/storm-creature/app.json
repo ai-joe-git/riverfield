@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "storm-creature",
+  "hidden": true,
   "name": "Storm Creature",
   "section": "video",
   "summary": "A giant made of storm clouds and lightning rises behind your scene.",

@@ -1,5 +1,6 @@
 {
   "id": "pika-video",
+  "hidden": true,
   "name": "Pika Video",
   "section": "video",
   "pack": "video-h3",

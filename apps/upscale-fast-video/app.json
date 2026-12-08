@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "upscale-fast-video",
+  "hidden": true,
   "name": "Fast Upscale Video",
   "section": "video",
   "pack": "upscale",

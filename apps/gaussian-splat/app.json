@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "gaussian-splat",
+  "hidden": true,
   "name": "Gaussian Splat",
   "section": "3d",
   "pack": "gaussian-splat",

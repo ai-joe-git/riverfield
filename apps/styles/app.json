@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "styles",
+  "hidden": true,
   "name": "Styles",
   "section": "image",
   "pack": "image-krea2",

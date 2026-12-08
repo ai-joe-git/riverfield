@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "whats-next",
+  "hidden": true,
   "name": "What's Next",
   "section": "image",
   "summary": "The next shot of your scene: 8 cinematic continuations (next-scene LoRA on Qwen-Image-Edit).",

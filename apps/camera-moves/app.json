@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "camera-moves",
+  "hidden": true,
   "name": "Camera Moves",
   "section": "video",
   "pack": "video-wan-camera",

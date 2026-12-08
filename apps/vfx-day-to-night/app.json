@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "vfx-day-to-night",
+  "hidden": true,
   "name": "Day to Night",
   "section": "video",
   "pack": "video-ltx25",

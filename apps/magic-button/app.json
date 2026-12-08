@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "magic-button",
+  "hidden": true,
   "name": "Magic Button",
   "section": "video",
   "summary": "A glowing button turns the scene around your product magical.",

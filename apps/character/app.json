@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "character",
+  "hidden": true,
   "name": "Consistent Character",
   "section": "image",
   "pack": "image-flux3",

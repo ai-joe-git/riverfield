@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "genjutsu",
+  "hidden": true,
   "name": "Genjutsu",
   "section": "video",
   "pack": "video-ltx25",

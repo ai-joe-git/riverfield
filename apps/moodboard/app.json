@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "moodboard",
+  "hidden": true,
   "name": "Moodboard",
   "section": "image",
   "summary": "Anything you describe, in the look three reference images share: palette, light, texture and mood, like a moodboard (FLUX 3 Image Klein).",

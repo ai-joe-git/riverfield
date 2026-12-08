@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "h3-studio-director-flash",
+  "hidden": true,
   "name": "Flash H3 Studio Director",
   "section": "video",
   "pack": "video-h3-flash",

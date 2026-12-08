@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "truck-ad",
+  "hidden": true,
   "name": "Truck Ad",
   "section": "video",
   "summary": "A toy delivery truck with your product printed on its side drives up and parks beside it.",

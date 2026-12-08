@@ -515,7 +515,6 @@ export class StudioService {
           models: this.deps.enhancerModels ?? [
             "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
             "qwen3.5_9b_uncensored_w4a8.safetensors",
-            "qwen3.8_27b_w4a8.safetensors",
           ],
           language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
           pureT2V: studio.options.pureT2V,

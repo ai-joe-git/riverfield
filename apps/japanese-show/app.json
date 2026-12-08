@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "japanese-show",
+  "hidden": true,
   "name": "Japanese Show",
   "section": "image",
   "summary": "You on a retro Japanese TV variety show, 4-panel screen.",

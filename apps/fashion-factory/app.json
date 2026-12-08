@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "fashion-factory",
+  "hidden": true,
   "name": "Fashion Factory",
   "section": "image",
   "summary": "A fashion catalog photo of you wearing a garment from a second photo.",

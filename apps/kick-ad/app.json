@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "kick-ad",
+  "hidden": true,
   "name": "Kick Ad",
   "section": "video",
   "summary": "Plain grey boxes slide at your product and get knocked off screen while it stands still.",

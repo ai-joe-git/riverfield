@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "sketch-to-real",
+  "hidden": true,
   "name": "Sketch to Real",
   "section": "image",
   "summary": "Turns a sketch into a photorealistic photo of the same scene.",

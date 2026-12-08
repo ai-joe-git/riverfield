@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "edit-text",
+  "hidden": true,
   "name": "Edit Text",
   "section": "image",
   "summary": "Replaces the text written in an image, keeping the font and perspective.",

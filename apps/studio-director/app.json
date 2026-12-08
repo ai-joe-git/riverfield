@@ -1,6 +1,7 @@
 {
   "$schema": "../../schema/app.schema.json",
   "id": "studio-director",
+  "hidden": true,
   "name": "RiverField Studio Director",
   "section": "video",
   "pack": "video-h3",
