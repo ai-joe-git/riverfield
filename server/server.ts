@@ -865,12 +865,27 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
   if (!context) return undefined;
   const model = observerModel(String(values.locked_blocks_model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
   const observer = createObserverApp(model);
+  // A long production can name more characters/sets than the old 24-asset guard. The observer
+  // analyses are bounded by the explicit maximum; a transient worker restart is retried instead
+  // of failing the whole render.
   const complete = async (input: Record<string, unknown>, signal?: AbortSignal) => {
-    const { outputs } = await getRunner().runTexts(observer, input, signal);
-    return { text: outputs[0]?.text ?? "" };
+    let last: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const { outputs } = await getRunner().runTexts(observer, input, signal);
+        return { text: outputs[0]?.text ?? "" };
+      } catch (error) {
+        last = error;
+        if (!/Could not reach ComfyUI|ECONNREFUSED|fetch failed|HTTP 50[234]|backend/i.test(String(error))) break;
+        await getRunner().ping().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 2_000 * (attempt + 1)));
+      }
+    }
+    throw last;
   };
   const result = await ensureLockedBlocks({
     snapshot: context.snapshot, prompts: context.prompts, sceneId: context.sceneId, policy: context.policy,
+    maxAssets: 64,
     analyze: async (asset, kind) => {
       const analysis = await analyzeAsset({ asset, kind, model: model.id, complete });
       return { text: analysis.text, assetHash: analysis.assetHash, model: model.id };

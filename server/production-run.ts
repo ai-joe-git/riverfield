@@ -34,6 +34,9 @@ const now = () => new Date().toISOString();
 const keyFor = (runId: string, sceneId: string, kind: string, revision = 0) => `run:${runId}:${sceneId}:${kind}:${revision}`;
 const clone = <T>(value: T): T => structuredClone(value);
 const unique = <T>(values: T[]) => [...new Set(values)];
+/** A thrown wait is only terminal when the backend itself reported the job failed. A transport
+ * interruption leaves the job submitted, so a resume must reconcile it, not resubmit it. */
+const terminalJobFailure = (error: unknown) => /LIVE_[A-Z_]+_failed:/.test(String((error as Error)?.message ?? error));
 
 export class ProductionRunEngine {
   private readonly store: ProductionStore;
@@ -291,7 +294,14 @@ export class ProductionRunEngine {
         let handle; try { handle = await this.adapters.startRender({ run, scene: { ...scene, renderConfig, status: "rendering" }, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "render", scene.attempts) }); } catch (error) { return this.fail(productionId, run, error as Error); }
         run = this.markJob(run, scene.sceneId, "render", "submitted", handle.jobId);
         run = this.markScene(run, index, { status: "rendering", jobIds: unique([...scene.jobIds, handle.jobId]) });
-        const result = await handle.wait();
+        let result: Awaited<ReturnType<typeof handle.wait>>;
+        try { result = await handle.wait(); }
+        catch (error) {
+          // A terminal render failure must not stay "submitted": a resume would treat it as an
+          // unreconcilable duplicate. A transport interruption keeps the job for reconciliation.
+          if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "render", "failed", handle.jobId);
+          return this.fail(productionId, run, error as Error);
+        }
         const afterRender = this.run(productionId, run.id);
         if (afterRender.status !== "running") return afterRender;
         run = this.markJob(run, scene.sceneId, "render", "succeeded", handle.jobId);
@@ -327,7 +337,12 @@ export class ProductionRunEngine {
           const handle = await this.adapters.startObservation({ run, scene, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "observation", scene.attempts), workspaceObserver: analysis });
           run = this.markJob(run, scene.sceneId, "observation", "submitted", handle.jobId);
           run = this.markScene(run, index, { jobIds: unique([...scene.jobIds, handle.jobId]) });
-          const result = await handle.wait();
+          let result: Awaited<ReturnType<typeof handle.wait>>;
+          try { result = await handle.wait(); }
+          catch (error) {
+            if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "observation", "failed", handle.jobId);
+            return this.fail(productionId, run, error as Error);
+          }
           const afterObservation = this.run(productionId, run.id);
           if (afterObservation.status !== "running") return afterObservation;
           run = this.markJob(run, scene.sceneId, "observation", "succeeded", handle.jobId);
@@ -381,7 +396,12 @@ export class ProductionRunEngine {
           try { run = this.reserve(run, "senior_review", scene); } catch (error) { return this.fail(productionId, run, error as Error); }
           const handle = await this.adapters.startReview({ run, scene, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "review", scene.attempts) });
           run = this.markJob(run, scene.sceneId, "senior_review", "submitted", handle.jobId);
-          const result = await handle.wait();
+          let result: Awaited<ReturnType<typeof handle.wait>>;
+          try { result = await handle.wait(); }
+          catch (error) {
+            if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "senior_review", "failed", handle.jobId);
+            return this.fail(productionId, run, error as Error);
+          }
           const afterReview = this.run(productionId, run.id);
           if (afterReview.status !== "running") return afterReview;
           run = this.markJob(run, scene.sceneId, "senior_review", "succeeded", handle.jobId);
