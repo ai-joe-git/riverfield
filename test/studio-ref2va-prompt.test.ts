@@ -34,3 +34,30 @@ test("a Ref2VA shot anchors the speaker in subject_definitions with only its own
   assert.match(prompt, /overall_soundscape: Fluorescent hum and a scanner beep\./);
   assert.match(prompt, /non_diegetic_music: N\/A/);
 });
+
+test("a machine speaker carries its declared synthetic voice and no off-screen reading", () => {
+  const snapshot = {
+    assets: { env: { id: "env", label: "Checkout lane", category: "environments" },
+      sheet: { id: "sheet", label: "Scanner sheet", category: "characters" } },
+    lockedBlocks: { "lb-scanner": { id: "lb-scanner", kind: "CHARACTER", key: "SELF_CHECKOUT_SCANNER",
+      text: "A self-checkout terminal. Voice: a flat, monotone synthetic adult voice with a faint digital buzz, measured pace, never warm or human." } },
+  } as any;
+  const scene = { location: "King Soopers self-checkout lane", soundscape: "Fluorescent hum.", music: "N/A" } as any;
+  const shot = {
+    id: "s001-shot2", size: "close", camera: "fixed lens", description: "The terminal's green screen face turns toward him.",
+    speaker: "lb-scanner", cast: [{ id: "lb-scanner", position: "center", depth: "foreground" }],
+    dialogue: [{ line: "Welcome, user. Obesity level: catastrophic.", startSeconds: 0.5, endSeconds: 3 }],
+    startSeconds: 0, endSeconds: 4, maxHeadHeightPct: 70,
+  } as any;
+  const refs: SceneReferences = { assets: ["env", "sheet"], byBlock: new Map([["lb-scanner", 1]]), settingIndex: 0, missing: [] };
+  const prompt = ref2vaShotPrompt({
+    scene, shot, cast: [{ id: "lb-scanner", name: "Self-Checkout Scanner", position: "center", depth: "foreground" }],
+    speak: { id: "lb-scanner", name: "Self-Checkout Scanner" }, silent: [], snapshot, refs, explicitCount: 0,
+    language: "English", style: "2D paper-cutout", framing: "Close shot, the speaking screen fully in frame.",
+  });
+  assert.match(prompt, /<Subject 1>: Self-Checkout Scanner, the character in <Picture 2>/);
+  assert.match(prompt, /\(S1\) speaks with this voice: a flat, monotone synthetic adult voice/);
+  assert.doesNotMatch(prompt, /clear, natural voice/);
+  assert.match(prompt, /\[Shot 1\] close shot/);
+  assert.doesNotMatch(prompt, /\[Shot 1\] At 00:00\.000/);
+});

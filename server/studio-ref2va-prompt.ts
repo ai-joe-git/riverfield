@@ -9,6 +9,8 @@ import type { StudioScenePlan, StudioShot } from "./studio-types.ts";
 import { shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 
 const clean = (value: string) => String(value ?? "").replace(/\s+/g, " ").trim();
+/** Strip a trailing period so the joined prose never doubles punctuation. */
+const sentence = (value: string) => clean(value).replace(/[.\s]+$/, "");
 const languageTag = (language: string) => {
   const value = clean(language).toLowerCase();
   if (value.startsWith("fr")) return "French";
@@ -85,12 +87,18 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   const silentSubjects = input.silent
     .map((name) => subjects.find((subject) => subject.member && nameOf(subject.member) === name))
     .filter((subject): subject is Subject => !!subject);
-  const voice = speak
-    ? "in a clear, natural voice, conversational pace, at normal volume"
+  // A character block may declare its own voice ("Voice: a flat, monotone synthetic adult
+  // voice..."). That declaration is the only way a machine, puppet or non-human speaker keeps
+  // its intended delivery instead of falling back to the generic human reading.
+  const declared = speak
+    ? /Voice:\s*([^\n]+)/i.exec(String(snapshot.lockedBlocks?.[speak.id]?.text ?? ""))?.[1]?.trim().replace(/[.\s]+$/, "")
+    : undefined;
+  const voice = declared ? `with this voice: ${declared}`
+    : speak ? "in a clear, natural voice, conversational pace, at normal volume"
     : "in a flat synthetic adult voice, monotone, measured pace, at normal volume";
   const lines = (shot.dialogue ?? []).map((line) => {
     const at = Math.max(0, (line.startSeconds ?? 0) - (shot.startSeconds ?? 0));
-    const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen scanner";
+    const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen voice";
     return `At ${stamp(at)}, ${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>.`;
   });
   const environment = subjects.find((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "environments");
@@ -118,7 +126,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     `summary: [reference generation] One ${shot.size ?? "medium"} 2D paper-cutout shot in ${clean(scene.location || "the established place")}.`,
     `retention_analysis: ${retention}`,
     "detailed_description:",
-    `[Shot 1] At 00:00.000, ${shot.size ?? "medium"} shot, ${shot.camera || "fixed eye-level lens"}. ${input.framing}. ${clean(input.style)}. ${clean(scene.location)}. ${description}.` +
+    `[Shot 1] ${shot.size ?? "medium"} shot, ${shot.camera || "fixed eye-level lens"}. ${sentence(input.framing)}. ${sentence(input.style)}. ${sentence(scene.location)}. ${sentence(description)}.` +
       (positions.length ? ` ${positions.join("; ")}.` : "") +
       (environment ? ` The place is <Subject ${environment.n}>.` : "") +
       (props.length ? ` ${props.map((prop) => `<Subject ${prop.n}>`).join(", ")} ${props.length > 1 ? "are" : "is"} in frame.` : "") +
