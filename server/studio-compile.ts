@@ -216,7 +216,6 @@ export async function compileScene(input: {
     lengths: input.shotContract ? windows.map(window => Math.round(window.targetSeconds * 24)) : allocation.windows.map((window) => window.length),
     prompts,
     segment_identities: identities,
-    ...(input.shotContract && windows.length > 1 ? { overlap_frames: 1 } : {}),
   });
   let segmentWindows = plan.segment_windows;
   let composed = prompts;
