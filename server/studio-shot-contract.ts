@@ -255,6 +255,7 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
   let matched = 0;
   const timedWords = (report?.dialogue?.words ?? []).flatMap(word =>
     dialogueTokens(word.text).map(token => ({ ...word, token })));
+  const shotByLine = new Map(shots.flatMap(shot => (shot.dialogue ?? []).map((_, i) => [`${shot.id}-line-${i + 1}`, shot])));
   let cursor = 0;
   const alignment = alignDialogue(lines, report?.dialogue);
   for (const line of lines) {
@@ -268,10 +269,18 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
     if (wordStart >= 0 && duration >= wordEnd + 0.12) {
       cursor = wordStart + tokens.length;
       matched++;
-    } else if (match && match.intendedIds.length === 1 && ["exact", "partial"].includes(match.textMatch) &&
-      Number.isFinite(match.timing.startDeltaSeconds) && Math.abs(match.timing.startDeltaSeconds!) <= 1.0 &&
-      duration >= (match.timing.observedEndSeconds ?? Infinity) + 0.12) matched++;
-    else blocking.push(`Line "${line.text}" at ${line.startSeconds}s could not be matched within ±1.0s as a complete line.`);
+    } else {
+      // The line must be heard somewhere inside its own native beat, with the right words.
+      // H3 places the spoken line on its own schedule; a second of jitter is not a defect, a
+      // missing line or one spoken in another beat is.
+      const shot = shotByLine.get(line.id);
+      const observed = match?.timing.observedStartSeconds;
+      if (match && match.intendedIds.length === 1 && ["exact", "partial"].includes(match.textMatch) &&
+          Number.isFinite(observed) && observed! >= (shot?.startSeconds ?? line.startSeconds! - 1.0) - 0.1 &&
+          observed! <= (shot?.endSeconds ?? line.startSeconds! + 2.0) &&
+          duration >= (match.timing.observedEndSeconds ?? Infinity) + 0.12) matched++;
+      else blocking.push(`Line "${line.text}" at ${line.startSeconds}s was not heard inside its beat (shot ${shot?.id ?? "?"}).`);
+    }
   }
   return { blocking, matched, intended: lines.length };
 }

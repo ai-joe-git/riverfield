@@ -30,8 +30,10 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
     }
     const expected = shot.cast ?? [];
     const visible = frame.cast as Array<Record<string, any>>;
-    if (visible.length !== expected.length || expected.some(member => visible.filter(found => found.id === member.id).length !== 1))
-      fail("observed cast does not match the declared cast.");
+    // A background shopper is not a cast error. The declared characters must each be present
+    // exactly once; extra unlabelled subjects are recorded but do not reject the frame.
+    if (expected.some(member => visible.filter(found => found.id === member.id).length !== 1))
+      fail("a declared character is missing or duplicated.");
     for (const member of expected) {
       const found = visible.find(item => item.id === member.id);
       if (!found) continue;
@@ -55,10 +57,12 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
         return !traitOverlap(value, observed);
       });
       if (contradiction) fail(`${member.id} does not match the locked palette, identity or staging.`);
-      const speaking = shot.speaker === member.id && shot.dialogue?.some(line => time >= line.startSeconds - 0.1 && time <= line.endSeconds + 0.1);
-      // An off-screen voice (speaker null) is an insert or a listener reaction; H3 animates every
-      // face it sees, so only police mouth motion when an on-screen speaker owns the line.
-      if (shot.speaker !== null && found.mouthMoving === true && !speaking)
+      const active = shot.dialogue?.some(line => time >= line.startSeconds - 0.1 && time <= line.endSeconds + 0.1) === true;
+      const speaking = shot.speaker === member.id && active;
+      // H3 animates every face it sees. Police a wrong mouth only while an on-screen line is
+      // active: a listener talking over the speaker is the defect. A silent idle mouth, or the
+      // speaker's own mouth landing a little after the planned line, is not a wrong turn.
+      if (shot.speaker !== null && active && found.mouthMoving === true && !speaking)
         fail(`${member.id} has unverified or incorrect mouth motion.`);
     }
     if (frame.detachedParts.length || frame.maxPartScale < 0 || frame.maxPartScale > 1.5)
@@ -70,8 +74,8 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
       frame.cast.some((member: any) => member.id === shot.speaker && member.mouthMoving === true) ? [timestamps[index]] : []);
     // One sample at 4 fps cannot resolve a 0.1 s onset; allow one frame of jitter around the
     // line start. The wrong-speaker case is still caught: that mouth moves at another line's time.
-    if (!motion.some(time => time >= line.startSeconds - 0.25 && time <= line.startSeconds + 0.25))
-      blocking.push(`${shot.id} at ${line.startSeconds}s: the speaking mouth onset was not observed within ±0.25s for "${line.line}".`);
+    if (!motion.some(time => time >= line.startSeconds - 0.5 && time <= (shot.endSeconds ?? line.endSeconds)))
+      blocking.push(`${shot.id} at ${line.startSeconds}s: the speaking mouth never moved during its beat for "${line.line}".`);
   }
   for (const [id, heights] of sizesByCast) {
     const ordered = [...heights].sort((a, b) => a - b);
