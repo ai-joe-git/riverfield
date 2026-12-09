@@ -1,4 +1,5 @@
-// Compile one written scene into the exact native H3 request Riverfield will render.
+
+function stampFor(seconds: number) { const value = Math.max(0, seconds); const minutes = Math.floor(value / 60); const rest = value - minutes * 60; return `0${minutes}:${rest.toFixed(3).padStart(6, "0")}`; }// Compile one written scene into the exact native H3 request Riverfield will render.
 //
 // The creative intent stays the writer's. The native H3 writer turns it into an H3 prompt; the
 // Locked Block composer injects the registry's bytes afterwards; the plan owns the frame geometry.
@@ -8,6 +9,8 @@ import { applyLockedBlocks } from "./locked-blocks.ts";
 import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
 import { allocateWindows } from "./pacing.ts";
 import { groupShotsIntoWindows } from "./studio-plan.ts";
+import { ref2vaShotPrompt } from "./studio-ref2va-prompt.ts";
+import type { SceneReferences } from "./studio-references.ts";
 import { segmentIdentities } from "./studio-identity.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
 import type { App } from "./registry.ts";
@@ -104,6 +107,8 @@ export async function compileScene(input: {
   tone: string;
   pureT2V: boolean;
   shotContract?: boolean;
+  refs?: SceneReferences;
+  explicitCount?: number;
   signal?: AbortSignal;
   log?: (message: string) => void;
   /** The harness LLM writes this window; when set, ComfyUI is never asked for text. */
@@ -158,7 +163,8 @@ export async function compileScene(input: {
         ? "in a clear, natural voice, conversational pace, at normal volume"
         : "in a flat synthetic adult voice, monotone, measured pace, at normal volume";
       const timeline = shot.dialogue!.map(line =>
-        `At the start of the shot, ${speak?.name ?? line.voice} ${speak ? "alone speaks" : "speaks off screen"} ${voice}: <d>[${languageTag(input.language)}] ${line.line}</d>.`);
+        `At ${stampFor(line.startSeconds - (shot.startSeconds ?? 0))}, ${speak?.name ?? line.voice} (S1) ${speak ? "alone speaks" : "speaks off screen"} ${voice}: <d>[${languageTag(input.language)}] ${line.line}</d>.`);
+      const ref2va = !input.pureT2V && !!input.refs && input.refs.assets.length > 0;
       const blocking = cast.map(member => {
         const traits = input.snapshot.lockedBlocks[member.id]?.characterTraits;
         const palette = traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
@@ -169,7 +175,10 @@ export async function compileScene(input: {
         : shot.size === "medium"
           ? "Chest-up medium two-shot, characters spaced across the frame, no character cropped by the frame edge"
           : "Close shot, the speaking face fully in frame";
-      prompt = [
+      if (ref2va) {
+        prompt = ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,
+          refs: input.refs!, explicitCount: input.explicitCount ?? 0, language: input.language, style: input.style, framing });
+      } else prompt = [
         `integrated_multimodal_description: [Shot 1] ${shot.size} shot, ${shot.camera}. ${framing}. ${input.style}. ${input.scene.location}. ${shot.description.replace(/<[^>]*>/g, "")}`,
         `Exactly ${cast.length} visible characters: ${blocking || "an empty frame"}. Heads at most ${shot.maxHeadHeightPct}% of frame height.`,
         ...(shot.size === "wide" ? ["Full bodies head to feet visible."] : []),

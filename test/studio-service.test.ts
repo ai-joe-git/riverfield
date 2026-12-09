@@ -157,7 +157,7 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.ok(run.scenePlan.every((scene) => scene.status === "approved"));
     assert.ok(run.scenePlan.every((scene) => typeof scene.renderConfig.segment_windows === "string"));
     assert.equal(calls.writer, 1);
-    assert.equal(calls.enhancer, 2);
+    assert.equal(calls.enhancer, 4);
     assert.equal(state.renders, 2);
     assert.equal(snapshot.revision, 0, "an autonomous draft never changes canonical memory");
     assert.equal(run.autonomy, "draft");

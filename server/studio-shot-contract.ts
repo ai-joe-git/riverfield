@@ -6,7 +6,7 @@ const headLimits = { wide: 22, medium: 55, close: 70 } as const;
 const key = (value: string) => value.trim().toUpperCase();
 /** A beat must fit one native window: short enough to start speaking at once. */
 const MIN_BEAT = 3;
-const MAX_BEAT = 15;
+const MAX_BEAT = 12;
 /** Keep a spoken beat short enough to start talking immediately. */
 const MAX_SPEAKING_BEAT = 6;
 /** H3 starts talking when its window starts; put the first word just after the cut. */
@@ -198,7 +198,7 @@ export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentity
       return fail("explicit size, camera, cast, speaker and dialogue are required.");
     const start = shot.startSeconds ?? NaN;
     const stop = shot.endSeconds ?? NaN;
-    if (!Number.isFinite(start) || !Number.isFinite(stop) || Math.abs(end - start) > 0.025 || stop - start < 3 || stop - start > 15.01)
+    if (!Number.isFinite(start) || !Number.isFinite(stop) || Math.abs(end - start) > 0.025 || stop - start < 3 || stop - start > 12.01)
       return fail("shot timing must be consecutive, with 3–15 seconds per native window.");
     const cast = shot.cast.map(member => ({
       ...member, id: aliases.get(key(member.id)) ?? fail(`unknown locked character ${member.id}.`),

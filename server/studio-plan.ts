@@ -139,7 +139,7 @@ export function validateScreenplay(scenes: StudioScenePlan[], opts: {
  * content-sized later; this only decides the grouping and the dialogue budget.
  */
 export function groupShotsIntoWindows(scene: Pick<StudioScenePlan, "shots" | "dialogue" | "targetSeconds">): Array<{ shots: StudioShot[]; targetSeconds: number }> {
-  const maxWindow = 15;
+  const maxWindow = 12;
   const windows: Array<{ shots: StudioShot[]; targetSeconds: number }> = [];
   let current: StudioShot[] = [];
   const perShot = scene.targetSeconds / Math.max(1, scene.shots.length);

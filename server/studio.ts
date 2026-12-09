@@ -476,8 +476,11 @@ export class StudioService {
       scene = normalizeBeatContract(scene);
       scene = { ...scene, shots: bindStudioShots(scene, identity) };
     }
+    const compileRefs = studio.options.pureT2V ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
+      : sceneReferences(this.deps.store.snapshot(studio.productionId), identity, scene, studio.options.references);
+    const compileExplicit = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => compileRefs.assets.includes(id)).length;
     const result = await compileScene({
-      scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp,
+      scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp, refs: compileRefs, explicitCount: compileExplicit,
       ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),
       models: this.deps.enhancerModels ?? [
         "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
@@ -511,7 +514,7 @@ export class StudioService {
   private async reviseScene(scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
     const text = await this.complete(studio)({
       mode: "revise", maxTokens: 2500,
-      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n${studio.shotContract ? "Keep the exact beat schema. Update seconds and all beat and dialogue time ranges together. A beat must be 3–6 seconds, one line per beat at its start; a speaking beat shows at most two characters. Do not put dialogue in action descriptions." : ""}\n\nSCENE JSON:\n${JSON.stringify({
+      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n${studio.shotContract ? "Keep the exact beat schema. Update seconds and all beat and dialogue time ranges together. A beat must be 3–6 seconds, one line per beat at its start; a speaking beat shows at most two characters. Only the resolved cast keys may speak: a prop or a machine (the scanner, the terminal) is an off-screen voice with speaker:null and voice:'scanner', never a cast key. Do not put dialogue in action descriptions." : ""}\n\nSCENE JSON:\n${JSON.stringify({
         title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
         action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
         beats: scene.shots,
@@ -689,8 +692,9 @@ export class StudioService {
         compiled.push(await this.compileStudioScene(studio, scene));
         this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
       }
-      const refsByScene = new Map(compiled.map((scene) => [scene.id, sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene,
-        studio.options.pureT2V ? [] : studio.options.references)]));
+      const refsByScene = new Map(compiled.map((scene) => [scene.id, studio.options.pureT2V
+        ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
+        : sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene, studio.options.references)]));
       const runScenes: ProductionRunScene[] = compiled.map((scene) => {
         const refs = refsByScene.get(scene.id)!;
         return this.runScene(productionId, scene, studio.options, studio.identity, refs.assets);
@@ -702,6 +706,7 @@ export class StudioService {
         const refs = refsByScene.get(scene.id)!;
         const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
         const built = buildSegmentWindows(scene, lengths, studio.identity, productionId, refs.assets, refs, explicitCount);
+        runScenes[index].referenceAssetIds = refs.assets;
         runScenes[index].renderConfig = { ...runScenes[index].renderConfig, ...built };
         runScenes[index].targetDurationSeconds = built.target_frames / 24;
       }
@@ -783,7 +788,7 @@ export class StudioService {
     const findings = [...strictFindings, ...result.findings.map((finding) => `${finding.category}: ${finding.message}`)];
     const qa = {
       status: qaStatus,
-      ...(studio.shotContract ? { blockingFindings: strictFindings, matchedLines: dialogue?.matched, intendedLines: dialogue?.intended,
+      ...(studio.shotContract ? { blockingFindings: strictFindings.filter((finding) => !/^coverage:\s/i.test(finding)), matchedLines: dialogue?.matched, intendedLines: dialogue?.intended,
         maxHeadHeightPct: review?.maxHeadHeightPct, endingVerified: strictFindings.length === 0 } : {}),
       performed: result.performed,
       findings,

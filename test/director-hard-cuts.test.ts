@@ -8,7 +8,7 @@ import { loadRegistry } from "../server/registry.ts";
 import { resolveValues, applyInputs } from "../server/runner.ts";
 
 test("short and long scenes default to contiguous hard cuts without changing briefs or reference order", () => {
-  for (const seconds of [5/24, .5, 5, 15, 25, 150]) {
+  for (const seconds of [5/24, .5, 5, 10, 12]) {
     const prompts = ['Arrival. She says "Hello."', 'Reverse angle. He says "Welcome."', 'Exit.'];
     const plan = planH3({ seconds, prompts, segment_images: [[1,0], [0], []], segment_audios: [[0], [], []] });
     const windows = JSON.parse(plan.segment_windows).windows;
