@@ -130,7 +130,7 @@ test("one beat per spoken line, each line at the start of its own window", () =>
     beats.shots.map(beat => [beat.startSeconds, beat.endSeconds]).join("|"), "normalisation is idempotent");
 });
 
-test("a speaking beat keeps the speaker and one listener; a silent tableau may keep four", () => {
+test("every beat is a one- or two-shot; a silent ensemble is split at the cut", () => {
   const cast = ["CHEF", "GUEST", "CHEF2", "GUEST2"].map((id, i) => ({ id, position: ["left", "center-left", "center-right", "right"][i], depth: "middle" }));
   const speaking = { id: "s1", description: "The chef speaks", camera: "fixed", size: "wide", maxHeadHeightPct: 22,
     cast, speaker: "CHEF", startSeconds: 0, endSeconds: 6, dialogue: [{ line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 }] } as StudioShot;
@@ -138,8 +138,8 @@ test("a speaking beat keeps the speaker and one listener; a silent tableau may k
   assert.equal(trimmed.shots[0].cast!.length, 2);
   const silent = { ...speaking, speaker: null, dialogue: [] };
   const wide = normalizeBeatContract({ ...scene, targetSeconds: 6, shots: [silent] } as StudioScenePlan);
-  assert.equal(wide.shots[0].cast!.length, 4);
-  assert.equal(wide.shots[0].size, "wide");
+  assert.equal(wide.shots[0].cast!.length, 2, "four crammed bodies are never one native window");
+  assert.equal(wide.shots[0].size, "medium");
 });
 
 test("a loose position or an uncertain identity is not a palette contradiction", () => {

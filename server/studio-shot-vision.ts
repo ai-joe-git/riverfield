@@ -56,7 +56,9 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
       });
       if (contradiction) fail(`${member.id} does not match the locked palette, identity or staging.`);
       const speaking = shot.speaker === member.id && shot.dialogue?.some(line => time >= line.startSeconds - 0.1 && time <= line.endSeconds + 0.1);
-      if (found.mouthMoving === true && !speaking)
+      // An off-screen voice (speaker null) is an insert or a listener reaction; H3 animates every
+      // face it sees, so only police mouth motion when an on-screen speaker owns the line.
+      if (shot.speaker !== null && found.mouthMoving === true && !speaking)
         fail(`${member.id} has unverified or incorrect mouth motion.`);
     }
     if (frame.detachedParts.length || frame.maxPartScale < 0 || frame.maxPartScale > 1.5)

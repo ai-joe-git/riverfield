@@ -95,7 +95,7 @@ export function buildOutlinePrompt(context: OutlineContext) {
       },
       "beats": [
         { "id": "shot1", "description": "visible action", "speaker": "CAST_KEY",
-          "size": "medium", "camera": "fixed eye-level lens", "maxHeadHeightPct": 45,
+          "size": "medium", "camera": "fixed eye-level lens", "maxHeadHeightPct": 55,
           "cast": [{ "id": "CAST_KEY", "position": "left", "depth": "midground" },
                    { "id": "LISTENER_KEY", "position": "right", "depth": "midground" }],
           "startSeconds": 0, "endSeconds": 4,
@@ -114,8 +114,8 @@ export function buildOutlinePrompt(context: OutlineContext) {
     "",
     ...(context.shotContract ? [
       "The shots exhaustively cover scene time in order, with no gaps. Use scene-relative seconds for shots and lines. Leave at least 0.4 s after the last line.",
-      "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. A SPEAKING beat shows the speaker and at most one listener (1–2 characters, medium or close); a silent establishing beat may show 3–4 in a true wide shot. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 15 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 45 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
-      "Only the single declared speaker can speak in one beat. Put at most one line in a beat; do not mix the scanner and a visible character in one beat. For example: {speaker: null, dialogue: [{line: 'Friend.', voice: 'scanner', startSeconds: 18, endSeconds: 19.5}]}. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 45 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
+      "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. A SPEAKING beat shows the speaker and at most one listener (1–2 characters, medium or close); a silent establishing beat may show 3–4 in a true wide shot. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 15 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
+      "Only the single declared speaker can speak in one beat. Put at most one line in a beat; do not mix the scanner and a visible character in one beat. For example: {speaker: null, dialogue: [{line: 'Friend.', voice: 'scanner', startSeconds: 18, endSeconds: 19.5}]}. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
       "Describe concrete actions that remain visible with the sound muted. Keep the visual sentences separate from dialogue and avoid describing mouths in beats with offscreen speakers.",
       "The written running time must fill the target with concrete action, reactions, turns and dialogue. Keep each native shot at least 3 seconds and no longer than 15 seconds. Use 2–3 beats.",
     ] : []),

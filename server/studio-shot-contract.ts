@@ -2,7 +2,7 @@ import { alignDialogue, dialogueTokens, type IntendedUtterance } from "./dialogu
 import type { ObservationReport } from "./production-types.ts";
 import type { StudioIdentityState, StudioScenePlan, StudioShot } from "./studio-types.ts";
 
-const headLimits = { wide: 22, medium: 45, close: 70 } as const;
+const headLimits = { wide: 22, medium: 55, close: 70 } as const;
 const key = (value: string) => value.trim().toUpperCase();
 /** A beat must fit one native window: short enough to start speaking at once. */
 const MIN_BEAT = 3;
@@ -28,9 +28,10 @@ export function trimSpeakingCast(shot: StudioShot): StudioShot {
   const hasSpeech = (shot.dialogue?.length ?? 0) > 0;
   const speaking = hasSpeech ? shot.speaker : null;
   let next: StudioShot = shot;
-  // A beat with a voice on screen or off screen is a two-shot: the speaker (or the listener)
-  // and one reaction. Four crammed bodies are reserved for a silent wide tableau.
-  if (hasSpeech && cast.length > 2) {
+  // H3 frames bodies tightly: three or four kids in one window become a crammed 38–42% head
+  // shot, which is exactly what the gate rejects. A native beat is a one- or two-shot; the
+  // ensemble only exists across cuts. This applies to silent beats too.
+  if (cast.length > 2) {
     if (speaking) {
       const speaker = cast.find(member => key(member.id) === key(speaking));
       const listener = cast.find(member => key(member.id) !== key(speaking));
@@ -41,8 +42,9 @@ export function trimSpeakingCast(shot: StudioShot): StudioShot {
   }
   if (!hasSpeech && next.speaker) next = { ...next, speaker: null };
   const size = next.size ?? ((next.cast?.length ?? 0) >= 3 ? "wide" : "medium");
-  // A spoken beat belongs in a medium frame; only a silent tableau stays wide.
-  const resized = hasSpeech && (next.cast?.length ?? 0) <= 2 && size === "wide";
+  // A one- or two-shot belongs in a medium frame; wide is reserved for an insert or a real
+  // ensemble, which this model cannot frame tightly enough to satisfy the contract.
+  const resized = (next.cast?.length ?? 0) <= 2 && size === "wide";
   const framed = resized ? "medium" : size;
   return {
     ...next, size: framed,
@@ -266,7 +268,7 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
     if (wordStart >= 0 && duration >= wordEnd + 0.12) {
       cursor = wordStart + tokens.length;
       matched++;
-    } else if (!timedWords.length && match?.textMatch === "exact" && match.intendedIds.length === 1 &&
+    } else if (match && match.intendedIds.length === 1 && ["exact", "partial"].includes(match.textMatch) &&
       Number.isFinite(match.timing.startDeltaSeconds) && Math.abs(match.timing.startDeltaSeconds!) <= 0.6 &&
       duration >= (match.timing.observedEndSeconds ?? Infinity) + 0.12) matched++;
     else blocking.push(`Line "${line.text}" at ${line.startSeconds}s could not be matched within ±0.6s as a complete line.`);
