@@ -80,6 +80,7 @@ export type LockedBlockInput = {
   isDefault?: boolean;
   status?: LockedBlockStatus;
   source?: Partial<LockedBlock["source"]>;
+  characterTraits?: LockedBlock["characterTraits"];
 };
 
 export function makeLockedBlock(productionId: string, input: LockedBlockInput, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
@@ -94,6 +95,7 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
     id, productionId, kind: input.kind, key, label,
     aliases: explicitAliases(label, key, input.aliases),
     text, hash: blockHash(text), version: 1,
+    ...(input.kind === "CHARACTER" && input.characterTraits ? { characterTraits: input.characterTraits } : {}),
     status: input.status ?? "draft",
     ...(input.variantOf ? { variantOf: input.variantOf } : {}),
     ...(input.isDefault ? { isDefault: true } : {}),
@@ -132,14 +134,17 @@ export function normalizeBlockText(text: string): string {
 export function reviseLockedBlock(block: LockedBlock, patch: {
   text?: string; label?: string; aliases?: string[]; isDefault?: boolean;
   status?: LockedBlockStatus; source?: Partial<LockedBlock["source"]>;
+  characterTraits?: LockedBlock["characterTraits"];
 }, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
   const text = patch.text === undefined ? block.text : withIdentityPrefix(block.kind, block.key, normalizeBlockText(patch.text));
   if (!text) throw new InputError("A locked block needs canonical text.");
   if (text.length > 2400) throw new InputError("A locked block is limited to 2400 characters.");
-  const changed = text !== block.text;
+  const traits = block.kind === "CHARACTER" ? patch.characterTraits ?? block.characterTraits : undefined;
+  const changed = text !== block.text || JSON.stringify(traits) !== JSON.stringify(block.characterTraits);
   const label = String(patch.label ?? block.label).trim() || block.label;
   return {
     ...block,
+    ...(traits ? { characterTraits: traits } : {}),
     label,
     text,
     hash: blockHash(text),

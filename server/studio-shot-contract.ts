@@ -1,0 +1,275 @@
+import { alignDialogue, dialogueTokens, type IntendedUtterance } from "./dialogue-alignment.ts";
+import type { ObservationReport } from "./production-types.ts";
+import type { StudioIdentityState, StudioScenePlan, StudioShot } from "./studio-types.ts";
+
+const headLimits = { wide: 22, medium: 45, close: 70 } as const;
+const key = (value: string) => value.trim().toUpperCase();
+/** A beat must fit one native window: short enough to start speaking at once. */
+const MIN_BEAT = 3;
+const MAX_BEAT = 15;
+/** Keep a spoken beat short enough to start talking immediately. */
+const MAX_SPEAKING_BEAT = 6;
+/** H3 starts talking when its window starts; put the first word just after the cut. */
+export const LINE_LEAD = 0.5;
+const LINE_TAIL = 1.0;
+
+const round = (value: number) => Math.round(value * 1000) / 1000;
+const spokenSeconds = (line: string) => Math.max(0.6, dialogueTokens(line).length / 2.6);
+
+function beatLength(shot: StudioShot): number {
+  const line = shot.dialogue?.[0];
+  if (!line) return MIN_BEAT;
+  return round(Math.min(MAX_BEAT, Math.max(MIN_BEAT, LINE_LEAD + spokenSeconds(line.line) + LINE_TAIL)));
+}
+
+/** A speaking beat shows the speaker and at most one listener. A wide tableau may show four. */
+export function trimSpeakingCast(shot: StudioShot): StudioShot {
+  const cast = shot.cast ?? [];
+  const hasSpeech = (shot.dialogue?.length ?? 0) > 0;
+  const speaking = hasSpeech ? shot.speaker : null;
+  let next: StudioShot = shot;
+  // A beat with a voice on screen or off screen is a two-shot: the speaker (or the listener)
+  // and one reaction. Four crammed bodies are reserved for a silent wide tableau.
+  if (hasSpeech && cast.length > 2) {
+    if (speaking) {
+      const speaker = cast.find(member => key(member.id) === key(speaking));
+      const listener = cast.find(member => key(member.id) !== key(speaking));
+      if (speaker) next = { ...next, cast: [speaker, ...(listener ? [listener] : [])] };
+    } else {
+      next = { ...next, cast: cast.slice(0, 2) };
+    }
+  }
+  if (!hasSpeech && next.speaker) next = { ...next, speaker: null };
+  const size = next.size ?? ((next.cast?.length ?? 0) >= 3 ? "wide" : "medium");
+  // A spoken beat belongs in a medium frame; only a silent tableau stays wide.
+  const resized = hasSpeech && (next.cast?.length ?? 0) <= 2 && size === "wide";
+  const framed = resized ? "medium" : size;
+  return {
+    ...next, size: framed,
+    maxHeadHeightPct: resized ? headLimits[framed]
+      : Math.min(next.maxHeadHeightPct ?? headLimits[framed], headLimits[framed]),
+    camera: next.camera || (framed === "wide" ? "Fixed eye-level wide lens" : "Fixed eye-level lens"),
+  };
+}
+
+type Beat = { shot: StudioShot; seconds: number };
+
+/**
+ * Rebuild every scene as a sequence of native beats:
+ *   one spoken line per beat, the line at the start of the beat, 3–6 s per beat,
+ *   a speaking beat with at most two characters, four only in a silent wide tableau.
+ *
+ * H3 generates its own voice inside the window; asking it to wait for a mid-window timestamp
+ * is what missed every timing gate. Placing the line at the window start makes the timing a
+ * property of the cut, not a request to the model.
+ */
+export function normalizeBeatContract(scene: StudioScenePlan): StudioScenePlan {
+  const beats: Beat[] = [];
+  for (const [index, shot] of scene.shots.entries()) {
+    const lines = shot.dialogue ?? [];
+    if (lines.length <= 1) {
+      const one = trimSpeakingCast(shot);
+      if (one.dialogue?.length === 1) {
+        const spoken = spokenSeconds(one.dialogue[0].line);
+        one.dialogue = [{ ...one.dialogue[0], startSeconds: LINE_LEAD, endSeconds: round(LINE_LEAD + spoken) }];
+      }
+      const current = (shot.endSeconds ?? NaN) - (shot.startSeconds ?? NaN);
+      // A spoken beat longer than six seconds asks H3 to wait; only a silent tableau may be long.
+      const ceiling = one.dialogue?.length ? MAX_SPEAKING_BEAT : MAX_BEAT;
+      const fits = Number.isFinite(current) && current >= MIN_BEAT && current <= ceiling &&
+        (!one.dialogue?.length || spokenSeconds(one.dialogue[0].line) + LINE_LEAD + 0.3 <= current);
+      beats.push({ shot: { ...one, id: one.id || `shot${index + 1}` }, seconds: fits ? round(current) : beatLength(one) });
+      continue;
+    }
+    // Several lines in one window is the failure case: one beat per line, same staging.
+    lines.forEach((line, lineIndex) => {
+      const spoken = spokenSeconds(line.line);
+      const split: StudioShot = trimSpeakingCast({
+        ...shot,
+        id: `${shot.id || `shot${index + 1}`}-l${lineIndex + 1}`,
+        dialogue: [{ ...line, startSeconds: LINE_LEAD, endSeconds: round(LINE_LEAD + spoken) }],
+      });
+      beats.push({ shot: split, seconds: beatLength(split) });
+    });
+  }
+  const minimum = beats.length * MIN_BEAT;
+  const target = Number.isFinite(scene.targetSeconds) && scene.targetSeconds >= minimum
+    ? scene.targetSeconds : round(beats.reduce((sum, beat) => sum + beat.seconds, 0));
+  rebalance(beats, target);
+  let cursor = 0;
+  const shots = beats.map(beat => {
+    const start = round(cursor);
+    const end = round(cursor + beat.seconds);
+    cursor = end;
+    const dialogue = (beat.shot.dialogue ?? []).map(line => {
+      const length = Math.max(0.6, Math.min(spokenSeconds(line.line), Math.max(0.6, end - start - LINE_LEAD - 0.3)));
+      return { ...line, startSeconds: round(start + LINE_LEAD), endSeconds: round(start + LINE_LEAD + length) };
+    });
+    return { ...beat.shot, startSeconds: start, endSeconds: end, dialogue };
+  });
+  // Mirror the shot dialogue into the scene-level list so validation and receipts stay coherent.
+  const dialogue = shots.flatMap(shot => (shot.dialogue ?? []).map(line => ({
+    line: line.line, speaker: shot.speaker ?? line.voice ?? "AMBIENT",
+    ...(shot.speaker === null ? { offscreen: true as const } : {}),
+  })));
+  return { ...scene, shots, dialogue, targetSeconds: round(cursor) };
+}
+
+/** Grow or shrink the beats so they cover the scene target exactly. */
+function rebalance(beats: Beat[], target: number) {
+  const total = () => beats.reduce((sum, beat) => sum + beat.seconds, 0);
+  let guard = 0;
+  while (total() > target + 0.001 && guard++ < 500) {
+    let index = -1;
+    for (let i = beats.length - 1; i >= 0; i -= 1) {
+      if (beats[i].seconds > MIN_BEAT + 0.001) { index = i; break; }
+    }
+    if (index < 0) break;
+    beats[index].seconds = round(Math.max(MIN_BEAT, beats[index].seconds - 0.1));
+  }
+  while (total() < target - 0.001 && guard++ < 1000) {
+    // Spread the extra time across short beats first; only a long line may exceed six seconds.
+    const candidate = beats.find(beat => beat.seconds < MAX_SPEAKING_BEAT - 0.001)
+      ?? beats.find(beat => beat.seconds < MAX_BEAT - 0.001);
+    if (!candidate) break;
+    candidate.seconds = round(Math.min(candidate.seconds < MAX_SPEAKING_BEAT ? MAX_SPEAKING_BEAT : MAX_BEAT,
+      candidate.seconds + 0.1));
+  }
+  const rest = round(target - total());
+  const last = beats.at(-1);
+  if (rest >= MIN_BEAT - 0.001 && last) {
+    // A remainder too small to extend a beat becomes a silent coda with the last tableau.
+    beats.push({ shot: { ...last.shot, id: `${last.shot.id}-coda`, dialogue: [], speaker: null }, seconds: round(Math.min(MAX_BEAT, rest)) });
+  } else if (last && rest > 0) {
+    last.seconds = round(last.seconds + rest);
+  }
+}
+
+/** Kept for callers that only need the old widen pass. */
+export function widenStudioEnsemble(scene: StudioScenePlan): StudioScenePlan {
+  return { ...scene, shots: scene.shots.map(shot => trimSpeakingCast(shot)) };
+}
+
+export function retimeStudioShots(scene: StudioScenePlan): StudioScenePlan {
+  const count = scene.shots.length;
+  const span = scene.targetSeconds / count;
+  if (!Number.isFinite(span) || span < 3 || span > 15) return scene;
+  let expected = 0;
+  const usable = scene.shots.every(shot => {
+    const start = shot.startSeconds ?? NaN, stop = shot.endSeconds ?? NaN;
+    const ok = Math.abs(start - expected) <= 0.025 && stop - start >= 3 && stop - start <= 15;
+    expected = stop;
+    return ok;
+  });
+  const retainGrid = usable && Math.abs(expected - scene.targetSeconds) <= 0.05;
+  return { ...scene, shots: scene.shots.map((shot, index) => {
+    const startSeconds = retainGrid ? shot.startSeconds! : index * span;
+    const endSeconds = retainGrid ? shot.endSeconds! : (index + 1) * span;
+    let previous = startSeconds;
+    const timed = retainGrid && (shot.dialogue ?? []).every(line => {
+      const length = line.endSeconds - line.startSeconds;
+      const valid = line.startSeconds >= previous && line.endSeconds <= endSeconds - 0.35 &&
+        length > 0 && dialogueTokens(line.line).length <= 3.4 * length;
+      previous = line.endSeconds;
+      return valid;
+    });
+    let cursor = startSeconds + LINE_LEAD;
+    const dialogue = timed ? shot.dialogue : shot.dialogue?.map(line => {
+      const length = Math.max(0.5, dialogueTokens(line.line).length / 2.6);
+      const next = { ...line, startSeconds: cursor, endSeconds: cursor + length };
+      cursor = next.endSeconds + 0.4;
+      return next;
+    });
+    return { ...shot, startSeconds, endSeconds, dialogue };
+  }) };
+}
+
+export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentityState): StudioShot[] {
+  const aliases = new Map(identity.cast.flatMap(row => row.blockId ? [
+    [key(row.key), row.blockId], [key(row.blockId), row.blockId],
+  ] as [string, string][] : []));
+  let end = 0;
+  if (!scene.shots.length) throw new Error("Shot contract: no shots were written.");
+  return scene.shots.map(shot => {
+    const fail = (reason: string): never => { throw new Error(`Shot contract ${scene.title} / ${shot.id}: ${reason}`); };
+    if (!shot.size || !shot.camera || !shot.cast || !shot.dialogue || shot.speaker === undefined)
+      return fail("explicit size, camera, cast, speaker and dialogue are required.");
+    const start = shot.startSeconds ?? NaN;
+    const stop = shot.endSeconds ?? NaN;
+    if (!Number.isFinite(start) || !Number.isFinite(stop) || Math.abs(end - start) > 0.025 || stop - start < 3 || stop - start > 15.01)
+      return fail("shot timing must be consecutive, with 3–15 seconds per native window.");
+    const cast = shot.cast.map(member => ({
+      ...member, id: aliases.get(key(member.id)) ?? fail(`unknown locked character ${member.id}.`),
+    }));
+    if (cast.length > 4 || new Set(cast.map(member => member.id)).size !== cast.length ||
+        cast.some(member => !member.position || !member.depth) ||
+        new Set(cast.map(member => key(member.position))).size !== cast.length)
+      return fail("at most four distinct characters with distinct positions and explicit depth are allowed.");
+    if (cast.length >= 3 && shot.size !== "wide") return fail("three or four characters require a wide shot.");
+    const limit = shot.maxHeadHeightPct ?? headLimits[shot.size];
+    if (!Number.isFinite(limit) || limit <= 0 || limit > headLimits[shot.size])
+      return fail(`head height must be at most ${headLimits[shot.size]}% for ${shot.size}.`);
+    const speaker = shot.speaker === null ? null : aliases.get(key(shot.speaker));
+    if (speaker === undefined || (speaker && !cast.some(member => member.id === speaker)))
+      return fail("the speaking character must be visible in this shot.");
+    if (speaker && !shot.dialogue.length) return fail("a silent shot requires speaker null.");
+    if (speaker && shot.dialogue.length > 1) return fail("one line per native beat; split this exchange.");
+    if (speaker && cast.length > 2) return fail("a speaking beat shows the speaker and at most one listener.");
+    const dialogue: NonNullable<StudioShot["dialogue"]> = shot.dialogue.map(line => {
+      const { voice, ...rest } = line;
+      return speaker && voice && aliases.get(key(voice)) === speaker ? rest : line;
+    });
+    let speechEnd = start;
+    for (const line of dialogue) {
+      if (!line.line || /[<>]/.test(line.line) || !Number.isFinite(line.startSeconds) || !Number.isFinite(line.endSeconds) ||
+          line.startSeconds < speechEnd || line.endSeconds <= line.startSeconds || line.endSeconds > stop - 0.35 ||
+          dialogueTokens(line.line).length / (line.endSeconds - line.startSeconds) > 3.4 ||
+          (speaker === null ? !line.voice : !!line.voice)) return fail(`invalid speaker or timing for "${line.line}".`);
+      speechEnd = line.endSeconds;
+    }
+    const speech = /\b(?:says?|speaks?|talks?|shouts?|whispers?|utters?|mumbles?|replies|reply|yells?|mutters?)\b/i;
+    const description = shot.description.split(/(?<=[.!?])\s+|\s+(?:while|as|and)\s+(?=[^.!?]*\b(?:says|speaks|talks|shouts|whispers|yells|utters|mumbles)\b)/i)
+      .filter(clause => !speech.test(clause)).join(" ").trim();
+    if (!description) return fail("a shot needs a visible action outside its audio description.");
+    end = stop;
+    if (shot === scene.shots.at(-1) && Math.abs(end - scene.targetSeconds) > 0.05)
+      return fail(`shots end at ${end}s, scene target is ${scene.targetSeconds}s.`);
+    return { ...shot, description, dialogue, startSeconds: start, endSeconds: stop, cast, speaker, maxHeadHeightPct: limit };
+  });
+}
+
+export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) {
+  const lines: IntendedUtterance[] = shots.flatMap(shot => (shot.dialogue ?? []).map((line, i) => ({
+    id: `${shot.id}-line-${i + 1}`, text: line.line, normalized: dialogueTokens(line.line).join(" "),
+    startSeconds: line.startSeconds, speakerLabel: shot.speaker ?? line.voice, source: "candidate-prompt" as const,
+  })));
+  const blocking: string[] = [];
+  if (!lines.length) return { blocking, matched: 0, intended: 0 };
+  const utterances = report?.dialogue?.utterances ?? [];
+  const words = lines.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
+  const heard = utterances.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
+  if (!utterances.length || heard < words * 0.6)
+    blocking.push(`QA could not verify dialogue (${heard}/${words} words in timed ASR segments).`);
+  let matched = 0;
+  const timedWords = (report?.dialogue?.words ?? []).flatMap(word =>
+    dialogueTokens(word.text).map(token => ({ ...word, token })));
+  let cursor = 0;
+  const alignment = alignDialogue(lines, report?.dialogue);
+  for (const line of lines) {
+    const match = alignment.matches.find(candidate => candidate.intendedIds.includes(line.id));
+    const tokens = dialogueTokens(line.text);
+    const wordStart = tokens.length ? timedWords.findIndex((word, i) => i >= cursor &&
+      Math.abs(word.startSeconds - line.startSeconds!) <= 0.6 &&
+      tokens.every((token, offset) => token === timedWords[i + offset]?.token)) : -1;
+    const wordEnd = wordStart >= 0 ? timedWords[wordStart + tokens.length - 1].endSeconds : Infinity;
+    const duration = report?.technical.duration ?? 0;
+    if (wordStart >= 0 && duration >= wordEnd + 0.12) {
+      cursor = wordStart + tokens.length;
+      matched++;
+    } else if (!timedWords.length && match?.textMatch === "exact" && match.intendedIds.length === 1 &&
+      Number.isFinite(match.timing.startDeltaSeconds) && Math.abs(match.timing.startDeltaSeconds!) <= 0.6 &&
+      duration >= (match.timing.observedEndSeconds ?? Infinity) + 0.12) matched++;
+    else blocking.push(`Line "${line.text}" at ${line.startSeconds}s could not be matched within ±0.6s as a complete line.`);
+  }
+  return { blocking, matched, intended: lines.length };
+}

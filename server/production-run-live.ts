@@ -60,6 +60,8 @@ export type LiveRunAdapterOptions = {
   baseUrl: string; apps?: ReadonlyMap<string, App>; fetchImpl?: typeof fetch; pollMs?: number; maxWaitMs?: number;
   /** Autonomous draft gate supplied by the studio controller. */
   decide?: (context: RunContext) => Promise<AutonomyVerdict>;
+  beforeRender?: (context: RunContext, app: string, values: Values) => Promise<(() => void) | undefined>;
+  workerRunLost?: (id: string) => Promise<boolean>;
 };
 
 export class LiveProductionRunAdapters implements RunAdapters {
@@ -68,6 +70,8 @@ export class LiveProductionRunAdapters implements RunAdapters {
   private readonly doFetch: typeof fetch;
   private readonly pollMs: number;
   private readonly maxWaitMs: number;
+  private readonly beforeRender?: LiveRunAdapterOptions["beforeRender"];
+  private readonly workerRunLost?: LiveRunAdapterOptions["workerRunLost"];
   private readonly decideHandler?: (context: RunContext) => Promise<AutonomyVerdict>;
   constructor(options: LiveRunAdapterOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
@@ -76,6 +80,8 @@ export class LiveProductionRunAdapters implements RunAdapters {
     this.pollMs = options.pollMs ?? 800;
     this.maxWaitMs = options.maxWaitMs ?? productionJobTimeoutMs();
     this.decideHandler = options.decide;
+    this.beforeRender = options.beforeRender;
+    this.workerRunLost = options.workerRunLost;
     if (!Number.isSafeInteger(this.maxWaitMs) || this.maxWaitMs <= 0) throw new RangeError("Invalid production job tracking timeout.");
   }
   async decide(context: RunContext): Promise<AutonomyVerdict> {
@@ -100,12 +106,19 @@ export class LiveProductionRunAdapters implements RunAdapters {
       try {
         job = await this.request(`/api/${route}/${encodeURIComponent(id)}`, { signal });
       } catch (error) {
-        if (error instanceof LiveServiceError && error.status === 404)
+        if (error instanceof LiveServiceError && error.status === 404) {
+          if (kind === "HISTORY" && !(this.workerRunLost && await this.workerRunLost(id))) {
+            // A mere 404 does not prove a job never started or is no longer on the worker.
+            throw new Error(`LIVE_HISTORY_UNCONFIRMED: Riverfield has no saved job ${id}; verify the queue before retrying.`, { cause: error });
+          }
           throw new Error(`LIVE_${kind}_LOST: Riverfield has no saved job ${id}.`, { cause: error });
+        }
         if (!signal.aborted) throw error;
       }
-      if (job?.status === "lost") throw new Error(`LIVE_${kind}_LOST: ${job.error?.message || job.error || id}`);
       if (job && ["succeeded", "failed", "canceled", "expired"].includes(job.status)) return job;
+      if (kind === "HISTORY" && this.workerRunLost && await this.workerRunLost(id))
+        throw new Error("WORKER_CRASHED: ComfyUI exited during this render.");
+      if (job?.status === "lost") throw new Error(`LIVE_${kind}_LOST: ${job.error?.message || job.error || id}`);
       const remaining = deadline - Date.now();
       if (remaining > 0) await sleep(Math.min(this.pollMs, remaining));
     }
@@ -220,19 +233,33 @@ export class LiveProductionRunAdapters implements RunAdapters {
       form.append(key, typeof value === "string" ? value : typeof value === "boolean" ? String(value) : JSON.stringify(value));
     }
     for(const [slot,file] of Object.entries(files)) form.append(slot,new Blob([Buffer.from(file.bytes)],{type:file.type}),file.name);
-    const entry = await this.request(`/api/apps/${encodeURIComponent(app)}/run`, {
-      method: "POST", headers: { "x-riverfield-actor": "production-run-live" }, body: form,
-    });
-    return { jobId: entry.id, wait: async () => {
-      const history = await this.waitJob("HISTORY", entry.id);
-      if (history.status !== "succeeded") throw new Error(`LIVE_RENDER_${history.status}: ${history.error?.message || history.error || entry.id}`);
-      return this.registerCandidate(context, entry.id);
-    } };
+    const unlock = await this.beforeRender?.(context, app, values);
+    let entry;
+    try {
+      entry = await this.request(`/api/apps/${encodeURIComponent(app)}/run`, {
+        method: "POST", headers: { "x-riverfield-actor": "production-run-live" }, body: form,
+      });
+    } catch (error) { unlock?.(); throw error; }
+    const result = (async () => {
+      try {
+        const history = await this.waitJob("HISTORY", entry.id);
+        if (history.status !== "succeeded") {
+          const code = history.error?.code || (/MEMORY_PRESSURE|WORKER_CRASHED/.exec(history.error?.message || "")?.[0]);
+          if (code) throw new Error(`${code}: ${history.error?.message || entry.id}`);
+          if (this.workerRunLost && await this.workerRunLost(entry.id)) throw new Error("WORKER_CRASHED: ComfyUI exited during this render.");
+          throw new Error(`LIVE_RENDER_${history.status}: ${history.error?.message || history.error || entry.id}`);
+        }
+        return await this.registerCandidate(context, entry.id);
+      } finally { unlock?.(); }
+    })();
+    void result.catch(() => {});
+    return { jobId: entry.id, wait: () => result };
   }
   async reconcileRender(jobId: string, context: RunContext): Promise<RenderResult | null> {
     const snapshot = await this.snapshot(context.run.productionId);
     const existing = await this.candidateForRun(snapshot, jobId, context.scene.sceneId);
     if (existing) return { candidateId: existing.id };
+    if (this.workerRunLost && await this.workerRunLost(jobId)) throw new Error("WORKER_CRASHED: ComfyUI exited during this render.");
     const history = await this.waitJob("HISTORY", jobId);
     if (history.status !== "succeeded") return null;
     return this.registerCandidate(context, jobId);
@@ -246,7 +273,8 @@ export class LiveProductionRunAdapters implements RunAdapters {
     if (observerRefs.length + visualFrames > 9) throw new Error("LIVE_OBSERVATION_IMAGE_CAPACITY: references plus visual frames exceed nine slots");
     const job = await this.request(`/api/productions/${encodeURIComponent(context.run.productionId)}/observation-jobs`, {
       method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "production-run-live" },
-      body: JSON.stringify({ sceneId: context.scene.sceneId, candidateId: context.scene.candidateId, profile: "fast", bindingIds: undefined, options: { visualFrames, buildMode: context.run.profile === "build" }, referenceAssetIds: observerRefs, requestKey: context.requestKey, workspace_observer: context.workspaceObserver }),
+      body: JSON.stringify({ sceneId: context.scene.sceneId, candidateId: context.scene.candidateId,
+        ...(context.run.studio?.options.textTasks ? { studio_id: context.run.id } : {}), profile: "fast", bindingIds: undefined, options: { visualFrames, buildMode: context.run.profile === "build" }, referenceAssetIds: observerRefs, requestKey: context.requestKey, workspace_observer: context.workspaceObserver }),
     });
     return { jobId: job.id, wait: async () => {
       const done = await this.waitJob("OBSERVATION", job.id);
@@ -254,14 +282,29 @@ export class LiveProductionRunAdapters implements RunAdapters {
       const observations = await this.request(`/api/productions/${encodeURIComponent(context.run.productionId)}/scenes/${encodeURIComponent(context.scene.sceneId)}/observations`);
       const observation = (observations.observations ?? []).find((item: any) => item.id === done.observationId);
       if (!observation?.report) throw new Error("LIVE_OBSERVATION_REPORT_MISSING");
-      return { observationId: observation.id, report: observation.report as ObservationReport };
+      return { jobId: job.id, observationId: observation.id, report: observation.report as ObservationReport };
     } };
   }
   async reconcileObservation(jobId: string, context: RunContext): Promise<ObservationResult | null> {
-    const done = await this.waitJob("OBSERVATION", jobId);
+    let done;
+    try { done = await this.waitJob("OBSERVATION", jobId); }
+    catch (error) {
+      // The observer cannot outlive a Riverfield web restart. Re-observe the
+      // already rendered candidate when its previous observation was lost.
+      if (context.run.studio?.options.textTasks && /^LIVE_OBSERVATION_LOST:/.test((error as Error).message)) {
+        const retry = await this.startObservation({ ...context, requestKey: `${context.requestKey}:restart:${jobId}` });
+        return retry.wait();
+      }
+      throw error;
+    }
     if (done.status !== "succeeded" || !done.observationId) return null;
     const observations = await this.request(`/api/productions/${encodeURIComponent(context.run.productionId)}/scenes/${encodeURIComponent(context.scene.sceneId)}/observations`);
     const observation = (observations.observations ?? []).find((item: any) => item.id === done.observationId);
+    if (context.run.studio?.options.textTasks &&
+        /Cannot safely release ComfyUI models|invalid JSON|OBSERVER_OUTPUT_INVALID/i.test(observation?.report?.failure?.message || "")) {
+      const retry = await this.startObservation({ ...context, requestKey: `${context.requestKey}:release:${jobId}` });
+      return retry.wait();
+    }
     return observation?.report ? { observationId: observation.id, report: observation.report } : null;
   }
   async validate(context: RunContext): Promise<ValidationResult> {

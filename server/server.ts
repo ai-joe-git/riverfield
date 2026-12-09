@@ -249,16 +249,48 @@ async function unloadNative(label="Unload native agent"){
 const agent=new RiverfieldAgent(outDir,root,inference.run,()=>new StudioMcp(mcpURL),complete,prepareNative);
 const media=new MediaTools(outDir,root);
 let studioService: StudioService | null = null;
+const studioRenderPreflight = new Map<string, Awaited<ReturnType<typeof ensureLockedBlocksForRun>>>();
 const studio = () => studioService ??= new StudioService({
   store: productions, runner: getRunner(), apps: byId, outDir,
   historyEntry: (id) => history.get(id),
-  liveAdapters: (decide) => new LiveProductionRunAdapters({ baseUrl: studioURL, apps: byId, decide }),
+  liveAdapters: (decide) => new LiveProductionRunAdapters({
+    baseUrl: studioURL, apps: byId, decide,
+    beforeRender: async (context, appId, values) => {
+      if (guard.hosted || !context.run.studio?.options.textTasks) return;
+      const app = byId.get(appId);
+      if (!app) throw new InputError("Unknown Studio render app");
+      const initialization = await ensureLockedBlocksForRun(app, values, undefined, context.run.id);
+      const release = await studioTextTasks.beginRender(context.run.id);
+      try {
+        if (productions.snapshot(context.run.productionId).productionRuns[context.run.id]?.status !== "running")
+          throw new Error("The Studio is no longer running.");
+        const runner = getRunner();
+        await runner.release();
+        await runner.admitRender(appId);
+      } catch (error) { release(); throw error; }
+      studioRenderPreflight.set(context.requestKey, initialization);
+      return () => { studioRenderPreflight.delete(context.requestKey); release(); };
+    },
+    workerRunLost: async id => {
+      const entry = history.get(id);
+      if (entry?.status === "succeeded") return false;
+      const gpu = await gpuStatus();
+      const exit = typeof gpu.last_worker_exit?.at === "string" ? Date.parse(gpu.last_worker_exit.at) : NaN;
+      if (entry) return exit >= Date.parse(entry.created);
+      const parts = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(\d{3})-[a-f0-9]{4}$/.exec(id);
+      if (!parts || gpu.inference_active !== false) return false;
+      const [, year, month, day, hour, minute, second, millis] = parts;
+      const created = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}.${millis}Z`);
+      return exit >= created;
+    },
+  }),
   concatMany: (paths) => media.concatMany(paths),
   concatFallback: async (paths) => {
     const result = await media.run({ operation: "concat", paths });
     if (!("outputs" in result) || !result.outputs?.length) throw new Error("The concat fallback produced no video output.");
     return { id: result.id, outputs: result.outputs };
   },
+  masterAudio: (source) => media.masterStudioAudio(source),
   archive: archiveProductionOutputs,
   log: (message) => console.log("[studio]", message),
 });
@@ -864,7 +896,7 @@ function autoInitContext(app: App, values: Values) {
 }
 
 /** Analyze only the missing identities, through the same native observer the production UI uses. */
-async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (done: number, total: number) => void): Promise<(EnsureLockedBlocksResult & { model: string }) | undefined> {
+async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (done: number, total: number) => void, studioId?: string): Promise<(EnsureLockedBlocksResult & { model: string }) | undefined> {
   const context = autoInitContext(app, values);
   if (!context) return undefined;
   const model = observerModel(String(values.locked_blocks_model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
@@ -872,11 +904,11 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
   // A long production can name more characters/sets than the old 24-asset guard. The observer
   // analyses are bounded by the explicit maximum; a transient worker restart is retried instead
   // of failing the whole render.
-  const complete = async (input: Record<string, unknown>, signal?: AbortSignal) => {
-    if (studioTextTasks.isEnabled(context.productionId)) {
+  const complete = async (input: Record<string, unknown>, signal?: AbortSignal, progress?: { index: number; total: number }) => {
+    if (studioId) {
       const image = taskFile(input.frame1, join(outDir, "studio-text-tasks"));
       const text = await studioTextTasks.request({
-        productionId: context.productionId, kind: "asset_analysis",
+        productionId: context.productionId, studioId, kind: "asset_analysis", progress,
         system: String(input.system_prompt ?? ""), prompt: String(input.prompt ?? ""),
         images: image ? [image] : [], audio: [], videos: [],
         ...(input.max_output_tokens ? { maxTokens: Number(input.max_output_tokens) } : {}),
@@ -901,8 +933,8 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
   const result = await ensureLockedBlocks({
     snapshot: context.snapshot, prompts: context.prompts, sceneId: context.sceneId, policy: context.policy,
     maxAssets: 64,
-    analyze: async (asset, kind) => {
-      const analysis = await analyzeAsset({ asset, kind, model: model.id, complete });
+    analyze: async (asset, kind, progress) => {
+      const analysis = await analyzeAsset({ asset, kind, model: model.id, complete: (input, signal) => complete(input, signal, progress) });
       return { text: analysis.text, assetHash: analysis.assetHash, model: model.id };
     },
     record: ({ asset, kind, text, assetHash, model: usedModel }) => {
@@ -949,8 +981,10 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // Existing productions may predate the registry. A consistent T2V run must not proceed
         // with zero identity protection: analyze only the named assets, reuse cached blocks, and
         // fail clearly if the native observer cannot provide them.
-        const initialization = await ensureLockedBlocksForRun(app, values, (done, total) =>
-          history.setProgressStage(entry.id, "Preparing locked identity blocks", done, total));
+        const initialization = requestKey && studioRenderPreflight.has(requestKey)
+          ? studioRenderPreflight.get(requestKey)
+          : await ensureLockedBlocksForRun(app, values, (done, total) =>
+              history.setProgressStage(entry.id, "Preparing locked identity blocks", done, total));
         if (initialization) {
           entry.render = { ...(entry.render ?? {}), lockedBlocksInitialization: initialization };
           history.updateValues(entry, runValues);
@@ -1004,22 +1038,22 @@ const DONE = ["succeeded", "failed", "canceled", "expired", "lost"];
 let admitting = 0;
 const activeRuns = () => history.list(undefined, 50).filter((e) => !DONE.includes(e.status)).length + admitting;
 
-let gpuCache: { at: number; body: unknown; warm: boolean } | null = null;
 async function gpuStatus(withDevice = false) {
   const configured = Boolean(process.env.COMFY_BASE_URL);
   const host = configured ? (guard.hosted ? "Modal" : new URL(process.env.COMFY_BASE_URL!).host) : null;
-  const warm = Date.now() - lastContact < WARM_MS;
   const running = activeRuns();
   const queue = inference.snapshot();
-  const base = { configured, host, warm, inference_active: Boolean(queue.active) || queue.waiting.length > 0,
+  const base = { configured, host, scheduler_busy: Boolean(queue.active) || queue.waiting.length > 0,
     inference_blocked: queue.blocked, last_contact: lastContact ? new Date(lastContact).toISOString() : null,
     waking: waking ? { seconds: Math.round((Date.now() - waking.since) / 1000), error: waking.error ?? null } : null,
     running, demo: guard.hosted ? guard.status(running) : null };
   // only on request. Looking still never starts a GPU: /riverfield/status reads the worker's
   // /system_stats and fails when it is parked. It does NOT require a recent job first, so the
   // monitor can show VRAM as soon as the worker is up (a restart used to look permanently cold).
-  if (!withDevice || !configured) return { ...base, device: null };
-  if (gpuCache && Date.now() - gpuCache.at < 5000) return { ...base, warm: gpuCache.warm, device: gpuCache.body };
+  const metrics = { ram_available_mb: null as number | null, gtt_used_mb: null as number | null, model_server_rss_mb: null as number | null,
+    worker_state: null as string | null, last_worker_exit: null as { at: string; code: number; pid: number } | null,
+    inference_active: null as boolean | null, models_released: false };
+  if (!configured) return { ...base, ...metrics, warm: false, device: null };
   let device: unknown = null;
   let probed = false;
   try {
@@ -1028,7 +1062,12 @@ async function gpuStatus(withDevice = false) {
       headers: r.token ? { authorization: `Bearer ${r.token}` } : {}, signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
-      const s = (await res.json()) as { app?: string; comfyui?: { error?: unknown; devices?: { name?: string; vram_total?: number; vram_free?: number }[] } };
+      const s = (await res.json()) as Partial<typeof metrics> & { app?: string; comfyui?: { error?: unknown; devices?: { name?: string; vram_total?: number; vram_free?: number }[] } };
+      for (const key of ["ram_available_mb", "gtt_used_mb", "model_server_rss_mb"] as const) if (typeof s[key] === "number") metrics[key] = s[key];
+      metrics.worker_state = s.worker_state ?? null;
+      metrics.last_worker_exit = s.last_worker_exit ?? null;
+      metrics.models_released = s.models_released === true;
+      metrics.inference_active = s.inference_active ?? null;
       const d = s.comfyui?.devices?.[0];
       // A reachable gateway with a parked ComfyUI is not a warm GPU. Only a real device
       // answer makes the card warm; otherwise the harness must be free to load its model.
@@ -1041,8 +1080,7 @@ async function gpuStatus(withDevice = false) {
       }
     }
   } catch { /* status is best effort */ }
-  gpuCache = { at: Date.now(), body: device, warm: probed };
-  return { ...base, warm: probed, device };
+  return { ...base, ...metrics, warm: withDevice && probed, device: withDevice ? device : null };
 }
 
 async function wake(signal?: AbortSignal) {
@@ -1074,8 +1112,21 @@ async function wake(signal?: AbortSignal) {
 // The studio text task is performed by the harness LLM. In manual mode the worker stays
 // resident: only `./start.sh --on-demand` lets the studio park it and hand the GPU over.
 studioTextTasks.setRelease(async () => {
-  if (comfyWorkerStaysResident()) return;
-  await getRunner().workspaceComfy(true);
+  const runner = getRunner();
+  if (guard.hosted) { await runner.release(); return; }
+  const lease = randomUUID();
+  const complete = () => runner.releaseTextPhase(lease);
+  try {
+    if (!comfyWorkerStaysResident()) {
+      const response = await runner.workspaceComfy(true);
+      if (!response.ok) throw new Error(`ComfyUI could not release the text phase (HTTP ${response.status}).`);
+    }
+    await runner.release(undefined, lease);
+  } catch (error) {
+    await complete().catch(() => {});
+    throw error;
+  }
+  return complete;
 });
 
 const server = createServer(async (req, res) => {
@@ -1145,9 +1196,14 @@ const server = createServer(async (req, res) => {
         // GPU/VRAM and the pending harness text task are part of the studio status an agent
         // polls: one call shows the card and the exact writer/prompt/analysis request.
         if (id && req.method === "GET" && !sub) {
+          const gpu = await gpuStatus(true);
           const status = studio().status(id);
-          const pending = studioTextTasks.pendingFor(String(status.productionId ?? ""), id);
-          return send(res, 200, { ...status, pending_text_task: pending[0] ?? null, gpu: await gpuStatus(true) });
+          const task = studioTextTasks.status(String(status.productionId ?? ""), id, status.next ?? []);
+          const renderPermit = studioTextTasks.renderWaiting(id);
+          return send(res, 200, { ...status, ...task,
+            ...(renderPermit ? { stage: "render", render_permit: renderPermit,
+              next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
+            gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(renderPermit || task.pending_text_task) } });
         }
         if (id && req.method === "POST" && sub === "text") {
           const body = await (await toRequest(req, 64)).json().catch(() => null) as { task_id?: unknown; text?: unknown } | null;
@@ -1164,7 +1220,12 @@ const server = createServer(async (req, res) => {
         if (id && req.method === "POST" && sub === "control") {
           const body = await (await toRequest(req, 32)).json().catch(() => null) as Record<string, unknown> | null;
           const action = String(body?.action ?? "");
-          if (!["pause", "resume", "cancel"].includes(action)) throw new InputError("action must be pause, resume or cancel");
+          if (action === "render_ready") {
+            if (typeof body?.render_permit !== "string" || !studioTextTasks.allowRender(id, body.render_permit))
+              return send(res, 409, { code: "STALE_RENDER_PERMIT", error: "The render permit is no longer pending. Poll studio_status." });
+            return send(res, 200, { accepted: true, render_permit: body.render_permit });
+          }
+          if (!["pause", "resume", "cancel"].includes(action)) throw new InputError("Unknown Studio control action");
           return send(res, 200, await studio().control(id, typeof body?.production_id === "string" ? body.production_id : undefined, action as "pause" | "resume" | "cancel"));
         }
         if (id && req.method === "POST" && sub === "revise") {
@@ -1422,6 +1483,13 @@ const server = createServer(async (req, res) => {
           localAccess(req);
           const body = await jsonBody();
           if (typeof body.sceneId !== "string" || typeof body.candidateId !== "string") throw new InputError("sceneId and candidateId are required");
+          const studioId = typeof body.studio_id === "string" ? body.studio_id : undefined;
+          if (studioId) {
+            const studioRun = productions.snapshot(id).productionRuns?.[studioId];
+            if (req.headers["x-riverfield-actor"] !== "production-run-live" || !studioRun?.studio?.options.textTasks ||
+                !studioRun.scenePlan.some(scene => scene.sceneId === body.sceneId && scene.candidateId === body.candidateId))
+              throw new InputError("The Studio observer must belong to this production and candidate.");
+          }
           if (body.workspace_observer !== undefined && guard.hosted) return send(res, 403, { error: "Workspace observation is local-only" });
           const requested = parseObserverMode(body.observer);
           let workspace: ReturnType<typeof validateWorkspaceObserver> | undefined;
@@ -1437,7 +1505,7 @@ const server = createServer(async (req, res) => {
           try { route = chooseObserverRoute({ requested, workspace, workspaceError, wantsVisual, wantsAsr }); }
           catch (error) { throw new InputError((error as Error).message); }
           const job = observations().start(id, {
-            sceneId: body.sceneId, candidateId: body.candidateId,
+            sceneId: body.sceneId, candidateId: body.candidateId, studioId,
             ...(Array.isArray(body.bindingIds) ? { bindingIds: body.bindingIds.map(String) } : {}),
             ...(body.options && typeof body.options === "object" && !Array.isArray(body.options) ? { options: body.options as Record<string, never> } : {}),
             ...(typeof body.profile === "string" ? { profile: body.profile as StartObservationInput["profile"] } : {}),
@@ -2334,6 +2402,9 @@ const server = createServer(async (req, res) => {
             lockedReport = consistency.report;
             enforceLockedApproval(lockedReport, resolved);
           }
+          if (!guard.hosted && app.section === "video" && app.id.includes("h3") && !(requestKey && studioRenderPreflight.has(requestKey))) {
+            await getRunner().admitRender(app.id);
+          }
           const render = renderMetadataFor(app, resolved) ?? undefined;
           const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };
           view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
@@ -2505,6 +2576,13 @@ const server = createServer(async (req, res) => {
       }
       if (area === "gpu") {
         if (req.method === "GET" && !id) return send(res, 200, await gpuStatus(url.searchParams.get("device") === "1"));
+        if (id === "workspace" && sub === "release" && req.method === "POST") {
+          localAccess(req);
+          if (guard.hosted || req.headers.origin || req.headers["x-riverfield-workspace"] !== "1")
+            return send(res, 403, { error: "Model release requires a local Workspace request" });
+          await getRunner().release();
+          return send(res, 200, await gpuStatus(true));
+        }
         if (id === "workspace" && !sub && (req.method === "GET" || req.method === "POST")) {
           localAccess(req);
           if (guard.hosted) return send(res, 403, { error: "Workspace worker controls are local-only" });
@@ -2526,7 +2604,7 @@ const server = createServer(async (req, res) => {
         if (req.method === "POST" && (id === "wake" || id === "restart")) {
           localAccess(req);
           if (guard.hosted) return send(res, 403, { error: "ComfyUI worker controls are local-only" });
-          if (id === "restart" && activeRuns())
+          if (id === "restart" && activeRuns() && (await gpuStatus()).worker_state !== "crashed")
             return send(res, 409, { error: "Riverfield still has active or queued work" });
           try {
             if (id === "restart") {
@@ -2576,6 +2654,8 @@ const server = createServer(async (req, res) => {
     if (file.startsWith(webRoot) && existsSync(file) && statSync(file).isFile()) return sendFile(req, res, file);
     return send(res, 404, { error: "not found" });
   } catch (e) {
+    if (["MEMORY_PRESSURE", "WORKER_CRASHED", "RENDER_ADMISSION_UNAVAILABLE"].includes(String((e as NodeJS.ErrnoException).code)))
+      return send(res, 409, { error: (e as Error).message, code: (e as NodeJS.ErrnoException).code });
     if (e instanceof ProductionError) return send(res, 400, { error: e.message, code: e.code });
     if (e instanceof ObservationError) return send(res, 400, { error: e.message, code: e.code });
     if(e instanceof InputError){const body=inputErrorBody(e);if(req.url?.startsWith("/api/agent")){body.error=agent.providers.redact(e);body.issues=body.issues.map(i=>({...i,message:agent.providers.redactText(i.message)}));}return send(res,400,body);}

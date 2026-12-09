@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { LINE_LEAD, bindStudioShots, normalizeBeatContract, shotDialogueQa, retimeStudioShots } from "../server/studio-shot-contract.ts";
+import { evaluateShotFrames } from "../server/studio-shot-vision.ts";
+import { planH3Windows } from "../server/h3-plan.ts";
+import { parseOutline } from "../server/studio-writer.ts";
+import { buildSegmentWindows } from "../server/studio.ts";
+import type { ObservationReport } from "../server/production-types.ts";
+import type { StudioScenePlan, StudioIdentityState, StudioShot } from "../server/studio-types.ts";
+
+const identity = { cast: [{ key: "CHEF", blockId: "character-chef" }, { key: "GUEST", blockId: "character-guest" }] } as StudioIdentityState;
+const shot: StudioShot = { id: "shot1", description: "The chef places the tray down", size: "wide", camera: "fixed",
+  cast: [{ id: "CHEF", position: "left", depth: "middle" }], speaker: "CHEF", maxHeadHeightPct: 22,
+  startSeconds: 0, endSeconds: 6, dialogue: [{ line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 }] };
+const scene = { id: "scene1", title: "Dinner", shots: [shot], targetSeconds: 6, characters: ["CHEF"], location: "Kitchen" } as StudioScenePlan;
+
+test("the shot compiler binds locked IDs and lets each beat carry its own staging", () => {
+  assert.equal(bindStudioShots(scene, identity)[0].speaker, "character-chef");
+  assert.throws(() => bindStudioShots({ ...scene, shots: [{ ...shot, speaker: "GUEST" }] }, identity), /must be visible/);
+  const two = bindStudioShots({ ...scene, targetSeconds: 12, shots: [shot, {
+    ...shot, id: "shot2", camera: "pan", startSeconds: 6, endSeconds: 12, speaker: null, dialogue: [],
+    cast: [{ id: "CHEF", position: "right", depth: "middle" }], size: "medium", maxHeadHeightPct: 35,
+  }] }, identity);
+  assert.equal(two.length, 2);
+  assert.notEqual(two[0].camera, two[1].camera, "a cut may change the camera");
+  assert.throws(() => bindStudioShots({ ...scene, shots: [{ ...shot, maxHeadHeightPct: 30 }] }, identity), /at most 22/);
+});
+
+test("missing, late and truncated ASR are blocking", () => {
+  assert.match(shotDialogueQa([shot]).blocking.join(" "), /could not verify dialogue/);
+  const report = (start: number, end: number) => ({
+    dialogue: { provider: "harness", text: "Dinner is ready",
+      utterances: [{ id: "1", text: "Dinner is ready", startSeconds: start, endSeconds: end, unclear: false, evidenceIds: [] }] },
+    technical: { duration: 6 },
+  } as unknown as ObservationReport);
+  assert.equal(shotDialogueQa([shot], report(1.2, 2.2)).matched, 1);
+  assert.equal(shotDialogueQa([shot], report(1.7, 2.7)).matched, 0);
+  assert.equal(shotDialogueQa([shot], report(1.2, 6)).matched, 0);
+});
+
+test("visual report rejects a fused palette, oversized head and wrong mouth", () => {
+  const plan = bindStudioShots(scene, identity)[0];
+  const traits = new Map([["character-chef", { hatColors: "white" }]]);
+  const frame = { image: 1, certain: true, detachedParts: [], maxPartScale: 1, cast: [
+    { id: "character-chef", headHeightPct: 20, waistVisible: true, position: "left", depth: "middle",
+      identityMatch: true, traits: { hatColors: "white" }, mouthMoving: true },
+  ] };
+  assert.deepEqual(evaluateShotFrames(plan, [1], { frames: [frame] }, traits).blocking, []);
+  frame.cast[0].traits.hatColors = "green";
+  frame.cast[0].headHeightPct = 52;
+  frame.detachedParts.push("head" as never);
+  assert.match(evaluateShotFrames(plan, [0], { frames: [frame] }, traits).blocking.join(" "), /palette.*mouth.*detached/s);
+});
+
+test("native window one-frame handoff is opt-in and counts the guide only once", () => {
+  const lengths = [141, 141];
+  const result = planH3Windows({ lengths, prompts: ["a", "b"], overlap_frames: 1 });
+  const built = buildSegmentWindows({ ...scene, shots: [shot, shot], prompts: ["a", "b"] }, lengths,
+    { ...identity, settings: [] }, "test");
+  assert.equal(built.target_frames, result.frames);
+  const windows = JSON.parse(built.segment_windows).windows;
+  assert.equal(windows[0].end - windows[1].start, 1);
+  assert.equal(buildSegmentWindows({ ...scene, shots: [], prompts: ["a", "b"] }, lengths,
+    { ...identity, settings: [] }, "test").target_frames, 282);
+});
+
+test("word timings match consecutive lines independently inside one ASR segment", () => {
+  const first = { ...shot, dialogue: [
+    { line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 },
+    { line: "Sit down", startSeconds: 3, endSeconds: 4 },
+  ] };
+  const report = {
+    dialogue: { provider: "harness", text: "Dinner is ready. Sit down.",
+      utterances: [{ id: "1", text: "Dinner is ready. Sit down.", startSeconds: 1, endSeconds: 4, unclear: false, evidenceIds: [] }],
+      words: ["Dinner", "is", "ready", "sit", "down"].map((text, i) => {
+        const startSeconds = [1, 1.5, 2, 3.1, 3.6][i];
+        return { text, startSeconds, endSeconds: startSeconds + 0.3 };
+      }),
+    }, technical: { duration: 6 },
+  } as unknown as ObservationReport;
+  assert.deepEqual(shotDialogueQa([first], report), { blocking: [], matched: 2, intended: 2 });
+  report.dialogue!.words![3].startSeconds = 3.7;
+  assert.equal(shotDialogueQa([first], report).matched, 1);
+});
+
+test("screenplay staging is inherited by each native window", () => {
+  const parsed = parseOutline(JSON.stringify({ scenes: [{
+    title: "Dinner", seconds: 12, characters: ["CHEF"],
+    staging: { size: "wide", camera: "fixed", maxHeadHeightPct: 22, cast: shot.cast },
+    beats: [
+      { description: "The chef lowers the tray.", speaker: "CHEF", startSeconds: 0, endSeconds: 6, dialogue: shot.dialogue },
+      { description: "The chef covers the tray.", speaker: null, startSeconds: 6, endSeconds: 12, dialogue: [] },
+    ],
+  }] }), { castKeys: ["CHEF"], fallbackSeconds: 12 });
+  const staged = bindStudioShots({ ...scene, shots: parsed.scenes[0].shots, targetSeconds: 12 }, identity);
+  assert.deepEqual(staged[0].cast, staged[1].cast);
+  assert.equal(staged[0].camera, staged[1].camera);
+  assert.equal(staged[1].speaker, null);
+});
+
+test("an invalid window grid is retimed without inventing or replacing dialogue", () => {
+  const original = { ...scene, targetSeconds: 12, shots: [
+    { ...shot, startSeconds: 0, endSeconds: 9.5 },
+    { ...shot, startSeconds: 9.5, endSeconds: 12, speaker: null,
+      dialogue: [{ line: "Friend.", voice: "scanner", startSeconds: 10, endSeconds: 11 }] },
+  ] };
+  assert.throws(() => bindStudioShots(original, identity), /timing/);
+  const fixed = bindStudioShots(retimeStudioShots(original), identity);
+  assert.deepEqual(fixed.map(window => [window.startSeconds, window.endSeconds]), [[0, 6], [6, 12]]);
+  assert.deepEqual(fixed.map(window => window.dialogue![0].line), ["Dinner is ready", "Friend."]);
+});
+
+
+test("one beat per spoken line, each line at the start of its own window", () => {
+  const multi = { ...scene, targetSeconds: 12, shots: [{
+    ...shot, startSeconds: 0, endSeconds: 12, size: "wide", maxHeadHeightPct: 22,
+    cast: [{ id: "CHEF", position: "left", depth: "middle" }, { id: "GUEST", position: "right", depth: "middle" }],
+    dialogue: [
+      { line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 },
+      { line: "Sit down now", startSeconds: 6, endSeconds: 7.5 },
+    ],
+  }] } as StudioScenePlan;
+  const beats = normalizeBeatContract(multi);
+  assert.equal(beats.shots.length, 2);
+  assert.deepEqual(beats.shots.map(beat => beat.dialogue?.length), [1, 1]);
+  assert.ok(beats.shots.every(beat => beat.dialogue![0].startSeconds === beat.startSeconds! + LINE_LEAD));
+  assert.ok(beats.shots.every(beat => beat.endSeconds! - beat.startSeconds! >= 3 && beat.endSeconds! - beat.startSeconds! <= 6));
+  assert.equal(beats.shots.at(-1)!.endSeconds, 12);
+  assert.equal(normalizeBeatContract(beats).shots.map(beat => [beat.startSeconds, beat.endSeconds]).join("|"),
+    beats.shots.map(beat => [beat.startSeconds, beat.endSeconds]).join("|"), "normalisation is idempotent");
+});
+
+test("a speaking beat keeps the speaker and one listener; a silent tableau may keep four", () => {
+  const cast = ["CHEF", "GUEST", "CHEF2", "GUEST2"].map((id, i) => ({ id, position: ["left", "center-left", "center-right", "right"][i], depth: "middle" }));
+  const speaking = { id: "s1", description: "The chef speaks", camera: "fixed", size: "wide", maxHeadHeightPct: 22,
+    cast, speaker: "CHEF", startSeconds: 0, endSeconds: 6, dialogue: [{ line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 }] } as StudioShot;
+  const trimmed = normalizeBeatContract({ ...scene, targetSeconds: 6, shots: [speaking] } as StudioScenePlan);
+  assert.equal(trimmed.shots[0].cast!.length, 2);
+  const silent = { ...speaking, speaker: null, dialogue: [] };
+  const wide = normalizeBeatContract({ ...scene, targetSeconds: 6, shots: [silent] } as StudioScenePlan);
+  assert.equal(wide.shots[0].cast!.length, 4);
+  assert.equal(wide.shots[0].size, "wide");
+});
+
+test("a loose position or an uncertain identity is not a palette contradiction", () => {
+  const plan = bindStudioShots({ ...scene, shots: [{ ...shot, size: "medium", maxHeadHeightPct: 45 }] }, identity)[0];
+  const traits = new Map([["character-chef", { hatColors: "white", outerwearColor: "blue" }]]);
+  const frame = { image: 1, certain: true, detachedParts: [], maxPartScale: 1, cast: [
+    { id: "character-chef", headHeightPct: 30, waistVisible: true, position: "right", depth: "foreground",
+      identityMatch: null, traits: { hatColors: "white", outerwearColor: "blue jacket" }, mouthMoving: true },
+  ] };
+  assert.deepEqual(evaluateShotFrames(plan, [1], { frames: [frame] }, traits).blocking, []);
+  frame.cast[0].traits.hatColors = "green";
+  assert.match(evaluateShotFrames(plan, [1], { frames: [frame] }, traits).blocking.join(" "), /palette/);
+});
+
+test("framing is judged on the median, not a single noisy sample", () => {
+  const plan = bindStudioShots({ ...scene, shots: [{ ...shot, size: "medium", maxHeadHeightPct: 45 }] }, identity)[0];
+  const traits = new Map([["character-chef", { hatColors: "white" }]]);
+  const frame = (pct: number, image: number) => ({ image, certain: true, detachedParts: [], maxPartScale: 1, cast: [
+    { id: "character-chef", headHeightPct: pct, waistVisible: true, position: "left", depth: "middle",
+      identityMatch: true, traits: { hatColors: "white" }, mouthMoving: image === 1 },
+  ] });
+  assert.deepEqual(evaluateShotFrames(plan, [1, 2], { frames: [frame(30, 1), frame(38, 2)] }, traits).blocking, []);
+  assert.match(evaluateShotFrames(plan, [1, 2], { frames: [frame(50, 1), frame(52, 2)] }, traits).blocking.join(" "), /median/);
+});

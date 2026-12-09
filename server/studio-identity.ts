@@ -155,11 +155,16 @@ export function resolveCast(input: {
     description: `${character.name}${character.actor ? `, portrayed by ${character.actor},` : ""} from ${character.franchise}.${character.status === "good" ? " Tested as rendering consistently in MiniMax-H3." : ""}`,
     recurring: true,
   }));
-  // Production assets that are already characters join the cast when the brief names them.
+  if (input.franchise === "South Park" && /\bbutters\b/.test(text) && !cast.some(row => row.key === "BUTTERS_STOTCH") && cast.length < limit) {
+    cast.push({ key: "BUTTERS_STOTCH", name: "Butters Stotch", source: "writer-original", recurring: true,
+      description: "Butters Stotch from South Park. A small boy with a short visible blond tuft, no hat, an aqua jacket, dark green trousers and yellow mittens." });
+  }
+  // Named production assets join only when the whole identity, rather than a matching surname, is requested.
   for (const asset of Object.values(input.snapshot.assets ?? {})) {
     if (asset.kind !== "image" || !/character|cast|actor/i.test(`${asset.category ?? ""} ${asset.tags?.join(" ") ?? ""}`)) continue;
-    if (!mentions(text, asset.label)) continue;
-    const key = keyOf(asset.label);
+    const label = norm(asset.label).replace(/(?: character sheet| turnaround sheet| model sheet| reference sheet)$/, "").trim();
+    if (cast.length >= limit || !label || !(` ${text} `).includes(` ${label} `)) continue;
+    const key = keyOf(label);
     if (cast.some((row) => row.key === key)) continue;
     cast.push({ key, name: asset.label, source: "production-asset", description: `From the production asset ${asset.label}.`,
       blockId: Object.values(input.snapshot.lockedBlocks ?? {}).find((block) => block.kind === "CHARACTER" && block.source.assetIds.includes(asset.id))?.id,
@@ -179,9 +184,16 @@ export function ensureIdentityBlocks(store: ProductionStore, input: {
     (block.key.toUpperCase() === key.toUpperCase() || norm(block.label) === norm(label)));
   const cast = input.cast.map((row) => {
     const existing = blockFor("CHARACTER", row.key, row.name);
-    if (existing) return { ...row, blockId: existing.id };
+    const traits = studioCharacterTraits(row.libraryId ?? (row.key === "BUTTERS_STOTCH" ? "butters-stotch" : undefined));
+    if (existing) {
+      if (!existing.characterTraits && traits) store.recordLockedBlock(input.productionId, {
+        id: existing.id, kind: "CHARACTER", key: existing.key, label: existing.label, text: existing.text,
+        aliases: existing.aliases, status: existing.status, characterTraits: traits,
+      }, actor, `studio:block:${existing.id}:character-traits`);
+      return { ...row, blockId: existing.id };
+    }
     const created = store.recordLockedBlock(input.productionId, {
-      kind: "CHARACTER", key: row.key, label: row.name, text: row.description,
+      kind: "CHARACTER", key: row.key, label: row.name, text: row.description, characterTraits: traits,
       source: { method: "text", ...(row.libraryId ? { promptVersion: `character-library:${row.libraryId}` } : {}), episodeId: input.episodeId },
     }, actor, `studio:block:${row.key}:v1`).lockedBlocks;
     const block = Object.values(created).find((item) => item.kind === "CHARACTER" && item.key === row.key)!;
@@ -222,6 +234,17 @@ export function ensureIdentityBlocks(store: ProductionStore, input: {
 }
 
 /** Typed identities for one segment; the composer injects exactly these blocks. */
+function studioCharacterTraits(libraryId?: string): import("./production-types.ts").LockedCharacterTraits | undefined {
+  const traits: Record<string, import("./production-types.ts").LockedCharacterTraits> = {
+    "kenny-mccormick": { hatShape: "no separate hat", hatColors: "none", hood: "up", outerwear: "parka", outerwearColor: "orange", mittenColor: "brown", hairVisibility: "hidden" },
+    "kyle-broflovski": { hatShape: "earflap hat", hatColors: "green", hood: "down", outerwear: "jacket", outerwearColor: "orange", mittenColor: "green", hairVisibility: "hidden" },
+    "stan-marsh": { hatShape: "pom-pom beanie", hatColors: "blue with red trim and pom-pom", hood: "none", outerwear: "jacket", outerwearColor: "brown", mittenColor: "red", hairVisibility: "hidden" },
+    "butters-stotch": { hatShape: "none", hatColors: "none", hood: "none", outerwear: "jacket", outerwearColor: "aqua", hairVisibility: "visible blond tuft" },
+    "eric-cartman": { hatShape: "pom-pom beanie", hatColors: "blue with yellow trim and pom-pom", hood: "none", outerwear: "jacket", outerwearColor: "red", mittenColor: "yellow", hairVisibility: "hidden" },
+  };
+  return libraryId ? traits[libraryId] : undefined;
+}
+
 export function segmentIdentities(scene: { characters: string[]; location?: string }, identity: StudioIdentityState, explicit?: { key: string }) {
   const castKeys = new Set(identity.cast.map((row) => row.key));
   const characters = [...new Set(scene.characters.map((key) => key.toUpperCase()))].filter((key) => castKeys.has(key));

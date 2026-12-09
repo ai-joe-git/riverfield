@@ -55,8 +55,14 @@ export type StudioShot = {
   /** What the camera sees and what happens. Beats are grouped into native windows. */
   description: string;
   camera: string;
-  speaker?: string;
+  speaker?: string | null;
   line?: string;
+  size?: "wide" | "medium" | "close";
+  cast?: Array<{ id: string; position: string; depth: string }>;
+  dialogue?: Array<{ line: string; startSeconds: number; endSeconds: number; voice?: string }>;
+  maxHeadHeightPct?: number;
+  startSeconds?: number;
+  endSeconds?: number;
 };
 
 export type StudioScenePlan = {
@@ -95,7 +101,12 @@ export type StudioSceneQa = {
   findings: string[];
   defects: string[];
   missingChecks: string[];
+  endingVerified?: boolean;
   checkedAt?: string;
+  blockingFindings?: string[];
+  matchedLines?: number;
+  intendedLines?: number;
+  maxHeadHeightPct?: number;
 };
 
 export	type StudioIdentityCast = {
@@ -138,6 +149,8 @@ export type StudioDelivery = {
   qa: StudioQaSummary;
   limitations: string[];
   deliveredAt: string;
+  audioMastering?: { integratedLufs: number; truePeakDbtp: number };
+  endingVerified?: boolean;
 };
 
 export type StudioQaSummary = {
@@ -163,6 +176,8 @@ export type StudioProgress = {
 
 export type StudioState = {
   version: typeof STUDIO_VERSION;
+  shotContract?: 1;
+  durationRepairs?: number;
   studioId: string;
   productionId: string;
   episodeId: string;
@@ -192,6 +207,7 @@ export type StudioState = {
   progress: StudioProgress;
   /** Studio-level command key for idempotent creation. */
   commandKey?: string;
+  pendingRevision?: { sceneId: string; notes: string };
   createdAt: string;
   updatedAt: string;
 };

@@ -117,7 +117,7 @@ export function validateScreenplay(scenes: StudioScenePlan[], opts: {
     if (scene.shots.length > 8) issues.push({ scene: at, code: "too-many-shots", message: `Scene ${at} has ${scene.shots.length} shots; group beats so one native window stays coherent.`, blocking: false });
     for (const line of scene.dialogue) {
       if (!clean(line.line)) issues.push({ scene: at, code: "empty-line", message: `Scene ${at} has an empty dialogue line.`, blocking: true });
-      if (line.speaker && line.speaker !== "AMBIENT" && cast.size && !cast.has(line.speaker.toUpperCase()))
+      if (!line.offscreen && line.speaker && line.speaker !== "AMBIENT" && cast.size && !cast.has(line.speaker.toUpperCase()))
         issues.push({ scene: at, code: "unknown-speaker", message: `Scene ${at}: speaker ${line.speaker} is not in the resolved cast.`, blocking: true });
     }
     const words = scene.dialogue.reduce((sum, line) => sum + clean(line.line).split(/\s+/).filter(Boolean).length, 0);
@@ -191,10 +191,24 @@ export function normalizeShots(value: unknown, sceneNumber: number): StudioShot[
     const row = (raw && typeof raw === "object" ? raw : { description: String(raw ?? "") }) as Record<string, unknown>;
     const description = clean(String(row.description ?? row.action ?? row.shot ?? ""));
     if (!description) return;
-    const speaker = row.speaker ? String(row.speaker).toUpperCase().slice(0, 40) : undefined;
+    const rawSpeaker = typeof row.speaker === "string" ? clean(row.speaker).slice(0, 120) : "";
+    const voice = /^(.*?)(?:[ _-]off[ _-]?screen)$/i.exec(rawSpeaker)?.[1]?.replace(/_/g, " ").trim();
+    const speaker = row.speaker === null || voice ? null : rawSpeaker || undefined;
+    const size = ["wide", "medium", "close"].includes(String(row.size)) ? row.size as StudioShot["size"] : undefined;
+    const cast = Array.isArray(row.cast) ? row.cast.map((value) => ({
+      id: String(value?.id ?? ""), position: clean(String(value?.position ?? "")), depth: clean(String(value?.depth ?? "")),
+    })) : undefined;
+    const dialogue = Array.isArray(row.dialogue) ? row.dialogue.map((value) => ({
+      line: clean(String(value?.line ?? "")), startSeconds: Number(value?.startSeconds ?? NaN),
+      endSeconds: Number(value?.endSeconds ?? NaN), ...(value?.voice || voice || row.voice ? { voice: clean(String(value?.voice || voice || row.voice)) } : {}),
+    })) : undefined;
     const line = row.line ? clean(String(row.line)).slice(0, 900) : undefined;
     shots.push({ id: `s${String(sceneNumber).padStart(3, "0")}-shot${index + 1}`, description: description.slice(0, 1200),
-      camera: clean(String(row.camera ?? row.camera_move ?? "")).slice(0, 240), ...(speaker ? { speaker } : {}), ...(line ? { line } : {}) });
+      camera: clean(String(row.camera ?? row.camera_move ?? "")).slice(0, 240), ...(speaker !== undefined ? { speaker } : {}), ...(line ? { line } : {}),
+      size, cast, dialogue, maxHeadHeightPct: row.maxHeadHeightPct == null ? undefined : Number(row.maxHeadHeightPct),
+      startSeconds: row.startSeconds == null ? undefined : Number(row.startSeconds),
+      endSeconds: row.endSeconds == null ? undefined : Number(row.endSeconds),
+    });
   });
   return shots;
 }

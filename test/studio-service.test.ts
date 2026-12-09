@@ -104,7 +104,7 @@ function fakeAdapters(store: ProductionStore, state: { productionId: string; ren
   });
 }
 
-function serviceFor(out: string, store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[] }) {
+function serviceFor(out: string, store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[] }, onAssembly?: () => void) {
   const calls = { writer: 0, enhancer: 0 };
   const service = new StudioService({
     store, runner: fakeRunner(calls), apps: new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app])),
@@ -112,6 +112,7 @@ function serviceFor(out: string, store: ProductionStore, state: { productionId: 
     liveAdapters: fakeAdapters(store, state),
     concatMany: async (paths) => {
       assert.equal(paths.length, 2);
+      onAssembly?.();
       return { id: "assembled", outputs: [{ file: "export.mp4", path: join(out, "assembled.mp4"), type: "video", metadata: { duration: 30, width: 1280, height: 720 } }] };
     },
     log: () => undefined,
@@ -136,7 +137,10 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
   const { out, store } = fixture();
   try {
     const state = { productionId: "", renders: 0, outDir: out };
-    const { service, calls } = serviceFor(out, store, state);
+    let readDuringAssembly: ReturnType<StudioService["status"]> | undefined;
+    const { service, calls } = serviceFor(out, store, state, () => {
+      readDuringAssembly = service.status(receipt.studioId);
+    });
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
     state.productionId = receipt.productionId;
     assert.equal(receipt.status, "queued");
@@ -158,6 +162,9 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.equal(snapshot.revision, 0, "an autonomous draft never changes canonical memory");
     assert.equal(run.autonomy, "draft");
 
+    assert.equal(readDuringAssembly?.status, "running");
+    assert.equal(readDuringAssembly?.stage, "assemble");
+    assert.equal(readDuringAssembly?.delivery, undefined);
     const delivery = service.delivery(receipt.studioId);
     assert.equal(delivery.video.file, "export.mp4");
     assert.equal(delivery.requestedDurationSeconds, 30);

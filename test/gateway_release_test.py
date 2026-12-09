@@ -82,8 +82,8 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
                 await gateway.Pantry(session).release()
 
     async def test_small_permanent_rocm_buffers_are_reported_and_accepted_only_after_stability(self):
-        steady = {**state(), "reserved_bytes": 80 * 1024 ** 2, "allocated_bytes": 79 * 1024 ** 2}
-        session = Session([state(), {**steady, "allocated_bytes": 78 * 1024 ** 2}, steady])
+        steady = {**state(), "reserved_bytes": 1650 * 1024 ** 2, "allocated_bytes": 1624 * 1024 ** 2}
+        session = Session([state(), {**steady, "allocated_bytes": 1616 * 1024 ** 2}, steady])
         with patch.object(gateway.asyncio, "sleep", new=AsyncMock()):
             result = await gateway.Pantry(session).release()
         self.assertTrue(result["released"])
@@ -190,7 +190,18 @@ class ManagedWorkerTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse((root / "worker.pid").exists())
                         self.assertEqual(await pantry.workspace(True), {"managed": True, "state": "parked"})
                         await pantry.prepare("second", "models")
-                        self.assertNotEqual((await pantry.workspace(False))["comfyui"]["worker_pid"], pid)
+                        live = await pantry.workspace(False)
+                        self.assertNotEqual(live["comfyui"]["worker_pid"], pid)
+                        crashed = worker.process
+                        crashed.kill()
+                        await worker.watcher
+                        status = await pantry.workspace(False)
+                        self.assertEqual(status["state"], "crashed")
+                        self.assertEqual(status["last_worker_exit"]["pid"], crashed.pid)
+                        self.assertEqual(status["last_worker_exit"]["code"], -9)
+                        revived = await pantry.wake_workspace()
+                        self.assertEqual(revived["state"], "running")
+                        self.assertNotEqual(revived["comfyui"]["worker_pid"], crashed.pid)
                     finally:
                         await worker.stop()
 

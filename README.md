@@ -22,6 +22,11 @@ UI:   Productions → Autonomous studio
 SUITE 404 and entirely original productions share the same hierarchy:
 Production → Season → Episode → Act → Scene → Segment → Shot.
 
+The Riverfield Agent can detect image input for Halogen connections at `127.0.0.1:8731` from the
+selected model’s advertised input modalities. This covers Qwen4-35B-A3B and Abliterated when their
+vision tower is active. The connection’s **Image attachments** setting can also explicitly send
+images or use file references only.
+
 Architecture, QA policy, MCP surface and limitations: [`docs/studio-architecture.md`](docs/studio-architecture.md).
 
 ## RiverField apps

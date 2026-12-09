@@ -18,6 +18,7 @@ test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints wi
  const dispatch=new Promise<any>(resolve=>captured=resolve);
  const backend=createServer(async(req,res)=>{
   const path=new URL(req.url!,"http://mock").pathname;const send=(status:number,body:unknown)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify(body));};
+  if(path==="/riverfield/admission")return send(200,{admitted:true});
   if(path==="/riverfield/prepare")return send(200,{freed:false});
   if(path.startsWith("/object_info/")){const cls=decodeURIComponent(path.split('/').at(-1)!);return send(200,{[cls]:{}});}
   const request=new Request("http://mock"+path,{method:req.method,headers:req.headers as any,...(req.method==="POST"?{body:req as any,duplex:"half"}:{})} as any);

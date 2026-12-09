@@ -6,9 +6,9 @@ import {createHash,randomUUID} from "node:crypto";
 import {z} from "zod";
 import {InputError} from "./input-error.ts";
 import {within,atomic,identifier} from "./agent-store.ts";
-export async function command(exe:string,args:string[],signal?:AbortSignal){return new Promise<string>((yes,no)=>{
+export async function command(exe:string,args:string[],signal?:AbortSignal, captureStderr=false){return new Promise<string>((yes,no)=>{
   const child=spawn(exe,args,{stdio:["ignore","pipe","pipe"],signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)});let out="",error="";
-  child.stdout.on("data",b=>out=(out+b).slice(-1000000));child.stderr.on("data",b=>error=(error+b).slice(-4000));child.on("error",no);child.on("close",code=>code===0?yes(out):no(new Error(`${exe} failed: ${error}`)));
+  child.stdout.on("data",b=>out=(out+b).slice(-1000000));child.stderr.on("data",b=>error=(error+b).slice(-4000));child.on("error",no);child.on("close",code=>code===0?yes(captureStderr?error:out):no(new Error(`${exe} failed: ${error}`)));
 });}
 const FORMATS="mov,matroska,webm,mp3,wav,flac,ogg,png_pipe,jpeg_pipe,webp_pipe";
 const input=(path:string)=>["-protocol_whitelist","file,pipe","-format_whitelist",FORMATS,"-i",path];
@@ -82,6 +82,25 @@ export class MediaTools {
     const output={file:"export.mp4",path:resolve(file),type:"video",metadata,url:`/api/media/${id}/files/export.mp4`};
     atomic(join(dir,"meta.json"),{id,operation:"concat",inputs:[],outputs:[output]});
     return {id,outputs:[output]};
+  }
+
+  async masterStudioAudio(source: string) {
+    const id = randomUUID(), dir = join(this.out, "media", id);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "export.mp4");
+    await command("ffmpeg", ["-nostdin", "-v", "error", ...input(source), "-map", "0:v:0", "-map", "0:a:0",
+      "-c:v", "copy", "-af", "loudnorm=I=-15:TP=-2:LRA=7", "-ar", "48000", "-c:a", "aac", "-b:a", "192k",
+      "-movflags", "+faststart", file]);
+    const measured = await command("ffmpeg", ["-nostdin", "-hide_banner", ...input(file),
+      "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"], undefined, true);
+    const result = JSON.parse(measured.match(/\{[^{}]*"input_i"[^{}]*\}/s)?.[0] ?? "{}");
+    const integratedLufs = Number(result.input_i), truePeakDbtp = Number(result.input_tp);
+    if (!(integratedLufs >= -16 && integratedLufs <= -14 && Number.isFinite(truePeakDbtp) && truePeakDbtp <= -1))
+      throw new Error(`Audio mastering failed measurement (${integratedLufs} LUFS, ${truePeakDbtp} dBTP).`);
+    const metadata = { ...await probe(file), integratedLufs, truePeakDbtp };
+    const output = { file: "export.mp4", path: resolve(file), type: "video", metadata, url: `/api/media/${id}/files/export.mp4` };
+    atomic(join(dir, "meta.json"), { id, operation: "studio-master", inputs: [], outputs: [output] });
+    return { id, outputs: [output] };
   }
 
   async run(raw:unknown){const v=mediaSchema.parse(raw),paths=(v.paths||[v.path]).filter((x):x is string=>!!x).map(p=>this.permitted(p));if(!paths.length)throw new Error("Provide path or paths");

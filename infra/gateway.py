@@ -26,7 +26,9 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import uuid
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
@@ -38,7 +40,43 @@ COMFY_EXTERNAL = os.environ.get("RIVERFIELD_COMFY_EXTERNAL") == "1"
 PROXY_URL = os.environ.get("PROXY_URL", "http://127.0.0.1:8189")
 TOKEN = os.environ.get("RIVERFIELD_TOKEN", "")
 ALLOW_OPEN = os.environ.get("RIVERFIELD_ALLOW_OPEN") == "1"
-IDLE_GPU_BYTES = int(os.environ.get("RIVERFIELD_IDLE_GPU_MB", "256")) * 1024 ** 2
+# Stable video/attention utility buffers may remain after model unload. Require zero
+# registered models and a quiescent queue in addition to a bounded allocator.
+IDLE_GPU_BYTES = int(os.environ.get("RIVERFIELD_IDLE_GPU_MB", "3072")) * 1024 ** 2
+MIB = 1024 ** 2
+MEMORY_FLOOR_MB = int(os.environ.get("RIVERFIELD_RENDER_MEMORY_FLOOR_MB", "24576"))
+# The 864x480 DWD render reached 93,225 MiB of GTT on Strix Halo. Reserve that
+# measured class of footprint plus at least 8 GiB for the host and other engines.
+H3_UMA_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_UMA_FLOOR_MB", "101417"))
+
+
+def host_memory() -> dict:
+    available = None
+    try:
+        field = next(line for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:"))
+        available = int(field.split()[1]) // 1024
+    except (OSError, StopIteration, ValueError):
+        pass
+    gtt = []
+    for field in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
+        try:
+            gtt.append(int(field.read_text()) // MIB)
+        except (OSError, ValueError):
+            continue
+    model_rss = 0
+    for process in Path("/proc").iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            name = (process / "comm").read_text().strip().lower()
+            if not name.startswith(("flash_serve", "llama-server", "ollama", "ollama_llama")):
+                continue
+            rss = next(line for line in (process / "status").read_text().splitlines() if line.startswith("VmRSS:"))
+            model_rss += int(rss.split()[1]) // 1024
+        except (OSError, StopIteration, ValueError):
+            continue
+    return {"ram_available_mb": available, "gtt_used_mb": sum(gtt) if gtt else None,
+            "model_server_rss_mb": model_rss}
 HOP_HEADERS = {"host", "authorization", "content-length", "transfer-encoding", "connection", "keep-alive"}
 
 log = logging.getLogger("gateway")
@@ -59,6 +97,16 @@ class ComfyWorker:
         self.process = None
         self.ready = False
         self.token = ""
+        self.last_exit = None
+        self.watcher = None
+
+    async def watch_exit(self, process) -> None:
+        code = await process.wait()
+        if self.process is process:
+            self.ready = False
+            self.last_exit = {"pid": process.pid, "code": code, "at": datetime.now(timezone.utc).isoformat()}
+            self.pid_file.unlink(missing_ok=True)
+            log.warning("ComfyUI worker %s exited unexpectedly (%s); the gateway remains available", process.pid, code)
 
     async def bridge(self) -> dict:
         if self.external:
@@ -80,11 +128,13 @@ class ComfyWorker:
             if not self.ready:
                 return {"managed": False, "external": True, "state": "parked"}
             return {"managed": False, "external": True, "state": "running", "comfyui": await self.bridge()}
-        if self.process is None or self.process.returncode is not None:
-            return {"managed": True, "state": "parked"}
+        if self.process is None:
+            return {"managed": True, "state": "parked", **({"last_worker_exit": self.last_exit} if self.last_exit else {})}
+        if self.process.returncode is not None:
+            return {"managed": True, "state": "crashed", "last_worker_exit": self.last_exit}
         if not self.ready:
-            return {"managed": True, "state": "starting"}
-        return {"managed": True, "state": "running", "comfyui": await self.bridge()}
+            return {"managed": True, "state": "starting", "last_worker_exit": self.last_exit}
+        return {"managed": True, "state": "running", "last_worker_exit": self.last_exit, "comfyui": await self.bridge()}
 
     async def start(self) -> bool:
         if self.external:
@@ -110,6 +160,7 @@ class ComfyWorker:
             "--disable-dynamic-vram", "--disable-pinned-memory",
             cwd=self.directory, env={**os.environ, "RIVERFIELD_MEMORY_OWNER_TOKEN": self.token},
         )
+        self.watcher = asyncio.create_task(self.watch_exit(self.process))
         try:
             self.pid_file.write_text(str(self.process.pid))
             deadline = time.monotonic() + 180
@@ -152,6 +203,7 @@ class ComfyWorker:
             # Leave the attached instance running: it does not belong to this gateway.
             return
         process = self.process
+        self.process = None   # An intentional retirement must never be recorded as a crash.
         if process and process.returncode is None:
             try:
                 process.terminate()
@@ -176,10 +228,19 @@ class Pantry:
     def __init__(self, session: ClientSession, worker: ComfyWorker | None = None):
         self.session = session
         self.worker = worker
+        self.text_owner = None
         self.models: str | None = None
         self.app: str | None = None
         self.lock = asyncio.Lock()
         self.frees = 0
+
+    def text_reserved(self) -> bool:
+        if self.text_owner is None:
+            return False
+        _, pid = self.text_owner
+        if not Path(f"/proc/{pid}").is_dir():
+            self.text_owner = None
+        return self.text_owner is not None
 
     async def ensure_worker(self) -> None:
         if not self.worker:
@@ -232,39 +293,47 @@ class Pantry:
             self.models, self.app = models, app
             return {"freed": freed, "previous": previous, "current": app}
 
-    async def release(self) -> dict:
+    async def release(self, text_owner: tuple[str, int] | None = None) -> dict:
         async with self.lock:
-            if self.worker and (await self.worker.status())["state"] == "parked":
-                self.models, self.app = None, None
-                return {"released": True, "retained_gpu_bytes": 0, "parked": True}
-            # Require the bridge: /free alone acknowledges a request, not released memory.
+            if text_owner and self.text_reserved() and self.text_owner != text_owner:
+                raise web.HTTPConflict(text="A Studio already owns the text phase")
+            result = await self.unload()
+            if text_owner:
+                self.text_owner = text_owner
+            return result
+
+    async def unload(self) -> dict:
+        if self.worker and (await self.worker.status())["state"] in {"parked", "crashed"}:
+            self.models, self.app = None, None
+            return {"released": True, "retained_gpu_bytes": 0, "parked": True}
+        # Require the bridge: /free alone acknowledges a request, not released memory.
+        async with self.session.get(f"{COMFYUI_URL}/riverfield-memory/status", timeout=ClientTimeout(total=5)) as r:
+            if r.status != 200:
+                raise web.HTTPConflict(text="Install Riverfield's memory bridge and restart ComfyUI")
+            state = await r.json()
+        if state["busy"]:
+            raise web.HTTPConflict(text="ComfyUI still has running or queued work")
+        async with self.session.post(f"{COMFYUI_URL}/free", json={"unload_models": True, "free_memory": True}, timeout=ClientTimeout(total=5)) as r:
+            r.raise_for_status()
+        deadline, stable, previous = time.monotonic() + 45, 0, None
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
             async with self.session.get(f"{COMFYUI_URL}/riverfield-memory/status", timeout=ClientTimeout(total=5)) as r:
-                if r.status != 200:
-                    raise web.HTTPConflict(text="Install Riverfield's memory bridge and restart ComfyUI")
+                r.raise_for_status()
                 state = await r.json()
             if state["busy"]:
-                raise web.HTTPConflict(text="ComfyUI still has running or queued work")
-            async with self.session.post(f"{COMFYUI_URL}/free", json={"unload_models": True, "free_memory": True}, timeout=ClientTimeout(total=5)) as r:
-                r.raise_for_status()
-            deadline, stable, previous = time.monotonic() + 45, 0, None
-            while time.monotonic() < deadline:
-                await asyncio.sleep(0.5)
-                async with self.session.get(f"{COMFYUI_URL}/riverfield-memory/status", timeout=ClientTimeout(total=5)) as r:
-                    r.raise_for_status()
-                    state = await r.json()
-                if state["busy"]:
-                    raise web.HTTPConflict(text="Another client submitted ComfyUI work during release")
-                # ROCm/ComfyUI may retain small, live utility tensors (~80 MiB on gfx1151).
-                # Confirm an idle, model-free, bounded and stable allocator rather than requiring impossible zero.
-                signature = (state["reserved_bytes"], state["allocated_bytes"])
-                idle = not state["pending"] and state["loaded_models"] == 0 and state["reserved_bytes"] <= IDLE_GPU_BYTES
-                stable = (stable + 1 if signature == previous else 1) if idle else 0
-                previous = signature if idle else None
-                if stable >= 4:
-                    self.models, self.app = None, None
-                    self.frees += 1
-                    return {"released": True, "retained_gpu_bytes": state["reserved_bytes"], "comfyui": state}
-            raise web.HTTPConflict(text="ComfyUI did not confirm released models and a stable bounded GPU allocator; refusing LLM reload")
+                raise web.HTTPConflict(text="Another client submitted ComfyUI work during release")
+            # ROCm/ComfyUI can retain live utility buffers after a long Director render.
+            # Confirm a model-free, bounded and stable allocator alongside an idle queue.
+            signature = (state["reserved_bytes"], state["allocated_bytes"])
+            idle = not state["pending"] and state["loaded_models"] == 0 and state["reserved_bytes"] <= IDLE_GPU_BYTES
+            stable = (stable + 1 if signature == previous else 1) if idle else 0
+            previous = signature if idle else None
+            if stable >= 4:
+                self.models, self.app = None, None
+                self.frees += 1
+                return {"released": True, "retained_gpu_bytes": state["reserved_bytes"], "comfyui": state}
+        raise web.HTTPConflict(text="ComfyUI did not confirm released models and a stable bounded GPU allocator; refusing LLM reload")
 
 
 def authorized(request: web.Request) -> bool:
@@ -294,19 +363,86 @@ async def prepare(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def worker_readback(pantry: Pantry) -> tuple[dict, dict]:
+    worker = {}
+    stats = {}
+    try:
+        if pantry.worker:
+            worker = await pantry.worker.status()
+        if worker.get("state") not in {"parked", "crashed", "starting"}:
+            async with pantry.session.get(f"{COMFYUI_URL}/system_stats", timeout=ClientTimeout(total=3)) as response:
+                response.raise_for_status()
+                stats = await response.json()
+    except (ClientError, asyncio.TimeoutError, web.HTTPException, ValueError) as error:
+        stats = {"error": str(error)}
+    return worker, stats
+
+
 async def status(request: web.Request) -> web.Response:
     pantry: Pantry = request.app["pantry"]
-    stats = None
-    try:
-        async with pantry.session.get(f"{COMFYUI_URL}/system_stats") as r:
-            stats = await r.json()
-    except Exception as e:  # ComfyUI may still be starting
-        stats = {"error": str(e)}
-    return web.json_response({"app": pantry.app, "models": pantry.models, "frees": pantry.frees, "comfyui": stats})
+    worker, stats = await worker_readback(pantry)
+    return web.json_response({"app": pantry.app, "models": pantry.models, "frees": pantry.frees, "comfyui": stats,
+                              **host_memory(), "worker_state": worker.get("state"), "last_worker_exit": worker.get("last_worker_exit"),
+                              "inference_active": worker.get("comfyui", {}).get("busy") if worker.get("state") == "running"
+                              else False if worker.get("state") in {"parked", "crashed"} else None,
+                              "models_released": worker.get("state") in {"parked", "crashed"} or
+                              (worker.get("comfyui", {}).get("loaded_models") == 0 and
+                               worker.get("comfyui", {}).get("reserved_bytes", IDLE_GPU_BYTES + 1) <= IDLE_GPU_BYTES)})
+
+
+async def check_admission(pantry: Pantry, app: str) -> web.Response | None:
+    worker, stats = await worker_readback(pantry)
+    if worker.get("state") == "crashed":
+        return web.json_response({"code": "WORKER_CRASHED", "error": "ComfyUI exited. Restart it before resuming the Studio."}, status=409)
+    memory = host_memory()
+    ram = memory["ram_available_mb"]
+    devices = stats.get("devices") or []
+    free = devices[0].get("vram_free") if devices else None
+    usable = free // MIB if isinstance(free, int) else None
+    # UMA is identified by AMD's GTT accounting. CPU/remote workers keep the basic floor.
+    h3_video = "h3" in app.lower() and not app.lower().startswith(("h3-image", "p-h3-image"))
+    floor = H3_UMA_FLOOR_MB if h3_video and memory["gtt_used_mb"] is not None else MEMORY_FLOOR_MB
+    model_rss = memory["model_server_rss_mb"]
+    if ram is None or ram < floor or usable is None or usable < MEMORY_FLOOR_MB or (h3_video and model_rss >= 2048):
+        return web.json_response({"code": "MEMORY_PRESSURE", **memory, "vram_free_mb": usable,
+                                  "required_ram_mb": floor, "required_vram_mb": MEMORY_FLOOR_MB,
+                                  "error": f"MEMORY_PRESSURE: render needs {floor} MiB RAM and {MEMORY_FLOOR_MB} MiB device headroom; available RAM={ram}, device={usable}, other model servers RSS={model_rss} MiB."}, status=409)
+    return None
+
+
+async def admission(request: web.Request) -> web.Response:
+    pantry = request.app["pantry"]
+    async with pantry.lock:
+        if pantry.text_reserved():
+            return web.json_response({"code": "MEMORY_PRESSURE", "error": "MEMORY_PRESSURE: a Studio owns the text phase."}, status=409)
+        if pantry.worker and (await pantry.worker.status())["state"] == "parked":
+            await pantry.ensure_worker()
+        blocked = await check_admission(pantry, request.query.get("app", ""))
+        return blocked if blocked is not None else web.json_response({"admitted": True})
 
 
 async def release(request: web.Request) -> web.Response:
-    return web.json_response(await request.app["pantry"].release())
+    body = await request.json() if request.can_read_body else {}
+    owner = body.get("text_lease") if isinstance(body, dict) else None
+    if owner is not None:
+        try:
+            owner = (str(uuid.UUID(owner)), int(body["owner_pid"]))
+            if request.remote not in ("127.0.0.1", "::1") or owner[1] <= 1 or not Path(f"/proc/{owner[1]}").is_dir():
+                raise ValueError()
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise web.HTTPBadRequest(text="Invalid local Studio text lease")
+    return web.json_response(await request.app["pantry"].release(owner))
+
+
+async def free_text_phase(request: web.Request) -> web.Response:
+    if request.remote not in ("127.0.0.1", "::1"):
+        raise web.HTTPForbidden()
+    body = await request.json()
+    pantry = request.app["pantry"]
+    async with pantry.lock:
+        if pantry.text_reserved() and pantry.text_owner[0] == body.get("text_lease"):
+            pantry.text_owner = None
+    return web.json_response({"released": True})
 
 
 async def workspace_comfy(request: web.Request) -> web.Response:
@@ -356,7 +492,15 @@ async def forward(request: web.Request) -> web.StreamResponse:
     pantry = request.app["pantry"]
     if pantry.worker and request.method == "POST" and request.path.rstrip("/") == "/api/v2/jobs":
         async with pantry.lock:
+            if pantry.text_reserved():
+                return web.json_response({"code": "STUDIO_TEXT_ACTIVE", "error": "A Studio is answering a text task; render models must stay unloaded."}, status=409)
+            if (await pantry.worker.status())["state"] == "crashed":
+                return web.json_response({"code": "WORKER_CRASHED", "error": "ComfyUI must be restarted before resuming."}, status=409)
             await pantry.ensure_worker()
+            if pantry.app and "h3" in pantry.app.lower():
+                blocked = await check_admission(pantry, pantry.app)
+                if blocked is not None:
+                    return blocked
             return await forward_request(request)
     return await forward_request(request)
 
@@ -410,6 +554,8 @@ def make_app() -> web.Application:
     app.router.add_get("/health", health)
     app.router.add_post("/riverfield/prepare", prepare)
     app.router.add_post("/riverfield/release", release)
+    app.router.add_post("/riverfield/text-complete", free_text_phase)
+    app.router.add_get("/riverfield/admission", admission)
     app.router.add_get("/riverfield/workspace-comfy", workspace_comfy)
     app.router.add_post("/riverfield/workspace-comfy", workspace_comfy)
     app.router.add_post("/riverfield/workspace-comfy/wake", wake_workspace_comfy)

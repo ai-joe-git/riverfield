@@ -447,9 +447,30 @@ export class Runner {
     return (await res.json()) as { managed?: boolean; state?: string; port?: number };
   }
 
+  async admitRender(app: string): Promise<void> {
+    const route = new URL("/riverfield/admission", this.baseUrl);
+    route.searchParams.set("app", app);
+    const response = await this.doFetch(route, {
+      headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
+      signal: AbortSignal.timeout(200_000),
+    });
+    if (response.ok) return;
+    const body = await response.json().catch(() => ({})) as { code?: string; error?: string };
+    throw Object.assign(new Error(body.error || `Render admission unavailable (HTTP ${response.status}).`),
+      { code: body.code || "RENDER_ADMISSION_UNAVAILABLE" });
+  }
+
   /** A managed LLM must not be loaded on top of cached media models. No silent 404 fallback. */
-  async release(signal?:AbortSignal):Promise<void>{
-    const response=await this.doFetch(`${this.baseUrl}/riverfield/release`,{method:"POST",headers:{"content-type":"application/json",...(this.token?{authorization:`Bearer ${this.token}`}:{})},body:"{}",signal:AbortSignal.any([AbortSignal.timeout(60000),...(signal?[signal]:[])])}).catch(error=>{
+  async releaseTextPhase(lease: string): Promise<void> {
+    const response = await this.doFetch(`${this.baseUrl}/riverfield/text-complete`, {
+      method: "POST", headers: { "content-type": "application/json", ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
+      body: JSON.stringify({ text_lease: lease }), signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new Error(`ComfyUI did not acknowledge the end of the text phase (HTTP ${response.status}).`);
+  }
+
+  async release(signal?:AbortSignal, textLease?: string):Promise<void>{
+    const response=await this.doFetch(`${this.baseUrl}/riverfield/release`,{method:"POST",headers:{"content-type":"application/json",...(this.token?{authorization:`Bearer ${this.token}`}:{})},body:JSON.stringify(textLease ? { text_lease: textLease, owner_pid: process.pid } : {}),signal:AbortSignal.any([AbortSignal.timeout(60000),...(signal?[signal]:[])])}).catch(error=>{
       if(signal?.aborted)throw error;
       const code=typeof error?.cause?.code==="string"?` (${error.cause.code})`:"";
       throw new Error(`Cannot contact the media backend at ${new URL(this.baseUrl).origin}${code}. Start or reconnect the Riverfield backend, then retry writing. Memory release was not confirmed; the managed writer was not loaded.`);

@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { command } from "./media.ts";
+import { extractJson } from "./studio-writer.ts";
+import type { LockedBlock } from "./production-types.ts";
+import type { StudioShot } from "./studio-types.ts";
+
+export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply: unknown, traits: Map<string, LockedBlock["characterTraits"]>) {
+  const blocking: string[] = [];
+  const raw = reply as { frames?: unknown[] } | null;
+  const frames = Array.isArray(raw?.frames) ? raw.frames as Array<Record<string, any>> : [];
+  const sizes: Array<{ time: number; pct: number }> = [];
+  const sizesByCast = new Map<string, number[]>();
+  const words = (value: unknown) => new Set(String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")
+    .split(" ").filter(Boolean));
+  // "blue/yellow hat" matches a locked "blue, yellow"; "green" contradicts a locked white.
+  const traitOverlap = (required: unknown, observed: unknown) => {
+    const left = words(required), right = words(observed);
+    if (!left.size || !right.size) return true;
+    return [...left].some(token => right.has(token));
+  };
+  for (const [index, time] of timestamps.entries()) {
+    const frame = frames[index];
+    const fail = (message: string) => blocking.push(`${shot.id} at ${time.toFixed(3)}s: ${message}`);
+    if (!frame || frame.image !== index + 1 || !Array.isArray(frame.cast) || frame.certain !== true ||
+        !Array.isArray(frame.detachedParts) || !Number.isFinite(frame.maxPartScale)) {
+      fail("visual evidence is absent or uncertain.");
+      continue;
+    }
+    const expected = shot.cast ?? [];
+    const visible = frame.cast as Array<Record<string, any>>;
+    if (visible.length !== expected.length || expected.some(member => visible.filter(found => found.id === member.id).length !== 1))
+      fail("observed cast does not match the declared cast.");
+    for (const member of expected) {
+      const found = visible.find(item => item.id === member.id);
+      if (!found) continue;
+      const pct = found.headHeightPct;
+      if (!Number.isFinite(pct) || pct <= 0 ||
+          (shot.size !== "close" && found.waistVisible !== true) ||
+          (expected.length >= 3 && (!Number.isFinite(found.occlusionPct) || found.occlusionPct < 0 || found.occlusionPct > 20)))
+        fail(`${member.id} is outside the framing contract (head ${pct}%, occlusion ${found.occlusionPct}%).`);
+      if (Number.isFinite(pct) && pct > 0) {
+        sizes.push({ time, pct });
+        const sameCharacter = sizesByCast.get(member.id) ?? [];
+        sameCharacter.push(pct);
+        sizesByCast.set(member.id, sameCharacter);
+      }
+      const identity = traits.get(member.id);
+      // Block on a concrete palette contradiction, not on the observer's free-text identity
+      // verdict: a correct frame was rejected and Kenny was renamed "Kenzie" by that verdict.
+      const contradiction = Object.entries(identity ?? {}).some(([field, value]) => {
+        const observed = found.traits?.[field];
+        if (observed === undefined || observed === null || observed === "") return false;
+        return !traitOverlap(value, observed);
+      });
+      if (contradiction) fail(`${member.id} does not match the locked palette, identity or staging.`);
+      const speaking = shot.speaker === member.id && shot.dialogue?.some(line => time >= line.startSeconds - 0.1 && time <= line.endSeconds + 0.1);
+      if (found.mouthMoving === true && !speaking)
+        fail(`${member.id} has unverified or incorrect mouth motion.`);
+    }
+    if (frame.detachedParts.length || frame.maxPartScale < 0 || frame.maxPartScale > 1.5)
+      fail("an oversized or detached body part is visible.");
+  }
+  for (const line of shot.dialogue ?? []) {
+    if (!shot.speaker) continue;
+    const motion = frames.flatMap((frame, index) => Array.isArray(frame?.cast) &&
+      frame.cast.some((member: any) => member.id === shot.speaker && member.mouthMoving === true) ? [timestamps[index]] : []);
+    // One sample at 4 fps cannot resolve a 0.1 s onset; allow one frame of jitter around the
+    // line start. The wrong-speaker case is still caught: that mouth moves at another line's time.
+    if (!motion.some(time => time >= line.startSeconds - 0.25 && time <= line.startSeconds + 0.25))
+      blocking.push(`${shot.id} at ${line.startSeconds}s: the speaking mouth onset was not observed within ±0.25s for "${line.line}".`);
+  }
+  for (const [id, heights] of sizesByCast) {
+    const ordered = [...heights].sort((a, b) => a - b);
+    const median = (ordered[Math.floor((ordered.length - 1) / 2)] + ordered[Math.floor(ordered.length / 2)]) / 2;
+    const cap = shot.maxHeadHeightPct ?? 100;
+    // Judge the shot's framing on the median, not one noisy sample: a single 0.25 s outlier
+    // must not reject a consistently wide beat, but a persistent 26–38 % four-shot still fails.
+    if (median > cap) blocking.push(`${shot.id}: ${id} head height is ${median.toFixed(0)}% at the median, above the ${cap}% contract.`);
+    else if (ordered.at(-1)! > cap + 10) blocking.push(`${shot.id}: ${id} head reaches ${ordered.at(-1)}%, far above the ${cap}% contract.`);
+    if (ordered.at(-1)! > 1.5 * median) blocking.push(`${shot.id}: ${id} head exceeds 1.5× its median size.`);
+  }
+  return { blocking, maxHeadHeightPct: Math.max(0, ...sizes.map(row => row.pct)) };
+}
+
+export async function reviewStudioShots(input: {
+  source: string; directory: string; shots: StudioShot[]; blocks: Record<string, LockedBlock>;
+  ending?: { brief: string; scene: string };
+  complete: (prompt: string, images: string[], progress: { index: number; total: number }) => Promise<string>;
+}) {
+  mkdirSync(input.directory, { recursive: true });
+  const blocking: string[] = [];
+  let maxHeadHeightPct = 0;
+  const endingImages: string[] = [];
+  for (const [index, shot] of input.shots.entries()) {
+    const start = shot.startSeconds!, end = shot.endSeconds!;
+    const times = new Set(Array.from({ length: Math.ceil((end - start) * 4) }, (_, frame) => start + frame / 4));
+    times.add(end - 0.05);
+    for (const line of shot.dialogue ?? []) {
+      for (const offset of [-0.14, -0.07, 0, 0.07, 0.14]) {
+        if (line.startSeconds + offset >= start) times.add(line.startSeconds + offset);
+        if (line.endSeconds + offset < end) times.add(line.endSeconds + offset);
+      }
+    }
+    const timestamps = [...times].sort((a, b) => a - b);
+    const identities = (shot.cast ?? []).map(member => ({
+      ...member, canonical: input.blocks[member.id]?.text,
+      traits: input.blocks[member.id]?.characterTraits,
+    }));
+    const traits = new Map(identities.map(member => [member.id, member.traits]));
+    const allFrames: Record<string, any>[] = [];
+    for (let offset = 0; offset < timestamps.length; offset += 12) {
+      const batch = timestamps.slice(offset, offset + 12);
+      const images: string[] = [];
+      for (const time of batch) {
+        const file = join(input.directory, `text-task-${randomUUID()}.jpg`);
+        await command("ffmpeg", ["-nostdin", "-v", "error", "-ss", String(time), "-i", input.source,
+          "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", file]);
+        images.push(file);
+      }
+      if (input.ending && index === input.shots.length - 1)
+        endingImages.push(...images.filter((_, i) => (offset + i) % 4 === 0 || offset + i === timestamps.length - 1));
+      const prompt = [
+        `Image times (seconds, in attachment order): ${JSON.stringify(batch)}.`,
+        `Identity reference (compare independently to pixels, never just repeat it): ${JSON.stringify(identities)}.`,
+        'Return {"frames":[{"image":1,"certain":true,"cast":[{"id":"locked id or unknown","headHeightPct":20,"position":"observed position","depth":"observed depth","waistVisible":true,"occlusionPct":0,"identityMatch":true,"traits":{},"mouthMoving":false}],"detachedParts":[],"maxPartScale":1}]} with one record per image.',
+        "Report every visible subject, including extras. Compare neighboring images for mouth motion, clothing, relative head or limb scale and artifacts. Head height is percent of the full picture. Record each observed canonical trait literally. Use certain=false if an identity, measurement or mouth motion cannot be established. Do not infer audio from the image.",
+      ].join("\n");
+      let parsed: unknown;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const raw = await input.complete(prompt, images, { index: index + 1, total: input.shots.length });
+        try { parsed = extractJson(raw); break; } catch { /* Ask the same task once more with the same pixels. */ }
+      }
+      const frames = (parsed as { frames?: Record<string, any>[] } | undefined)?.frames;
+      allFrames.push(...batch.map((_, i) => frames?.[i]?.image === i + 1
+        ? { ...frames[i], image: offset + i + 1 } : {}));
+    }
+    const checked = evaluateShotFrames(shot, timestamps, { frames: allFrames }, traits);
+    blocking.push(...checked.blocking);
+    maxHeadHeightPct = Math.max(maxHeadHeightPct, checked.maxHeadHeightPct);
+  }
+  if (input.ending) {
+    const last = input.shots.at(-1);
+    const text = await input.complete([
+      "Verify that the requested ending is visibly played out, rather than merely set up, using the attached chronological final-shot frames.",
+      `Commission: ${input.ending.brief}`,
+      `Planned ending: ${input.ending.scene}`,
+      `Intended lines (transcript verification is separate): ${JSON.stringify(last?.dialogue?.map(line => line.line) ?? [])}`,
+      'Return {"verified":true,"finding":"specific evidence"} only if the visual resolution is supported. Otherwise return verified:false and state the missing beat.',
+    ].join("\n"), endingImages.slice(-24), { index: input.shots.length, total: input.shots.length });
+    const result = extractJson(text) as { verified?: boolean; finding?: string };
+    if (result?.verified !== true || !result.finding?.trim()) blocking.push(`Ending not verified: ${result?.finding || "the final payoff was not established from the images."}`);
+  }
+  return { blocking: [...new Set(blocking)], maxHeadHeightPct };
+}

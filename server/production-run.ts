@@ -13,7 +13,7 @@ type RunAnalysis = "defer" | WorkspaceObserver;
 export type RunContext = { run: ProductionRun; scene: ProductionRunScene; sceneIndex: number; requestKey: string; workspaceObserver?: WorkspaceObserver };
 export type RunHandle<T> = { jobId: string; wait(): Promise<T> };
 export type RenderResult = { candidateId: string; jobId?: string };
-export type ObservationResult = { observationId: string; report?: ObservationReport; evidenceReferences?: string[] };
+export type ObservationResult = { observationId: string; jobId?: string; report?: ObservationReport; evidenceReferences?: string[] };
 export type ReviewResult = { reviewId: string; coverageComplete?: boolean };
 export type ValidationResult = { ok: boolean; errors?: string[] };
 export type AutonomyVerdict = { action: "accept" | "regenerate" | "stop"; reason?: string; findings?: string[] };
@@ -34,6 +34,10 @@ const now = () => new Date().toISOString();
 const keyFor = (runId: string, sceneId: string, kind: string, revision = 0) => `run:${runId}:${sceneId}:${kind}:${revision}`;
 const clone = <T>(value: T): T => structuredClone(value);
 const unique = <T>(values: T[]) => [...new Set(values)];
+export function sceneRenderCount(run: ProductionRun, sceneId: string) {
+  const jobs = run.jobs.filter(job => job.sceneId === sceneId && job.kind === "render");
+  return new Set(jobs.map(job => job.jobId || job.requestKey)).size;
+}
 /** A thrown wait is only terminal when the backend itself reported the job failed. A transport
  * interruption leaves the job submitted, so a resume must reconcile it, not resubmit it. */
 const terminalJobFailure = (error: unknown) => /LIVE_[A-Z_]+_failed:/.test(String((error as Error)?.message ?? error));
@@ -85,7 +89,7 @@ export class ProductionRunEngine {
     }
     if (kind === "render") {
       if (budget.rendersUsed >= budget.maxTotalRenders) throw new ProductionRunError("RUN_BUDGET_RENDER_TOTAL", "Total render budget exhausted");
-      if (scene.attempts >= budget.maxRendersPerScene) throw new ProductionRunError("RUN_BUDGET_RENDER_SCENE", `Render budget exhausted for ${scene.sceneId}`);
+      if (sceneRenderCount(run, scene.sceneId) >= budget.maxRendersPerScene) throw new ProductionRunError("RUN_BUDGET_RENDER_SCENE", `Render budget exhausted for ${scene.sceneId}`);
       budget.rendersUsed += 1;
       scene.attempts += 1;
       if (scene.renderConfig.prompt_enhancer !== false) {
@@ -106,7 +110,10 @@ export class ProductionRunEngine {
     return this.update(run.productionId, run, { budget, jobs: [...run.jobs, reserved], scenePlan: run.scenePlan.map((item) => item.sceneId === scene.sceneId ? scene : item) }, `run:${run.id}:reserve:${kind}:${scene.sceneId}:${scene.attempts}`);
   }
   private markJob(run: ProductionRun, sceneId: string, kind: string, status: ProductionRun["jobs"][number]["status"], jobId: string): ProductionRun {
-    return this.update(run.productionId, run, { jobs: run.jobs.map((job) => job.sceneId === sceneId && job.kind === kind && job.requestKey === keyFor(run.id, sceneId, kind, job.requestKey.split(":").at(-1) ? Number(job.requestKey.split(":").at(-1)) : 0) ? { ...job, status, jobId } : job) }, `run:${run.id}:job:${kind}:${sceneId}:${status}:${jobId}`);
+    const pending = this.findPending(run, sceneId, kind);
+    if (!pending || (pending.jobId && pending.jobId !== jobId)) return run;
+    const jobs = run.jobs.map(job => job.requestKey === pending.requestKey ? { ...job, status, jobId } : job);
+    return this.update(run.productionId, run, { jobs }, `run:${run.id}:job:${kind}:${sceneId}:${status}:${jobId}`);
   }
   private findPending(run: ProductionRun, sceneId: string, kind: string) { return [...run.jobs].reverse().find((job) => job.sceneId === sceneId && job.kind === kind && (job.status === "reserved" || job.status === "submitted")); }
   private markScene(run: ProductionRun, index: number, patch: Partial<ProductionRunScene>): ProductionRun {
@@ -231,7 +238,9 @@ export class ProductionRunEngine {
       return await this.advanceRunning(productionId, runId, prepared, analysis);
     } catch (error) {
       const run = this.run(productionId, runId);
-      return run.status === "running" ? this.fail(productionId, run, error as Error) : run;
+      if (run.status !== "running") return run;
+      if (/WORKER_CRASHED|LIVE_HISTORY_LOST:/.test((error as Error).message)) return this.pauseInterruptedRender(run, error as Error, false);
+      return this.fail(productionId, run, error as Error);
     }
   }
 
@@ -291,7 +300,16 @@ export class ProductionRunEngine {
         if (pending && !pending.jobId && !reservedNow) return this.fail(productionId, run, new ProductionRunError("RUN_RESERVED_WITHOUT_JOB", "A render reservation has no durable job id; refusing to submit a duplicate"));
         if (!this.adapters.startRender) return this.fail(productionId, run, new ProductionRunError("RUN_RENDER_ADAPTER_MISSING", "No render adapter configured"));
         const renderConfig = prepared?.sceneId === scene.sceneId ? { ...scene.renderConfig, ...prepared.values } : scene.renderConfig;
-        let handle; try { handle = await this.adapters.startRender({ run, scene: { ...scene, renderConfig, status: "rendering" }, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "render", scene.attempts) }); } catch (error) { return this.fail(productionId, run, error as Error); }
+        let handle;
+        try {
+          handle = await this.adapters.startRender({ run, scene: { ...scene, renderConfig, status: "rendering" }, sceneIndex: index, requestKey: keyFor(run.id, scene.sceneId, "render", scene.attempts) });
+        } catch (error) {
+          const current = this.run(productionId, run.id);
+          if (current.status !== "running") return current;
+          if (/MEMORY_PRESSURE|WORKER_CRASHED|RENDER_ADMISSION_UNAVAILABLE/.test((error as Error).message))
+            return this.pauseInterruptedRender(current, error as Error, true);
+          return this.fail(productionId, current, error as Error);
+        }
         run = this.markJob(run, scene.sceneId, "render", "submitted", handle.jobId);
         run = this.markScene(run, index, { status: "rendering", jobIds: unique([...scene.jobIds, handle.jobId]) });
         let result: Awaited<ReturnType<typeof handle.wait>>;
@@ -299,6 +317,8 @@ export class ProductionRunEngine {
         catch (error) {
           // A terminal render failure must not stay "submitted": a resume would treat it as an
           // unreconcilable duplicate. A transport interruption keeps the job for reconciliation.
+          if (/MEMORY_PRESSURE|WORKER_CRASHED|LIVE_HISTORY_LOST:/.test((error as Error).message))
+            return this.pauseInterruptedRender(this.run(productionId, run.id), error as Error, false);
           if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "render", "failed", handle.jobId);
           return this.fail(productionId, run, error as Error);
         }
@@ -318,7 +338,12 @@ export class ProductionRunEngine {
             if (!this.adapters.reconcileObservation) return this.fail(productionId, run, new ProductionRunError("RUN_RECONCILE_UNAVAILABLE", "A pending observation exists but no reconciliation adapter is configured"));
             const result = await this.adapters.reconcileObservation(pending.jobId, { run, scene, sceneIndex: index, requestKey: pending.requestKey });
             if (!result) return this.fail(productionId, run, new ProductionRunError("RUN_JOB_NOT_FOUND", `Observation job ${pending.jobId} cannot be reconciled; refusing duplicate submission`));
-            run = this.markJob(run, scene.sceneId, "observation", "succeeded", pending.jobId);
+            const recoveredJobId = result.jobId;
+            if (recoveredJobId && recoveredJobId !== pending.jobId) {
+              const jobs = run.jobs.map(job => job.requestKey === pending.requestKey
+                ? { ...job, status: "succeeded" as const, jobId: recoveredJobId } : job);
+              run = this.update(productionId, run, { jobs }, `run:${run.id}:observation-reconciled:${recoveredJobId}`);
+            } else run = this.markJob(run, scene.sceneId, "observation", "succeeded", pending.jobId);
             if (!result.report) return this.fail(productionId, run, new ProductionRunError("RUN_OBSERVATION_REPORT_MISSING", "Observation returned no structured report; provisional state is not created"));
             run = this.markScene(run, index, { status: "observed", observationIds: [result.observationId], ...(result.report.failure ? { errors: [...scene.errors, `Observation incomplete: ${result.report.failure.stage}: ${result.report.failure.message}`] } : {}) });
             run = this.addProvisional(run, scene.sceneId, result);
@@ -457,6 +482,25 @@ export class ProductionRunEngine {
       sourceObservationId: result.observationId, sourceObservationHash: result.report.sourceOutputHash, evidenceReferences: evidence, revision: result.report.reportVersion, status: "provisional",
     }] }, `run:${run.id}:provisional:${sceneId}`);
   }
+  private pauseInterruptedRender(run: ProductionRun, error: Error, beforeSubmission: boolean): ProductionRun {
+    if (run.status !== "running") return run;
+    const scene = run.scenePlan[run.currentSceneIndex];
+    if (!scene) return this.fail(run.productionId, run, error);
+    const key = keyFor(run.id, scene.sceneId, "render", scene.attempts);
+    const jobs = beforeSubmission
+      ? run.jobs.filter(job => job.requestKey !== key || job.status !== "reserved" || job.jobId)
+      : run.jobs.map(job => job.requestKey === key ? { ...job, status: "failed" as const } : job);
+    const undone = run.jobs.length - jobs.length;
+    const nextScene = { ...scene, status: "planned" as const };
+    return this.update(run.productionId, run, {
+      status: "paused", stage: "render", jobs,
+      scenePlan: run.scenePlan.map((row, i) => i === run.currentSceneIndex ? nextScene : row),
+      budget: this.settleActiveClock({ ...run.budget, rendersUsed: Math.max(0, run.budget.rendersUsed - undone),
+        promptEnhancementsUsed: Math.max(0, run.budget.promptEnhancementsUsed - (scene.renderConfig.prompt_enhancer !== false ? undone : 0)) }),
+      errors: [...run.errors, error.message],
+    }, `run:${run.id}:render-paused:${run.revision}`);
+  }
+
   private fail(productionId: string, run: ProductionRun, error: Error): ProductionRun {
     return this.update(productionId, run, { status: "paused", stage: "awaiting_human", budget: this.settleActiveClock(run.budget), errors: [...run.errors, error.message] }, `run:${run.id}:fail:${Date.now()}`);
   }

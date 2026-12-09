@@ -142,7 +142,18 @@ COMFY_PID_FILE="$LOG_DIR/comfy-worker.pid"
 ) >> "$LOG_DIR/mem.log" &
 PIDS+=($!)
 echo "== comfy-api-proxy :$PROXY_PORT"
-comfy-api-proxy --comfyui "http://127.0.0.1:$COMFY_PORT" --port "$PROXY_PORT" --comfyui-base-dir "$COMFYUI" &
+(
+  proxy_pid=
+  trap 'if [[ -n "$proxy_pid" ]]; then kill "$proxy_pid" 2>/dev/null || true; wait "$proxy_pid" 2>/dev/null || true; fi; exit 0' INT TERM
+  while true; do
+    comfy-api-proxy --comfyui "http://127.0.0.1:$COMFY_PORT" --port "$PROXY_PORT" --comfyui-base-dir "$COMFYUI" &
+    proxy_pid=$!
+    wait "$proxy_pid" || true
+    printf 'comfy-api-proxy exited; retrying without stopping the gateway
+'
+    sleep 2
+  done
+) &
 PIDS+=($!)
 until (echo > "/dev/tcp/127.0.0.1/$PROXY_PORT") 2>/dev/null; do sleep 1; done
 echo "== gateway :$GATEWAY_PORT"
@@ -161,5 +172,5 @@ echo
 echo "backend ready → COMFY_BASE_URL=http://127.0.0.1:$GATEWAY_PORT (already in .env)"
 echo "web app      → ./run-web.sh  (http://127.0.0.1:3000)"
 echo
-wait -n "${PIDS[@]}" || true
-echo "a backend process exited; stopping the others"
+wait "${PIDS[-1]}" || true
+echo "the gateway exited; stopping its backend services"

@@ -103,18 +103,21 @@ export async function compileScene(input: {
   style: string;
   tone: string;
   pureT2V: boolean;
+  shotContract?: boolean;
   signal?: AbortSignal;
   log?: (message: string) => void;
   /** The harness LLM writes this window; when set, ComfyUI is never asked for text. */
   textTask?: (request: { system: string; prompt: string; maxTokens?: number }) => Promise<string>;
 }): Promise<CompiledScene> {
-  const windows = groupShotsIntoWindows(input.scene);
+  const windows = input.shotContract ? input.scene.shots.map(shot => ({
+    shots: [shot], targetSeconds: shot.endSeconds! - shot.startSeconds!,
+  })) : groupShotsIntoWindows(input.scene);
   const warnings: string[] = [];
   let fallbackWindows = 0;
   const prompts: string[] = [];
   for (const [index, windowShots] of windows.entries()) {
     let prompt = "";
-    if (input.enhancer && input.runner) {
+    if (!input.shotContract && input.enhancer && input.runner) {
       const candidates = [...new Set([...(input.models ?? []), ...(input.model ? [input.model] : []), ""])];
       const brief = windowBrief(input.scene, windowShots, {
         identity: input.identity, style: input.style, tone: input.tone, language: input.language,
@@ -146,6 +149,34 @@ export async function compileScene(input: {
       prompt = deterministicH3Prompt(input.scene, windowShots, { style: input.style, language: input.language, seconds: windowShots.targetSeconds });
       fallbackWindows += 1;
     }
+    if (input.shotContract) {
+      const shot = windowShots.shots[0];
+      const cast = shot.cast!.map(member => ({ ...member, name: input.identity.cast.find(row => row.blockId === member.id)?.name ?? member.id }));
+      const speak = cast.find(member => member.id === shot.speaker);
+      const silent = cast.filter(member => member.id !== speak?.id).map(member => member.name);
+      const timeline = shot.dialogue!.map(line =>
+        `At the start of the shot, ${speak?.name ?? line.voice} ${speak ? "alone speaks" : "speaks off screen"}: <d>[${languageTag(input.language)}] ${line.line}</d>.`);
+      const blocking = cast.map(member => {
+        const traits = input.snapshot.lockedBlocks[member.id]?.characterTraits;
+        const palette = traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
+        return `${member.name} at ${member.position}, ${member.depth}${palette}`;
+      }).join("; ");
+      const framing = shot.size === "wide"
+        ? "Extreme wide establishing shot, camera 8–10 metres away, characters in the lower third, full bodies head to feet, shelves and ceiling visible above them, no character cropped by the frame edge"
+        : shot.size === "medium"
+          ? "Waist-up medium shot, characters spaced across the frame, no character cropped by the frame edge"
+          : "Close shot, the speaking face fully in frame";
+      prompt = [
+        `integrated_multimodal_description: [Shot 1] ${shot.size} shot, ${shot.camera}. ${framing}. ${input.style}. ${input.scene.location}. ${shot.description.replace(/<[^>]*>/g, "")}`,
+        `Exactly ${cast.length} visible characters: ${blocking || "an empty frame"}. Heads at most ${shot.maxHeadHeightPct}% of frame height.`,
+        ...(shot.size === "close" ? [] : ["Full torsos visible through the waist."]),
+        ...(cast.length >= 3 ? ["Space characters across the frame with at most 20% occlusion."] : []),
+        ...timeline, "The first spoken word starts at the start of the shot, never later.",
+        ...(silent.length ? [`${silent.join(", ")} keep their mouths closed throughout.`] : []),
+        `overall_soundscape: ${input.scene.soundscape || "natural ambience"}`,
+        `non_diegetic_music: ${input.scene.music || "N/A"}`,
+      ].join("\n");
+    }
     prompts.push(prompt);
   }
   // The writer targets the scene duration; content that cannot fill it stays shorter and is
@@ -157,9 +188,9 @@ export async function compileScene(input: {
   const targetAllocation = allocateWindows(prompts, { totalSeconds, language: input.language });
   const contentIsShorter = contentAllocation.plannedFrames + 36 < targetAllocation.plannedFrames;
   const allocation = contentIsShorter ? contentAllocation : targetAllocation;
-  if (contentIsShorter)
+  if (!input.shotContract && contentIsShorter)
     warnings.push(`${input.scene.title}: the written content fills ${(allocation.plannedFrames / 24).toFixed(2)}s of the ${totalSeconds.toFixed(2)}s scene; the cut is content-sized instead of padded or stretched.`);
-  else if (allocation.shortfallSeconds > 1.2)
+  else if (!input.shotContract && allocation.shortfallSeconds > 1.2)
     warnings.push(`${input.scene.title}: ${allocation.shortfallSeconds.toFixed(1)}s of the planned ${totalSeconds.toFixed(1)}s cannot be filled by the written content; the cut will run shorter instead of padding it.`);
   // A canonical SETTING is injected only when it actually names the scene's location. Falling
   // back to the first registry entry pins an unrelated room (a hotel elevator) into every scene
@@ -167,11 +198,13 @@ export async function compileScene(input: {
   const selection = segmentIdentities(input.scene, input.identity);
   if (!selection.setting && input.identity.settings.length)
     warnings.push(`${input.scene.title}: no canonical SETTING block matches "${input.scene.location}"; the scene keeps its written location and its geography is not pinned.`);
-  const identities = windows.map(() => selection);
+  const identities = windows.map(window => input.shotContract ? { ...selection,
+    characters: window.shots[0].cast!.map(member => member.id) } : selection);
   const plan = planH3Windows({
-    lengths: allocation.windows.map((window) => window.length),
+    lengths: input.shotContract ? windows.map(window => Math.round(window.targetSeconds * 24)) : allocation.windows.map((window) => window.length),
     prompts,
     segment_identities: identities,
+    ...(input.shotContract && windows.length > 1 ? { overlap_frames: 1 } : {}),
   });
   let segmentWindows = plan.segment_windows;
   let composed = prompts;

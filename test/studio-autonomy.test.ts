@@ -142,3 +142,40 @@ test("an interrupted render resumes by reconciling, never by submitting a duplic
     assert.equal(api.counts.render, 1, "the reserved render was reconciled, not resubmitted");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+test("an admission refusal and a worker exit preserve the real attempt ledger", async () => {
+  const { out, store } = fixture();
+  try {
+    const api = adapters(store, [{ action: "accept" }]);
+    const adapter = api.startRender!;
+    let rejected = false;
+    api.startRender = async context => {
+      if (!rejected) {
+        rejected = true;
+        throw new Error("MEMORY_PRESSURE: insufficient host headroom");
+      }
+      const handle = await adapter(context);
+      if (api.counts.render === 1) return { ...handle, wait: async () => {
+        throw new Error("WORKER_CRASHED: worker exited before completion");
+      } };
+      return handle;
+    };
+    const engine = new ProductionRunEngine(store, api);
+    const denied = await engine.start("studio-test", "studio-test-run");
+    assert.equal(denied.status, "paused");
+    assert.equal(denied.budget.rendersUsed, 0);
+    assert.deepEqual(denied.jobs, []);
+
+    const crashed = await engine.resume("studio-test", "studio-test-run");
+    assert.equal(crashed.status, "paused");
+    assert.equal(crashed.budget.rendersUsed, 1);
+    assert.equal(crashed.scenePlan[0].attempts, 2);
+    assert.equal(crashed.jobs[0].status, "failed");
+
+    const recovered = await engine.resume("studio-test", "studio-test-run");
+    assert.equal(recovered.scenePlan[0].status, "approved");
+    assert.deepEqual(recovered.jobs.filter(job => job.kind === "render").map(job => [job.jobId, job.status]), [
+      ["render-1", "failed"], ["render-2", "succeeded"],
+    ]);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

@@ -46,3 +46,40 @@ test("model metadata cache is per connection, refreshable, and resolves the sele
  const p=providers.save({name:"Fixture",location:"local",baseURL:"http://localhost:8080/v1",model:"small"});assert.equal((await providers.resolve(p.id,"big")).nativeLimits?.outputTokens,1048576);assert.equal((await providers.limits(p.id,"small")).outputTokens,131072);assert.equal(requests,1);await providers.models(p.id,true);assert.equal(requests,2);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("a legacy local Halogen connection uses advertised Qwen4 vision per selected model", async () => {
+ const dir=mkdtempSync("/tmp/opencode/agent-limits-");
+ try {
+  let available=true;
+  const stock="halogen-qwen4-35b-a3b", abliterated="qwen4-35b-a3b-abliterated";
+  let models=[stock,abliterated].map(id=>({id,architecture:{input_modalities:["text","image"]}}));
+  const providers=new Providers(new AgentStore(dir).dir,async()=>{
+   if(!available) throw new Error("Endpoint offline");
+   return Response.json({data:models});
+  });
+  const saved=providers.save({name:"Halogen local",location:"local",baseURL:"http://127.0.0.1:8731/v1",model:stock,vision:false});
+  assert.equal(saved.visionMode,"auto");
+  assert.equal(saved.vision,undefined);
+  for(const id of [stock,abliterated]) assert.equal((await providers.resolve(saved.id,id)).vision,true);
+  assert.equal((await providers.resolve(saved.id,"unlisted")).vision,false);
+  models=[{id:abliterated,architecture:{input_modalities:["text"]}}];
+  assert.equal((await providers.resolve(saved.id,abliterated)).vision,false);
+  available=false;
+  assert.equal((await providers.resolve(saved.id,abliterated)).vision,false);
+  available=true;
+  models=[{id:abliterated,architecture:{input_modalities:["text","image"]}}];
+  providers.save({...saved,visionMode:"disabled"});
+  assert.equal((await providers.resolve(saved.id,abliterated)).vision,false);
+  providers.save({...saved,visionMode:"auto"});
+  const open=await providers.resolve(saved.id,abliterated);
+  const image=dir+"/fixture.png";
+  writeFileSync(image,Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==","base64"));
+  await complete(open,"",abliterated,"system",[{id:"user",role:"user",content:"Check the image",created:new Date().toISOString(),attachments:["image"]}],
+    [],[{id:"image",name:"fixture.png",mime:"image/png",path:image,url:"/fixture.png"}],new AbortController().signal,()=>{},
+    async(_url,init)=>{
+      const request=JSON.parse(init!.body as string);
+      assert.ok((request.messages[1].content as any[]).some(part=>part.type==="image_url"&&part.image_url.url.startsWith("data:image/png;base64,")));
+      return response();
+    });
+ } finally {rmSync(dir,{recursive:true,force:true});}
+});

@@ -26,6 +26,7 @@ export type StudioTextTask = {
   videos: string[];
   maxTokens?: number;
   responseFormat: "text" | "json";
+  progress?: { index: number; total: number };
   createdAt: string;
 };
 
@@ -33,28 +34,89 @@ type Pending = { task: StudioTextTask; resolve: (text: string) => void; reject: 
 
 export class StudioTextTasks {
   private pending = new Map<string, Pending>();
-  private enabled = new Set<string>();
-  /** Release the media GPU before publishing a task, so the harness model can run. */
-  private release?: () => Promise<void>;
+  private ordinals = new Map<string, number>();
+  private phase = Promise.resolve();
+  private renders = new Map<string, { id: string; ready: () => void; cancel: () => void }>();
 
-  enable(productionId: string) { this.enabled.add(productionId); }
-  disable(productionId: string) { this.enabled.delete(productionId); }
-  isEnabled(productionId: string) { return this.enabled.has(productionId); }
-  setRelease(release: () => Promise<void>) { this.release = release; }
+  private async lockPhase() {
+    const before = this.phase;
+    let unlock!: () => void;
+    this.phase = new Promise<void>(resolve => { unlock = resolve; });
+    await before;
+    return unlock;
+  }
+
+  async beginRender(studioId: string): Promise<() => void> {
+    const unlock = await this.lockPhase();
+    const id = randomUUID();
+    try {
+      await new Promise<void>((ready, reject) => {
+        this.renders.set(studioId, { id, ready, cancel: () => reject(new Error("The Studio render was canceled.")) });
+      });
+      return unlock;
+    } catch (error) {
+      unlock();
+      throw error;
+    } finally {
+      this.renders.delete(studioId);
+    }
+  }
+
+  renderWaiting(studioId: string) { return this.renders.get(studioId)?.id ?? null; }
+
+  allowRender(studioId: string, id: string) {
+    const render = this.renders.get(studioId);
+    if (!render || render.id !== id) return false;
+    render.ready();
+    return true;
+  }
+
+  cancelRender(studioId: string) { this.renders.get(studioId)?.cancel(); }
+
+  /** Release the media GPU before publishing a task, so the harness model can run. */
+  private release?: () => Promise<void | (() => Promise<void>)>;
+
+  setRelease(release: () => Promise<void | (() => Promise<void>)>) { this.release = release; }
 
   async request(input: Omit<StudioTextTask, "id" | "createdAt"> & { signal?: AbortSignal }): Promise<string> {
-    // A text/vision task needs the harness LLM, not the video worker. Park the managed ComfyUI
-    // worker first and ignore a 409: an active render keeps its GPU and the task simply waits.
-    if (this.release) await this.release().catch(() => {});
     const { signal, ...fields } = input;
-    const task: StudioTextTask = { ...fields, id: `text-${randomUUID()}`, createdAt: new Date().toISOString() };
-    return new Promise<string>((resolve, reject) => {
-      this.pending.set(task.id, { task, resolve, reject });
-      const abort = () => {
-        if (this.pending.delete(task.id)) reject(signal?.reason instanceof Error ? signal.reason : new Error("Text task aborted"));
-      };
-      if (signal?.aborted) abort(); else signal?.addEventListener("abort", abort, { once: true });
-    });
+    const unlock = await this.lockPhase();
+    let complete: void | (() => Promise<void>) = undefined;
+    try {
+      signal?.throwIfAborted();
+      complete = await this.release?.();
+      signal?.throwIfAborted();
+      const task: StudioTextTask = { ...fields, id: `text-${randomUUID()}`, createdAt: new Date().toISOString() };
+      return await new Promise<string>((resolve, reject) => {
+        const abort = () => {
+          if (this.pending.delete(task.id)) reject(signal?.reason ?? new Error("Text task aborted"));
+        };
+        const cleanup = () => signal?.removeEventListener("abort", abort);
+        this.pending.set(task.id, { task, resolve: text => { cleanup(); resolve(text); }, reject: error => { cleanup(); reject(error); } });
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+    } finally {
+      try { await complete?.(); } finally { unlock(); }
+    }
+  }
+
+  status(productionId: string, studioId: string, next: string[]) {
+    const task = this.pendingFor(productionId, studioId)[0];
+    if (!task) return { pending_text_task: null, waiting_on: null, text_task_progress: null, next };
+    const key = JSON.stringify([productionId, studioId, task.kind, task.id]);
+    if (!this.ordinals.has(key)) {
+      const group = JSON.stringify([productionId, studioId, task.kind]);
+      const index = (this.ordinals.get(group) ?? 0) + 1;
+      this.ordinals.set(group, index);
+      this.ordinals.set(key, index);
+    }
+    const index = task.progress?.index ?? this.ordinals.get(key)!;
+    const total = task.progress?.total ?? null;
+    const remaining = total === null ? null : Math.max(0, total - index + 1);
+    const text_task_progress = { kind: task.kind, index, total, remaining };
+    return { pending_text_task: { ...task, remaining, max_tokens: task.maxTokens, response_format: task.responseFormat },
+      waiting_on: task.kind, text_task_progress,
+      next: [`Call studio_text { studio_id, task_id, text } for task ${task.id}.`] };
   }
 
   submit(taskId: string, text: string): StudioTextTask | undefined {
@@ -71,9 +133,10 @@ export class StudioTextTasks {
       .filter((task) => task.productionId === productionId && (!studioId || !task.studioId || task.studioId === studioId));
   }
 
-  cancelProduction(productionId: string) {
+  cancelProduction(productionId: string, studioId?: string) {
+    if (studioId) this.cancelRender(studioId);
     for (const [id, entry] of this.pending) {
-      if (entry.task.productionId !== productionId) continue;
+      if (entry.task.productionId !== productionId || (studioId && entry.task.studioId && entry.task.studioId !== studioId)) continue;
       this.pending.delete(id);
       entry.reject(new Error("The studio was canceled"));
     }

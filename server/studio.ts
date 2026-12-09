@@ -11,7 +11,7 @@ import type { App } from "./registry.ts";
 import type { ProductionRun, ProductionRunScene, ProductionSnapshot } from "./production-types.ts";
 import type { ProductionStore } from "./production-store.ts";
 import type { Runner } from "./runner.ts";
-import { ProductionRunEngine, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
+import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
@@ -19,6 +19,8 @@ import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./st
 import { StudioWriter, STUDIO_WRITER_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
+import { bindStudioShots, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
+import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
 } from "./studio-types.ts";
@@ -47,6 +49,7 @@ export type StudioDependencies = {
   concatMany?: (paths: string[]) => Promise<{ id: string; outputs: Array<{ file: string; path: string; type: string; metadata?: Record<string, unknown> }> }>;
   /** CPU re-encode fallback for a short chain whose streams do not match exactly. */
   concatFallback?: (paths: string[]) => Promise<{ id: string; outputs: Array<{ file: string; path: string; type: string; metadata?: Record<string, unknown> }> }>;
+  masterAudio?: (path: string) => ReturnType<NonNullable<StudioDependencies["concatMany"]>>;
   archive?: typeof archiveProductionOutputs;
   log?: (message: string) => void;
   /** Tests can commission without starting the background driver. */
@@ -116,7 +119,11 @@ const durationOf = (value: unknown) => {
 };
 
 const receiptStatus = (run: ProductionRun): StudioReceipt["status"] => {
-  if (run.status === "completed") return "completed";
+  if (run.studio?.progress.stage === "needs_attention") return "needs_attention";
+  if (run.status === "completed") {
+    if (run.studio?.delivery) return "completed";
+    return "running";
+  }
   if (run.status === "canceled") return "canceled";
   if (run.status === "awaiting_human" || run.status === "paused" || run.status === "failed") return "needs_attention";
   if (run.status === "prepared") return "queued";
@@ -183,9 +190,7 @@ export class StudioService {
       style: options.style,
       ...(input.commandKey ? { commandKey: input.commandKey } : {}),
     });
-    if (options.textTasks) studioTextTasks.enable(identity.productionId);
-    else studioTextTasks.disable(identity.productionId);
-    const snapshot = this.deps.store.snapshot(identity.productionId);
+      const snapshot = this.deps.store.snapshot(identity.productionId);
     const castResolution = resolveCast({ brief, ...(franchise.franchise ? { franchise: franchise.franchise } : {}), library: this.library, snapshot });
     if (!castResolution.cast.length && franchise.franchise) {
       // The franchise exists but every tested character is unusable: the writer invents an original cast.
@@ -219,7 +224,7 @@ export class StudioService {
     const runId = `studio-${identity.productionId}-${Date.now().toString(36)}`;
     const runScenes: ProductionRunScene[] = scenePlans.map((scene) => this.runScene(identity.productionId, scene, options, identityState));
     const studio: StudioState = {
-      version: STUDIO_VERSION, studioId: runId, productionId: identity.productionId, episodeId: identity.episodeId,
+      version: STUDIO_VERSION, ...(options.textTasks ? { shotContract: 1 as const } : {}), studioId: runId, productionId: identity.productionId, episodeId: identity.episodeId,
       title: identity.title, logline: brief, brief, requestedDurationSeconds: durationSeconds,
       plannedDurationSeconds: scaffold.acts.reduce((sum, act) => sum + act.seconds, 0), options,
       identity: identityState, actCount: scaffold.actCount, scenes: scenePlans,
@@ -269,16 +274,25 @@ export class StudioService {
 
   receipt(run: ProductionRun): StudioReceipt {
     const studio = run.studio!;
+    const status = receiptStatus(run);
+    let stage = studio.progress.stage;
+    if (status === "running") {
+      const scene = run.scenePlan[run.currentSceneIndex];
+      if (run.status === "completed") stage = "assemble";
+      else if (scene?.status === "rendering") stage = "render";
+      else if (scene?.status === "candidate_registered") stage = "observe";
+      else if (scene?.status === "awaiting_human") stage = "qa";
+    }
     return {
       studioId: studio.studioId, productionId: studio.productionId, episodeId: studio.episodeId, runId: run.id,
-      status: receiptStatus(run), stage: studio.progress.stage, title: studio.title,
+      status, stage, title: studio.title,
       requestedDurationSeconds: studio.requestedDurationSeconds,
       ...(studio.plannedDurationSeconds ? { plannedDurationSeconds: studio.plannedDurationSeconds } : {}),
       progress: { completedScenes: studio.progress.completedScenes, scenesTotal: studio.progress.scenesTotal, percent: studio.progress.percent },
       ...(studio.delivery ? { delivery: { video: studio.delivery.video, actualDurationSeconds: studio.delivery.actualDurationSeconds, qa: studio.delivery.qa } } : {}),
-      next: run.status === "completed" ? [] : run.status === "awaiting_human" || run.status === "paused"
+      next: status === "completed" || status === "canceled" ? [] : status === "needs_attention" || status === "paused"
         ? ["Read studio_status, fix the recorded defect or call studio_control resume"]
-        : ["Poll studio_status; the production runs in the background"],
+        : ["Poll studio_status for render progress or the next harness text task"],
     };
   }
 
@@ -290,15 +304,25 @@ export class StudioService {
       ...this.receipt(run),
       scenes: studio.scenes.map((scene) => ({
         id: scene.id, number: scene.number, act: scene.act, title: scene.title, status: scene.status,
-        seconds: scene.windowSeconds?.reduce((sum, value) => sum + value, 0) ?? scene.targetSeconds,
-        ...(scene.qa ? { qa: scene.qa.status, findings: scene.qa.findings.slice(0, 4) } : {}),
+        seconds: scene.shots.at(-1)?.endSeconds ?? scene.windowSeconds?.reduce((sum, value) => sum + value, 0) ?? scene.targetSeconds,
+        ...(studio.shotContract ? { shots: scene.shots.map(({ id, size, camera, cast, speaker, maxHeadHeightPct, startSeconds, endSeconds }) => ({
+          id, size, camera, cast, speaker, maxHeadHeightPct, startSeconds, endSeconds,
+        })) } : {}),
+        ...(scene.qa ? { qa: scene.qa.status, findings: scene.qa.findings.slice(0, 4), blockingFindings: scene.qa.blockingFindings,
+          matchedLines: scene.qa.matchedLines, intendedLines: scene.qa.intendedLines, maxHeadHeightPct: scene.qa.maxHeadHeightPct } : {}),
         ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
       })),
       qa: studio.qa,
       limitations: studio.limitations,
       unresolvedDefects: studio.unresolvedDefects,
+      blockingFindings: studio.scenes.flatMap(scene => scene.qa?.blockingFindings ?? []),
       identity: { approval: studio.identity.approval, cast: studio.identity.cast.map((row) => ({ key: row.key, name: row.name, source: row.source })) },
       scriptReview: studio.scriptReview,
+      ...(studio.progress.stage === "needs_attention" || run.status === "paused" && run.errors.length ? {
+        error: studio.progress.stage === "needs_attention" ? studio.progress.message ?? run.errors.at(-1) : run.errors.at(-1),
+        failure_code: /Cannot safely release ComfyUI models/i.test(run.errors.at(-1) || "") ? "MEMORY_PRESSURE"
+          : /MEMORY_PRESSURE|WORKER_CRASHED|RENDER_ADMISSION_UNAVAILABLE|LIVE_HISTORY_LOST/.exec(run.errors.at(-1) || "")?.[0],
+      } : {}),
     };
   }
 
@@ -329,63 +353,170 @@ export class StudioService {
     const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
     productionId = run.productionId;
     const engine = this.engineFor(run.studio!);
-    if (action === "pause") await engine.pause(productionId, studioId);
+    if (action === "pause") {
+      await engine.pause(productionId, studioId);
+      studioTextTasks.cancelRender(studioId);
+    }
     else if (action === "cancel") {
-      studioTextTasks.cancelProduction(productionId);
-      studioTextTasks.disable(productionId);
       await engine.cancel(productionId, studioId);
+      studioTextTasks.cancelProduction(productionId, studioId);
     }
     else {
       if (["awaiting_human", "failed"].includes(run.status))
         throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
-      if (run.status === "paused") await engine.resume(productionId, studioId);
-      void this.drive(productionId, studioId).catch((error) => this.log(`studio resume failed: ${(error as Error).message}`));
+      const resume = async () => {
+        if (["paused", "prepared"].includes(run.status) && run.studio?.progress.stage === "needs_attention" &&
+            !run.jobs.some(job => job.kind === "render") && !run.studio.pendingRevision) {
+          await this.active.get(studioId)?.catch(() => {});
+          const current = this.run(run.productionId, studioId);
+          const saved = current.studio!;
+          const snapshot = this.deps.store.snapshot(current.productionId);
+          const refreshed = saved.shotContract && saved.identity.cast.length > 12
+            ? ensureIdentityBlocks(this.deps.store, { productionId: current.productionId, episodeId: saved.episodeId,
+              style: saved.identity.style, settings: saved.identity.settings,
+              cast: resolveCast({ brief: saved.brief, franchise: saved.identity.franchise, library: this.library, snapshot }).cast })
+            : saved.identity;
+          const studio = { ...saved, identity: { ...refreshed, franchise: saved.identity.franchise } };
+          const stage = studio.scenes.every(scene => scene.shots.length > 0) ? "compile" : "write";
+          this.deps.store.updateProductionRun(current.productionId, current.id, {
+            status: "prepared", stage: "plan",
+            studio: { ...studio, progress: { ...studio.progress, stage, message: "Rechecking the screenplay before GPU admission" } },
+          }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-preflight:${current.revision}`);
+          await this.drive(run.productionId, studioId);
+          return;
+        }
+        if (run.status === "paused") {
+          await this.active.get(studioId)?.catch(() => {});
+          const current = this.run(run.productionId, studioId);
+          const scene = current.scenePlan[current.currentSceneIndex];
+          const observationId = scene?.observationIds.at(-1);
+          const job = current.jobs.findLast(item => item.sceneId === scene?.sceneId && item.kind === "observation");
+          const report = observationId ? this.deps.store.snapshot(current.productionId).observations[observationId]?.report : undefined;
+          if (current.studio?.options.textTasks && scene?.candidateId && job?.status === "succeeded" &&
+              /Cannot safely release ComfyUI models|invalid JSON|OBSERVER_OUTPUT_INVALID/i.test(report?.failure?.message || "")) {
+            this.deps.store.updateProductionRun(current.productionId, current.id, {
+              scenePlan: current.scenePlan.map(item => item.sceneId === scene.sceneId
+                ? { ...item, status: "candidate_registered" as const, observationIds: [] } : item),
+              jobs: current.jobs.map(item => item.requestKey === job.requestKey ? { ...item, status: "submitted" as const } : item),
+            }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-observation:${current.revision}`);
+          }
+          await engine.resume(run.productionId, studioId);
+        }
+        await this.drive(run.productionId, studioId);
+      };
+      void resume().catch((error) => this.log(`studio resume failed: ${(error as Error).message}`));
     }
     return this.receipt(this.run(productionId, studioId));
   }
 
   /** Recompile one rejected scene with a human/agent note, then resume the same durable run. */
   async revise(studioId: string, productionId: string | undefined, input: { sceneId?: string; instructions: string }) {
-    let run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
-    productionId = run.productionId;
+    const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
     const studio = run.studio!;
+    if (studio.pendingRevision) return this.receipt(run);
+    if (run.status === "running") throw new Error("Pause the Studio before requesting a scene revision.");
     const scene = input.sceneId ? studio.scenes.find((row) => row.id === input.sceneId) : studio.scenes.find((row) => row.status !== "accepted");
     if (!scene) throw new Error("No scene matches the revision.");
-    if (scene.status === "accepted") throw new Error("That scene is already accepted; revise before delivery or name another scene.");
+    if (studio.delivery) throw new Error("This Studio has already delivered its episode.");
     const notes = clean(input.instructions).slice(0, 2000);
     if (!notes) throw new Error("A revision needs instructions.");
-    const writer = new StudioWriter(this.complete(studio), { log: (message) => this.log(message) });
-    const revised = await this.reviseScene(writer, scene, notes, studio);
-    const nextScenes = studio.scenes.map((row) => row.id === scene.id ? revised : row);
-    const runScene = this.runScene(productionId, revised, studio.options, studio.identity);
-    const next = this.deps.store.updateProductionRun(productionId, studioId, {
-      status: "running", stage: "render",
-      scenePlan: run.scenePlan.map((row) => row.sceneId === scene.id ? { ...runScene, status: "planned", attempts: row.attempts } : row),
-      studio: { ...studio, scenes: nextScenes, progress: { ...studio.progress, stage: "repair", message: "revising scene" } },
-    }, { kind: "agent", id: "studio" }, `studio:${studioId}:revise:${scene.id}`);
-    run = this.deps.store.snapshot(productionId).productionRuns[studioId];
-    void next;
-    void this.drive(productionId, studioId).catch((error) => this.log(`studio revision failed: ${(error as Error).message}`));
-    return this.receipt(run);
+    this.deps.store.updateProductionRun(run.productionId, studioId, {
+      status: "running",
+      studio: { ...studio, pendingRevision: { sceneId: scene.id, notes },
+        progress: { ...studio.progress, stage: "repair", message: "Revising scene" } },
+    }, { kind: "agent", id: "studio" }, `studio:${studioId}:revise:${scene.id}:${run.revision}`);
+    void this.drive(run.productionId, studioId).catch((error) => this.log(`studio revision failed: ${(error as Error).message}`));
+    return this.receipt(this.run(run.productionId, studioId));
   }
 
-  private async reviseScene(writer: StudioWriter, scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
+  private async prepareRevision(run: ProductionRun, studio: StudioState) {
+    const { sceneId, notes } = studio.pendingRevision!;
+    const scene = studio.scenes.find(item => item.id === sceneId);
+    if (!scene) throw new Error("The queued Studio revision has no matching scene.");
+    const revised = await this.reviseScene(scene, notes, studio);
+    const compiled = await this.compileStudioScene(studio, revised);
+    const next = this.run(run.productionId, run.id);
+    if (next.status !== "running") return;
+    const runScene = this.runScene(run.productionId, compiled, studio.options, studio.identity);
+    const revisionIndex = next.scenePlan.findIndex(row => row.sceneId === sceneId);
+    this.deps.store.updateProductionRun(run.productionId, run.id, {
+      stage: "render", currentSceneIndex: revisionIndex,
+      scenePlan: next.scenePlan.map(row => row.sceneId === sceneId ? {
+        ...runScene, attempts: row.attempts, renderConfig: {
+          ...runScene.renderConfig,
+          ...buildSegmentWindows(compiled, (compiled.windowSeconds ?? []).map(seconds => Math.round(seconds * 24)),
+            studio.identity, run.productionId, studio.options.references),
+        },
+      } : row),
+      provisionalFacts: next.provisionalFacts.map(fact => fact.sceneId === sceneId ? { ...fact, status: "invalidated" as const } : fact),
+      studio: { ...studio, pendingRevision: undefined,
+        scenes: studio.scenes.map(row => row.id === sceneId ? { ...compiled, qa: undefined } : row),
+        progress: { ...studio.progress, stage: "render", message: "Rendering revised scene" } },
+    }, { kind: "agent", id: "studio" }, `studio:${run.id}:revision-ready:${sceneId}:${next.revision}`);
+  }
+
+  private async compileStudioScene(studio: StudioState, scene: StudioScenePlan): Promise<StudioScenePlan> {
+    const enhancer = this.deps.apps.get(this.deps.enhancerApp ?? "prompt-enhancer");
+    const directorApp = this.deps.apps.get(studio.options.app);
+    if (!directorApp) throw new Error(`The video app ${studio.options.app} is not installed.`);
+    const identity = studio.identity;
+    if (studio.shotContract) {
+      scene = normalizeBeatContract(scene);
+      scene = { ...scene, shots: bindStudioShots(scene, identity) };
+    }
+    const result = await compileScene({
+      scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp,
+      ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),
+      models: this.deps.enhancerModels ?? [
+        "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+        "qwen3.5_9b_uncensored_w4a8.safetensors",
+      ],
+      language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
+      pureT2V: studio.options.pureT2V,
+      ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number }) => studioTextTasks.request({
+        productionId: studio.productionId, studioId: studio.studioId, kind: "h3_prompt",
+        system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
+        images: [], audio: [], videos: [], responseFormat: "text",
+      }) } : {}),
+      log: (message) => this.log(message),
+    });
+    const spec = JSON.parse(result.segmentWindows) as { windows: Array<{ start: number; end: number }> };
+    const shots = studio.shotContract ? scene.shots.map((shot, index) => {
+      const window = spec.windows[index];
+      const start = window.start / 24;
+      const shift = start - shot.startSeconds!;
+      const end = (spec.windows[index + 1]?.start ?? window.end) / 24;
+      const dialogue = shot.dialogue!.map(line => ({ ...line, startSeconds: line.startSeconds + shift, endSeconds: line.endSeconds + shift }));
+      if (dialogue.some(line => line.endSeconds > end - 0.12))
+        throw new Error(`The native window would cut off dialogue in ${shot.id}. Leave more time before the cut.`);
+      return { ...shot, startSeconds: start, endSeconds: end, dialogue };
+    }) : scene.shots;
+    return { ...scene, shots, prompts: result.prompts,
+      windowSeconds: spec.windows.map(window => (window.end - window.start) / 24), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues],
+      warnings: [...(scene.warnings ?? []), ...result.warnings] };
+  }
+
+  private async reviseScene(scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
     const text = await this.complete(studio)({
       mode: "revise", maxTokens: 2500,
-      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n\nSCENE JSON:\n${JSON.stringify({
+      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n${studio.shotContract ? "Keep the exact beat schema. Update seconds and all beat and dialogue time ranges together. A beat must be 3–6 seconds, one line per beat at its start; a speaking beat shows at most two characters. Do not put dialogue in action descriptions." : ""}\n\nSCENE JSON:\n${JSON.stringify({
         title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
         action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
-        beats: scene.shots.map((shot) => ({ description: shot.description, camera: shot.camera, ...(shot.speaker ? { speaker: shot.speaker } : {}), ...(shot.line ? { line: shot.line } : {}) })),
+        beats: scene.shots,
       })}`,
     });
     const { parseOutline } = await import("./studio-writer.ts");
     try {
-      const parsed = parseOutline(text, { castKeys: studio.identity.cast.map((row) => row.key), fallbackSeconds: scene.targetSeconds });
+      const trimmed = text.trim();
+      const sceneJson = JSON.parse(trimmed);
+      const outline = Array.isArray(sceneJson.scenes) ? trimmed : JSON.stringify({ title: studio.title, scenes: [sceneJson] });
+      const parsed = parseOutline(outline, { castKeys: studio.identity.cast.map((row) => row.key), fallbackSeconds: scene.targetSeconds });
       const row = parsed.scenes[0] as any;
       if (!row) return scene;
       return { ...scene, title: row.title || scene.title, location: row.location || scene.location, action: row.action || scene.action,
         synopsis: row.synopsis || scene.synopsis, characters: row.characters.length ? row.characters : scene.characters,
-        dialogue: row.dialogue.length ? row.dialogue : scene.dialogue, shots: row.shots.length ? row.shots : scene.shots,
+        dialogue: studio.shotContract || row.dialogue.length ? row.dialogue : scene.dialogue,
+        targetSeconds: studio.shotContract ? row.seconds : scene.targetSeconds, shots: row.shots.length ? row.shots : scene.shots,
         status: "written", compiledAt: undefined, prompts: undefined, windowSeconds: undefined };
     } catch {
       return { ...scene, action: `${scene.action} ${notes}`.trim(), status: "written" };
@@ -467,7 +598,7 @@ export class StudioService {
         cast: studio.identity.cast, scaffold, scaffoldScenes: placeholders,
         actInfo: (act) => scaffold.acts[act - 1] ?? { title: `Act ${act}`, purpose: "advance the story" },
         language: studio.options.language, tone: studio.options.tone, audience: studio.options.audience,
-        style: studio.options.style, onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
+        style: studio.options.style, shotContract: !!studio.shotContract, onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
       });
       // The writer may add an original recurring character; declare it before compiling prompts.
       const known = new Set(studio.identity.cast.map((row) => row.key));
@@ -496,11 +627,31 @@ export class StudioService {
       }
       // Repair blocking script defects once, then re-validate.
       const castKeys = studio.identity.cast.map((row) => row.key);
-      let validation = validateScreenplay(result.scenes, { requestedSeconds: studio.requestedDurationSeconds, castKeys, language: studio.options.language });
-      let scenes = result.scenes;
-      if (validation.issues.some((issue) => issue.blocking)) {
+      const validate = (scenes: StudioScenePlan[]) => {
+        const checked = validateScreenplay(scenes, { requestedSeconds: studio.requestedDurationSeconds, castKeys, language: studio.options.language,
+          ...(studio.shotContract ? { tolerance: 0.05 } : {}) });
+        if (studio.shotContract) {
+          for (const issue of checked.issues) if (issue.code === "shortfall" || issue.code === "overrun") issue.blocking = true;
+          for (const scene of scenes) {
+            try { bindStudioShots(scene, studio.identity); }
+            catch (error) { checked.issues.push({ scene: scene.number, code: "shot-contract", message: (error as Error).message, blocking: true }); }
+          }
+        }
+        return checked;
+      };
+      let scenes = studio.shotContract ? result.scenes.map(scene => normalizeBeatContract(scene)) : result.scenes;
+      let validation = validate(scenes);
+      // Two repair passes: the first fixes structure, the second the remaining semantics.
+      // A deterministic beat pass before each validation keeps a legacy plan from deadlocking.
+      for (let attempt = 0; attempt < 2 && validation.issues.some((issue) => issue.blocking); attempt += 1) {
         scenes = await writer.repair(scenes, validation.issues, { castKeys, language: studio.options.language });
-        validation = validateScreenplay(scenes, { requestedSeconds: studio.requestedDurationSeconds, castKeys, language: studio.options.language });
+        if (studio.shotContract) scenes = scenes.map(scene => normalizeBeatContract(scene));
+        validation = validate(scenes);
+      }
+      if (studio.shotContract && validation.issues.some(issue => issue.blocking)) {
+        this.patch(studio, runId, { scriptReview: { ...studio.scriptReview, performed: true,
+          totalSeconds: validation.totalSeconds, issues: validation.issues.map(issue => issue.message) } }, "preflight-blocked");
+        throw new Error(validation.issues.filter(issue => issue.blocking).map(issue => issue.message).join("\n"));
       }
       // Mirror the written scene metadata into the production's own scene records.
       for (const scene of scenes) {
@@ -521,34 +672,9 @@ export class StudioService {
       studio = run.studio!;
     }
     if (studio.progress.stage === "compile") {
-      const snapshot = this.deps.store.snapshot(productionId);
-      const enhancer = this.deps.apps.get(this.deps.enhancerApp ?? "prompt-enhancer");
-      const directorApp = this.deps.apps.get(studio.options.app);
-      if (!directorApp) throw new Error(`The video app ${studio.options.app} is not installed.`);
       const compiled: StudioScenePlan[] = [];
       for (const [index, scene] of studio.scenes.entries()) {
-        const identity = studio.identity;
-        const result = await compileScene({
-          scene, identity, snapshot: this.deps.store.snapshot(productionId), directorApp,
-          ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),
-          models: this.deps.enhancerModels ?? [
-            "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-            "qwen3.5_9b_uncensored_w4a8.safetensors",
-          ],
-          language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
-          pureT2V: studio.options.pureT2V,
-          ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number }) => studioTextTasks.request({
-            productionId, studioId: studio.studioId, kind: "h3_prompt",
-            system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
-            images: [], audio: [], videos: [], responseFormat: "text",
-          }) } : {}),
-          log: (message) => this.log(message),
-        });
-        compiled.push({ ...scene, prompts: result.prompts, windowSeconds: result.prompts.map((_, i) => {
-          const spec = JSON.parse(result.segmentWindows) as { windows: Array<{ start: number; end: number }> };
-          return (spec.windows[i].end - spec.windows[i].start) / 24;
-        }), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues],
-          warnings: [...(scene.warnings ?? []), ...result.warnings] });
+        compiled.push(await this.compileStudioScene(studio, scene));
         this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
       }
       const runScenes: ProductionRunScene[] = compiled.map((scene) => this.runScene(productionId, scene, studio.options, studio.identity));
@@ -558,15 +684,19 @@ export class StudioService {
         const lengths = (scene.windowSeconds ?? []).map((seconds) => Math.max(5, Math.round(seconds * 24)));
         const built = buildSegmentWindows(scene, lengths, studio.identity, productionId, studio.options.references);
         runScenes[index].renderConfig = { ...runScenes[index].renderConfig, ...built };
-        runScenes[index].targetDurationSeconds = Math.round((scene.windowSeconds ?? [scene.targetSeconds]).reduce((sum, value) => sum + value, 0) * 100) / 100;
+        runScenes[index].targetDurationSeconds = built.target_frames / 24;
       }
+      const compiledSeconds = runScenes.reduce((sum, scene) => sum + scene.targetDurationSeconds, 0);
+      if (studio.shotContract && (compiledSeconds < studio.requestedDurationSeconds * 0.95 ||
+          compiledSeconds > studio.requestedDurationSeconds * 1.05))
+        throw new Error(`Native H3 windows compile to ${compiledSeconds.toFixed(2)}s for a ${studio.requestedDurationSeconds}s order.`);
       const validation = validateScreenplay(compiled, { requestedSeconds: studio.requestedDurationSeconds, castKeys: studio.identity.cast.map((row) => row.key), language: studio.options.language });
       // A scene whose written place has no canonical block must be visible before the cut ships:
       // it is rendered with its own description, not pinned to another room.
       const unpinned = compiled.flatMap((scene) => (scene.warnings ?? [])
         .filter((warning) => /no canonical SETTING block matches/.test(warning)));
       studio = this.patch(studio, runId, {
-        scenes: compiled, scriptReview: { ...studio.scriptReview, totalSeconds: Math.round(compiled.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100 },
+        scenes: compiled, plannedDurationSeconds: compiledSeconds, scriptReview: { ...studio.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
         progress: { ...this.progress(studio, run, "render", "starting the GPU render"), stage: "render" },
         limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned],
       }, "compiled");
@@ -587,6 +717,18 @@ export class StudioService {
     return { decide };
   }
 
+  private reviewShots(studio: StudioState, scene: StudioScenePlan, source: string) {
+    return reviewStudioShots({ source, shots: scene.shots, blocks: this.deps.store.snapshot(studio.productionId).lockedBlocks,
+      directory: join(this.deps.outDir, "observations", studio.studioId, scene.id, randomUUID()),
+      ...(scene.transition === "end" ? { ending: { brief: studio.brief, scene: scene.action } } : {}),
+      complete: (prompt, images, progress) => studioTextTasks.request({
+        productionId: studio.productionId, studioId: studio.studioId, kind: "qa_observation",
+        system: "Inspect only the actual images. Report measured visual evidence in the requested JSON schema.",
+        prompt, images, audio: [], videos: [], responseFormat: "json", progress, maxTokens: 7000,
+      }),
+    });
+  }
+
   /** Evidence-backed acceptance. Missing checks are recorded, never treated as a pass. */
   private async evaluate(context: RunContext, studioInput: StudioState): Promise<{ action: "accept" | "regenerate" | "stop"; reason?: string }> {
     // Always evaluate against the live studio ledger: the engine may have advanced several
@@ -604,29 +746,43 @@ export class StudioService {
       characters: [], speakers: [], props: [], dialogue: [], segments: [], missing: ["The History entry for this render is unavailable; QA expectations cannot be derived."],
     });
     const blocking = result.findings.filter((finding) => finding.severity === "fail");
-    const findings = result.findings.map((finding) => `${finding.category}: ${finding.message}`);
+    const sceneIndex = studio.scenes.findIndex((row) => row.id === scene.sceneId);
+    const plan = studio.scenes[sceneIndex];
+    const dialogue = studio.shotContract && plan ? shotDialogueQa(plan.shots, observation?.report) : undefined;
+    const review = studio.shotContract && plan && candidate && observation?.report && !observation.report.failure
+      ? await this.reviewShots(studio, plan, candidate.outputs[0].path).catch((error: Error) => ({
+        blocking: [`Shot evidence could not be verified: ${error.message}`], maxHeadHeightPct: undefined,
+      })) : undefined;
+    const strictFindings = studio.shotContract ? [...new Set([
+      ...blocking.map(finding => finding.message), ...(dialogue?.blocking ?? []),
+      ...(review?.blocking ?? ["No usable shot evidence is available."]),
+      ...result.missingChecks.filter(message => !/ASR produced no transcript|no recorded dialogue|timing is unavailable|no locked-block identity report|no resolved STYLE medium/i.test(message)),
+    ])] : [];
+    const qaStatus = strictFindings.length ? "fail" : studio.shotContract && result.status === "incomplete" ? "warn" : result.status;
+    const findings = [...strictFindings, ...result.findings.map((finding) => `${finding.category}: ${finding.message}`)];
     const qa = {
-      status: result.status,
+      status: qaStatus,
+      ...(studio.shotContract ? { blockingFindings: strictFindings, matchedLines: dialogue?.matched, intendedLines: dialogue?.intended,
+        maxHeadHeightPct: review?.maxHeadHeightPct, endingVerified: strictFindings.length === 0 } : {}),
       performed: result.performed,
       findings,
-      defects: blocking.map((finding) => finding.message),
+      defects: studio.shotContract ? strictFindings : blocking.map((finding) => finding.message),
       missingChecks: result.missingChecks,
       checkedAt: now(),
     };
-    const sceneIndex = studio.scenes.findIndex((row) => row.id === scene.sceneId);
     const nextScenes = sceneIndex >= 0 ? studio.scenes.map((row, index) => index === sceneIndex ? { ...row, qa } : row) : studio.scenes;
     // A missing check (for example no ASR model) cannot be repaired by re-rendering the scene.
     // Accept it only as an explicit unverified draft; a scene with no visual or audio evidence
     // at all is a stop, because there is nothing to review.
-    const accepted = result.status === "pass" || result.status === "warn" ||
-      (result.status === "incomplete" && (result.performed.visual || result.performed.dialogue));
+    const accepted = qaStatus === "pass" || qaStatus === "warn" ||
+      (!studio.shotContract && qaStatus === "incomplete" && (result.performed.visual || result.performed.dialogue));
     const nextStudio: StudioState = {
       ...studio, scenes: nextScenes,
       qa: this.aggregateQa(nextScenes, studio.scenes.length),
       limitations: [...new Set([...studio.limitations, ...result.missingChecks])],
       unresolvedDefects: [...new Set([...studio.unresolvedDefects, ...(accepted ? blocking.map((finding) => finding.message) : [])])],
     };
-    const reason = result.status === "pass"
+    const reason = strictFindings.length ? strictFindings.join("\n") : qaStatus === "pass"
       ? "Accepted: visual, dialogue and continuity checks passed."
       : result.status === "warn"
         ? `Accepted with ${result.findings.length} warning(s).`
@@ -635,8 +791,9 @@ export class StudioService {
           : `Rejected: ${blocking[0]?.message ?? "QA failed"}.`;
     this.patch(nextStudio, context.run.id, { qa: nextStudio.qa, limitations: nextStudio.limitations, unresolvedDefects: nextStudio.unresolvedDefects,
       scenes: nextScenes, progress: this.progress(nextStudio, context.run, "qa", reason) }, `qa:${scene.sceneId}`);
+    if (strictFindings.length) return { action: "stop", reason };
     if (result.status === "fail") {
-      if (scene.attempts >= studio.options.maxRendersPerScene) return { action: "stop", reason: `${reason} The scene has used its ${studio.options.maxRendersPerScene}-render budget.` };
+      if (sceneRenderCount(context.run, scene.sceneId) >= studio.options.maxRendersPerScene) return { action: "stop", reason: `${reason} The scene has used its ${studio.options.maxRendersPerScene}-render budget.` };
       return { action: "regenerate", reason };
     }
     if (result.status === "incomplete" && !accepted) return { action: "stop", reason };
@@ -687,8 +844,13 @@ export class StudioService {
   private async driveInner(productionId: string, runId: string) {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
-    if (["canceled", "completed"].includes(run.status)) return;
+    if (run.status === "canceled" || run.status === "completed" && studio.delivery) return;
     try {
+      if (studio.pendingRevision) {
+        await this.prepareRevision(run, studio);
+        run = this.run(productionId, runId);
+        studio = run.studio!;
+      }
       if (["write", "plan", "compile"].includes(studio.progress.stage) || run.status === "prepared" && run.stage === "plan") {
         await this.prepare(productionId, runId);
         run = this.run(productionId, runId);
@@ -698,6 +860,11 @@ export class StudioService {
       while (true) {
         run = this.run(productionId, runId);
         studio = run.studio!;
+        if (run.status === "completed" && !studio.delivery) {
+          studio = await this.assemble(run, studio);
+          if (studio.delivery) break;
+          continue;
+        }
         if (["canceled", "completed", "failed"].includes(run.status)) break;
         if (["awaiting_human", "paused"].includes(run.status)) break;
         if (run.status === "prepared") await engine.start(productionId, runId);
@@ -706,7 +873,8 @@ export class StudioService {
         studio = this.syncStudio(run);
         if (run.status === "completed") {
           studio = await this.assemble(run, studio);
-          break;
+          if (studio.delivery) break;
+          continue;
         }
         if (["awaiting_human", "paused", "canceled", "failed"].includes(run.status)) break;
       }
@@ -719,7 +887,7 @@ export class StudioService {
         progress: { ...studio.progress, stage: "needs_attention", message },
         limitations: [...new Set([...studio.limitations, message])],
       }, "failure");
-      try { this.deps.store.updateProductionRun(productionId, runId, { status: "paused", stage: "awaiting_human", errors: [...run.errors, message] }, { kind: "agent", id: "studio" }, `studio:${runId}:error`); } catch { /* the run may already be gone */ }
+      try { this.deps.store.updateProductionRun(productionId, runId, { status: "paused", stage: "awaiting_human", errors: [...run.errors, message] }, { kind: "agent", id: "studio" }, `studio:${runId}:error:${run.revision}`); } catch { /* the run may already be gone */ }
     }
   }
 
@@ -762,9 +930,31 @@ export class StudioService {
       if (!this.deps.concatFallback) throw error;
       output = await this.deps.concatFallback(paths);
     }
-    const video = output.outputs[0];
-    const actual = Number((video.metadata as { duration?: number } | undefined)?.duration ?? 0);
     const requested = studio.requestedDurationSeconds;
+    const assembledDuration = Number(output.outputs[0].metadata?.duration);
+    if (studio.shotContract && !(assembledDuration >= requested * 0.92)) {
+      const last = studio.scenes.at(-1);
+      if (!last || (studio.durationRepairs ?? 0) >= 1 || !Number.isFinite(assembledDuration))
+        throw new Error(`Incomplete delivery: ${assembledDuration}s of ${requested}s after the content extension attempt.`);
+      const target = Math.round((last.targetSeconds + requested - assembledDuration) * 100) / 100;
+      const revised = this.deps.store.updateProductionRun(run.productionId, run.id, {
+        currentSceneIndex: run.scenePlan.length - 1, status: "running", stage: "render",
+        studio: { ...studio, durationRepairs: (studio.durationRepairs ?? 0) + 1,
+          pendingRevision: { sceneId: last.id, notes: `The assembled episode was ${assembledDuration}s of ${requested}s. Extend this scene to ${target}s with new visible story action and timed dialogue. Play out the complete final payoff, preserving the camera and cast. Never pad or slow footage.` },
+          progress: { ...studio.progress, stage: "repair", message: "Writing a real content extension to reach the requested duration" } },
+      }, { kind: "agent", id: "studio" }, `studio:${run.id}:duration-repair:${run.revision}`);
+      await this.prepareRevision(run, revised.productionRuns[run.id].studio!);
+      return this.run(run.productionId, run.id).studio!;
+    }
+    if (studio.shotContract) {
+      if (!studio.scenes.every(scene => scene.qa?.endingVerified === true))
+        throw new Error("A scene is missing passing shot and dialogue evidence.");
+      if (!this.deps.masterAudio) throw new Error("Studio audio mastering is unavailable.");
+      output = await this.deps.masterAudio(output.outputs[0].path);
+    }
+    const video = output.outputs[0];
+    const actual = Number(video.metadata?.duration ?? 0);
+    if (studio.shotContract && !(actual >= requested * 0.92)) throw new Error("The mastered cut is below the delivery duration floor.");
     const deliveredAt = now();
     const asset = this.deps.archive?.(this.deps.store, this.deps.outDir, {
       productionId: run.productionId, episodeId: studio.episodeId,
@@ -785,6 +975,9 @@ export class StudioService {
       seed: studio.options.seed, scenes: studio.scenes.length,
       segments: studio.scenes.reduce((sum, scene) => sum + (scene.prompts?.length ?? 0), 0),
       qa, limitations, deliveredAt,
+      ...(studio.shotContract ? { endingVerified: true, audioMastering: {
+        integratedLufs: Number(video.metadata?.integratedLufs), truePeakDbtp: Number(video.metadata?.truePeakDbtp),
+      } } : {}),
     };
     const next = this.patch(studio, run.id, {
       delivery, qa, limitations, progress: { ...studio.progress, stage: "completed", percent: 100, completedScenes: studio.scenes.length, updatedAt: deliveredAt },
@@ -803,14 +996,22 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
   void productionId;
   const prompts = scene.prompts ?? [];
   const windows: Array<Record<string, unknown>> = [];
+  const staging = (shot: StudioScenePlan["shots"][number] | undefined) => shot?.cast?.length ? JSON.stringify([shot.size, shot.camera, shot.maxHeadHeightPct,
+    [...shot.cast].sort((a, b) => a.id.localeCompare(b.id))]) : "";
   let position = 0;
   for (const [index, prompt] of prompts.entries()) {
     const length = Math.max(5, lengths[index] ?? Math.round(scene.targetSeconds * 24 / Math.max(1, prompts.length)));
-    const start = index === 0 ? 0 : position;
+    // A one-frame guide extends the same continuous take. A new beat is a hard cut: blending the
+    // previous beat's closing frame into a different cast is what smeared the cut.
+    const sameTake = index > 0 && staging(scene.shots[index - 1]) !== "" &&
+      staging(scene.shots[index - 1]) === staging(scene.shots[index]);
+    const start = index === 0 ? 0 : position - (sameTake ? 1 : 0);
     position = start + length;
     // Same rule as the compiler: a place is bound only when a block names it. Falling back to
     // the first registered room put the hotel elevator inside an apartment or a pachinko parlor.
     const selection = segmentIdentities(scene, identity);
+    const cast = scene.shots[index]?.cast;
+    if (cast) selection.characters = cast.map(member => member.id);
     windows.push({
       start, end: position, prompt, identities: selection,
       images: references.map((_, index) => index), audios: [],

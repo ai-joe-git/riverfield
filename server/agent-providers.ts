@@ -4,20 +4,42 @@ import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {atomic,type ChatMessage,type Attachment,type Call} from "./agent-store.ts";
 
-export const providerSchema=z.object({id:z.string().regex(/^[\w-]{1,100}$/).optional(),name:z.string().min(1).max(100),kind:z.enum(["openai","anthropic"]).default("openai"),location:z.enum(["local","remote"]),baseURL:z.string().url(),apiKey:z.string().max(1000).optional(),keyEnv:z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),model:z.string().max(200).default(""),temperature:z.number().min(0).max(2).default(.7),tokenMode:z.enum(["native","custom"]).default("native"),maxTokens:z.number().int().min(32).max(2097152).default(8192),contextTokens:z.number().int().min(1024).max(4000000).default(32768),topP:z.number().min(0).max(1).optional(),topK:z.number().int().min(0).optional(),minP:z.number().min(0).max(1).optional(),repeatPenalty:z.number().min(0).max(10).optional(),seed:z.number().int().optional(),runtimeProfile:z.string().regex(/^[\w-]{1,100}$/).optional(),toolMode:z.enum(["native","json"]).default("native"),vision:z.boolean().default(false),audio:z.boolean().default(false),video:z.boolean().default(false)});
-export type ModelLimits={id:string;contextTokens:number|null;outputTokens:number|null};
+export const providerSchema=z.object({id:z.string().regex(/^[\w-]{1,100}$/).optional(),name:z.string().min(1).max(100),kind:z.enum(["openai","anthropic"]).default("openai"),location:z.enum(["local","remote"]),baseURL:z.string().url(),apiKey:z.string().max(1000).optional(),keyEnv:z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),model:z.string().max(200).default(""),temperature:z.number().min(0).max(2).default(.7),tokenMode:z.enum(["native","custom"]).default("native"),maxTokens:z.number().int().min(32).max(2097152).default(8192),contextTokens:z.number().int().min(1024).max(4000000).default(32768),topP:z.number().min(0).max(1).optional(),topK:z.number().int().min(0).optional(),minP:z.number().min(0).max(1).optional(),repeatPenalty:z.number().min(0).max(10).optional(),seed:z.number().int().optional(),runtimeProfile:z.string().regex(/^[\w-]{1,100}$/).optional(),toolMode:z.enum(["native","json"]).default("native"),vision:z.boolean().default(false),visionMode:z.enum(["auto","enabled","disabled"]).optional(),audio:z.boolean().default(false),video:z.boolean().default(false)});
+export type ModelLimits={id:string;contextTokens:number|null;outputTokens:number|null;vision?:boolean};
 export type Provider=z.infer<typeof providerSchema>&{id:string;nativeLimits?:ModelLimits};
 const positive=(...values:any[])=>values.find(v=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0&&v<=100000000)||null;
 /** Context is not an output limit. Only explicit output-cap fields are treated as such. */
-export function modelLimits(m:any):ModelLimits{return {id:m.id,contextTokens:positive(m.meta?.n_ctx,m.context_length,m.max_model_len,m.context_window,m.limits?.context),outputTokens:positive(m.max_tokens_cap,m.max_output_tokens,m.max_completion_tokens,m.top_provider?.max_completion_tokens,m.limits?.max_output_tokens,m.limits?.output)};}
+export function modelLimits(m:any):ModelLimits{
+  const modalities = m.architecture?.input_modalities ?? m.input_modalities ?? m.meta?.input_modalities;
+  const vision = Array.isArray(modalities) && modalities.every(item => typeof item === "string") && modalities.length
+    ? modalities.includes("image") : undefined;
+  return {id:m.id,...(vision === undefined ? {} : {vision}),contextTokens:positive(m.meta?.n_ctx,m.context_length,m.max_model_len,m.context_window,m.limits?.context),outputTokens:positive(m.max_tokens_cap,m.max_output_tokens,m.max_completion_tokens,m.top_provider?.max_completion_tokens,m.limits?.max_output_tokens,m.limits?.output)};}
 export function validateEndpoint(p:Pick<Provider,"baseURL"|"location">){const u=new URL(p.baseURL);if(u.username||u.password||u.search||u.hash)throw new Error("Provider URLs must not contain credentials, queries or fragments");const loop=["localhost","127.0.0.1","[::1]"].includes(u.hostname);if(p.location==="local"&&(!loop||!["http:","https:"].includes(u.protocol)))throw new Error("Local providers must use a loopback HTTP(S) URL");if(p.location==="remote"&&(loop||u.protocol!=="https:"))throw new Error("Remote providers require HTTPS and must be labeled Remote");return u.href.replace(/\/$/,"");}
+function imageMode(p:Provider) {
+  if (p.runtimeProfile) return p.vision ? "enabled" : "disabled";
+  if (p.visionMode) return p.visionMode === "auto" && (p.location !== "local" || p.kind !== "openai") ? "disabled" : p.visionMode;
+  if (p.vision) return "enabled";
+  if (p.location === "local" && p.kind === "openai") {
+    const url = URL.canParse(p.baseURL) ? new URL(p.baseURL) : null;
+    if (url?.port === "8731" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return "auto";
+  }
+  return "disabled";
+}
+
 export class Providers {
   path:string;
   private cache=new Map<string,{at:number;models:ModelLimits[]}>();
   private doFetch:typeof fetch;
   constructor(dir:string,doFetch:typeof fetch=fetch){this.path=join(dir,"providers.json");this.doFetch=doFetch;}
   private all():Provider[]{return existsSync(this.path)?JSON.parse(readFileSync(this.path,"utf8")):[];}
-  list(){return this.all().map(({apiKey,...p})=>({...p,tokenMode:p.tokenMode||"native",keyPresent:!!apiKey||!!(p.keyEnv&&process.env[p.keyEnv])}));}
+  list(){return this.all().map(p=>{
+    const {apiKey, vision: _savedVision, ...connection} = p;
+    const visionMode = imageMode(p);
+    const cached = this.cache.get(p.id);
+    const observed = cached && Date.now() - cached.at < 60000 ? cached.models.find(model => model.id === p.model)?.vision : undefined;
+    const enabled = visionMode === "auto" ? observed : visionMode === "enabled";
+    return {...connection, tokenMode:p.tokenMode||"native", visionMode, ...(enabled === undefined ? {} : {vision:enabled}), keyPresent:!!apiKey||!!(p.keyEnv&&process.env[p.keyEnv])};
+  });}
   get(id:string):Provider{const p=this.all().find(p=>p.id===id);if(!p)throw new Error("Choose/configure a provider first");return {...p,tokenMode:p.tokenMode||"native",baseURL:validateEndpoint(p)};}
   save(raw:unknown){const parsed=providerSchema.parse(raw),old=parsed.id?this.all().find(p=>p.id===parsed.id):undefined;
     const p:Provider={...parsed,id:parsed.id||randomUUID(),baseURL:validateEndpoint(parsed),apiKey:parsed.apiKey===undefined?old?.apiKey:parsed.apiKey};
@@ -29,7 +51,16 @@ export class Providers {
   redactText(s:string){for(const p of this.all()){const key=this.key(p);if(key)s=s.split(key).join("[redacted]");}return s;}
   redact(error:unknown){return this.redactText(error instanceof Error?error.message:String(error)).slice(0,2000);}
   async models(id:string,refresh=false):Promise<ModelLimits[]>{const cached=this.cache.get(id);if(!refresh&&cached&&Date.now()-cached.at<60000)return cached.models;const p=this.get(id),r=await this.doFetch(`${p.baseURL}/models`,{headers:headers(p,this.key(p)),redirect:"error",signal:AbortSignal.timeout(5000)});if(!r.ok)throw new Error(`Model list unavailable (${r.status}); enter a model name manually`);const d=await r.json() as any;if(!Array.isArray(d.data))throw new Error("Provider model endpoint did not return an OpenAI-compatible model list");const models:ModelLimits[]=d.data.filter((m:any)=>typeof m?.id==="string").map(modelLimits);this.cache.set(id,{at:Date.now(),models});return models;}
-  async resolve(id:string,model:string):Promise<Provider>{const p=this.get(id);if(p.runtimeProfile)return p;let limits:ModelLimits|undefined;try{limits=(await this.models(id)).find(m=>m.id===model);}catch{/* Unknown limits stay unknown; no made-up cap based on a model name. */}return {...p,nativeLimits:limits,contextTokens:p.tokenMode==="native"&&limits?.contextTokens?limits.contextTokens:p.contextTokens};}
+  async resolve(id:string,model:string):Promise<Provider>{
+    const p = this.get(id);
+    if (p.runtimeProfile) return p;
+    const visionMode = imageMode(p);
+    let limits:ModelLimits|undefined;
+    try { limits = (await this.models(id, visionMode === "auto")).find(entry => entry.id === model); }
+    catch { /* Unavailable metadata leaves capabilities unknown. */ }
+    const vision = visionMode === "auto" ? limits?.vision === true : visionMode === "enabled";
+    return {...p,vision,visionMode,nativeLimits:limits,contextTokens:p.tokenMode==="native"&&limits?.contextTokens?limits.contextTokens:p.contextTokens};
+  }
   async limits(id:string,model:string){const p=await this.resolve(id,model);return {model,tokenMode:p.tokenMode,contextTokens:p.nativeLimits?.contextTokens||null,outputTokens:p.nativeLimits?.outputTokens||null,configuredMaxTokens:p.maxTokens,source:p.nativeLimits?.outputTokens?"model metadata":p.tokenMode==="native"&&p.kind==="openai"?"server default (output cap not advertised)":"configured fallback"};}
 }
 /** Reserve input/tool tokens within a shared context window, without pretending to tokenize exactly. */

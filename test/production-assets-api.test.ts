@@ -27,6 +27,7 @@ test("MCP 2 MP H3 assets archive their output and registered frames feed a saved
       res.writeHead(status,{"content-type":"application/json"});
       res.end(JSON.stringify(body));
     };
+    if (url.pathname==="/riverfield/admission") return send(200,{admitted:true});
     if (url.pathname==="/riverfield/prepare") return send(200,{freed:false});
     if (url.pathname.startsWith("/object_info/")) return send(200,{[url.pathname.split("/").at(-1)!]:{}});
     if (url.pathname==="/fixture.png" || /^\/api\/v2\/assets\/job-\d+-image\/content$/.test(url.pathname)) {

@@ -40,14 +40,14 @@ import { COMPARISON_PROMPT_VERSION, OBSERVER_PROMPT_VERSION, OBSERVER_VERSION } 
 
 
 /** Publish one observer request to the harness LLM instead of running Qwen in ComfyUI. */
-function brokerObserverComplete(productionId: string, directory: string) {
+function brokerObserverComplete(productionId: string, studioId: string, directory: string) {
   return async (values: Record<string, unknown>, signal?: AbortSignal) => {
     const files = (pattern: RegExp) => Object.entries(values)
       .filter(([key]) => pattern.test(key))
       .map(([, value]) => taskFile(value, directory))
       .filter((path): path is string => Boolean(path));
     const text = await studioTextTasks.request({
-      productionId, kind: "qa_observation",
+      productionId, studioId, kind: "qa_observation",
       system: String(values.system_prompt ?? ""), prompt: String(values.prompt ?? ""),
       images: files(/^(?:frame|image)\d+$/i), audio: files(/^audio\d+$/i), videos: files(/^video\d+$/i),
       ...(values.max_output_tokens !== undefined ? { maxTokens: Number(values.max_output_tokens) } : {}),
@@ -105,6 +105,7 @@ export type ObservationJob = {
   evidenceDir?: string;
   evidenceCacheKey?: string;
   artifactDir?: string;
+  studioId?: string;
   options: ObservationOptions;
   modelBindings?: { visual: ObserverModel; comparison: ObserverModel };
   sourceObservationId?: string;
@@ -126,6 +127,7 @@ export type StartObservationInput = {
   profile?: ObserverProfileId;
   sourceObservationId?: string;
   workspace?: WorkspaceObserver;
+  studioId?: string;
   observerFallback?: string;
 };
 
@@ -470,6 +472,7 @@ export class ObservationManager {
       status: "queued", createdAt: this.now().toISOString(), options, ...(!input.workspace ? { modelBindings } : {}), stages: stageList(),
       ...(sourceObservationId ? { sourceObservationId } : {}),
       ...(input.observerFallback ? { observerFallback: input.observerFallback } : {}),
+      ...(input.studioId ? { studioId: input.studioId } : {}),
       progress: { stage: "resolve", percent: 0 }, ...(actor.id ? { owner: actor.id } : {}),
       ...(input.requestKey ? { requestKey: input.requestKey } : {}),
     };
@@ -578,7 +581,7 @@ export class ObservationManager {
       const visualModel = job.modelBindings?.visual ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.visualModel || DEFAULT_OBSERVER_MODEL_ID));
       const comparisonModel = job.modelBindings?.comparison ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.comparisonModel || DEFAULT_OBSERVER_MODEL_ID));
       const textTaskDir = join(artifactDir ?? join(process.env.RIVERFIELD_OUT || "out", "studio-text-tasks"), "text-tasks");
-      const brokerComplete = studioTextTasks.isEnabled(job.productionId) ? brokerObserverComplete(job.productionId, textTaskDir) : undefined;
+      const brokerComplete = job.studioId ? brokerObserverComplete(job.productionId, job.studioId, textTaskDir) : undefined;
       const visualBackend: VisualObserver = this.visualObserver ?? this.observer ?? new QwenVisualObserver(
         this.runner, createObserverApp(visualModel), {
           model: workspace?.chat.model ?? visualModel.file, clipType: visualModel.clipType, maxImages: 9, maxReferenceImages: Math.max(0, 9 - job.options.visualFrames),
@@ -641,7 +644,35 @@ export class ObservationManager {
       }
       writeArtifact("native-inputs.json", { requested: { video: job.options.nativeVideo, audio: job.options.nativeAudio }, supplied: nativeInputs, evidence: nativeEvidence, limitations: nativeLimitations });
 
-      const asr = workspace ? workspaceAsr(workspace.asr, fetch, workspace.asrError) : this.asr;
+      const asr = brokerComplete ? {
+        transcribe: async (input: { audio: string; signal?: AbortSignal }): Promise<ObservationDialogue> => {
+          const file = taskFile({ bytes: readFileSync(input.audio), name: "audio.wav", type: "audio/wav" }, textTaskDir);
+          if (!file) throw new Error("The Studio has no audio clip to transcribe.");
+          const response = await studioTextTasks.request({ productionId: job.productionId, studioId: job.studioId, kind: "asr",
+            system: "Transcribe only the words you hear. Return the transcript in the spoken language, with no commentary or invented timestamps.",
+            prompt: "Transcribe the attached audio. Use [inaudible] for unintelligible speech and [no speech] if no one speaks.",
+            images: [], audio: [file], videos: [], responseFormat: "text", signal: input.signal });
+          let result: { text?: string; segments?: Array<{ start: number; end: number; text: string;
+            words?: Array<{ start: number; end: number; word: string }> }> } = {};
+          try { result = JSON.parse(response) ?? {}; } catch { /* Older harnesses return plain text. */ }
+          const text = typeof result.text === "string" ? result.text : response;
+          const offset = (input as { offsetSeconds?: number }).offsetSeconds ?? 0;
+          const utterances = (Array.isArray(result.segments) ? result.segments : []).flatMap((segment, index) =>
+            typeof segment?.text === "string" && Number.isFinite(segment.start) && segment.start >= 0 &&
+            Number.isFinite(segment.end) && segment.end > segment.start ? [{
+              id: `studio-asr-${offset}-${index}`, startSeconds: offset + segment.start, endSeconds: offset + segment.end,
+              text: segment.text, unclear: false, evidenceIds: [],
+            }] : []);
+          const words = (Array.isArray(result.segments) ? result.segments : []).flatMap(segment =>
+            (Array.isArray(segment?.words) ? segment.words : []).flatMap(word =>
+              typeof word?.word === "string" && Number.isFinite(word.start) && word.start >= 0 &&
+              Number.isFinite(word.end) && word.end >= word.start ? [{
+                text: word.word, startSeconds: word.start + offset, endSeconds: word.end + offset,
+              }] : []));
+          return { provider: "harness", text, rawTranscript: text, utterances, words, evidenceIds: [],
+            limitations: utterances.length ? [] : ["The harness supplied a transcript without verified timings or speaker attribution."] };
+        },
+      } : workspace ? workspaceAsr(workspace.asr, fetch, workspace.asrError) : this.asr;
       const runStages = async () => {
         controller.signal.throwIfAborted();
         // Whisper first, then Qwen visual + comparison consecutively. The visual pass
@@ -787,7 +818,7 @@ export class ObservationManager {
           this.stage(job, "comparison", "skipped");
         }
       };
-      if (workspace) await runStages();
+      if (workspace || brokerComplete) await runStages();
       else await this.inference(`Observe ${scene.title}`, runStages, controller.signal);
 
       controller.signal.throwIfAborted();
@@ -953,7 +984,7 @@ export class ObservationManager {
       this.stage(job, "resolve", "running"); this.stage(job, "resolve", "succeeded");
       this.stage(job, "evidence", "skipped"); this.stage(job, "asr", "skipped"); this.stage(job, "visual", "skipped");
       const comparisonModel = job.modelBindings?.comparison ?? (workspace ? DEFAULT_OBSERVER_MODEL : observerModel(job.options.comparisonModel || DEFAULT_OBSERVER_MODEL_ID));
-      const seniorBroker = studioTextTasks.isEnabled(job.productionId) ? brokerObserverComplete(job.productionId, join(process.env.RIVERFIELD_OUT || "out", "studio-text-tasks", "text-tasks")) : undefined;
+      const seniorBroker = job.studioId ? brokerObserverComplete(job.productionId, job.studioId, join(process.env.RIVERFIELD_OUT || "out", "studio-text-tasks", "text-tasks")) : undefined;
       const comparisonBackend: SceneComparator = this.comparator ??
         (this.observer?.compare ? this.observer as SceneComparator : undefined) ??
         new QwenVisualObserver(this.runner, createObserverApp(comparisonModel), {

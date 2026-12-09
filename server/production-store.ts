@@ -78,6 +78,7 @@ export type RecordLockedBlockInput = {
   isDefault?: boolean;
   status?: LockedBlockStatus;
   source?: Partial<LockedBlockSource>;
+  characterTraits?: LockedBlock["characterTraits"];
 };
 
 export type RecordContinuityReviewInput = {

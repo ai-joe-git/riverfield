@@ -309,13 +309,14 @@ export type ObservationUtterance = {
 };
 
 export type ObservationDialogue = {
-  provider: "whisper-turbo" | "halogen-npu" | "manual" | "none";
+  provider: "whisper-turbo" | "halogen-npu" | "harness" | "manual" | "none";
   model?: string;
   text: string;
   language?: string;
   utterances: ObservationUtterance[];
   limitations: string[];
   evidenceIds: string[];
+  words?: Array<{ startSeconds: number; endSeconds: number; text: string }>;
   /** Raw adapter outputs retained for the review evidence package. */
   rawTranscript?: string;
   rawSegments?: string;
@@ -566,7 +567,11 @@ export type LockedBlockStale = {
   actual: Record<string, string | null>;
 };
 
+export type LockedCharacterTraits = Partial<Record<"hatShape" | "hatColors" | "hood" | "outerwear" |
+  "outerwearColor" | "mittenColor" | "hairVisibility", string>>;
+
 export type LockedBlock = {
+  characterTraits?: LockedCharacterTraits;
   /** Stable production-scoped id. A variant is a distinct id, never an edited base. */
   id: string;
   productionId: string;

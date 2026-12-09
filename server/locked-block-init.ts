@@ -26,7 +26,7 @@ export type EnsureLockedBlocksInput = {
   policy?: LockedBlocksPolicy;
   /** Safety bound: an automatic run must not analyse an unbounded asset catalogue. */
   maxAssets?: number;
-  analyze: (asset: Asset, kind: AnalysableKind) => Promise<LockedBlockAnalysis>;
+  analyze: (asset: Asset, kind: AnalysableKind, progress: { index: number; total: number }) => Promise<LockedBlockAnalysis>;
   record: LockedBlockRecorder;
   /** A block is fresh when its source hash still matches; default checks status and source ids. */
   isFresh?: (block: LockedBlock, asset: Asset) => boolean;
@@ -126,7 +126,7 @@ export async function ensureLockedBlocks(input: EnsureLockedBlocksInput): Promis
     }
     let analysis: LockedBlockAnalysis;
     try {
-      analysis = await input.analyze(asset, kind);
+      analysis = await input.analyze(asset, kind, { index: done + 1, total: targets.length });
     } catch (error) {
       throw new Error(`LOCKED_BLOCK_INIT_FAILED: ${asset.label}: ${(error as Error).message}`, { cause: error });
     }

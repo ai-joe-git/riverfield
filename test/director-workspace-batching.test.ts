@@ -57,3 +57,21 @@ test("the prepared hash must match the bound native renderer graph with the inli
   graph.rfplan.inputs.segment_windows = String(graph.rfplan.inputs.segment_windows).replace(finalPrompt, "Unexpected replacement");
   assert.throws(()=>verifyWorkspaceGraph(app,values,graph,receipt),/no longer matches/);
 });
+
+test("Studio masters quiet synthetic audio and rejects silent delivery", { timeout: 10_000 }, async () => {
+  const out = mkdtempSync(join(tmpdir(), "studio-mastering-"));
+  try {
+    const media = new MediaTools(out, out);
+    const tone = join(out, "tone.mp4");
+    const silent = join(out, "silent.mp4");
+    for (const [file, audio] of [[tone, "sine=frequency=440:sample_rate=48000"], [silent, "anullsrc=r=48000:cl=mono"]]) {
+      execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=16x16:r=24",
+        "-f", "lavfi", "-i", audio, "-t", "5", "-af", "volume=0.15", "-c:v", "libx264", "-threads", "1", "-c:a", "aac", file]);
+    }
+    const { outputs: [master] } = await media.masterStudioAudio(tone);
+    assert.ok(Math.abs(master.metadata.duration - 5) < 0.1);
+    assert.ok(master.metadata.integratedLufs >= -16 && master.metadata.integratedLufs <= -14);
+    assert.ok(master.metadata.truePeakDbtp <= -1);
+    await assert.rejects(media.masterStudioAudio(silent), /failed measurement/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

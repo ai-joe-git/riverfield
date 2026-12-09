@@ -468,7 +468,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
   const studioOptionsShape = z.object({
     profile: z.enum(["build", "production"]).optional().describe("build = 0.4 MP, 2 steps, 864x480; production = 0.97 MP, 4 steps, 1344x768. Both are 16:9 (Widescreen). Default build. Production is used only when production_confirmed is also true."),
     production_confirmed: z.boolean().optional().describe("Set true only when the user explicitly asked for a production-quality master. Without it, production is ignored and Build & Test (0.4 MP, 2 steps) is used."),
-    text_tasks: z.boolean().optional().describe("Default true over MCP: the studio publishes each writer/prompt/analysis task in studio_status.pending_text_task and waits for studio_text. Set false only to let Riverfield run those text jobs on ComfyUI (slow; the harness LLM is preferred)."),
+    text_tasks: z.boolean().optional().describe("The Studio uses harness text, vision and ASR over MCP. Kept for compatibility; false is rejected."),
     app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
     language: z.string().max(60).optional(),
     style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
@@ -497,7 +497,8 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     },
   }, async ({ brief, duration_seconds, title, production_id, request_id, options }) => {
     try {
-      const mergedOptions = { ...(options ?? {}), text_tasks: options?.text_tasks ?? true };
+      if (options?.text_tasks === false) throw new Error("Studio MCP requires harness text, vision and ASR tasks.");
+      const mergedOptions = { ...(options ?? {}), text_tasks: true };
       return text(await call("/api/studio", { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" },
         body: JSON.stringify({ brief, ...(duration_seconds !== undefined ? { duration_seconds } : {}), ...(title ? { title } : {}),
           ...(production_id ? { production_id } : {}), ...(request_id ? { command_key: request_id } : {}), options: mergedOptions }) }), true);
@@ -506,7 +507,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("studio_status", {
     title: "Read an autonomous production",
-    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations, the delivery receipt and a live GPU/VRAM block. Compact; never the screenplay or the full prompt text. Poll this instead of History. When pending_text_task is present, answer it with your own LLM and call studio_text.",
+    description: "Durable progress for a studio_produce commission: stage, completed scenes, per-scene QA, script review, limitations, the delivery receipt and a live GPU/VRAM block. Compact; never the screenplay or the full prompt text. Poll this instead of History. When waiting_on is set, the Studio is waiting for your model. Answer pending_text_task with your own LLM, call studio_text with the same task ID, and continue with studio_status. text_task_progress reports the current index and any known total. GPU inference_active reflects the actual ComfyUI render queue, or null when unavailable. scheduler_busy includes preparation and waiting. When render_permit is present, unload the local chat model before acknowledging it with studio_control render_ready. Wait for models_released and an inactive render queue before loading your local model again.",
     inputSchema: { ...studioIdShape.shape },
     annotations: { readOnlyHint: true },
   }, async ({ studio_id }) => {
@@ -530,9 +531,10 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
   registerTool("studio_control", {
     title: "Pause, resume or cancel an autonomous production",
     description: "Durable controls for a studio production. Resume continues from the persisted checkpoint and reconciles an in-flight render instead of duplicating it. Cancel keeps every completed scene.",
-    inputSchema: { ...studioIdShape.shape, action: z.enum(["pause", "resume", "cancel"]) },
-  }, async ({ studio_id, action }) => {
-    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/control`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ action }) }), true); }
+    inputSchema: { ...studioIdShape.shape, action: z.enum(["pause", "resume", "cancel", "render_ready"]),
+      render_permit: z.string().uuid().optional().describe("Exact pending permit. Set render_ready only after unloading the local model.") },
+  }, async ({ studio_id, action, render_permit }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/control`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ action, render_permit }) }), true); }
     catch (e) { return fail(e); }
   });
 

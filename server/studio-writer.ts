@@ -47,6 +47,7 @@ export type OutlineContext = {
   style: string;
   previous: string;
   secondsPerScene: number;
+  shotContract?: boolean;
 };
 
 const jsonShape = `{
@@ -88,16 +89,36 @@ export function buildOutlinePrompt(context: OutlineContext) {
     "",
     "OUTPUT JSON SHAPE:",
     "Be compact: synopsis <= 25 words, action <= 40 words, 2-3 beats per scene, no repeated descriptions.",
-    jsonShape,
+    context.shotContract ? jsonShape.replace(/"beats": \[[\s\S]*?\n      \]/, `"staging": {
+        "size": "wide", "camera": "fixed eye-level wide lens", "maxHeadHeightPct": 22,
+        "cast": [{ "id": "CAST_KEY", "position": "left", "depth": "midground" }]
+      },
+      "beats": [
+        { "id": "shot1", "description": "visible action", "speaker": "CAST_KEY",
+          "size": "medium", "camera": "fixed eye-level lens", "maxHeadHeightPct": 45,
+          "cast": [{ "id": "CAST_KEY", "position": "left", "depth": "midground" },
+                   { "id": "LISTENER_KEY", "position": "right", "depth": "midground" }],
+          "startSeconds": 0, "endSeconds": 4,
+          "dialogue": [{ "line": "spoken text", "startSeconds": 0.5, "endSeconds": 2.5 }] }
+      ]`) : jsonShape,
     "",
     "HARD CONSTRAINTS:",
     `- Exactly ${count} scenes, in chronological order, each carrying its realistic duration in "seconds" (around ${context.secondsPerScene}).`,
-    "- 2 to 4 beats per scene. A beat is one camera shot. Put dialogue in the beat that speaks it.",
-    "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
+    "- 3 to 6 beats per scene. A beat is one camera shot with one action. Put dialogue in the beat that speaks it.",
+    context.shotContract
+      ? "- Change the visible action at least once per scene while maintaining the established composition."
+      : "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
     "- Every spoken line must fit its scene: about 2.5 words per second of that scene, never more than 3.2.",
     "- Scene action must be physically playable with the declared cast and location; no crowd you did not cast.",
     "- No scene may be pure setup with no change. Cut it or give it a turn.",
     "",
+    ...(context.shotContract ? [
+      "The shots exhaustively cover scene time in order, with no gaps. Use scene-relative seconds for shots and lines. Leave at least 0.4 s after the last line.",
+      "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. A SPEAKING beat shows the speaker and at most one listener (1–2 characters, medium or close); a silent establishing beat may show 3–4 in a true wide shot. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 15 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 45 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
+      "Only the single declared speaker can speak in one beat. Put at most one line in a beat; do not mix the scanner and a visible character in one beat. For example: {speaker: null, dialogue: [{line: 'Friend.', voice: 'scanner', startSeconds: 18, endSeconds: 19.5}]}. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 45 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
+      "Describe concrete actions that remain visible with the sound muted. Keep the visual sentences separate from dialogue and avoid describing mouths in beats with offscreen speakers.",
+      "The written running time must fill the target with concrete action, reactions, turns and dialogue. Keep each native shot at least 3 seconds and no longer than 15 seconds. Use 2–3 beats.",
+    ] : []),
     "Return the JSON object now.",
   ].join("\n");
 }
@@ -137,11 +158,18 @@ export function parseOutline(text: string, context: { castKeys: string[]; fallba
       .map((key) => rawCast.find((known) => known === key) ?? rawCast.find((known) => known.startsWith(key) || key.startsWith(known.split("_")[0])) ?? key)
       .filter(Boolean).slice(0, 8);
     const beats = Array.isArray(row.beats) ? row.beats : Array.isArray(row.shots) ? row.shots : [];
-    const shots = normalizeShots(beats, index + 1);
+    const staging = typeof row.staging === "object" && row.staging !== null ? row.staging as Record<string, unknown> : null;
+    const shots = normalizeShots(staging
+      ? beats.map(beat => ({ ...staging, ...(beat && typeof beat === "object" ? beat as Record<string, unknown> : {}) }))
+      : beats, index + 1);
     const dialogue = normalizeDialogue(
       Array.isArray(row.dialogue) ? row.dialogue : beats.map((beat) => (beat && typeof beat === "object"
         ? { speaker: (beat as Record<string, unknown>).speaker, line: (beat as Record<string, unknown>).line } : null)).filter(Boolean),
       context.castKeys);
+    const structured = shots.some(shot => shot.dialogue !== undefined);
+    const scriptedDialogue = structured ? shots.flatMap(shot => (shot.dialogue ?? []).map(line => ({
+      line: line.line, speaker: shot.speaker ?? line.voice ?? "AMBIENT", ...(shot.speaker === null ? { offscreen: true } : {}),
+    }))) : dialogue;
     const seconds = Number(row.seconds);
     return {
       title: asText(row.title, `Scene ${index + 1}`).slice(0, 120),
@@ -152,7 +180,7 @@ export function parseOutline(text: string, context: { castKeys: string[]; fallba
       seconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(150, Math.max(3, seconds)) : context.fallbackSeconds,
       soundscape: asText(row.soundscape, "").slice(0, 500),
       music: asText(row.music, "N/A").slice(0, 500),
-      shots, dialogue,
+      shots, dialogue: scriptedDialogue,
     };
   });
   if (!scenes.length) throw new Error("The writer returned no scenes.");
@@ -216,7 +244,7 @@ export class StudioWriter {
   async writeEpisode(input: {
     brief: string; title: string; franchise?: string; cast: StudioIdentityCast[]; scaffold: ActScaffold;
     scaffoldScenes: ScaffoldScene[]; actInfo: (act: number) => { title: string; purpose: string };
-    language: string; tone: string; audience: string; style: string; onProgress?: (done: number, total: number, act: number) => void;
+    language: string; tone: string; audience: string; style: string; shotContract?: boolean; onProgress?: (done: number, total: number, act: number) => void;
   }): Promise<WriterResult> {
     const all: StudioScenePlan[] = [];
     const actTitles: Record<number, string> = {};
@@ -233,7 +261,7 @@ export class StudioWriter {
         brief: input.brief, title, ...(input.franchise ? { franchise: input.franchise } : {}),
         cast: input.cast, scaffold: input.scaffold, chunk, actTitle: actTitles[chunk.act] ?? act.title,
         actPurpose: act.purpose, language: input.language, tone: input.tone, audience: input.audience,
-        style: input.style, previous: storySoFar.slice(-3000), secondsPerScene: input.scaffold.secondsPerScene,
+        style: input.style, previous: storySoFar.slice(-3000), secondsPerScene: input.scaffold.secondsPerScene, shotContract: input.shotContract,
       };
       let parsed: ParsedChunk | undefined;
       let failure = "";
@@ -269,7 +297,7 @@ export class StudioWriter {
           location: written.location, characters: written.characters,
           synopsis: written.synopsis || written.action, action: written.action,
           dialogue: written.dialogue, shots: written.shots,
-          targetSeconds: slot.targetSeconds, transition: offset === slots.length - 1 && chunkIndex === chunks.length - 1 ? "end" : "cut",
+          targetSeconds: input.shotContract ? written.seconds : slot.targetSeconds, transition: offset === slots.length - 1 && chunkIndex === chunks.length - 1 ? "end" : "cut",
           soundscape: written.soundscape, music: written.music, status: "written", attempts: 0,
         };
         all.push(scene);
@@ -300,22 +328,18 @@ export class StudioWriter {
           id: scene.id, number: scene.number, title: scene.title, location: scene.location,
           characters: scene.characters, synopsis: scene.synopsis, action: scene.action, seconds: scene.targetSeconds,
           soundscape: scene.soundscape, music: scene.music,
-          beats: scene.shots.map((shot) => ({
-            description: shot.description,
-            camera: shot.camera,
-            ...(shot.speaker ? { speaker: shot.speaker } : {}),
-            ...(shot.line ? { line: shot.line } : {}),
-          })),
+          beats: scene.shots,
         })),
       };
       const text = await this.complete({ mode: "repair", maxTokens: 4096,
-        prompt: `LANGUAGE: ${ctx.language}\nCAST KEYS: ${ctx.castKeys.join(", ")}\nISSUES:\n${blocking.map((issue) => `- scene ${issue.scene}: ${issue.message}`).join("\n")}\n\nSCREENPLAY JSON:\n${JSON.stringify(payload)}` });
+        prompt: `LANGUAGE: ${ctx.language}\nFor a shot with structured dialogue: preserve the fixed camera and visible cast. Use speaker:null and an explicit voice on each off-screen line, or a single cast key for all on-screen speech. Never put a speaker outside the shot cast. Use scene-relative time and leave at least half a second after the final line of each shot.\nCAST KEYS: ${ctx.castKeys.join(", ")}\nISSUES:\n${blocking.map((issue) => `- scene ${issue.scene}: ${issue.message}`).join("\n")}\n\nSCREENPLAY JSON:\n${JSON.stringify(payload)}` });
       const parsed = parseOutline(text, { castKeys: ctx.castKeys, fallbackSeconds: 10 });
       const byId = new Map(parsed.scenes.map((scene) => [scene.title, scene]));
       return scenes.map((scene) => {
         const fix = parsed.scenes.find((row) => cleanText(row.title) === cleanText(scene.title)) ?? byId.get(scene.title);
         if (!fix) return scene;
-        return { ...scene, action: fix.action || scene.action, dialogue: fix.dialogue.length ? fix.dialogue : scene.dialogue,
+        return { ...scene, synopsis: fix.synopsis || scene.synopsis, action: fix.action || scene.action,
+          targetSeconds: fix.seconds, dialogue: fix.shots.some(shot => shot.dialogue) ? fix.dialogue : fix.dialogue.length ? fix.dialogue : scene.dialogue,
           shots: fix.shots.length ? fix.shots : scene.shots, characters: fix.characters.length ? fix.characters : scene.characters };
       });
     } catch {

@@ -566,6 +566,7 @@ export class WhisperTurboAsr implements AsrAdapter {
 }
 
 export function mergeDialogue(parts: ObservationDialogue[], evidenceIds: string[]): ObservationDialogue {
+  const words = parts.flatMap(part => part.words ?? []).sort((a, b) => a.startSeconds - b.startSeconds);
   const utterances = parts.flatMap((part) => part.utterances).sort((a, b) => a.startSeconds - b.startSeconds)
     .map((utterance, index) => ({ ...utterance, id: `utterance-${String(index + 1).padStart(3, "0")}`, evidenceIds }));
   return {
@@ -573,7 +574,7 @@ export function mergeDialogue(parts: ObservationDialogue[], evidenceIds: string[
     ...(parts.find((part) => part.model)?.model ? { model: parts.find((part) => part.model)!.model } : {}),
     text: parts.map((part) => part.text).filter(Boolean).join(" ").trim(),
     ...(parts.find((part) => part.language)?.language ? { language: parts.find((part) => part.language)!.language } : {}),
-    utterances,
+    utterances, words,
     limitations: [...new Set(parts.flatMap((part) => part.limitations))],
     evidenceIds,
   };
