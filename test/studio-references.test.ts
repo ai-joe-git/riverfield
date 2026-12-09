@@ -14,6 +14,9 @@ const snapshot = {
     "lb-setting-b": { id: "lb-setting-b", kind: "SETTING", key: "KING_SOOPERS_SELF_CHECKOUT_LANE_SOUTH_PARK",
       label: "King Soopers self-checkout lane, South Park", text: "The drawn store.", status: "draft",
       source: { method: "asset-analysis", assetIds: ["plate"] } },
+    "lb-setting-c": { id: "lb-setting-c", kind: "SETTING", key: "KING_SOOPERS_SUPERMARKET_SELF_CHECKOUT_LANE",
+      label: "King Soopers supermarket, self-checkout lane", text: "The paraphrase twin.", status: "draft",
+      source: { method: "text", assetIds: [] } },
   },
 } as any;
 

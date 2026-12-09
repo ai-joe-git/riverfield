@@ -30,20 +30,32 @@ export function castReferenceAssets(snapshot: ProductionSnapshot, identity: Stud
 }
 
 /** The SETTING block that names this scene's place, when the production has one. A place that
- *  already owns an environment plate is preferred when two labels tie: the reference image is
- *  the authority, and a text-only twin of the same room must not shadow it. */
-export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan) {
-  const target = new Set(words(scene.location));
+ *  already owns an environment plate wins over a text-only twin even when the twin's label is a
+ *  slightly closer paraphrase: the reference image is the authority, and a shot must not lose its
+ *  environment because the writer added a word. A plate must still cover about half the location's
+ *  words so an unrelated room cannot be pulled in by a shared town name. */
+export function matchingSettingBlock(snapshot: ProductionSnapshot, location: string) {
+  const target = new Set(words(location));
   if (!target.size) return undefined;
-  let best: { block: NonNullable<ProductionSnapshot["lockedBlocks"]>[string]; score: number; plate: number } | undefined;
-  for (const block of Object.values(snapshot.lockedBlocks ?? {})) {
-    if (block.kind !== "SETTING") continue;
-    const score = words(`${block.label} ${block.key}`).filter((word) => target.has(word)).length;
-    if (score < 2) continue;
-    const plate = (block.source?.assetIds?.length ?? 0) > 0 ? 1 : 0;
-    if (!best || score > best.score || (score === best.score && plate > best.plate)) best = { block, score, plate };
-  }
-  return best?.block;
+  const scored = Object.values(snapshot.lockedBlocks ?? {})
+    .filter((block) => block.kind === "SETTING")
+    .map((block) => ({
+      block,
+      score: words(`${block.label} ${block.key}`).filter((word) => target.has(word)).length,
+      plate: (block.source?.assetIds?.length ?? 0) > 0,
+    }))
+    .filter((row) => row.score >= 2);
+  if (!scored.length) return undefined;
+  const needed = Math.max(2, Math.ceil(target.size * 0.5));
+  const plates = scored.filter((row) => row.plate && row.score >= needed)
+    .sort((a, b) => b.score - a.score);
+  if (plates.length) return plates[0].block;
+  return scored.sort((a, b) => b.score - a.score || Number(b.plate) - Number(a.plate))[0].block;
+}
+
+/** The SETTING block that names this scene's place. */
+export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan) {
+  return matchingSettingBlock(snapshot, scene.location);
 }
 
 export type SceneReferences = {

@@ -20,7 +20,7 @@ import { StudioWriter, STUDIO_WRITER_SYSTEM, type StudioComplete } from "./studi
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
-import { sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
+import { matchingSettingBlock, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -29,7 +29,6 @@ import {
 const now = () => new Date().toISOString();
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const clean = (value: string) => value.replace(/\s+/g, " ").trim();
-const tokens = (value: string) => String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, " ").split(/\s+/).filter((word) => word.length >= 4);
 const DEFAULT_DURATION = 180;
 
 export type StudioDependencies = {
@@ -580,22 +579,16 @@ export class StudioService {
       const name = clean(scene.location);
       if (!name || settings.some((row) => clean(row.name).toLowerCase() === name.toLowerCase())) continue;
       const key = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48) || "SETTING";
+      // A place that already owns a drawn plate is reused even when the writer paraphrases its
+      // label: the shot must keep the environment reference, not gain a text-only twin.
+      const plate = matchingSettingBlock(snapshot, name);
+      if (plate && (plate.source?.assetIds?.length ?? 0) > 0) {
+        settings.push({ key: plate.key, name, description: plate.text, blockId: plate.id });
+        continue;
+      }
       if (existing.has(key)) {
         const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === key)!;
         settings.push({ key, name, description: block.text, blockId: block.id });
-        continue;
-      }
-      // The writer paraphrases a place ("King Soopers supermarket, self-checkout lane") while the
-      // production already owns the drawn plate under a slightly different label. Reuse the plate
-      // block instead of creating a text-only twin that leaves the shot without its environment.
-      const nameTokens = tokens(name);
-      const plate = Object.values(snapshot.lockedBlocks ?? {})
-        .filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
-        .map((block) => ({ block, score: tokens(`${block.label} ${block.key}`).filter((word) => nameTokens.includes(word)).length }))
-        .filter((row) => row.score >= 2)
-        .sort((a, b) => b.score - a.score)[0];
-      if (plate) {
-        settings.push({ key: plate.block.key, name, description: plate.block.text, blockId: plate.block.id });
         continue;
       }
       const description = `${name}. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
