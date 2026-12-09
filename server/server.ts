@@ -266,7 +266,8 @@ const studio = () => studioService ??= new StudioService({
           throw new Error("The Studio is no longer running.");
         const runner = getRunner();
         await runner.release();
-        await runner.admitRender(appId);
+        const studioProfile = productions.snapshot(context.run.productionId).productionRuns[context.run.id]?.studio?.options.profile;
+        await runner.admitRender(appId, studioProfile);
       } catch (error) { release(); throw error; }
       studioRenderPreflight.set(context.requestKey, initialization);
       return () => { studioRenderPreflight.delete(context.requestKey); release(); };

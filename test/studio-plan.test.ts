@@ -77,3 +77,9 @@ test("dialogue normalisation keeps exact words and resolves cast keys", () => {
     { speaker: "LEONARD", line: "No." },
   ]);
 });
+
+test("a paper-cutout franchise is not given the live-action default style", async () => {
+  const { deriveStyle } = await import("../server/studio.ts");
+  assert.match(deriveStyle("Create a 45-second South Park episode with a classic paper-cutout look", "South Park", ""), /2D|paper/i);
+  assert.match(deriveStyle("a noir thriller in the rain", undefined, ""), /noir|contrast|cinematic/i);
+});

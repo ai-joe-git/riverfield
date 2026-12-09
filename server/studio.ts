@@ -98,10 +98,14 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
   };
 }
 
-function deriveStyle(brief: string, franchise: string | undefined, requested: string) {
+export function deriveStyle(brief: string, franchise: string | undefined, requested: string) {
   if (requested.trim()) return requested.trim();
-  if (/anime|animation|cartoon/i.test(brief)) return "2D-animated, expressive acting, clean line art, cinematic staging";
-  if (/sitcom|comedy|episode/i.test(franchise ?? brief)) return "live-action sitcom, multicam coverage, warm practical lighting, 16:9";
+  const subject = `${brief} ${franchise ?? ""}`;
+  // A paper-cutout franchise must never be given the generic live-action default: the derived
+  // style is written into every prompt and the identity composer then rejects it as a conflict.
+  if (/anime|animation|cartoon|paper[- ]?cut|south[- ]?park|2d|stop[- ]?motion/i.test(subject))
+    return "2D-animated, construction-paper characters, flat matte backgrounds, thick black outlines, cinematic staging";
+  if (/sitcom|comedy|episode/i.test(brief)) return "live-action sitcom, multicam coverage, warm practical lighting, 16:9";
   if (/noir|thriller/i.test(brief)) return "live-action cinematic, high-contrast lighting, 2.39:1 framing";
   return "live-action cinematic, natural lighting, 16:9";
 }
@@ -196,7 +200,11 @@ export class StudioService {
       // The franchise exists but every tested character is unusable: the writer invents an original cast.
       this.log(`studio: franchise ${franchise.franchise} has no tested cast; writing original characters`);
     }
-    const style = deriveStyle(brief, franchise.franchise, options.style);
+    // The production's canonical STYLE block wins over a derived default: it is the text the
+    // identity composer injects, and a different options.style is a guaranteed STYLE_CONFLICT.
+    const canonical = Object.values(snapshot.lockedBlocks ?? {}).find((block) =>
+      block.kind === "STYLE" && !!block.text?.trim());
+    const style = options.style.trim() || canonical?.text.trim() || deriveStyle(brief, franchise.franchise, options.style);
     options.style = style;
     const identityState = ensureIdentityBlocks(this.deps.store, {
       productionId: identity.productionId, episodeId: identity.episodeId,

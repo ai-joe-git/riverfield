@@ -48,6 +48,9 @@ MEMORY_FLOOR_MB = int(os.environ.get("RIVERFIELD_RENDER_MEMORY_FLOOR_MB", "24576
 # The 864x480 DWD render reached 93,225 MiB of GTT on Strix Halo. Reserve that
 # measured class of footprint plus at least 8 GiB for the host and other engines.
 H3_UMA_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_UMA_FLOOR_MB", "101417"))
+# Build & Test (0.4 MP, 2 steps) measured about 48 GiB of GTT; keep 64 GiB of host RAM free for
+# the worker plus the host. Production keeps the 101 GiB class above unless explicitly overridden.
+H3_BUILD_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_BUILD_FLOOR_MB", "65536"))
 
 
 def host_memory() -> dict:
@@ -390,7 +393,7 @@ async def status(request: web.Request) -> web.Response:
                                worker.get("comfyui", {}).get("reserved_bytes", IDLE_GPU_BYTES + 1) <= IDLE_GPU_BYTES)})
 
 
-async def check_admission(pantry: Pantry, app: str) -> web.Response | None:
+async def check_admission(pantry: Pantry, app: str, profile: str | None = None) -> web.Response | None:
     worker, stats = await worker_readback(pantry)
     if worker.get("state") == "crashed":
         return web.json_response({"code": "WORKER_CRASHED", "error": "ComfyUI exited. Restart it before resuming the Studio."}, status=409)
@@ -401,7 +404,8 @@ async def check_admission(pantry: Pantry, app: str) -> web.Response | None:
     usable = free // MIB if isinstance(free, int) else None
     # UMA is identified by AMD's GTT accounting. CPU/remote workers keep the basic floor.
     h3_video = "h3" in app.lower() and not app.lower().startswith(("h3-image", "p-h3-image"))
-    floor = H3_UMA_FLOOR_MB if h3_video and memory["gtt_used_mb"] is not None else MEMORY_FLOOR_MB
+    floor = (H3_BUILD_FLOOR_MB if profile == "build" else H3_UMA_FLOOR_MB) \
+        if h3_video and memory["gtt_used_mb"] is not None else MEMORY_FLOOR_MB
     model_rss = memory["model_server_rss_mb"]
     if ram is None or ram < floor or usable is None or usable < MEMORY_FLOOR_MB or (h3_video and model_rss >= 2048):
         return web.json_response({"code": "MEMORY_PRESSURE", **memory, "vram_free_mb": usable,
@@ -417,7 +421,7 @@ async def admission(request: web.Request) -> web.Response:
             return web.json_response({"code": "MEMORY_PRESSURE", "error": "MEMORY_PRESSURE: a Studio owns the text phase."}, status=409)
         if pantry.worker and (await pantry.worker.status())["state"] == "parked":
             await pantry.ensure_worker()
-        blocked = await check_admission(pantry, request.query.get("app", ""))
+        blocked = await check_admission(pantry, request.query.get("app", ""), request.query.get("profile"))
         return blocked if blocked is not None else web.json_response({"admitted": True})
 
 

@@ -649,9 +649,12 @@ export class ObservationManager {
           const file = taskFile({ bytes: readFileSync(input.audio), name: "audio.wav", type: "audio/wav" }, textTaskDir);
           if (!file) throw new Error("The Studio has no audio clip to transcribe.");
           const response = await studioTextTasks.request({ productionId: job.productionId, studioId: job.studioId, kind: "asr",
-            system: "Transcribe only the words you hear. Return the transcript in the spoken language, with no commentary or invented timestamps.",
-            prompt: "Transcribe the attached audio. Use [inaudible] for unintelligible speech and [no speech] if no one speaks.",
-            images: [], audio: [file], videos: [], responseFormat: "text", signal: input.signal });
+            system: "Transcribe only the words you hear. Return ONE JSON object and nothing else: " +
+              '{"text":"the full transcript","segments":[{"text":"segment text","start":0.0,"end":1.2,' +
+              '"words":[{"word":"word","start":0.0,"end":0.4}]}]}. Use [inaudible] for unintelligible speech ' +
+              "and [no speech] if no one speaks. Timing is the observed audio timing; never invent words or timestamps.",
+            prompt: "Transcribe the attached audio and return the JSON described in the system message.",
+            images: [], audio: [file], videos: [], responseFormat: "json", signal: input.signal });
           let result: { text?: string; segments?: Array<{ start: number; end: number; text: string;
             words?: Array<{ start: number; end: number; word: string }> }> } = {};
           try { result = JSON.parse(response) ?? {}; } catch { /* Older harnesses return plain text. */ }
