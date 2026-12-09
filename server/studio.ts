@@ -248,7 +248,7 @@ export class StudioService {
     this.deps.store.createProductionRun(identity.productionId, {
       id: runId, title: identity.title, brief, profile: options.profile, episodeId: identity.episodeId,
       scenePlan: runScenes, selectedApplications: [options.app], referenceAssets: [],
-      renderConfig: { profile: options.profile, prompt_enhancer: false, conditioning: options.pureT2V ? "t2v" : "fl2va" },
+      renderConfig: { profile: options.profile, prompt_enhancer: false, conditioning: options.references.length ? "ref2va" : options.pureT2V ? "t2v" : "fl2va" },
       budget: {
         maxRendersPerScene: options.maxRendersPerScene, maxTotalRenders: options.maxTotalRenders,
         maxPromptEnhancements: options.maxTotalRenders, maxObservationJobs: options.maxTotalRenders,
@@ -710,7 +710,7 @@ export class StudioService {
       }, "compiled");
       this.deps.store.updateProductionRun(productionId, runId, {
         scenePlan: runScenes, stage: "render", status: "prepared",
-        renderConfig: { ...run.renderConfig, profile: studio.options.profile, prompt_enhancer: false, conditioning: studio.options.pureT2V ? "t2v" : "fl2va" },
+        renderConfig: { ...run.renderConfig, profile: studio.options.profile, prompt_enhancer: false, conditioning: studio.options.references.length ? "ref2va" : studio.options.pureT2V ? "t2v" : "fl2va" },
       }, { kind: "agent", id: "studio" }, `studio:${runId}:prepared`);
     }
   }

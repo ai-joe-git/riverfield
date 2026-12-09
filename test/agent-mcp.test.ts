@@ -253,7 +253,7 @@ test("the agent talks to the real MCP server: discovery, guidance, idempotent ru
   }
 });
 
-test("the default MCP surface is the studio tools plus the read-only GPU probe", async () => {
+test("the default MCP surface exposes the studio tools, the reference image path and the GPU probe", async () => {
   const { server: api } = studio();
   api.listen(0, "127.0.0.1"); await once(api, "listening");
   const base = `http://127.0.0.1:${(api.address() as any).port}`;
@@ -261,7 +261,7 @@ test("the default MCP surface is the studio tools plus the read-only GPU probe",
   const client = new StudioMcp(url);
   try {
     const names = (await client.tools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, ["comfyui", "gpu", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text"]);
+    assert.deepEqual(names, ["comfyui", "gpu", "job", "review_run", "run_app", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text", "wait_job"]);
     const status = resultData(await client.call("comfyui", { action: "status" }));
     assert.equal(status.state, "running");
     assert.equal(status.port, 8189);

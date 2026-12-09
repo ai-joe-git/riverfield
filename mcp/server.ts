@@ -123,7 +123,7 @@ const fail = (e: unknown) => {
 };
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
-const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu", "comfyui"]);
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu", "comfyui", "run_app", "job", "wait_job", "review_run"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";

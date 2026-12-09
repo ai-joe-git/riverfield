@@ -218,7 +218,9 @@ export class LiveProductionRunAdapters implements RunAdapters {
       ...(scene.renderConfig.production_upscale === "none" ? { production_upscale: "" } : {}),
       production_id: context.run.productionId,
       production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
-      ...(pureT2V ? { pure_t2v: true } : {}),
+      // The app input is flex_mode; a ref2va scene that only carries `conditioning` used to fall
+      // back to the fl2va default and silently ignore its reference pictures.
+      ...(pureT2V ? { pure_t2v: true } : { flex_mode: scene.renderConfig.conditioning === "ref2va" ? "ref2va" : "fl2va" }),
     };
     const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
     const app = this.apps?.get(scene.selectedApp);
