@@ -112,7 +112,10 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     .filter(Boolean);
   const description = clean(shot.description).replace(/[<>]/g, "");
   const soundscape = String(scene.soundscape || "")
-    .replace(/[^.]*\b(?:voice|voices|says|speaks|speaking|dialogue|whispers|shouts)\b[^.]*\./gi, "")
+    .split(/(?<=[.,])\s+/)
+    .filter((clause) => !/\b(?:voice|voices|says|speaks|speaking|dialogue|whispers|shouts)\b/i.test(clause))
+    .join(" ")
+    .replace(/[,\s]+$/, "")
     .trim() || "natural ambience";
   const retention = [
     "Keep the exact identity, palette, proportions, clothing and object details shown in the reference pictures.",

@@ -29,6 +29,7 @@ import {
 const now = () => new Date().toISOString();
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+const tokens = (value: string) => String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, " ").split(/\s+/).filter((word) => word.length >= 4);
 const DEFAULT_DURATION = 180;
 
 export type StudioDependencies = {
@@ -582,6 +583,19 @@ export class StudioService {
       if (existing.has(key)) {
         const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === key)!;
         settings.push({ key, name, description: block.text, blockId: block.id });
+        continue;
+      }
+      // The writer paraphrases a place ("King Soopers supermarket, self-checkout lane") while the
+      // production already owns the drawn plate under a slightly different label. Reuse the plate
+      // block instead of creating a text-only twin that leaves the shot without its environment.
+      const nameTokens = tokens(name);
+      const plate = Object.values(snapshot.lockedBlocks ?? {})
+        .filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+        .map((block) => ({ block, score: tokens(`${block.label} ${block.key}`).filter((word) => nameTokens.includes(word)).length }))
+        .filter((row) => row.score >= 2)
+        .sort((a, b) => b.score - a.score)[0];
+      if (plate) {
+        settings.push({ key: plate.block.key, name, description: plate.block.text, blockId: plate.block.id });
         continue;
       }
       const description = `${name}. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;

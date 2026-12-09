@@ -29,15 +29,19 @@ export function castReferenceAssets(snapshot: ProductionSnapshot, identity: Stud
   return out;
 }
 
-/** The SETTING block that names this scene's place, when the production has one. */
+/** The SETTING block that names this scene's place, when the production has one. A place that
+ *  already owns an environment plate is preferred when two labels tie: the reference image is
+ *  the authority, and a text-only twin of the same room must not shadow it. */
 export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan) {
   const target = new Set(words(scene.location));
   if (!target.size) return undefined;
-  let best: { block: NonNullable<ProductionSnapshot["lockedBlocks"]>[string]; score: number } | undefined;
+  let best: { block: NonNullable<ProductionSnapshot["lockedBlocks"]>[string]; score: number; plate: number } | undefined;
   for (const block of Object.values(snapshot.lockedBlocks ?? {})) {
     if (block.kind !== "SETTING") continue;
     const score = words(`${block.label} ${block.key}`).filter((word) => target.has(word)).length;
-    if (score >= 2 && (!best || score > best.score)) best = { block, score };
+    if (score < 2) continue;
+    const plate = (block.source?.assetIds?.length ?? 0) > 0 ? 1 : 0;
+    if (!best || score > best.score || (score === best.score && plate > best.plate)) best = { block, score, plate };
   }
   return best?.block;
 }

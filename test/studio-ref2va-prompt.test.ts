@@ -11,7 +11,7 @@ test("a Ref2VA shot anchors the speaker in subject_definitions with only its own
     },
     lockedBlocks: { "lb-cartman": { id: "lb-cartman", kind: "CHARACTER", key: "ERIC_CARTMAN", characterTraits: { hatColors: "blue, yellow" } } },
   } as any;
-  const scene = { location: "King Soopers self-checkout lane", soundscape: "Fluorescent hum and a scanner beep.", music: "N/A" } as any;
+  const scene = { location: "King Soopers self-checkout lane", soundscape: "Fluorescent hum, plastic unwrapping, and a synthetic speaker voice", music: "N/A" } as any;
   const shot = {
     id: "s001-shot1", size: "medium", camera: "fixed eye-level lens", description: "Cartman stands at the terminal.",
     speaker: "lb-cartman", cast: [{ id: "lb-cartman", position: "left", depth: "midground" }],
@@ -31,7 +31,8 @@ test("a Ref2VA shot anchors the speaker in subject_definitions with only its own
   assert.match(prompt, /<Subject 3> \(S1\) speaks/);
   assert.match(prompt, /At 00:00\.500/);
   assert.match(prompt, /retention_analysis:/);
-  assert.match(prompt, /overall_soundscape: Fluorescent hum and a scanner beep\./);
+  assert.match(prompt, /overall_soundscape: Fluorescent hum, plastic unwrapping$/m);
+  assert.doesNotMatch(prompt, /overall_soundscape:.*synthetic speaker voice/);
   assert.match(prompt, /non_diegetic_music: N\/A/);
 });
 
