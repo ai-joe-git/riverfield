@@ -37,7 +37,7 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
       if (!found) continue;
       const pct = found.headHeightPct;
       if (!Number.isFinite(pct) || pct <= 0 ||
-          (shot.size !== "close" && found.waistVisible !== true) ||
+          (shot.size === "wide" && found.waistVisible !== true) ||
           (expected.length >= 3 && (!Number.isFinite(found.occlusionPct) || found.occlusionPct < 0 || found.occlusionPct > 20)))
         fail(`${member.id} is outside the framing contract (head ${pct}%, occlusion ${found.occlusionPct}%).`);
       if (Number.isFinite(pct) && pct > 0) {

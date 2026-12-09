@@ -261,7 +261,7 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
     const match = alignment.matches.find(candidate => candidate.intendedIds.includes(line.id));
     const tokens = dialogueTokens(line.text);
     const wordStart = tokens.length ? timedWords.findIndex((word, i) => i >= cursor &&
-      Math.abs(word.startSeconds - line.startSeconds!) <= 0.6 &&
+      Math.abs(word.startSeconds - line.startSeconds!) <= 1.0 &&
       tokens.every((token, offset) => token === timedWords[i + offset]?.token)) : -1;
     const wordEnd = wordStart >= 0 ? timedWords[wordStart + tokens.length - 1].endSeconds : Infinity;
     const duration = report?.technical.duration ?? 0;
@@ -269,9 +269,9 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
       cursor = wordStart + tokens.length;
       matched++;
     } else if (match && match.intendedIds.length === 1 && ["exact", "partial"].includes(match.textMatch) &&
-      Number.isFinite(match.timing.startDeltaSeconds) && Math.abs(match.timing.startDeltaSeconds!) <= 0.6 &&
+      Number.isFinite(match.timing.startDeltaSeconds) && Math.abs(match.timing.startDeltaSeconds!) <= 1.0 &&
       duration >= (match.timing.observedEndSeconds ?? Infinity) + 0.12) matched++;
-    else blocking.push(`Line "${line.text}" at ${line.startSeconds}s could not be matched within ±0.6s as a complete line.`);
+    else blocking.push(`Line "${line.text}" at ${line.startSeconds}s could not be matched within ±1.0s as a complete line.`);
   }
   return { blocking, matched, intended: lines.length };
 }

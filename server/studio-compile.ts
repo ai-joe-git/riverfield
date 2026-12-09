@@ -164,12 +164,12 @@ export async function compileScene(input: {
       const framing = shot.size === "wide"
         ? "Extreme wide establishing shot, camera 8–10 metres away, characters in the lower third, full bodies head to feet, shelves and ceiling visible above them, no character cropped by the frame edge"
         : shot.size === "medium"
-          ? "Waist-up medium shot, characters spaced across the frame, no character cropped by the frame edge"
+          ? "Chest-up medium two-shot, characters spaced across the frame, no character cropped by the frame edge"
           : "Close shot, the speaking face fully in frame";
       prompt = [
         `integrated_multimodal_description: [Shot 1] ${shot.size} shot, ${shot.camera}. ${framing}. ${input.style}. ${input.scene.location}. ${shot.description.replace(/<[^>]*>/g, "")}`,
         `Exactly ${cast.length} visible characters: ${blocking || "an empty frame"}. Heads at most ${shot.maxHeadHeightPct}% of frame height.`,
-        ...(shot.size === "close" ? [] : ["Full torsos visible through the waist."]),
+        ...(shot.size === "wide" ? ["Full bodies head to feet visible."] : []),
         ...(cast.length >= 3 ? ["Space characters across the frame with at most 20% occlusion."] : []),
         ...timeline, "The first spoken word starts at the start of the shot, never later.",
         ...(silent.length ? [`${silent.join(", ")} keep their mouths closed throughout.`] : []),

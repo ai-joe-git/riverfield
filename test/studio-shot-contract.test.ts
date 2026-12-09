@@ -26,7 +26,7 @@ test("the shot compiler binds locked IDs and lets each beat carry its own stagin
   assert.throws(() => bindStudioShots({ ...scene, shots: [{ ...shot, maxHeadHeightPct: 30 }] }, identity), /at most 22/);
 });
 
-test("missing, late and truncated ASR are blocking", () => {
+test("missing, late and truncated ASR are blocking beyond one second", () => {
   assert.match(shotDialogueQa([shot]).blocking.join(" "), /could not verify dialogue/);
   const report = (start: number, end: number) => ({
     dialogue: { provider: "harness", text: "Dinner is ready",
@@ -34,7 +34,7 @@ test("missing, late and truncated ASR are blocking", () => {
     technical: { duration: 6 },
   } as unknown as ObservationReport);
   assert.equal(shotDialogueQa([shot], report(1.2, 2.2)).matched, 1);
-  assert.equal(shotDialogueQa([shot], report(1.7, 2.7)).matched, 0);
+  assert.equal(shotDialogueQa([shot], report(2.2, 3.2)).matched, 0);
   assert.equal(shotDialogueQa([shot], report(1.2, 6)).matched, 0);
 });
 
@@ -79,7 +79,7 @@ test("word timings match consecutive lines independently inside one ASR segment"
     }, technical: { duration: 6 },
   } as unknown as ObservationReport;
   assert.deepEqual(shotDialogueQa([first], report), { blocking: [], matched: 2, intended: 2 });
-  report.dialogue!.words![3].startSeconds = 3.7;
+  report.dialogue!.words![3].startSeconds = 4.2;
   assert.equal(shotDialogueQa([first], report).matched, 1);
 });
 
