@@ -48,6 +48,8 @@ export type OutlineContext = {
   previous: string;
   secondsPerScene: number;
   shotContract?: boolean;
+  /** Places with an approved environment plate; reusing one keeps the shot on a real reference. */
+  locations?: string[];
 };
 
 const jsonShape = `{
@@ -72,6 +74,13 @@ const jsonShape = `{
   ]
 }`;
 
+/** The cast description matters for a non-human identity: "a terminal with a pixel face"
+ *  versus a person is what tells the writer where the voice physically comes from. A tested
+ *  library character is already known by name, so its row stays compact. */
+const castBrief = (row: OutlineContext["cast"][number]) =>
+  row.source === "character-library" ? ""
+    : String(row.description ?? "").replace(/\s+/g, " ").trim().split(" ").slice(0, 24).join(" ");
+
 export function buildOutlinePrompt(context: OutlineContext) {
   const count = context.chunk.to - context.chunk.from + 1;
   return [
@@ -84,7 +93,11 @@ export function buildOutlinePrompt(context: OutlineContext) {
     `ACT: ${context.actTitle} — ${context.actPurpose}`,
     `WRITE SCENES ${context.chunk.from}–${context.chunk.to} of the episode (exactly ${count} scenes).`,
     `APPROXIMATE LENGTH PER SCENE: ${context.secondsPerScene} seconds. Total for this act: ${Math.round(context.secondsPerScene * count)} seconds.`,
-    `CAST (use these exact keys): ${context.cast.map((row) => `${row.key} = ${row.name}${row.actor ? ` (${row.actor})` : ""}`).join("; ") || "invent a small original cast and declare each key"}`,
+    ...(context.locations?.length ? [`REUSABLE LOCATIONS (already drawn; when the action happens there, copy one label exactly into "location", otherwise name a new specific place): ${context.locations.join(" | ")}`] : []),
+    `CAST (use these exact keys): ${context.cast.map((row) => {
+      const brief = castBrief(row);
+      return `${row.key} = ${row.name}${row.actor ? ` (${row.actor})` : ""}${brief ? ` — ${brief}` : ""}`;
+    }).join("; ") || "invent a small original cast and declare each key"}`,
     context.previous ? `STORY SO FAR (do not repeat it):\n${context.previous}` : "This is the opening of the episode.",
     "",
     "OUTPUT JSON SHAPE:",
@@ -110,12 +123,13 @@ export function buildOutlinePrompt(context: OutlineContext) {
       : "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
     "- Every spoken line must fit its scene: about 2.5 words per second of that scene, never more than 3.2.",
     "- Scene action must be physically playable with the declared cast and location; no crowd you did not cast.",
+    "- The scene location is the one place where its beats physically happen. Never name an exterior or a parking lot while the beats play inside, and never move a scene between places.",
     "- No scene may be pure setup with no change. Cut it or give it a turn.",
     "",
     ...(context.shotContract ? [
       "The shots exhaustively cover scene time in order, with no gaps. Use scene-relative seconds for shots and lines. Leave at least 0.4 s after the last line.",
       "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. A SPEAKING beat shows the speaker and at most one listener (1–2 characters, medium or close); a silent establishing beat may show 3–4 in a true wide shot. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 15 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
-      "Only the single declared speaker can speak in one beat. Put at most one line in a beat; do not mix the scanner and a visible character in one beat. For example: {speaker: null, dialogue: [{line: 'Friend.', voice: 'scanner', startSeconds: 18, endSeconds: 19.5}]}. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
+      "Only the single declared speaker can speak in one beat. Every line has exactly one speaker that physically produces it: put that speaker's key in `speaker`, show it in the beat's cast, and make its face, screen or mouth the visible source of the words. A machine, puppet, animal or screen that is in the cast speaks as itself in its own beat — frame its face or screen and set its key as the speaker; never hand its line to a person and never turn it into an off-screen voice. Reserve `speaker: null` and its `voice` label for a genuinely unseen voice that is not in the cast. Never mix two speakers in one beat; a listener stays silent. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
       "Describe concrete actions that remain visible with the sound muted. Keep the visual sentences separate from dialogue and avoid describing mouths in beats with offscreen speakers.",
       "The written running time must fill the target with concrete action, reactions, turns and dialogue. Keep each native shot at least 3 seconds and no longer than 15 seconds. Use 2–3 beats.",
     ] : []),
@@ -244,7 +258,8 @@ export class StudioWriter {
   async writeEpisode(input: {
     brief: string; title: string; franchise?: string; cast: StudioIdentityCast[]; scaffold: ActScaffold;
     scaffoldScenes: ScaffoldScene[]; actInfo: (act: number) => { title: string; purpose: string };
-    language: string; tone: string; audience: string; style: string; shotContract?: boolean; onProgress?: (done: number, total: number, act: number) => void;
+    language: string; tone: string; audience: string; style: string; shotContract?: boolean;
+    locations?: string[]; onProgress?: (done: number, total: number, act: number) => void;
   }): Promise<WriterResult> {
     const all: StudioScenePlan[] = [];
     const actTitles: Record<number, string> = {};
@@ -332,7 +347,7 @@ export class StudioWriter {
         })),
       };
       const text = await this.complete({ mode: "repair", maxTokens: 4096,
-        prompt: `LANGUAGE: ${ctx.language}\nFor a shot with structured dialogue: preserve the fixed camera and visible cast. Use speaker:null and an explicit voice on each off-screen line, or a single cast key for all on-screen speech. Never put a speaker outside the shot cast. Use scene-relative time and leave at least half a second after the final line of each shot.\nCAST KEYS: ${ctx.castKeys.join(", ")}\nISSUES:\n${blocking.map((issue) => `- scene ${issue.scene}: ${issue.message}`).join("\n")}\n\nSCREENPLAY JSON:\n${JSON.stringify(payload)}` });
+        prompt: `LANGUAGE: ${ctx.language}\nFor a shot with structured dialogue: preserve the fixed camera and visible cast. A cast member — including a machine, puppet or object — speaks as itself in its own beat with its key in speaker. Use speaker:null and an explicit voice only for a speaker who is not in the cast. Never put a speaker outside the shot cast. Use scene-relative time and leave at least half a second after the final line of each shot.\nCAST KEYS: ${ctx.castKeys.join(", ")}\nISSUES:\n${blocking.map((issue) => `- scene ${issue.scene}: ${issue.message}`).join("\n")}\n\nSCREENPLAY JSON:\n${JSON.stringify(payload)}` });
       const parsed = parseOutline(text, { castKeys: ctx.castKeys, fallbackSeconds: 10 });
       const byId = new Map(parsed.scenes.map((scene) => [scene.title, scene]));
       return scenes.map((scene) => {

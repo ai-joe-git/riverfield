@@ -63,6 +63,25 @@ test("the writer contract returns strict JSON and keeps exact dialogue", () => {
   assert.equal(parsed.scenes[0].shots.length, 3);
 });
 
+test("a machine in the cast is framed as itself, never as an off-screen voice", () => {
+  const machine = {
+    brief: "Cartman argues with the self-checkout scanner.",
+    title: "Machine", cast: [
+      { key: "ERIC_CARTMAN", name: "Eric Cartman", source: "character-library" as const, description: "Cartman", recurring: true },
+      { key: "SELF_CHECKOUT_SCANNER", name: "Self-Checkout Scanner", source: "production-asset" as const,
+        description: "A supermarket self-checkout terminal with a lit green screen and a pixel face.", blockId: "lb-character-self-checkout-scanner", recurring: true },
+    ],
+    scaffold: planActs(30), chunk: { act: 1, from: 1, to: 1 }, actTitle: "Act I", actPurpose: "land the joke",
+    language: "English", tone: "sharp comedy", audience: "general", style: "paper cutout", previous: "",
+    secondsPerScene: 15, shotContract: true, locations: ["King Soopers self-checkout lane, South Park"],
+  };
+  const prompt = buildOutlinePrompt(machine as never);
+  assert.match(prompt, /SELF_CHECKOUT_SCANNER = Self-Checkout Scanner — A supermarket self-checkout terminal/);
+  assert.match(prompt, /speaks as itself in its own beat/);
+  assert.doesNotMatch(prompt, /voice: 'scanner'/);
+  assert.match(prompt, /REUSABLE LOCATIONS .*King Soopers self-checkout lane, South Park/);
+});
+
 test("trailing commas and smart quotes are repaired before parsing", () => {
   const value = extractJson('Here you go: {"title": “X”, "scenes": [{"a": 1},],} thanks') as Record<string, unknown>;
   assert.equal(value.title, "X");

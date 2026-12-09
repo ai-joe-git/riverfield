@@ -88,6 +88,33 @@ test("identity blocks are created as drafts, reused, and an approved block is ne
   assert.equal(again.cast.find((row) => row.key === "SHELDON_COOPER")!.blockId, block.id);
 });
 
+test("a production character with its own image joins when the brief names it, ahead of unnamed extras", () => {
+  const { out, store } = fixture();
+  const resolved = resolveProduction(store, { brief: "Cartman argues with the self-checkout scanner.", title: "Machine" });
+  mkdirSync(join(out, "media", "studio"), { recursive: true });
+  const file = join(out, "media", "studio", "scanner.png");
+  writeFileSync(file, "sheet");
+  store.indexAsset(resolved.productionId, { id: "scanner-sheet", kind: "image", label: "Scanner sheet", path: file, category: "characters" }, actor);
+  store.recordLockedBlock(resolved.productionId, {
+    kind: "CHARACTER", key: "SELF_CHECKOUT_SCANNER", label: "Self-Checkout Scanner",
+    text: "A supermarket self-checkout terminal with a lit screen and a pixel face.",
+    source: { method: "asset-analysis", assetIds: ["scanner-sheet"], analysisVersion: "test-v1" },
+  }, actor);
+  // A costume variant of an already-cast character must not be pulled in by a shared first name.
+  store.recordLockedBlock(resolved.productionId, {
+    kind: "CHARACTER", key: "MALL_COP_CARTMAN", label: "Mall Cop Cartman",
+    text: "Cartman in a mall cop uniform.", source: { method: "asset-analysis", assetIds: ["scanner-sheet"], analysisVersion: "test-v1" },
+  }, actor);
+  const snapshot = store.snapshot(resolved.productionId);
+  const cast = resolveCast({ brief: "Cartman argues with the self-checkout scanner.", franchise: "South Park", library: loadCharacterLibrary(out), snapshot });
+  const machine = cast.cast.find((row) => row.key === "SELF_CHECKOUT_SCANNER");
+  assert.ok(machine, "the established machine joins the cast");
+  assert.equal(machine.blockId, "lb-character-self-checkout-scanner");
+  assert.match(machine.description, /self-checkout terminal/);
+  assert.ok(!cast.cast.some((row) => row.key === "MALL_COP_CARTMAN"), "a variant is not named by a shared surname");
+  assert.ok(cast.cast.length <= 6);
+});
+
 test("a production with several places has no implicit default and an unknown location is not guessed", () => {
   const { out, store } = fixture();
   const resolved = resolveProduction(store, { brief: "Suite 404", title: "Suite 404" });

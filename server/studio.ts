@@ -514,7 +514,7 @@ export class StudioService {
   private async reviseScene(scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
     const text = await this.complete(studio)({
       mode: "revise", maxTokens: 2500,
-      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n${studio.shotContract ? "Keep the exact beat schema. Update seconds and all beat and dialogue time ranges together. A beat must be 3–6 seconds, one line per beat at its start; a speaking beat shows at most two characters. Only the resolved cast keys may speak: a prop or a machine (the scanner, the terminal) is an off-screen voice with speaker:null and voice:'scanner', never a cast key. Do not put dialogue in action descriptions." : ""}\n\nSCENE JSON:\n${JSON.stringify({
+      prompt: `LANGUAGE: ${studio.options.language}\nCAST KEYS: ${studio.identity.cast.map((row) => row.key).join(", ")}\nNOTES: ${notes}\n${studio.shotContract ? "Keep the exact beat schema. Update seconds and all beat and dialogue time ranges together. A beat must be 3–6 seconds, one line per beat at its start; a speaking beat shows at most two characters. Only the resolved cast keys may speak on screen. A machine, puppet or object that is in the cast is a character: give it its own beat framed on its face or screen and set its key as the speaker, never a person. Use speaker:null with a voice label only for a genuinely unseen voice that is not in the cast. Do not put dialogue in action descriptions." : ""}\n\nSCENE JSON:\n${JSON.stringify({
         title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
         action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
         beats: scene.shots,
@@ -608,12 +608,17 @@ export class StudioService {
       const produced = slugifyTitle(studio.title);
       const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug: "e01" });
       const writer = new StudioWriter(this.complete(studio), { log: (message) => this.log(message) });
+      const plates = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
+        .filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+        .map((block) => block.label);
       const result = await writer.writeEpisode({
         brief: studio.brief, title: studio.title, ...(studio.identity.franchise ? { franchise: studio.identity.franchise } : {}),
         cast: studio.identity.cast, scaffold, scaffoldScenes: placeholders,
         actInfo: (act) => scaffold.acts[act - 1] ?? { title: `Act ${act}`, purpose: "advance the story" },
         language: studio.options.language, tone: studio.options.tone, audience: studio.options.audience,
-        style: studio.options.style, shotContract: !!studio.shotContract, onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
+        style: studio.options.style, shotContract: !!studio.shotContract,
+        locations: [...new Set(plates)].slice(0, 60),
+        onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
       });
       // The writer may add an original recurring character; declare it before compiling prompts.
       const known = new Set(studio.identity.cast.map((row) => row.key));

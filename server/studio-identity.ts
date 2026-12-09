@@ -155,7 +155,7 @@ export function resolveCast(input: {
     description: `${character.name}${character.actor ? `, portrayed by ${character.actor},` : ""} from ${character.franchise}.${character.status === "good" ? " Tested as rendering consistently in MiniMax-H3." : ""}`,
     recurring: true,
   }));
-  if (input.franchise === "South Park" && /\bbutters\b/.test(text) && !cast.some(row => row.key === "BUTTERS_STOTCH") && cast.length < limit) {
+  if (input.franchise === "South Park" && /\bbutters\b/.test(text) && !cast.some(row => row.key === "BUTTERS_STOTCH")) {
     cast.push({ key: "BUTTERS_STOTCH", name: "Butters Stotch", source: "writer-original", recurring: true,
       description: "Butters Stotch from South Park. A small boy with a short visible blond tuft, no hat, an aqua jacket, dark green trousers and yellow mittens." });
   }
@@ -163,14 +163,36 @@ export function resolveCast(input: {
   for (const asset of Object.values(input.snapshot.assets ?? {})) {
     if (asset.kind !== "image" || !/character|cast|actor/i.test(`${asset.category ?? ""} ${asset.tags?.join(" ") ?? ""}`)) continue;
     const label = norm(asset.label).replace(/(?: character sheet| turnaround sheet| model sheet| reference sheet)$/, "").trim();
-    if (cast.length >= limit || !label || !(` ${text} `).includes(` ${label} `)) continue;
+    if (!label || !(` ${text} `).includes(` ${label} `)) continue;
     const key = keyOf(label);
     if (cast.some((row) => row.key === key)) continue;
     cast.push({ key, name: asset.label, source: "production-asset", description: `From the production asset ${asset.label}.`,
       blockId: Object.values(input.snapshot.lockedBlocks ?? {}).find((block) => block.kind === "CHARACTER" && block.source.assetIds.includes(asset.id))?.id,
       recurring: true });
   }
-  return { cast, ...(input.franchise ? { franchise: input.franchise } : {}), namedInBrief };
+  // A production-scoped CHARACTER block with its own approved image is an established identity.
+  // When the brief names it verbatim, it joins the cast ahead of the library's unnamed extras —
+  // this is how a recurring machine, puppet or object the story treats as a character is reused
+  // instead of being re-invented or left as an off-screen voice. Only the whole label matches, so
+  // a costume variant ("Mall Cop Randy") is never pulled in by a shared first name.
+  const established = Object.values(input.snapshot.lockedBlocks ?? {})
+    .filter((block) => block.kind === "CHARACTER" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+    .filter((block) => {
+      const label = norm(block.label);
+      const distinctive = label.split(/\s+/).length >= 2 || label.length >= 7;
+      return distinctive && !!label && (` ${text} `).includes(` ${label} `);
+    });
+  for (const block of established) {
+    if (cast.some((row) => row.key === block.key)) continue;
+    cast.push({ key: block.key, name: block.label, source: "production-asset",
+      description: block.text, blockId: block.id, recurring: true });
+  }
+  // The brief's named identities win over the unnamed library filler at the limit. Without this,
+  // six tested extras would silently drop the machine (or Butters) the commission actually asks for.
+  const namedRows = cast.filter((row) => mentions(text, row.name));
+  const restRows = cast.filter((row) => !mentions(text, row.name));
+  const ordered = [...namedRows, ...restRows].slice(0, limit);
+  return { cast: ordered, ...(input.franchise ? { franchise: input.franchise } : {}), namedInBrief };
 }
 
 /** Reuse a block by key/label; create a draft otherwise. Approved canonical text is never rewritten. */
