@@ -154,8 +154,11 @@ export async function compileScene(input: {
       const cast = shot.cast!.map(member => ({ ...member, name: input.identity.cast.find(row => row.blockId === member.id)?.name ?? member.id }));
       const speak = cast.find(member => member.id === shot.speaker);
       const silent = cast.filter(member => member.id !== speak?.id).map(member => member.name);
+      const voice = speak
+        ? "in a clear, natural voice, conversational pace, at normal volume"
+        : "in a flat synthetic adult voice, monotone, measured pace, at normal volume";
       const timeline = shot.dialogue!.map(line =>
-        `At the start of the shot, ${speak?.name ?? line.voice} ${speak ? "alone speaks" : "speaks off screen"}: <d>[${languageTag(input.language)}] ${line.line}</d>.`);
+        `At the start of the shot, ${speak?.name ?? line.voice} ${speak ? "alone speaks" : "speaks off screen"} ${voice}: <d>[${languageTag(input.language)}] ${line.line}</d>.`);
       const blocking = cast.map(member => {
         const traits = input.snapshot.lockedBlocks[member.id]?.characterTraits;
         const palette = traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
@@ -172,8 +175,8 @@ export async function compileScene(input: {
         ...(shot.size === "wide" ? ["Full bodies head to feet visible."] : []),
         ...(cast.length >= 3 ? ["Space characters across the frame with at most 20% occlusion."] : []),
         ...timeline, "The first spoken word starts at the start of the shot, never later.",
-        ...(silent.length ? [`${silent.join(", ")} keep their mouths closed throughout.`] : []),
-        `overall_soundscape: ${input.scene.soundscape || "natural ambience"}`,
+        ...silent.map(name => `${name} remains completely silent: the slightly open mouth is a resting posture, the lips do not form words, the jaw makes no speaking movements, and no sound is uttered.`),
+        `overall_soundscape: ${String(input.scene.soundscape || "").replace(/[^.]*\b(?:voice|voices|says|speaks|speaking|dialogue|whispers|shouts)\b[^.]*\./gi, "").trim() || "natural ambience"}`,
         `non_diegetic_music: ${input.scene.music || "N/A"}`,
       ].join("\n");
     }

@@ -20,6 +20,7 @@ import { StudioWriter, STUDIO_WRITER_SYSTEM, type StudioComplete } from "./studi
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
+import { sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -264,16 +265,16 @@ export class StudioService {
     return this.receipt(created);
   }
 
-  private runScene(productionId: string, scene: StudioScenePlan, options: StudioOptions, identity: StudioState["identity"]): ProductionRunScene {
+  private runScene(productionId: string, scene: StudioScenePlan, options: StudioOptions, identity: StudioState["identity"], refs: string[] = []): ProductionRunScene {
     void productionId; void identity;
     return {
       sceneId: scene.id, title: scene.title, objective: scene.synopsis || scene.action || scene.title,
       intendedEvents: scene.action ? [scene.action] : [], dialogueRequirements: scene.dialogue.map((line) => line.line),
       characterIds: scene.characters, locationIds: [], propIds: [], targetDurationSeconds: scene.targetSeconds,
       intendedTransition: scene.transition, selectedApp: options.app, profile: options.profile,
-      referenceAssetIds: options.pureT2V ? [] : options.references, renderConfig: {
+      referenceAssetIds: options.pureT2V ? [] : refs, renderConfig: {
         render_profile: options.profile, prompt_enhancer: false,
-        ...(options.pureT2V ? { conditioning: "t2v", t2v: true } : {}),
+        ...(options.pureT2V ? { conditioning: "t2v", t2v: true } : { conditioning: refs.length ? "ref2va" : "fl2va" }),
         ...(options.seed ? { seed: options.seed } : {}),
       },
       observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
@@ -445,7 +446,9 @@ export class StudioService {
     const compiled = await this.compileStudioScene(studio, revised);
     const next = this.run(run.productionId, run.id);
     if (next.status !== "running") return;
-    const runScene = this.runScene(run.productionId, compiled, studio.options, studio.identity);
+    const refs = sceneReferences(this.deps.store.snapshot(run.productionId), studio.identity, compiled,
+      studio.options.pureT2V ? [] : studio.options.references);
+    const runScene = this.runScene(run.productionId, compiled, studio.options, studio.identity, refs.assets);
     const revisionIndex = next.scenePlan.findIndex(row => row.sceneId === sceneId);
     this.deps.store.updateProductionRun(run.productionId, run.id, {
       stage: "render", currentSceneIndex: revisionIndex,
@@ -453,7 +456,8 @@ export class StudioService {
         ...runScene, attempts: row.attempts, renderConfig: {
           ...runScene.renderConfig,
           ...buildSegmentWindows(compiled, (compiled.windowSeconds ?? []).map(seconds => Math.round(seconds * 24)),
-            studio.identity, run.productionId, studio.options.references),
+            studio.identity, run.productionId, refs.assets, refs,
+            studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length),
         },
       } : row),
       provisionalFacts: next.provisionalFacts.map(fact => fact.sceneId === sceneId ? { ...fact, status: "invalidated" as const } : fact),
@@ -685,12 +689,19 @@ export class StudioService {
         compiled.push(await this.compileStudioScene(studio, scene));
         this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
       }
-      const runScenes: ProductionRunScene[] = compiled.map((scene) => this.runScene(productionId, scene, studio.options, studio.identity));
+      const refsByScene = new Map(compiled.map((scene) => [scene.id, sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene,
+        studio.options.pureT2V ? [] : studio.options.references)]));
+      const runScenes: ProductionRunScene[] = compiled.map((scene) => {
+        const refs = refsByScene.get(scene.id)!;
+        return this.runScene(productionId, scene, studio.options, studio.identity, refs.assets);
+      });
       // segment_windows is built from the compiled prompts: one Director request per scene.
       for (const [index, scene] of compiled.entries()) {
         if (!scene.prompts?.length) continue;
         const lengths = (scene.windowSeconds ?? []).map((seconds) => Math.max(5, Math.round(seconds * 24)));
-        const built = buildSegmentWindows(scene, lengths, studio.identity, productionId, studio.options.references);
+        const refs = refsByScene.get(scene.id)!;
+        const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
+        const built = buildSegmentWindows(scene, lengths, studio.identity, productionId, refs.assets, refs, explicitCount);
         runScenes[index].renderConfig = { ...runScenes[index].renderConfig, ...built };
         runScenes[index].targetDurationSeconds = built.target_frames / 24;
       }
@@ -703,10 +714,12 @@ export class StudioService {
       // it is rendered with its own description, not pinned to another room.
       const unpinned = compiled.flatMap((scene) => (scene.warnings ?? [])
         .filter((warning) => /no canonical SETTING block matches/.test(warning)));
+      const missingReferences = [...new Set(compiled.flatMap(scene => refsByScene.get(scene.id)?.missing ?? []))];
       studio = this.patch(studio, runId, {
         scenes: compiled, plannedDurationSeconds: compiledSeconds, scriptReview: { ...studio.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
         progress: { ...this.progress(studio, run, "render", "starting the GPU render"), stage: "render" },
-        limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned],
+        limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned,
+          ...missingReferences.map((item) => `Missing reference: ${item}`)],
       }, "compiled");
       this.deps.store.updateProductionRun(productionId, runId, {
         scenePlan: runScenes, stage: "render", status: "prepared",
@@ -1000,7 +1013,8 @@ function noveltyFilter(keys: string[]) {
 }
 
 /** Build the Director segment_windows for one compiled scene (identities included). */
-function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity: StudioState["identity"], productionId: string, references: string[] = []) {
+function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity: StudioState["identity"], productionId: string, references: string[] = [],
+  refs?: SceneReferences, explicitCount = 0) {
   void productionId;
   const prompts = scene.prompts ?? [];
   const windows: Array<Record<string, unknown>> = [];
@@ -1020,9 +1034,12 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
     const selection = segmentIdentities(scene, identity);
     const cast = scene.shots[index]?.cast;
     if (cast) selection.characters = cast.map(member => member.id);
+    // A shot only sees its own cast, its setting and the explicit reference assets (props).
+    const shot = scene.shots[index];
+    const images = refs && shot ? shotReferenceSlots(refs, shot, explicitCount) : references.map((_, slot) => slot);
     windows.push({
       start, end: position, prompt, identities: selection,
-      images: references.map((_, index) => index), audios: [],
+      images, audios: [],
     });
   }
   return {

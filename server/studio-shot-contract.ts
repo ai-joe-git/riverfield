@@ -233,6 +233,14 @@ export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentity
     const description = shot.description.split(/(?<=[.!?])\s+|\s+(?:while|as|and)\s+(?=[^.!?]*\b(?:says|speaks|talks|shouts|whispers|yells|utters|mumbles)\b)/i)
       .filter(clause => !speech.test(clause)).join(" ").trim();
     if (!description) return fail("a shot needs a visible action outside its audio description.");
+    // Rule 51: naming a character who is not in the shot makes H3 spawn or blend them.
+    const castIds = new Set(cast.map(member => member.id));
+    const offCast = identity.cast
+      .filter(row => row.blockId && !castIds.has(row.blockId))
+      .flatMap(row => String(row.name ?? row.key).split(/\s+/).filter(word => word.length >= 3).map(word => word.replace(/[^A-Za-z0-9]/g, "")))
+      .filter(Boolean);
+    const offender = offCast.find(name => new RegExp(`\b${name}\b`, "i").test(description));
+    if (offender) return fail(`describes ${offender}, who is not in this shot's cast; remove the name or add the character.`);
     end = stop;
     if (shot === scene.shots.at(-1) && Math.abs(end - scene.targetSeconds) > 0.05)
       return fail(`shots end at ${end}s, scene target is ${scene.targetSeconds}s.`);
