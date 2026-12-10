@@ -95,8 +95,26 @@ function ref2vaWindowBrief(input: {
     ...inventory,
     `Shots in this window:`,
     shots,
-    `Write the six sections subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Every spoken line is verbatim and inside <d>[${languageTag(input.language)}] ...</d>, anchored to its subject. Use only the pictures above; do not invent characters or props. The first line starts at the beginning of the window. When the self-checkout machine speaks, its screen is on and shows the pixelated green face with red eyes, black brows and a speaker-grille mouth; when it is silent, the screen is dark and motionless. Return only the prompt.`,
+    `Write the six sections subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Each subject_definitions entry must start \`<Subject N> is ... in <Picture N>\` with the same N as its picture. Every spoken line is verbatim and inside <d>[${languageTag(input.language)}] ...</d>; immediately before it write the speaking subject as \`<Subject N> (S1) says:\`. Use only the pictures above; do not invent characters or props. The first line starts at the beginning of the window. When the self-checkout machine speaks, its screen is on and shows the pixelated green face with red eyes, black brows and a speaker-grille mouth; when it is silent, the screen is dark and motionless. Return only the prompt.`,
   ].join("\n");
+}
+
+/** Repair the LLM's most common Ref2VA label mistake: it writes `<Picture N> is ...` and then
+ *  references `<Subject N>` without defining it. Convert the entries and bind the speaker. */
+function normalizeRef2vaPrompt(prompt: string, speakerSubject?: number): string {
+  let next = prompt;
+  const match = /subject_definitions:\s*([\s\S]*?)(?=\n\s*(?:summary|retention_analysis|detailed_description):)/i.exec(next);
+  if (match && !/<Subject\s+\d+>/i.test(match[1])) {
+    const converted = match[1].replace(/<Picture\s+(\d+)>\s+is\s+([\s\S]*?)(?=(?:<Picture\s+\d+>\s+is)|$)/gi, (_whole, n: string, text: string) => {
+      const value = text.trim().replace(/[.\s]+$/, "");
+      return `<Subject ${n}> is ${value}, shown in <Picture ${n}>. `;
+    }).trim();
+    next = next.replace(match[0], `subject_definitions: ${converted}`);
+  }
+  if (speakerSubject !== undefined &&
+      !new RegExp(`<Subject\\s+${speakerSubject}>\\s*\\(S1\\)[\\s\\S]{0,200}<d>`, "i").test(next))
+    next = next.replace(/<d>/, `<Subject ${speakerSubject}> (S1) says: <d>`);
+  return next;
 }
 
 /** A valid H3 prompt when no writer model is available. It keeps the scene's own words. */
@@ -226,7 +244,9 @@ export async function compileScene(input: {
               snapshot: input.snapshot, style: input.style, language: input.language,
               seconds: windowShots.targetSeconds, index, count: windows.length });
             const text = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096, images }));
-            if (text.length > 800 && text.includes("subject_definitions") && text.includes("detailed_description")) generated = text;
+            const speakerSlot = shot.speaker ? input.refs!.byBlock.get(shot.speaker) : undefined;
+            const normalized = normalizeRef2vaPrompt(text, speakerSlot === undefined ? undefined : speakerSlot + 1);
+            if (normalized.length > 800 && normalized.includes("subject_definitions") && normalized.includes("detailed_description")) generated = normalized;
             else warnings.push(`The harness Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}; using the deterministic six-section prompt.`);
           } catch (error) {
             warnings.push(`The harness Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
