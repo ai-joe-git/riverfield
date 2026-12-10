@@ -33,6 +33,7 @@ const languageTag = (language: string) => {
 
 function windowBrief(scene: StudioScenePlan, windowShots: ReturnType<typeof groupShotsIntoWindows>[number], input: {
   identity: StudioIdentityState; style: string; tone: string; language: string; seconds: number; index: number; count: number;
+  ref2va?: boolean;
 }) {
   const cast = new Map(input.identity.cast.map((row) => [row.key, row]));
   const shotLines = windowShots.shots.map((shot, i) => {
@@ -52,7 +53,9 @@ function windowBrief(scene: StudioScenePlan, windowShots: ReturnType<typeof grou
     "",
     "Requirements:",
     `- The window lasts ${input.seconds.toFixed(1)} seconds. Keep the dialogue word-for-word and preserve every speaker identity.`,
-    "- Use the native H3 structure: integrated_multimodal_description, overall_soundscape, non_diegetic_music.",
+    input.ref2va
+      ? "- Use the six-section Ref2VA structure: subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Cite each attached reference as <Subject N>/<Picture N> and anchor the speaker as (S1) next to its <d> line."
+      : "- Use the native H3 structure: integrated_multimodal_description, overall_soundscape, non_diegetic_music.",
     "- Number shots [Shot 1], [Shot 2] with a cut time inside the window. Match the camera moves above; add a reaction or insert shot when it serves the beat.",
     "- Do not add characters, props, subtitles, captions, logos or on-screen text that the scene does not contain.",
     "- Do not describe a different location or a different visual medium.",
@@ -126,7 +129,7 @@ export async function compileScene(input: {
       const candidates = [...new Set([...(input.models ?? []), ...(input.model ? [input.model] : []), ""])];
       const brief = windowBrief(input.scene, windowShots, {
         identity: input.identity, style: input.style, tone: input.tone, language: input.language,
-        seconds: windowShots.targetSeconds, index, count: windows.length,
+        seconds: windowShots.targetSeconds, index, count: windows.length, ref2va: !input.pureT2V,
       });
       if (input.textTask) {
         try {
