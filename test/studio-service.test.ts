@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProductionStore } from "../server/production-store.ts";
-import { StudioService } from "../server/studio.ts";
+import { studioOptions, StudioService } from "../server/studio.ts";
 import { loadRegistry } from "../server/registry.ts";
 import type { RunAdapters, RunContext } from "../server/production-run.ts";
 import type { Runner } from "../server/runner.ts";
@@ -224,4 +224,11 @@ test("a stopped QA defect leaves a resumable run and never delivers bad media", 
     assert.ok(run.errors.some((error) => /Rejected|budget/i.test(error)));
     assert.equal(store.snapshot(receipt.productionId).revision, 0);
   } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+
+test("Ref2VA is the studio default; pure T2V only on explicit request", () => {
+  assert.equal(studioOptions({}).pureT2V, false);
+  assert.equal(studioOptions({ pureT2V: undefined }).pureT2V, false);
+  assert.equal(studioOptions({ pureT2V: true }).pureT2V, true);
 });

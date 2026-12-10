@@ -76,7 +76,7 @@ const DEFAULT_OPTIONS: StudioOptions = {
   style: "",
   tone: "",
   audience: "",
-  pureT2V: true,
+  pureT2V: false,
   seed: 0,
   maxRendersPerScene: 3,
   maxTotalRenders: 400,
@@ -90,7 +90,7 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
   return {
     ...merged,
     profile: merged.profile === "production" && merged.productionConfirmed === true ? "production" : "build",
-    pureT2V: merged.pureT2V !== false,
+    pureT2V: merged.pureT2V === true,
     maxRendersPerScene: clamp(Math.round(merged.maxRendersPerScene), 1, 8),
     maxTotalRenders: clamp(Math.round(merged.maxTotalRenders), 1, 2000),
     wallClockMinutes: clamp(Number(merged.wallClockMinutes) || DEFAULT_OPTIONS.wallClockMinutes, 5, 60 * 24 * 30),
@@ -249,7 +249,7 @@ export class StudioService {
     this.deps.store.createProductionRun(identity.productionId, {
       id: runId, title: identity.title, brief, profile: options.profile, episodeId: identity.episodeId,
       scenePlan: runScenes, selectedApplications: [options.app], referenceAssets: [],
-      renderConfig: { profile: options.profile, prompt_enhancer: false, conditioning: options.references.length ? "ref2va" : options.pureT2V ? "t2v" : "fl2va" },
+      renderConfig: { profile: options.profile, prompt_enhancer: false, conditioning: options.pureT2V ? "t2v" : "ref2va" },
       budget: {
         maxRendersPerScene: options.maxRendersPerScene, maxTotalRenders: options.maxTotalRenders,
         maxPromptEnhancements: options.maxTotalRenders, maxObservationJobs: options.maxTotalRenders,
@@ -274,7 +274,7 @@ export class StudioService {
       intendedTransition: scene.transition, selectedApp: options.app, profile: options.profile,
       referenceAssetIds: options.pureT2V ? [] : refs, renderConfig: {
         render_profile: options.profile, prompt_enhancer: false,
-        ...(options.pureT2V ? { conditioning: "t2v", t2v: true } : { conditioning: refs.length ? "ref2va" : "fl2va" }),
+        ...(options.pureT2V ? { conditioning: "t2v", t2v: true } : { conditioning: "ref2va" }),
         ...(options.seed ? { seed: options.seed } : {}),
       },
       observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
@@ -665,6 +665,9 @@ export class StudioService {
           for (const scene of scenes) {
             try { bindStudioShots(scene, studio.identity); }
             catch (error) { checked.issues.push({ scene: scene.number, code: "shot-contract", message: (error as Error).message, blocking: true }); }
+            if (!scene.shots.some((shot) => (shot.dialogue?.length ?? 0) > 0))
+              checked.issues.push({ scene: scene.number, code: "no-dialogue",
+                message: "H3 invents speech in every wordless window; this scene needs at least one spoken line.", blocking: true });
           }
         }
         return checked;
@@ -743,7 +746,7 @@ export class StudioService {
       }, "compiled");
       this.deps.store.updateProductionRun(productionId, runId, {
         scenePlan: runScenes, stage: "render", status: "prepared",
-        renderConfig: { ...run.renderConfig, profile: studio.options.profile, prompt_enhancer: false, conditioning: studio.options.references.length ? "ref2va" : studio.options.pureT2V ? "t2v" : "fl2va" },
+        renderConfig: { ...run.renderConfig, profile: studio.options.profile, prompt_enhancer: false, conditioning: studio.options.pureT2V ? "t2v" : "ref2va" },
       }, { kind: "agent", id: "studio" }, `studio:${runId}:prepared`);
     }
   }
@@ -1065,7 +1068,7 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
   return {
     segment_windows: JSON.stringify({ windows, videos: [], audios: [] }),
     target_frames: position,
-    ...(references.length ? { conditioning: "ref2va", t2v: false } : { conditioning: "t2v", t2v: true }),
+    conditioning: "ref2va", t2v: false,
   };
 }
 

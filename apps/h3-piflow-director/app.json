@@ -17,11 +17,11 @@
       "id": "flex_mode",
       "type": "select",
       "label": "Conditioning mode",
-      "default": "fl2va",
+      "default": "ref2va",
       "options": [
         {
           "value": "fl2va",
-          "label": "FL2VA — optional first / last frames",
+          "label": "FL2VA \u2014 optional first / last frames",
           "sets": [
             {
               "node": "enh_ref",
@@ -32,7 +32,7 @@
         },
         {
           "value": "ref2va",
-          "label": "REF2VA — ordered reference pictures, video and audio",
+          "label": "REF2VA \u2014 ordered reference pictures, video and audio",
           "sets": [
             {
               "node": "enh_ref",
@@ -42,7 +42,7 @@
           ]
         }
       ],
-      "help": "REF2VA keeps the people, places, sounds and voices you attach as <Picture N> / <Video N> / <Audio N> references and switches the prompt writer to the reference format; FL2VA uses the optional first and last frame of each segment. The mode never changes the DiT: pick it in Render checkpoint, both FL2VA and REF2VA checkpoints work in either mode. Same DWD 2/4-step adapters, timeline and audio in both."
+      "help": "REF2VA is the default: it keeps the people, places, sounds and voices attached as <Picture N> / <Video N> / <Audio N> references and switches the prompt writer to the reference format. FL2VA is only for an explicit first/last-frame request. Both checkpoints run either mode, but the dedicated REF2VA checkpoint is selected for ref2va and the FL2VA checkpoint for fl2va."
     },
     {
       "id": "segment_windows",
@@ -392,11 +392,11 @@
       "options": [
         {
           "value": "reference",
-          "label": "Reference — H3 may regenerate it"
+          "label": "Reference \u2014 H3 may regenerate it"
         },
         {
           "value": "locked",
-          "label": "Keep original — injected unchanged"
+          "label": "Keep original \u2014 injected unchanged"
         }
       ],
       "help": "Applies to every reference audio in the bin.",
@@ -478,7 +478,7 @@
       "options": [
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
+          "label": "Qwen3.8 27B Heretic W4A8 \u2014 uncensored"
         }
       ],
       "help": "Local text model used only when the prompt enhancer is on.",
@@ -497,7 +497,7 @@
       "max": 60,
       "step": 0.1,
       "default": 7.3,
-      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total ≈ segments × duration − seams.",
+      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total \u2248 segments \u00d7 duration \u2212 seams.",
       "bind": [
         {
           "node": "rfplan",
@@ -777,15 +777,15 @@
       "options": [
         {
           "value": "",
-          "label": "Off — native model resolution"
+          "label": "Off \u2014 native model resolution"
         },
         {
           "value": "x2",
-          "label": "X2 — 2× linear, 4× pixel area"
+          "label": "X2 \u2014 2\u00d7 linear, 4\u00d7 pixel area"
         },
         {
           "value": "x4",
-          "label": "X4 — 4× linear, 16× pixel area"
+          "label": "X4 \u2014 4\u00d7 linear, 16\u00d7 pixel area"
         }
       ],
       "hidden": true,
@@ -829,7 +829,7 @@
       "options": [
         {
           "value": "",
-          "label": "None — native model resolution",
+          "label": "None \u2014 native model resolution",
           "sets": [
             {
               "node": "vsr_switch",
@@ -840,7 +840,7 @@
         },
         {
           "value": "x2",
-          "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+          "label": "2\u00d7 \u2014 RelayVSR x2 (lightx2v DIT + Flash VAE)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -861,7 +861,7 @@
         },
         {
           "value": "x4",
-          "label": "4× — RelayVSR x4 (the paper's 4× model)",
+          "label": "4\u00d7 \u2014 RelayVSR x4 (the paper's 4\u00d7 model)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -925,15 +925,15 @@
       "id": "unet_name",
       "type": "select",
       "label": "Render checkpoint",
-      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
       "options": [
-        {
-          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 FL2VA INT8 ConvRot"
-        },
         {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 REF2VA INT8 ConvRot"
+        },
+        {
+          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "label": "MiniMax H3 FL2VA INT8 ConvRot"
         }
       ],
       "bind": [
@@ -952,7 +952,7 @@
       "options": [
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
         },
         {
           "value": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
@@ -1036,7 +1036,7 @@
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
+          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
         }
       ],
       "bind": [
@@ -1045,7 +1045,7 @@
           "field": "clip_name"
         }
       ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
+      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output."
     },
     {
       "id": "clip_type",
@@ -1493,7 +1493,7 @@
       "type": "toggle",
       "label": "Sparse attention (Sol-Attn)",
       "default": true,
-      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler — use it on CUDA/XPU.",
+      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler \u2014 use it on CUDA/XPU.",
       "bind": [
         {
           "node": "42",
@@ -1937,8 +1937,7 @@
       "dir": "diffusion_models",
       "gb": 20.97,
       "phase": "denoise",
-      "license": "MiniMax H3 Community License",
-      "optional": true
+      "license": "MiniMax H3 Community License"
     }
   ],
   "higgsfield_feature": "AI Director",

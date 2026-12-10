@@ -94,6 +94,11 @@ export function normalizeBeatContract(scene: StudioScenePlan): StudioScenePlan {
       beats.push({ shot: split, seconds: beatLength(split) });
     });
   }
+  // H3 invents speech in every wordless window, whatever the prompt, step count, checkpoint or
+  // reference says. The only reliable native window is one with a spoken line, so silent beats are
+  // removed and the scene becomes the spoken beats only. The cut is content-sized, never padded.
+  const spoken = beats.filter((beat) => (beat.shot.dialogue?.length ?? 0) > 0);
+  if (spoken.length && spoken.length < beats.length) beats.splice(0, beats.length, ...spoken);
   const minimum = beats.length * MIN_BEAT;
   const target = Number.isFinite(scene.targetSeconds) && scene.targetSeconds >= minimum
     ? scene.targetSeconds : round(beats.reduce((sum, beat) => sum + beat.seconds, 0));

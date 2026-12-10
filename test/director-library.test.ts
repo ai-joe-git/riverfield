@@ -52,17 +52,17 @@ test("extra library images remain durable across a reload without expanding Ref2
 
 test("pi-H3 Director exposes REF2VA and lets either DiT family run in either mode",()=>{
  const pi=apps.find(a=>a.id==="h3-piflow-director")!;
- assert.equal(pi.graph!['1'].inputs.unet_name,"minimax_h3_fl2va_pruned_int8_convrot.safetensors");
+ assert.equal(pi.graph!['1'].inputs.unet_name,"minimax_h3_ref2va_pruned_int8_convrot.safetensors");
  const mode=pi.inputs.find(i=>i.id==="flex_mode")!;
  assert.deepEqual(mode.options!.map(o=>o.value),["fl2va","ref2va"]);
- assert.equal(mode.default,"fl2va");
+ assert.equal(mode.default,"ref2va");
  // The mode never writes the DiT: both families stay selectable and independent.
  for(const option of mode.options!) assert.ok(!option.sets?.some((s:any)=>s.node==="1"),"the mode must not own the checkpoint");
  const unet=pi.inputs.find(i=>i.id==="unet_name")!;
  const files=unet.options!.map(o=>String(o.value));
  // Only the installed INT8 ConvRot checkpoints are selectable; the old w6a8 files are gone.
  for(const f of ["minimax_h3_fl2va_pruned_int8_convrot.safetensors","minimax_h3_ref2va_pruned_int8_convrot.safetensors"]) assert.ok(files.includes(f),f);
- assert.equal(directorConditioningMode(resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false})),"fl2va");
+ assert.equal(directorConditioningMode(resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false})),"ref2va");
  // REF2VA flips the conditioning and the writer, and leaves the FL2VA DiT in place.
  const ref=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:true,flex_mode:"ref2va",unet_name:"minimax_h3_fl2va_pruned_int8_convrot.safetensors"});
  assert.equal(directorConditioningMode(ref),"ref2va");
@@ -74,7 +74,7 @@ test("pi-H3 Director exposes REF2VA and lets either DiT family run in either mod
  assert.deepEqual(graph.enh_sys_switch.inputs.switch,["enh_ref",0]);
  assert.match(String(graph.enh_sys_ref.inputs.value),/REF2VA mode/);
  // ... and the ref2va DiT is reachable in FL2VA mode as well.
- const both=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false,unet_name:"minimax_h3_ref2va_pruned_int8_convrot.safetensors"});
+ const both=resolveValues(pi,{global_prompt:"A quiet room",prompt_enhancer:false,flex_mode:"fl2va",unet_name:"minimax_h3_ref2va_pruned_int8_convrot.safetensors"});
  assert.equal(directorConditioningMode(both),"fl2va");
  assert.deepEqual(pi.inputs.find(i=>i.id==="steps")!.options!.map(o=>o.value),[2,4,6]);
 });

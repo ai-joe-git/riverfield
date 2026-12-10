@@ -49,7 +49,7 @@ test("Director render profiles use the matched DiT, CLIP projection and video VA
   for (const id of ["h3-studio-director-flash","pika-studio-director","h3-piflow-director","studio-director"]) {
     const app=byId(id);
     for (const profile of ["build","production"]) {
-      const modes = id === "h3-piflow-director" ? ["fl2va"] : ["fl2va","ref2va"];
+      const modes = ["fl2va","ref2va"];
       for (const mode of modes) {
         const selection = id === "studio-director" ? {unet_name:convrot(mode)} : {flex_mode:mode};
         const graph=graphFor(app,directorRequestDefaults(app,{...selection,render_profile:profile,prompt_enhancer:false}));

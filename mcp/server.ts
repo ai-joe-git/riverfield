@@ -474,7 +474,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
     tone: z.string().max(300).optional(),
     audience: z.string().max(120).optional(),
-    pure_t2v: z.boolean().optional().describe("Default true. Set false only when reference conditioning is explicitly required."),
+    pure_t2v: z.boolean().optional().describe("Default false: Ref2VA is the mode for every commission, because the studio resolves or asks for character, place, prop and voice references. Set true only when the user explicitly asks for pure text-to-video."),
     seed: z.number().int().min(0).max(281474976710655).optional(),
     max_renders_per_scene: z.number().int().min(1).max(8).optional().describe("Targeted regeneration budget per scene. Default 3."),
     max_total_renders: z.number().int().min(1).max(2000).optional(),
