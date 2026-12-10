@@ -133,8 +133,10 @@ export async function reviewStudioShots(input: {
       const images: string[] = [];
       for (const time of batch) {
         const file = join(input.directory, `text-task-${randomUUID()}.jpg`);
+        // H3 videos often carry full-range YUV; the JPEG encoder refuses it unless the output
+        // pixel format is stated, which used to fail the whole shot-evidence pass.
         await command("ffmpeg", ["-nostdin", "-v", "error", "-ss", String(time), "-i", input.source,
-          "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", file]);
+          "-frames:v", "1", "-vf", "scale=640:-2", "-pix_fmt", "yuvj420p", "-q:v", "3", file]);
         images.push(file);
       }
       if (input.ending && index === input.shots.length - 1)

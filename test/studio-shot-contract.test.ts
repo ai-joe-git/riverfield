@@ -92,7 +92,7 @@ test("word timings match consecutive lines independently inside one ASR segment"
       }),
     }, technical: { duration: 6 },
   } as unknown as ObservationReport;
-  assert.deepEqual(shotDialogueQa([first], report), { blocking: [], matched: 2, intended: 2 });
+  assert.deepEqual(shotDialogueQa([first], report), { blocking: [], matched: 2, intended: 2, warnings: [] });
   report.dialogue!.words![3].startSeconds = 4.2;
   // The line is still inside its native beat; H3 speaks on its own schedule inside the shot.
   assert.equal(shotDialogueQa([first], report).matched, 1);
@@ -193,4 +193,16 @@ test("a long line keeps a beat long enough to be spoken", () => {
   assert.ok(span > 3.5, `the beat must stretch for 13 words, got ${span}s`);
   assert.ok(spoken >= 4.5, `the line keeps its speech time, got ${spoken}s`);
   assert.doesNotThrow(() => bindStudioShots(normalized, identity));
+});
+
+test("an untimed harness transcript verifies the words and warns about timing", () => {
+  const transcript = { provider: "harness", text: "Dinner is ready", utterances: [], words: [],
+    limitations: ["The harness supplied a transcript without verified timings or speaker attribution."], evidenceIds: [] };
+  const qa = shotDialogueQa([shot], { dialogue: transcript } as ObservationReport);
+  assert.deepEqual(qa.blocking, []);
+  assert.equal(qa.matched, 1);
+  assert.match(qa.warnings[0] ?? "", /no word timings/i);
+  const missing = shotDialogueQa([shot], { dialogue: { ...transcript, text: "Something else entirely" } } as ObservationReport);
+  assert.equal(missing.blocking.length, 1);
+  assert.match(missing.blocking[0], /missing from the harness transcript/);
 });

@@ -290,14 +290,35 @@ export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentity
   });
 }
 
+/** The line's words, in order, inside the observed transcript. */
+function containsSequence(haystack: string[], needle: string[]) {
+  if (!needle.length) return false;
+  for (let i = 0; i + needle.length <= haystack.length; i += 1)
+    if (needle.every((token, offset) => haystack[i + offset] === token)) return true;
+  return false;
+}
+
 export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) {
   const lines: IntendedUtterance[] = shots.flatMap(shot => (shot.dialogue ?? []).map((line, i) => ({
     id: `${shot.id}-line-${i + 1}`, text: line.line, normalized: dialogueTokens(line.line).join(" "),
     startSeconds: line.startSeconds, speakerLabel: shot.speaker ?? line.voice, source: "candidate-prompt" as const,
   })));
   const blocking: string[] = [];
-  if (!lines.length) return { blocking, matched: 0, intended: 0 };
+  if (!lines.length) return { blocking, matched: 0, intended: 0, warnings: [] as string[] };
   const utterances = report?.dialogue?.utterances ?? [];
+  // A harness transcript without word timings still proves which words were spoken. It cannot
+  // prove the beat, so the dialogue is verified by text and the missing timing is a warning.
+  const transcriptText = String(report?.dialogue?.text ?? "").trim();
+  if (!utterances.length && transcriptText) {
+    const observed = dialogueTokens(transcriptText);
+    let matched = 0;
+    for (const line of lines) {
+      if (containsSequence(observed, dialogueTokens(line.text))) matched += 1;
+      else blocking.push(`Line "${line.text}" is missing from the harness transcript.`);
+    }
+    return { blocking, matched, intended: lines.length,
+      warnings: matched ? ["The harness transcript has no word timings; dialogue is verified by text, not by beat timing."] : [] };
+  }
   const words = lines.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
   const heard = utterances.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
   if (!utterances.length || heard < words * 0.6)
@@ -332,5 +353,5 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
       else blocking.push(`Line "${line.text}" at ${line.startSeconds}s was not heard inside its beat (shot ${shot?.id ?? "?"}).`);
     }
   }
-  return { blocking, matched, intended: lines.length };
+  return { blocking, matched, intended: lines.length, warnings: [] as string[] };
 }
