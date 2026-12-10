@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LINE_LEAD, bindStudioShots, normalizeBeatContract, shotDialogueQa, retimeStudioShots, silenceUnsafeBeats } from "../server/studio-shot-contract.ts";
+import { LINE_LEAD, bindStudioShots, demoteNarrators, normalizeBeatContract, shotDialogueQa, retimeStudioShots, silenceUnsafeBeats } from "../server/studio-shot-contract.ts";
 import { evaluateShotFrames } from "../server/studio-shot-vision.ts";
 import { planH3Windows } from "../server/h3-plan.ts";
 import { parseOutline } from "../server/studio-writer.ts";
@@ -198,11 +198,27 @@ test("a long line keeps a beat long enough to be spoken", () => {
 test("an untimed harness transcript verifies the words and warns about timing", () => {
   const transcript = { provider: "harness", text: "Dinner is ready", utterances: [], words: [],
     limitations: ["The harness supplied a transcript without verified timings or speaker attribution."], evidenceIds: [] };
-  const qa = shotDialogueQa([shot], { dialogue: transcript } as ObservationReport);
+  const qa = shotDialogueQa([shot], { dialogue: transcript } as unknown as ObservationReport);
   assert.deepEqual(qa.blocking, []);
   assert.equal(qa.matched, 1);
   assert.match(qa.warnings[0] ?? "", /no word timings/i);
-  const missing = shotDialogueQa([shot], { dialogue: { ...transcript, text: "Something else entirely" } } as ObservationReport);
+  const missing = shotDialogueQa([shot], { dialogue: { ...transcript, text: "Something else entirely" } } as unknown as ObservationReport);
   assert.equal(missing.blocking.length, 1);
   assert.match(missing.blocking[0], /missing from the harness transcript/);
+});
+
+test("an unseen narrator is a voice, never a character with a reference image", () => {
+  const narrated = {
+    ...scene, targetSeconds: 6, characters: ["VOICE"],
+    shots: [{ ...shot, cast: [{ id: "lb-voice", position: "left", depth: "middle" }], speaker: "lb-voice" }],
+  } as StudioScenePlan;
+  const identity = {
+    cast: [{ key: "VOICE", blockId: "lb-voice", description: "the unseen narrator, a calm off-screen voice" }],
+  } as unknown as StudioIdentityState;
+  const out = demoteNarrators(narrated, identity);
+  assert.deepEqual(out.shots[0].cast, []);
+  assert.equal(out.shots[0].speaker, null);
+  assert.equal(out.shots[0].dialogue![0].voice, "VOICE");
+  assert.deepEqual(out.characters, []);
+  assert.doesNotThrow(() => bindStudioShots(out, identity));
 });

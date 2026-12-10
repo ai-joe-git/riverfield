@@ -14,6 +14,7 @@ export const LINE_LEAD = 0.5;
 const LINE_TAIL = 1.0;
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
+const keyOf = (value: string) => String(value ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "");
 const spokenSeconds = (line: string) => Math.max(0.6, dialogueTokens(line).length / 2.6);
 
 function beatLength(shot: StudioShot): number {
@@ -152,6 +153,37 @@ export function silenceUnsafeBeats(scene: StudioScenePlan, identity: StudioIdent
 }
 
 /** Grow or shrink the beats so they cover the scene target exactly. */
+/** A narrator is a voice, not a body: it never needs a reference image and is never an on-screen
+ *  cast member. A writer that declares VOICE/NARRATOR as a character is demoted here, so the
+ *  studio neither asks for a picture of a voice nor frames one. */
+const VOICE_KEY = /^(VOICE|VOICE_?OVER|NARRATOR|NARRATION|V_?O|ANNOUNCER|NARRATOR_?VOICE)$/i;
+const VOICE_TEXT = /\b(unseen narrator|off-?screen voice|voice[- ]?over|only a voice|narrator)\b/i;
+/** A key that names a narrator is never a cast identity: no block, no sheet, no reference image. */
+export const isVoiceKey = (key: string) => VOICE_KEY.test(String(key ?? "").trim());
+
+export function demoteNarrators(scene: StudioScenePlan, identity: StudioIdentityState): StudioScenePlan {
+  const voices = new Map<string, string>();
+  for (const row of identity.cast) {
+    if (!VOICE_KEY.test(row.key) && !VOICE_TEXT.test(row.description ?? "")) continue;
+    if (row.blockId) voices.set(keyOf(row.blockId), row.key);
+    voices.set(keyOf(row.key), row.key);
+  }
+  if (!voices.size) return scene;
+  const voiceOf = (id?: string | null) => (id ? voices.get(keyOf(id)) : undefined);
+  const shots = scene.shots.map(shot => {
+    const speakerVoice = voiceOf(shot.speaker);
+    const cast = (shot.cast ?? []).filter(member => !voiceOf(member.id));
+    const castVoice = (shot.cast ?? []).map(member => voiceOf(member.id)).find(Boolean);
+    if (cast.length === (shot.cast ?? []).length && !speakerVoice) return shot;
+    const label = speakerVoice ?? castVoice ?? "voice";
+    return {
+      ...shot, cast, speaker: speakerVoice ? null : shot.speaker,
+      dialogue: (shot.dialogue ?? []).map(line => (line.voice ? line : { ...line, voice: label })),
+    };
+  });
+  return { ...scene, shots, characters: scene.characters.filter(key => !voices.has(keyOf(key))) };
+}
+
 /** The shortest beat that still fits its spoken line: a long line can never be squeezed under
  *  its own speech time, or the shot contract rejects the beat for invalid timing. */
 function speechFloor(beat: Beat) {
