@@ -227,7 +227,7 @@ export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentity
     const start = shot.startSeconds ?? NaN;
     const stop = shot.endSeconds ?? NaN;
     if (!Number.isFinite(start) || !Number.isFinite(stop) || Math.abs(end - start) > 0.025 || stop - start < 3 || stop - start > 12.01)
-      return fail("shot timing must be consecutive, with 3–15 seconds per native window.");
+      return fail("shot timing must be consecutive, with 3–12 seconds per native window.");
     const cast = shot.cast.map(member => ({
       ...member, id: aliases.get(key(member.id)) ?? fail(`unknown locked character ${member.id}.`),
     }));

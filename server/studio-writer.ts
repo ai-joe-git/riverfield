@@ -21,7 +21,7 @@ Rules:
 - Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.
 - Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no "in this scene".
 - Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).
-- Use cinematic coverage: establishing shots, reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves. Do not write one static two-shot per scene.
+- Use cinematic coverage: reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves — but every beat carries exactly one spoken line. Never write a silent beat: the H3 model invents speech in a wordless window. Put a reaction or an insert inside a speaking beat.
 - Describe only what a camera can see or a microphone can hear. No internal thoughts.
 - Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in "characters" with its own key.
 - Every scene has a concrete location, a physical action, and a consequence.
@@ -68,7 +68,7 @@ const jsonShape = `{
       "music": "non-diegetic music, or N/A",
       "beats": [
         { "description": "what the camera sees and what happens", "camera": "shot size and movement", "speaker": "CAST_KEY", "line": "spoken line" },
-        { "description": "...", "camera": "..." }
+        { "description": "...", "camera": "...", "speaker": "CAST_KEY", "line": "spoken line" }
       ]
     }
   ]
@@ -128,10 +128,10 @@ export function buildOutlinePrompt(context: OutlineContext) {
     "",
     ...(context.shotContract ? [
       "The shots exhaustively cover scene time in order, with no gaps. Use scene-relative seconds for shots and lines. Leave at least 0.4 s after the last line.",
-      "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. A SPEAKING beat shows the speaker and at most one listener (1–2 characters, medium or close); a silent establishing beat may show 3–4 in a true wide shot. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 15 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
+      "Declare staging per beat: size, camera, maxHeadHeightPct, cast, positions and depth. Every beat is a speaking beat: it shows the speaker and at most one listener (1–2 characters, medium or close). Never write a silent beat — H3 invents speech in a wordless window — so a reaction or insert belongs inside a speaking beat. Keep the scene location and visual style; a character may leave or enter only between beats. Put the single line at the start of its beat (startSeconds 0.5), beat 3–6 s (up to 12 s for a long line), and never place a line at 5–6 s. One line per beat, never four characters in a speaking beat. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. The final scene must explicitly play out every payoff from the brief.",
       "Only the single declared speaker can speak in one beat. Every line has exactly one speaker that physically produces it: put that speaker's key in `speaker`, show it in the beat's cast, and make its face, screen or mouth the visible source of the words. A machine, puppet, animal or screen that is in the cast speaks as itself in its own beat — frame its face or screen and set its key as the speaker; never hand its line to a person and never turn it into an off-screen voice. Reserve `speaker: null` and its `voice` label for a genuinely unseen voice that is not in the cast. Never mix two speakers in one beat; a listener stays silent. If silent, speaker is null and dialogue is []. Keep lines at two spoken words per second. Never put speech in description. Use maxHeadHeightPct 22 for wide, 55 for medium and 70 for close. Three or four visible characters require wide with heads separated and torsos visible. Never exceed four.",
       "Describe concrete actions that remain visible with the sound muted. Keep the visual sentences separate from dialogue and avoid describing mouths in beats with offscreen speakers.",
-      "The written running time must fill the target with concrete action, reactions, turns and dialogue. Keep each native shot at least 3 seconds and no longer than 15 seconds. Use 2–3 beats.",
+      "The written running time must fill the target with concrete action, reactions, turns and dialogue. Keep each native shot at least 3 seconds and no longer than 12 seconds. Use 2–3 beats.",
     ] : []),
     "Return the JSON object now.",
   ].join("\n");
