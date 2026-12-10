@@ -362,11 +362,11 @@
       "options": [
         {
           "value": "reference",
-          "label": "Reference — H3 may regenerate it"
+          "label": "Reference \u2014 H3 may regenerate it"
         },
         {
           "value": "locked",
-          "label": "Keep original — injected unchanged"
+          "label": "Keep original \u2014 injected unchanged"
         }
       ],
       "help": "Applies to every reference audio in the bin.",
@@ -448,11 +448,11 @@
       "options": [
         {
           "value": "qwen3.8_27b_w4a8.safetensors",
-          "label": "Qwen3.8 27B W4A8 — balanced"
+          "label": "Qwen3.8 27B W4A8 \u2014 balanced"
         },
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
+          "label": "Qwen3.8 27B Heretic W4A8 \u2014 uncensored"
         }
       ],
       "help": "Local text model used only when the prompt enhancer is on.",
@@ -471,7 +471,7 @@
       "max": 60,
       "step": 0.1,
       "default": 7.3,
-      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total ≈ segments × duration − seams.",
+      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total \u2248 segments \u00d7 duration \u2212 seams.",
       "bind": [
         {
           "node": "rfplan",
@@ -677,11 +677,11 @@
       "options": [
         {
           "value": "build",
-          "label": "Build & Test — 0.1 MP, no upscale"
+          "label": "Build & Test \u2014 0.1 MP, no upscale"
         },
         {
           "value": "production",
-          "label": "Production — 0.3 MP, RelayVSR x2 by default"
+          "label": "Production \u2014 0.3 MP, RelayVSR x2 by default"
         }
       ],
       "help": "Explicit Build & Test or Production request. Omitting it uses the manifest's declared starting profile, or the historical legacy settings when the app declares none. Production uses 0.3 MP and RelayVSR x2 by default.",
@@ -709,15 +709,15 @@
       "options": [
         {
           "value": "",
-          "label": "Off — native model resolution"
+          "label": "Off \u2014 native model resolution"
         },
         {
           "value": "x2",
-          "label": "X2 — 2× linear, 4× pixel area"
+          "label": "X2 \u2014 2\u00d7 linear, 4\u00d7 pixel area"
         },
         {
           "value": "x4",
-          "label": "X4 — 4× linear, 16× pixel area"
+          "label": "X4 \u2014 4\u00d7 linear, 16\u00d7 pixel area"
         }
       ],
       "help": "Remembered Production RelayVSR choice. Build & Test always disables upscaling without changing this preference.",
@@ -745,7 +745,7 @@
       "options": [
         {
           "value": "",
-          "label": "None — native model resolution",
+          "label": "None \u2014 native model resolution",
           "sets": [
             {
               "node": "vsr_switch",
@@ -756,7 +756,7 @@
         },
         {
           "value": "x2",
-          "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+          "label": "2\u00d7 \u2014 RelayVSR x2 (lightx2v DIT + Flash VAE)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -777,7 +777,7 @@
         },
         {
           "value": "x4",
-          "label": "4× — RelayVSR x4 (the paper's 4× model)",
+          "label": "4\u00d7 \u2014 RelayVSR x4 (the paper's 4\u00d7 model)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -907,7 +907,7 @@
       "options": [
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
         },
         {
           "value": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
@@ -999,7 +999,7 @@
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
+          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
         }
       ],
       "bind": [
@@ -1008,7 +1008,7 @@
           "field": "clip_name"
         }
       ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
+      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output."
     },
     {
       "id": "clip_type",
@@ -1391,8 +1391,12 @@
       "id": "unet_name",
       "type": "select",
       "label": "Diffusion model",
-      "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "label": "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+        },
         {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
@@ -1432,10 +1436,6 @@
         {
           "value": "ming_image_0.1_design_layer_int8_convrot.safetensors",
           "label": "ming_image_0.1_design_layer_int8_convrot.safetensors"
-        },
-        {
-          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
         },
         {
           "value": "minimax_music3_dit_fp16.safetensors",
@@ -1499,7 +1499,7 @@
         },
         {
           "value": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_int8_convrot.safetensors",
-          "label": "Sulphur3 / 10ErosMax / TriPRISM — 8-step, no turbo LoRA",
+          "label": "Sulphur3 / 10ErosMax / TriPRISM \u2014 8-step, no turbo LoRA",
           "sets": [
             {
               "node": "61",
@@ -1510,7 +1510,7 @@
         },
         {
           "value": "PRISM_DMAD_PDMD_int8.safetensors",
-          "label": "PRISM DMAD/PDMD — 8-step, no turbo LoRA",
+          "label": "PRISM DMAD/PDMD \u2014 8-step, no turbo LoRA",
           "sets": [
             {
               "node": "61",
@@ -1525,7 +1525,8 @@
           "node": "1",
           "field": "unet_name"
         }
-      ]
+      ],
+      "help": " FL2VA INT8 ConvRot is the proven checkpoint for Ref2VA on this stack; the REF2VA checkpoints remain selectable."
     },
     {
       "id": "lora_name",
@@ -1874,8 +1875,8 @@
           "label": "zeroGravity101_v1.safetensors"
         },
         {
-          "value": "镜头转换.safetensors",
-          "label": "镜头转换.safetensors"
+          "value": "\u955c\u5934\u8f6c\u6362.safetensors",
+          "label": "\u955c\u5934\u8f6c\u6362.safetensors"
         }
       ],
       "bind": [
@@ -2250,7 +2251,7 @@
         },
         {
           "value": "beta57",
-          "label": "beta57 — alpha 0.5 / beta 0.7",
+          "label": "beta57 \u2014 alpha 0.5 / beta 0.7",
           "sets": [
             {
               "node": "9",
@@ -2333,7 +2334,7 @@
       "type": "toggle",
       "label": "Sparse attention (Sol-Attn)",
       "default": true,
-      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler — use it on CUDA/XPU.",
+      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler \u2014 use it on CUDA/XPU.",
       "bind": [
         {
           "node": "42",
@@ -2814,12 +2815,11 @@
       "dir": "diffusion_models",
       "gb": 20.97,
       "phase": "denoise",
-      "license": "MiniMax H3 Community License",
-      "optional": true
+      "license": "MiniMax H3 Community License"
     }
   ],
   "higgsfield_feature": "AI Director",
-  "notes": "Agent notes. Every input is optional: an empty media slot is ignored. Two ways to drive the Material Planner. (1) Simple: global_prompt + duration (seconds per segment) + segment_count + optional segment_prompts (one prompt per line); the builder splits the duration into equal H3-legal windows and assigns every picture/audio to every segment. (2) Exact: segment_windows, a JSON string {\"windows\":[{\"start\":0,\"end\":192,\"prompt\":\"shot\",\"images\":[0],\"audios\":[0]}],\"videos\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0,\"referenceMode\":\"guide\"}],\"audios\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0}]}. Frames are 24 fps, each window length should be 5+17n, windows may overlap (default 39-frame seam). images/audios are 0-based indices into image1..image9 / audio1..audio3; videos are timeline clips indexed into video1..video3 and are sliced per segment by their time window. Files go through run_app.files (absolute paths) under the ids image1..image9, video1..video3, audio1..audio3. audio_mode=locked keeps the source waveform, video_audio carries the videos' sound. two_stage + upscaler + high_steps enable SelfLift. detail is the sparse-attention sparsity (0.9 fast … 0.5 detailed). With an empty media bin, leave images/audios empty in every window: the graph then runs pure text-to-video. Pair the FL2VA DiT with the Pika Flex FL2VA LoRA; the Pika app's flex_mode select does this pairing for you.\n\nH3 merged variants: Sulphur3/10ErosMax/TriPRISM and PRISM DMAD/PDMD are merged checkpoints that do not need a turbo LoRA. Selecting either disables the optional LoRA; the director defaults are 8 steps, Euler, beta57 scheduler and 12/3 H3 sigma shift, which remain user-adjustable. Beta57 is ComfyUI BetaSamplingScheduler with alpha=0.5, beta=0.7. The optional LoRA toggle remains available for style/character LoRAs; it is not turbo-specific. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order, feeding previous scenes as context and using each segment's ordered pictures/clips. RelayVSR x2/x4 is available in Production on the final clip, using the matching RelayVSR DIT and Flash VAE.",
+  "notes": "Agent notes. Every input is optional: an empty media slot is ignored. Two ways to drive the Material Planner. (1) Simple: global_prompt + duration (seconds per segment) + segment_count + optional segment_prompts (one prompt per line); the builder splits the duration into equal H3-legal windows and assigns every picture/audio to every segment. (2) Exact: segment_windows, a JSON string {\"windows\":[{\"start\":0,\"end\":192,\"prompt\":\"shot\",\"images\":[0],\"audios\":[0]}],\"videos\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0,\"referenceMode\":\"guide\"}],\"audios\":[{\"index\":0,\"start\":0,\"duration\":5,\"trimStart\":0}]}. Frames are 24 fps, each window length should be 5+17n, windows may overlap (default 39-frame seam). images/audios are 0-based indices into image1..image9 / audio1..audio3; videos are timeline clips indexed into video1..video3 and are sliced per segment by their time window. Files go through run_app.files (absolute paths) under the ids image1..image9, video1..video3, audio1..audio3. audio_mode=locked keeps the source waveform, video_audio carries the videos' sound. two_stage + upscaler + high_steps enable SelfLift. detail is the sparse-attention sparsity (0.9 fast \u2026 0.5 detailed). With an empty media bin, leave images/audios empty in every window: the graph then runs pure text-to-video. Pair the FL2VA DiT with the Pika Flex FL2VA LoRA; the Pika app's flex_mode select does this pairing for you.\n\nH3 merged variants: Sulphur3/10ErosMax/TriPRISM and PRISM DMAD/PDMD are merged checkpoints that do not need a turbo LoRA. Selecting either disables the optional LoRA; the director defaults are 8 steps, Euler, beta57 scheduler and 12/3 H3 sigma shift, which remain user-adjustable. Beta57 is ComfyUI BetaSamplingScheduler with alpha=0.5, beta=0.7. The optional LoRA toggle remains available for style/character LoRAs; it is not turbo-specific. Qwen3.8 Heretic prompt enhancement is enabled by default; it rewrites every Material Planner segment in order, feeding previous scenes as context and using each segment's ordered pictures/clips. RelayVSR x2/x4 is available in Production on the final clip, using the matching RelayVSR DIT and Flash VAE.",
   "layout": "director",
   "custom_nodes": [
     {

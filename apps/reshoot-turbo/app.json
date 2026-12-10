@@ -112,8 +112,12 @@
       "id": "unet_name",
       "type": "select",
       "label": "Render checkpoint",
-      "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "label": "MiniMax H3 FL2VA INT8 ConvRot"
+        },
         {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 INT8 ConvRot"
@@ -128,7 +132,8 @@
           "node": "10",
           "field": "unet_name"
         }
-      ]
+      ],
+      "help": " FL2VA INT8 ConvRot is the proven checkpoint for Ref2VA on this stack; the REF2VA checkpoints remain selectable."
     },
     {
       "id": "clip_name",
@@ -138,14 +143,14 @@
       "options": [
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
+          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
         }
       ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
+      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output.",
       "bind": [
         {
           "node": "15",
@@ -346,6 +351,14 @@
       "phase": "decode",
       "license": "MiniMax H3 Community License",
       "optional": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
     }
   ],
   "custom_nodes": [

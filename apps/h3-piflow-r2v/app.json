@@ -467,8 +467,12 @@
       "id": "unet_name",
       "type": "select",
       "label": "Render checkpoint",
-      "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "options": [
+        {
+          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+          "label": "MiniMax H3 FL2VA INT8 ConvRot"
+        },
         {
           "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 INT8 ConvRot"
@@ -479,7 +483,8 @@
           "node": "127",
           "field": "unet_name"
         }
-      ]
+      ],
+      "help": " FL2VA INT8 ConvRot is the proven checkpoint for Ref2VA on this stack; the REF2VA checkpoints remain selectable."
     },
     {
       "id": "clip_name",
@@ -489,11 +494,11 @@
       "options": [
         {
           "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
         },
         {
           "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
+          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
         }
       ],
       "bind": [
@@ -502,7 +507,7 @@
           "field": "clip_name"
         }
       ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
+      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output."
     },
     {
       "id": "vae_name",
@@ -607,11 +612,11 @@
       "options": [
         {
           "value": "",
-          "label": "None — native model resolution"
+          "label": "None \u2014 native model resolution"
         },
         {
           "value": "x2",
-          "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+          "label": "2\u00d7 \u2014 RelayVSR x2 (lightx2v DIT + Flash VAE)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -627,7 +632,7 @@
         },
         {
           "value": "x4",
-          "label": "4× — RelayVSR x4 (the paper's 4× model)",
+          "label": "4\u00d7 \u2014 RelayVSR x4 (the paper's 4\u00d7 model)",
           "sets": [
             {
               "node": "vsr_unet",
@@ -706,7 +711,7 @@
       "type": "toggle",
       "label": "Sparse attention (Sol-Attn)",
       "default": true,
-      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler — use it on CUDA/XPU.",
+      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler \u2014 use it on CUDA/XPU.",
       "bind": [
         {
           "node": "160",
@@ -728,7 +733,7 @@
       "max": 0.9,
       "step": 0.05,
       "default": 0.7,
-      "help": "0.9 = 90% des blocs ignorés (le plus rapide, 19 min pour 8 s à 0.8 MP). 0.7 = 30% de blocs exacts (~24 min, bien meilleur sur le mouvement). 0.5 = 50% (~30 min). 0.0 = dense (52 min).",
+      "help": "0.9 = 90% des blocs ignor\u00e9s (le plus rapide, 19 min pour 8 s \u00e0 0.8 MP). 0.7 = 30% de blocs exacts (~24 min, bien meilleur sur le mouvement). 0.5 = 50% (~30 min). 0.0 = dense (52 min).",
       "bind": [
         {
           "node": "160",
@@ -870,6 +875,14 @@
       "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
       "phase": "denoise",
       "license": "MiniMax H3 Community License"
     }
