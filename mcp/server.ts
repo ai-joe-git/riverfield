@@ -123,7 +123,11 @@ const fail = (e: unknown) => {
 };
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
-const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text", "gpu", "comfyui", "run_app", "job", "wait_job", "review_run"]);
+const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text",
+  "gpu", "comfyui", "run_app", "job", "wait_job", "review_run",
+  // A new production bootstraps its own reference set: the harness must inspect and transcribe
+  // the locked blocks it is pausing for, not just render.
+  "locked_blocks", "production_scope"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";

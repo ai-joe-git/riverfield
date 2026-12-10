@@ -35,6 +35,12 @@ test("a named franchise resolves from its tested characters, not a fuzzy title",
   assert.equal(resolveFranchise("Create a hilarious new 3-minute episode of The Big Bang Theory.", loaded).franchise, "The Big Bang Theory");
   assert.equal(resolveFranchise("Sheldon and Leonard argue about the thermostat.", loaded).franchise, "The Big Bang Theory");
   assert.equal(resolveFranchise("A quiet documentary about alpine lichen.", loaded).franchise, undefined);
+  // A common word is never a franchise: "the mask" the noun, "short" the adjective, "Nobody".
+  assert.equal(resolveFranchise("He rides through the mask of night.", loaded).franchise, undefined);
+  assert.equal(resolveFranchise("Create a full short episode about a frozen sunset.", loaded).franchise, undefined);
+  assert.equal(resolveFranchise("Nobody fixes a sunset, kid.", loaded).franchise, undefined);
+  // An explicitly quoted title still selects the franchise.
+  assert.equal(resolveFranchise('An episode of "The Big Bang Theory".', loaded).franchise, "The Big Bang Theory");
 });
 
 test("a production is created once and re-resolved by title", () => {

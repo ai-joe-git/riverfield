@@ -232,3 +232,23 @@ test("Ref2VA is the studio default; pure T2V only on explicit request", () => {
   assert.equal(studioOptions({ pureT2V: undefined }).pureT2V, false);
   assert.equal(studioOptions({ pureT2V: true }).pureT2V, true);
 });
+
+test("a harness cannot switch to pure T2V to escape a missing reference", async () => {
+  const { out, store } = fixture();
+  try {
+    const { service } = serviceFor(out, store, { productionId: "", renders: 0, outDir: out });
+    const receipt = service.commission({
+      brief: "Create a hilarious 30-second episode of The Big Bang Theory.",
+      durationSeconds: 30, options: { pureT2V: true },
+    });
+    const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
+    assert.equal(run.studio!.options.pureT2V, false, "T2V without an explicit request must be refused");
+    assert.ok(run.studio!.limitations.some((row) => /Pure T2V was requested/.test(row)));
+    // An explicit text-to-video brief is still honoured.
+    const asked = service.commission({
+      brief: "Create a 30-second pure text-to-video episode of The Big Bang Theory.",
+      durationSeconds: 30, options: { pureT2V: true },
+    });
+    assert.equal(store.snapshot(asked.productionId).productionRuns[asked.runId].studio!.options.pureT2V, true);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

@@ -22,8 +22,11 @@ const mentions = (text: string, name: string) => words(name)
   .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
 /** A franchise needs the whole name: "a full SHORT episode" must never select Martin Short. */
 const mentionsName = (text: string, name: string) => {
-  const parts = words(name);
-  return parts.length > 0 && parts.every((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+  const parts = nameTokens(name);
+  if (!parts.length) return false;
+  if (!parts.every((word) => new RegExp(`\\b${escapeRe(word)}\\b`).test(text))) return false;
+  // "Mr. Orange" must not collapse to the colour word; a one-word identity must be capitalised.
+  return parts.length >= 2 || mentionsCapitalized(text, name);
 };
 
 export function loadCharacterLibrary(outDir: string): CharacterLibrary {
@@ -44,12 +47,37 @@ export type FranchiseResolution = {
   productionId?: string;
 };
 
-/** A franchise is named only as a whole token: never inside another word, and never a 2-letter name. */
-const namesFranchise = (text: string, franchise: string) => {
-  const name = norm(franchise).trim();
-  if (name.length < 3) return false;
-  return new RegExp(`(?:^|\\s)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|\\s)`).test(text);
+const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A franchise is named only as a whole, capitalised token sequence in the user's own words:
+ *  "The Mask" the film, never "through the mask" the noun. A lowercase mention is matched through
+ *  its characters instead, so a common word can never select a whole library franchise. */
+const namesFranchise = (brief: string, franchise: string) => {
+  const name = clean(franchise);
+  if (!name) return false;
+  // A quoted title is always an explicit request.
+  if (new RegExp(`["\u201c']${escapeRe(name)}["\u201d']`).test(brief)) return true;
+  // A one-word title ("Nobody", "Friends") is a common word: only quotes may select it.
+  if (name.split(/\s+/).filter(Boolean).length < 2) return false;
+  for (const variant of new Set([name, name.replace(/^the\s+/i, "")])) {
+    if (variant.length < 3 || variant.toLowerCase() === "the") continue;
+    const pattern = new RegExp(`(?<![\\w])${escapeRe(variant).replace(/\\ +/g, "\\s+")}(?![\\w])`);
+    if (pattern.test(brief)) return true;
+  }
+  return false;
 };
+
+const nameTokens = (name: string) => norm(name).split(/\s+/).filter(Boolean);
+// Sentence words that carry no identity: "The Tenth Doctor" must not match on "The".
+const STOP_WORDS = new Set(["the", "and", "with", "from", "that", "this", "for", "his", "her", "their",
+  "its", "not", "but", "you", "are", "was", "were", "has", "had", "have", "she", "him", "they", "them",
+  "then", "than", "into", "onto", "over", "under", "out", "all", "any", "can", "may", "who", "what",
+  "when", "where", "why", "how", "one", "two", "man", "woman", "boy", "girl"]);
+/** A name only counts when it is capitalised in the brief: "Sheldon", not "short". */
+const mentionsCapitalized = (brief: string, name: string) => nameTokens(name)
+  .filter((word) => word.length >= 4 && !STOP_WORDS.has(word))
+  .some((word) => [word[0].toUpperCase() + word.slice(1), word.toUpperCase()]
+    .some((form) => new RegExp(`(?<![\\w])${escapeRe(form)}(?![\\w])`).test(brief)));
 
 /** Match an explicit franchise, or a brief naming several of its characters. No fuzzy guessing. */
 export function resolveFranchise(brief: string, library: CharacterLibrary, productions: Array<{ id: string; title: string; logline?: string }> = []): FranchiseResolution {
@@ -65,18 +93,18 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
     let score = 0;
     // A short franchise name must be a whole word: "ER" is inside "univer", and a substring hit
     // turns an original series into a library franchise with the wrong title and cast.
-    if (namesFranchise(text, franchise)) score += 12;
+    if (namesFranchise(brief, franchise)) score += 12;
     for (const character of characters) {
       // A full name is a strong signal; a single shared word ("short") is weak on its own but
       // still counts when the brief names several of the franchise's characters.
       if (mentionsName(text, character.name)) score += 5;
-      else if (mentions(text, character.name)) score += 2;
+      else if (mentionsCapitalized(brief, character.name)) score += 2;
     }
     if (score > best.score) best = { franchise, characters, score };
   }
   // An existing production whose title is named is a stronger signal than a library guess.
   for (const production of productions) {
-    if (namesFranchise(text, production.title)) {
+    if (namesFranchise(brief, production.title)) {
       const characters = byFranchise.get(production.title) ?? [];
       return { franchise: production.title, characters, score: 20, productionId: production.id };
     }

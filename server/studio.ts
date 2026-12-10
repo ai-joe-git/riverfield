@@ -190,6 +190,11 @@ export class StudioService {
     const durationSeconds = durationOf(input.durationSeconds);
     const options = studioOptions(input.options);
     if (options.references.length && input.options?.pureT2V === undefined) options.pureT2V = false;
+    // T2V is only a user decision. A harness cannot switch to pure text-to-video to escape a
+    // missing reference: without an explicit request in the brief, the commission stays Ref2VA.
+    const pureT2VRequested = options.pureT2V;
+    if (options.pureT2V && !/\b(?:text[- ]to[- ]video|t2v|pure t2v|without (?:any )?references?|no references?)\b/i.test(brief))
+      options.pureT2V = false;
     const productions = this.deps.store.list().map((row) => ({ id: row.id, title: row.title, logline: row.logline }));
     const franchise = resolveFranchise(brief, this.library, productions);
     const identity = resolveProduction(this.deps.store, {
@@ -245,9 +250,12 @@ export class StudioService {
       identity: identityState, actCount: scaffold.actCount, scenes: scenePlans,
       scriptReview: { performed: false, issues: [], repairs: [], acts: scaffold.acts.map((act) => ({ index: act.index, title: act.title, scenes: act.sceneCount, seconds: act.seconds })), totalSeconds: 0 },
       qa: { status: "incomplete", scenes: scenePlans.length, accepted: 0, warnings: 0, failures: 0, unverified: 0, checksPerformed: [], checksNotPerformed: [] },
-      limitations: input.options?.profile === "production" && options.productionConfirmed !== true
-        ? ["Production was requested without production_confirmed; Build & Test (0.4 MP, 2 steps) was used."]
-        : [], unresolvedDefects: [],
+      limitations: [
+        ...(input.options?.profile === "production" && options.productionConfirmed !== true
+          ? ["Production was requested without production_confirmed; Build & Test (0.4 MP, 2 steps) was used."] : []),
+        ...(pureT2VRequested && !options.pureT2V
+          ? ["Pure T2V was requested without an explicit text-to-video brief; Ref2VA is used so every subject keeps its reference."] : []),
+      ], unresolvedDefects: [],
       progress: { stage: "write", sceneIndex: 0, scenesTotal: scenePlans.length, completedScenes: 0, percent: 0, updatedAt: now() },
       ...(input.commandKey ? { commandKey: input.commandKey } : {}),
       createdAt: now(), updatedAt: now(),
@@ -455,12 +463,13 @@ export class StudioService {
     const scene = studio.scenes.find(item => item.id === sceneId);
     if (!scene) throw new Error("The queued Studio revision has no matching scene.");
     const revised = await this.reviseScene(scene, notes, studio);
-    const compiled = await this.compileStudioScene(studio, revised);
+    const withCast = this.registerNovelCast(studio, [revised]);
+    const compiled = await this.compileStudioScene(withCast, revised);
     const next = this.run(run.productionId, run.id);
     if (next.status !== "running") return;
-    const refs = sceneReferences(this.deps.store.snapshot(run.productionId), studio.identity, compiled,
-      studio.options.pureT2V ? [] : studio.options.references);
-    const runScene = this.runScene(run.productionId, compiled, studio.options, studio.identity, refs.assets);
+    const refs = sceneReferences(this.deps.store.snapshot(run.productionId), withCast.identity, compiled,
+      withCast.options.pureT2V ? [] : withCast.options.references);
+    const runScene = this.runScene(run.productionId, compiled, withCast.options, withCast.identity, refs.assets);
     const revisionIndex = next.scenePlan.findIndex(row => row.sceneId === sceneId);
     this.deps.store.updateProductionRun(run.productionId, run.id, {
       stage: "render", currentSceneIndex: revisionIndex,
@@ -468,14 +477,14 @@ export class StudioService {
         ...runScene, attempts: row.attempts, renderConfig: {
           ...runScene.renderConfig,
           ...buildSegmentWindows(compiled, (compiled.windowSeconds ?? []).map(seconds => Math.round(seconds * 24)),
-            studio.identity, run.productionId, refs.assets, refs,
-            studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length),
+            withCast.identity, run.productionId, refs.assets, refs,
+            withCast.options.pureT2V ? 0 : withCast.options.references.filter((id) => refs.assets.includes(id)).length),
         },
       } : row),
       provisionalFacts: next.provisionalFacts.map(fact => fact.sceneId === sceneId ? { ...fact, status: "invalidated" as const } : fact),
-      studio: { ...studio, pendingRevision: undefined,
-        scenes: studio.scenes.map(row => row.id === sceneId ? { ...compiled, qa: undefined } : row),
-        progress: { ...studio.progress, stage: "render", message: "Rendering revised scene" } },
+      studio: { ...withCast, pendingRevision: undefined,
+        scenes: withCast.scenes.map(row => row.id === sceneId ? { ...compiled, qa: undefined } : row),
+        progress: { ...withCast.progress, stage: "render", message: "Rendering revised scene" } },
     }, { kind: "agent", id: "studio" }, `studio:${run.id}:revision-ready:${sceneId}:${next.revision}`);
   }
 
@@ -534,6 +543,39 @@ export class StudioService {
     return { ...scene, shots, prompts: result.prompts,
       windowSeconds: spec.windows.map(window => (window.end - window.start) / 24), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues],
       warnings: [...(scene.warnings ?? []), ...result.warnings] };
+  }
+
+  /** Register every character the writer introduced after the commission. The screenplay names
+   *  its cast in the scene header, but a beat may stage or speak a key that only appears there:
+   *  both are declared as text-defined CHARACTER blocks before any shot binds to them. */
+  private registerNovelCast(studio: StudioState, scenes: StudioScenePlan[]): StudioState {
+    const known = new Set(studio.identity.cast.map((row) => row.key));
+    const declared = scenes.flatMap((scene) => [
+      ...scene.characters,
+      ...(scene.shots ?? []).flatMap((shot) => [...(shot.cast ?? []).map((member) => member.id), shot.speaker ?? ""]),
+    ]).filter((key) => !!key && !known.has(key));
+    if (!declared.length) return studio;
+    const descriptions = new Map<string, string>();
+    for (const scene of scenes) for (const key of new Set(scene.characters)) {
+      if (!known.has(key) && !descriptions.has(key))
+        descriptions.set(key, `${key.replace(/_/g, " ").toLowerCase()} — a new recurring character established in ${scene.location || "this episode"}.`);
+    }
+    let snapshot = this.deps.store.snapshot(studio.productionId);
+    for (const key of noveltyFilter(declared)) {
+      if (Object.values(snapshot.lockedBlocks ?? {}).some((block) => block.kind === "CHARACTER" && block.key === key)) continue;
+      this.deps.store.recordLockedBlock(studio.productionId, {
+        kind: "CHARACTER", key, label: key.replace(/_/g, " "), text: descriptions.get(key) ?? `A new recurring character.`,
+        source: { method: "text", episodeId: studio.episodeId },
+      }, { kind: "agent", id: "studio-identity" }, `studio:novel:${key}`);
+      snapshot = this.deps.store.snapshot(studio.productionId);
+    }
+    const after = this.deps.store.snapshot(studio.productionId);
+    const added = noveltyFilter(declared).filter((key) => !known.has(key)).flatMap((key) => {
+      const block = Object.values(after.lockedBlocks).find((row) => row.kind === "CHARACTER" && row.key === key);
+      if (!block) return [];
+      return [{ key, name: block.label, source: "writer-original" as const, description: descriptions.get(key) ?? "", blockId: block.id, recurring: true }];
+    });
+    return added.length ? { ...studio, identity: { ...studio.identity, cast: [...studio.identity.cast, ...added] } } : studio;
   }
 
   private async reviseScene(scene: StudioScenePlan, notes: string, studio: StudioState): Promise<StudioScenePlan> {
@@ -683,30 +725,7 @@ export class StudioService {
         onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
       });
       // The writer may add an original recurring character; declare it before compiling prompts.
-      const known = new Set(studio.identity.cast.map((row) => row.key));
-      const novel = result.scenes.flatMap((scene) => scene.characters).filter((key) => key && !known.has(key));
-      if (novel.length) {
-        const descriptions = new Map<string, string>();
-        for (const scene of result.scenes) for (const key of new Set(scene.characters)) if (!known.has(key) && !descriptions.has(key)) {
-          descriptions.set(key, `${key.replace(/_/g, " ").toLowerCase()} — a new recurring character established in ${scene.location || "this episode"}.`);
-        }
-        const snapshot = this.deps.store.snapshot(productionId);
-        for (const key of noveltyFilter(novel)) {
-          if (Object.values(snapshot.lockedBlocks ?? {}).some((block) => block.kind === "CHARACTER" && block.key === key)) continue;
-          this.deps.store.recordLockedBlock(productionId, {
-            kind: "CHARACTER", key, label: key.replace(/_/g, " "), text: descriptions.get(key) ?? `A new recurring character.`,
-            source: { method: "text", episodeId: studio.episodeId },
-          }, { kind: "agent", id: "studio-identity" }, `studio:novel:${key}`);
-        }
-        const after = this.deps.store.snapshot(productionId);
-        studio = { ...studio, identity: { ...studio.identity, cast: [
-          ...studio.identity.cast,
-          ...[...descriptions.keys()].filter((key) => !known.has(key)).map((key) => {
-            const block = Object.values(after.lockedBlocks).find((row) => row.kind === "CHARACTER" && row.key === key)!;
-            return { key, name: block.label, source: "writer-original" as const, description: descriptions.get(key) ?? "", blockId: block.id, recurring: true };
-          }),
-        ] } };
-      }
+      studio = this.registerNovelCast(studio, result.scenes);
       // Repair blocking script defects once, then re-validate.
       const castKeys = studio.identity.cast.map((row) => row.key);
       const validate = (scenes: StudioScenePlan[]) => {
