@@ -974,6 +974,8 @@ export class StudioService {
         studio = run.studio!;
       }
       const engine = this.engineFor(studio);
+      let stallSignature = "";
+      let stall = 0;
       while (true) {
         run = this.run(productionId, runId);
         studio = run.studio!;
@@ -988,6 +990,17 @@ export class StudioService {
         else await engine.resume(productionId, runId);
         run = this.run(productionId, runId);
         studio = this.syncStudio(run);
+        // A run whose engine returns without advancing is waiting for the harness (a text task,
+        // a render permit or a human). Do not re-enter it forever: stop the drive and let the
+        // next studio_status / studio_text resume it.
+        const signature = [run.revision, run.status, run.currentSceneIndex, studio.progress.stage,
+          studio.progress.completedScenes, run.jobs.length, run.jobs.at(-1)?.status ?? "",
+          studioTextTasks.pendingFor(productionId, runId).length, studioTextTasks.renderWaiting(runId) ?? ""].join("|");
+        if (signature === stallSignature) stall += 1; else { stall = 0; stallSignature = signature; }
+        if (stall >= 4) {
+          this.log(`studio ${runId}: no progress while waiting on the harness; the drive stops here`);
+          break;
+        }
         if (run.status === "completed") {
           studio = await this.assemble(run, studio);
           if (studio.delivery) break;
@@ -1019,6 +1032,15 @@ export class StudioService {
       return { ...scene, status, candidateId: row.candidateId, attempts: row.attempts,
         ...(row.errors.length ? { errors: row.errors.slice(-6) } : {}) };
     });
+    // Nothing changed: do not write an event. The drive loop calls this after every attempt, and
+    // an unconditional write turned a run waiting on the harness into an endless journal growth
+    // that held the store lock and starved the HTTP API.
+    const fingerprint = (list: StudioScenePlan[]) => JSON.stringify(list.map((scene) =>
+      [scene.id, scene.status, scene.candidateId ?? null, scene.attempts ?? 0, (scene.errors ?? []).join("|")]));
+    if (fingerprint(nextScenes) === fingerprint(studio.scenes) &&
+        run.currentSceneIndex === studio.progress.sceneIndex &&
+        run.scenePlan.filter((scene) => scene.status === "approved").length === studio.progress.completedScenes)
+      return studio;
     const next: StudioState = {
       ...studio, scenes: nextScenes,
       qa: this.aggregateQa(nextScenes, nextScenes.length),
