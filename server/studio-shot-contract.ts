@@ -364,12 +364,18 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
   for (const line of lines) {
     const match = alignment.matches.find(candidate => candidate.intendedIds.includes(line.id));
     const tokens = dialogueTokens(line.text);
+    // H3 starts a line when it starts it: what matters is that the words are inside their own
+    // window, not that they sit within a second of the intended start. A 1.12 s delay used to
+    // reject a line the model had spoken correctly.
+    const shotOfLine = shotByLine.get(line.id);
+    const windowStart = shotOfLine?.startSeconds ?? line.startSeconds! - 1;
+    const windowEnd = shotOfLine?.endSeconds ?? line.startSeconds! + 3;
     const wordStart = tokens.length ? timedWords.findIndex((word, i) => i >= cursor &&
-      Math.abs(word.startSeconds - line.startSeconds!) <= 1.0 &&
+      word.startSeconds >= windowStart - 0.25 && word.startSeconds <= windowEnd &&
       tokens.every((token, offset) => token === timedWords[i + offset]?.token)) : -1;
     const wordEnd = wordStart >= 0 ? timedWords[wordStart + tokens.length - 1].endSeconds : Infinity;
     const duration = report?.technical.duration ?? 0;
-    if (wordStart >= 0 && duration >= wordEnd + 0.12) {
+    if (wordStart >= 0 && wordEnd <= windowEnd + 0.35 && duration >= wordEnd + 0.12) {
       cursor = wordStart + tokens.length;
       matched++;
     } else {

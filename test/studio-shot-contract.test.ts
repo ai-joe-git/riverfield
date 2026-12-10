@@ -94,7 +94,10 @@ test("word timings match consecutive lines independently inside one ASR segment"
   } as unknown as ObservationReport;
   assert.deepEqual(shotDialogueQa([first], report), { blocking: [], matched: 2, intended: 2, warnings: [] });
   report.dialogue!.words![3].startSeconds = 4.2;
-  // The line is still inside its native beat; H3 speaks on its own schedule inside the shot.
+  // Spoken later but still inside the same native window: H3 speaks on its own schedule.
+  assert.equal(shotDialogueQa([first], report).matched, 2);
+  // Spoken after the window closes: that is a real miss.
+  report.dialogue!.words![3].startSeconds = 6.4;
   assert.equal(shotDialogueQa([first], report).matched, 1);
 });
 
@@ -221,4 +224,23 @@ test("an unseen narrator is a voice, never a character with a reference image", 
   assert.equal(out.shots[0].dialogue![0].voice, "VOICE");
   assert.deepEqual(out.characters, []);
   assert.doesNotThrow(() => bindStudioShots(out, identity));
+});
+
+test("a line spoken slightly late is still inside its own window", () => {
+  const line = "Everyone comes here to stop time.";
+  const plan = { ...scene, targetSeconds: 12, shots: [{
+    ...shot, startSeconds: 0, endSeconds: 12,
+    dialogue: [{ line, startSeconds: 0.5, endSeconds: 6 }],
+  }] } as StudioScenePlan;
+  const tokens = ["is.", "Everyone", "comes", "here", "to", "stop", "time.", "Very", "few", "come", "to", "spend", "it."];
+  const starts = [0, 1.62, 2.32, 2.76, 3.1, 4.7, 5.06, 12.74, 13.44, 13.7, 14.0, 14.2, 14.5];
+  const report = {
+    dialogue: { provider: "harness", text: tokens.join(" "),
+      utterances: [{ id: "u1", text: tokens.join(" "), startSeconds: 0, endSeconds: 14.5, unclear: false, evidenceIds: [] }],
+      words: tokens.map((text, i) => ({ text, startSeconds: starts[i], endSeconds: starts[i] + 0.3 })) },
+    technical: { duration: 20 },
+  } as unknown as ObservationReport;
+  const qa = shotDialogueQa(plan.shots, report);
+  assert.deepEqual(qa.blocking, [], JSON.stringify(qa.blocking));
+  assert.equal(qa.matched, 1);
 });
