@@ -482,6 +482,9 @@ export class StudioService {
     const compileRefs = studio.options.pureT2V ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
       : sceneReferences(this.deps.store.snapshot(studio.productionId), identity, scene, studio.options.references);
     const compileExplicit = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => compileRefs.assets.includes(id)).length;
+    const unreferenced = compileRefs.missing.filter((item) => item.startsWith("character reference:"));
+    if (!studio.options.pureT2V && unreferenced.length)
+      throw new Error(`Ref2VA cannot render an unreferenced character: ${unreferenced.join(", ")}. Create the reference with the image tools; the studio will not invent a text-only character.`);
     const result = await compileScene({
       scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp, refs: compileRefs, explicitCount: compileExplicit,
       ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),

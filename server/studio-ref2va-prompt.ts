@@ -88,7 +88,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     const silentMachine = machine && input.silent.includes(member.name);
     const detail = silentMachine
       ? "a grey kiosk whose screen is switched off, dark and motionless; no pixel face, eyes or mouth is visible"
-      : describeBlock(block?.text);
+      : describeBlock(block?.text, machine ? 55 : 28);
     const palette = detail ? "" : traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
     add(n, picture, `<Subject ${n}>: ${member.name}, the ${machine ? "machine" : "character"} in <Picture ${picture}>${detail ? ` — ${detail}` : ""}${palette}.`, { member: member.id });
   }
@@ -126,6 +126,16 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen voice";
     return `${screenOn}${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
   });
+  // A "two-shot" with one human and one machine makes H3 clone the human to fill the second
+  // slot. The composition sentence must name exactly one of each. A single medium subject is
+  // equally explicit: one subject, no duplicate.
+  const machineCast = cast.filter((member) =>
+    /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(snapshot.lockedBlocks?.[member.id]?.text ?? "")));
+  let framing = input.framing;
+  if (shot.size === "medium") {
+    if (cast.length === 1) framing = "Chest-up medium shot of the single subject alone in frame, no duplicate character";
+    else if (machineCast.length) framing = "Medium shot of the human character and the machine, each visible exactly once, no duplicate person, both fully in frame";
+  }
   const environment = subjects.find((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "environments");
   const props = subjects.filter((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "props");
   // A wordless window must say so in H3's own vocabulary. The silence mandates alone are not
@@ -170,7 +180,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     `summary: [reference generation] One ${shot.size ?? "medium"} 2D paper-cutout shot in ${clean(scene.location || "the established place")}.`,
     `retention_analysis: ${retention}`,
     "detailed_description:",
-    `[Shot 1] ${shot.size ?? "medium"} shot, ${shot.camera || "fixed eye-level lens"}. ${sentence(input.framing)}. ${sentence(input.style)}. ${sentence(scene.location)}. ${sentence(description)}.` +
+    `[Shot 1] ${shot.size ?? "medium"} shot, ${shot.camera || "fixed eye-level lens"}. ${sentence(framing)}. ${sentence(input.style)}. ${sentence(scene.location)}. ${sentence(description)}.` +
       (lines.length ? ` ${lines.join(" ")}` : "") +
       (positions.length ? ` ${positions.join("; ")}.` : "") +
       (environment ? ` The place is <Subject ${environment.n}>.` : "") +

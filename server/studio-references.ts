@@ -95,6 +95,15 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   const setting = sceneSettingBlock(snapshot, scene);
   const settingIndex = setting?.source?.assetIds?.[0] ? add(setting.source.assetIds[0]) : -1;
   const missing: string[] = [];
+  // A cast member with no approved image cannot be referenced; rendering it would make H3
+  // invent (and often duplicate) the character. The caller must create the reference first.
+  const missingCast = new Set<string>();
+  for (const shot of scene.shots) for (const member of shot.cast ?? []) {
+    if (cast.has(member.id)) continue;
+    const name = identity.cast.find((row) => row.blockId === member.id)?.name ?? member.id;
+    missingCast.add(`character reference: ${name}`);
+  }
+  missing.push(...missingCast);
   if (!setting) missing.push(`SETTING: ${scene.location || "the scene place"}`);
   else if (settingIndex < 0) missing.push(`environment plate: ${setting.label}`);
   return { assets, byBlock, ...(settingIndex >= 0 ? { settingIndex } : {}), missing };
