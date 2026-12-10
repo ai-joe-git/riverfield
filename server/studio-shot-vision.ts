@@ -6,7 +6,7 @@ import { extractJson } from "./studio-writer.ts";
 import type { LockedBlock } from "./production-types.ts";
 import type { StudioShot } from "./studio-types.ts";
 
-export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply: unknown, traits: Map<string, LockedBlock["characterTraits"]>) {
+export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply: unknown, traits: Map<string, LockedBlock["characterTraits"]>, nonHuman: Set<string> = new Set()) {
   const blocking: string[] = [];
   const raw = reply as { frames?: unknown[] } | null;
   const frames = Array.isArray(raw?.frames) ? raw.frames as Array<Record<string, any>> : [];
@@ -28,7 +28,10 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
       fail("visual evidence is absent or uncertain.");
       continue;
     }
-    const expected = shot.cast ?? [];
+    // Machine screens are not human faces: the human-head, mouth and presence checks do not
+    // apply to them. Their identity is carried by the screen reference and the prompt's lit/off
+    // state, not by a vision model's idea of a head.
+    const expected = (shot.cast ?? []).filter(member => !nonHuman.has(member.id));
     const visible = frame.cast as Array<Record<string, any>>;
     // A background shopper is not a cast error. The declared characters must each be present
     // exactly once; extra unlabelled subjects are recorded but do not reject the frame.
@@ -37,6 +40,9 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
     for (const member of expected) {
       const found = visible.find(item => item.id === member.id);
       if (!found) continue;
+      // A machine's screen is not a human head or mouth: its face is governed by the screen
+      // reference and the prompt's lit/dark state, not by the head-height and mouth checks.
+      if (nonHuman.has(member.id)) continue;
       const pct = found.headHeightPct;
       if (!Number.isFinite(pct) || pct <= 0 ||
           (shot.size === "wide" && found.waistVisible !== true) ||
@@ -69,7 +75,7 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
       fail("an oversized or detached body part is visible.");
   }
   for (const line of shot.dialogue ?? []) {
-    if (!shot.speaker) continue;
+    if (!shot.speaker || nonHuman.has(shot.speaker)) continue;
     const motion = frames.flatMap((frame, index) => Array.isArray(frame?.cast) &&
       frame.cast.some((member: any) => member.id === shot.speaker && member.mouthMoving === true) ? [timestamps[index]] : []);
     // One sample at 4 fps cannot resolve a 0.1 s onset; allow one frame of jitter around the
@@ -142,7 +148,9 @@ export async function reviewStudioShots(input: {
       allFrames.push(...batch.map((_, i) => frames?.[i]?.image === i + 1
         ? { ...frames[i], image: offset + i + 1 } : {}));
     }
-    const checked = evaluateShotFrames(shot, timestamps, { frames: allFrames }, traits);
+    const nonHuman = new Set((shot.cast ?? []).filter(member =>
+      /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(input.blocks[member.id]?.text ?? ""))).map(member => member.id));
+    const checked = evaluateShotFrames(shot, timestamps, { frames: allFrames }, traits, nonHuman);
     blocking.push(...checked.blocking);
     maxHeadHeightPct = Math.max(maxHeadHeightPct, checked.maxHeadHeightPct);
   }

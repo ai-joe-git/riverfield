@@ -57,7 +57,7 @@ test("a machine speaker carries its declared synthetic voice and no off-screen r
     speak: { id: "lb-scanner", name: "Self-Checkout Scanner" }, silent: [], snapshot, refs, explicitCount: 0,
     language: "English", style: "2D paper-cutout", framing: "Close shot, the speaking screen fully in frame.",
   });
-  assert.match(prompt, /<Subject 1>: Self-Checkout Scanner, the character in <Picture 2>/);
+  assert.match(prompt, /<Subject 1>: Self-Checkout Scanner, the machine in <Picture 2>/);
   assert.match(prompt, /\(S1\) speaks with this voice: a flat, monotone synthetic adult voice/);
   assert.doesNotMatch(prompt, /clear, natural voice/);
   assert.match(prompt, /\[Shot 1\] close shot/);

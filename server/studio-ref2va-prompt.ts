@@ -84,9 +84,13 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     n += 1;
     const block = snapshot.lockedBlocks?.[member.id];
     const traits = block?.characterTraits;
-    const detail = describeBlock(block?.text);
+    const machine = /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(block?.text ?? ""));
+    const silentMachine = machine && input.silent.includes(member.name);
+    const detail = silentMachine
+      ? "a grey kiosk whose screen is switched off, dark and motionless; no pixel face, eyes or mouth is visible"
+      : describeBlock(block?.text);
     const palette = detail ? "" : traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
-    add(n, picture, `<Subject ${n}>: ${member.name}, the character in <Picture ${picture}>${detail ? ` — ${detail}` : ""}${palette}.`, { member: member.id });
+    add(n, picture, `<Subject ${n}>: ${member.name}, the ${machine ? "machine" : "character"} in <Picture ${picture}>${detail ? ` — ${detail}` : ""}${palette}.`, { member: member.id });
   }
   if (refs.settingIndex !== undefined) {
     const picture = local(refs.settingIndex) + 1;
@@ -123,13 +127,16 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   // A wordless window must say so in H3's own vocabulary. The silence mandates alone are not
   // enough: the model fills the gap with babble, and that babble steals the next window's line.
   const noDialogue = lines.length ? "" : " [no dialogue] No character speaks, sings or vocalises in this shot; the only sound is ambience and physical foley.";
-  const silence = silentSubjects.map((subject) =>
-    lines.length
+  const silence = silentSubjects.map((subject) => {
+    const machine = /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(snapshot.lockedBlocks?.[subject.member ?? ""]?.text ?? ""));
+    if (machine) return `<Subject ${subject.n}> is switched off: its screen stays dark and motionless, with no pixel face, eyes, mouth or sound.`;
+    return lines.length
       ? `<Subject ${subject.n}> listens silently with his mouth closed and says nothing.`
       : `<Subject ${subject.n}> remains completely silent with his mouth closed, speaking no dialogue. ` +
         "The slightly open mouth is strictly a resting facial posture and not the beginning of speech. " +
         "The lips do not form words or move. The jaw makes no speaking movements. " +
-        "The character does not mouth dialogue or utter any sound, remaining completely silent throughout.").join(" ");
+        "The character does not mouth dialogue or utter any sound, remaining completely silent throughout.";
+  }).join(" ");
   const positions = subjects
     .filter((subject) => subject.member)
     .map((subject) => {
@@ -160,10 +167,10 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     `retention_analysis: ${retention}`,
     "detailed_description:",
     `[Shot 1] ${shot.size ?? "medium"} shot, ${shot.camera || "fixed eye-level lens"}. ${sentence(input.framing)}. ${sentence(input.style)}. ${sentence(scene.location)}. ${sentence(description)}.` +
+      (lines.length ? ` ${lines.join(" ")}` : "") +
       (positions.length ? ` ${positions.join("; ")}.` : "") +
       (environment ? ` The place is <Subject ${environment.n}>.` : "") +
       (props.length ? ` ${props.map((prop) => `<Subject ${prop.n}>`).join(", ")} ${props.length > 1 ? "are" : "is"} in frame.` : "") +
-      (lines.length ? ` ${lines.join(" ")}` : "") +
       (silence ? ` ${silence}` : "") +
       (lines.length ? "" : noDialogue),
     `overall_soundscape: ${soundscape}`,
