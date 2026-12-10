@@ -67,12 +67,14 @@ export function openViewer(items, startKey) {
     const prompt = pi ? String(item.values?.[pi.id] ?? "") : "";
     const labels = Object.fromEntries((app?.inputs || []).map((x) => [x.id, x]));
     const settings = Object.entries(item.values || {}).filter(([k, v]) => labels[k] && !labels[k].hidden && labels[k] !== pi && labels[k].type !== "seed" && v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
-    const render = item.render;
+    // An image run can carry an empty render object ({}), not null: it has no profile, width or
+    // upscale, and reading render.upscale.toUpperCase() threw before the side panel was drawn.
+    const render = item.render && Object.keys(item.render).length ? item.render : null;
     const renderRows = render ? [
       [t("view.profile"), render.profile === "build" ? "Build & Test" : render.profile === "production" ? "Production" : "Legacy"],
       render.generation?.width ? [t("view.native"), `${render.generation.width} × ${render.generation.height} · ${Number(render.generation.megapixels).toFixed(2)} MP`] : null,
       render.output ? [t("view.final"), `${render.output.width} × ${render.output.height} · ${Number(render.output.megapixels).toFixed(2)} MP`] : null,
-      [t("view.upscale"), render.upscale === "off" ? t("view.upscale.off") : `${render.upscale.toUpperCase()} · ${render.upscale_linear_factor}× linear · ${render.upscale_pixel_area_factor}× pixels`],
+      render.upscale ? [t("view.upscale"), render.upscale === "off" ? t("view.upscale.off") : `${render.upscale.toUpperCase()} · ${render.upscale_linear_factor}× linear · ${render.upscale_pixel_area_factor}× pixels`] : null,
       item.lineage?.preview ? [t("view.lineage.preview"), item.lineage.preview] : null,
     ].filter(Boolean) : [];
     const stats = [
@@ -118,8 +120,10 @@ export function openViewer(items, startKey) {
         }, "btn ghost danger") : app ? el("a", { class: "btn ghost", href: `#/app/${app.id}`, onclick: close }, icon("ext"), t("act.open")) : null)].filter(Boolean));
   }
 
-  draw();
+  // Append first: one bad metadata field must never leave the click doing nothing.
   document.body.append(modal);
+  try { draw(); }
+  catch (error) { console.error("viewer:", error); stage.replaceChildren(el("div", { class: "empty" }, "This run's metadata could not be read.")); }
   document.body.style.overflow = "hidden";
   document.addEventListener("keydown", onKey, true);
   modal.querySelector(".close")?.focus({ preventScroll: true });
