@@ -1,6 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
+import { referencePlan } from "./studio-reference-plan.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { assertTrustedReferences } from "./asset-audit.ts";
@@ -690,6 +691,80 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
 }
 
 /** Reconcile completed scoped output before returning its job receipt. */
+const REFERENCE_STATUS_DONE = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
+const referenceBootstraps = new Map<string, { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string }>();
+
+/** Build a new production's missing references with the image apps, attach each one to its
+ *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
+ *  open while four images render. */
+function bootstrapStudioReferences(studioId: string): { started: boolean; total: number; running: boolean } {
+  const status = studio().status(studioId);
+  const productionId = String(status.productionId ?? "");
+  const runId = String(status.runId ?? "");
+  if (!productionId || !runId) throw new InputError("Unknown studio");
+  if (String(status.stage) !== "needs_attention")
+    throw new InputError("The studio is not paused for references. Poll studio_status first.");
+  const active = referenceBootstraps.get(studioId);
+  if (active && !active.finishedAt) return { started: false, total: active.total, running: true };
+  const snapshot = productions.snapshot(productionId);
+  const state = snapshot.productionRuns[runId]?.studio;
+  if (!state) throw new InputError("This studio run has no identity state");
+  const plan = referencePlan(snapshot, state.identity);
+  if (!plan.length) return { started: false, total: 0, running: false };
+  const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string } =
+    { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label };
+  referenceBootstraps.set(studioId, progress);
+  void (async () => {
+    try {
+      const styleBlock = Object.values(productions.snapshot(productionId).lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && cleanText(block.text));
+      let styleAsset: string | undefined = styleBlock?.source?.assetIds?.[0] || undefined;
+      for (const job of plan) {
+        progress.current = job.label;
+        const current = productions.snapshot(productionId);
+        const block = current.lockedBlocks[job.blockId];
+        if (!block) throw new Error(`The block for ${job.label} disappeared.`);
+        if (block.source?.assetIds?.length) { progress.done += 1; continue; }
+        const app = byId.get(job.app);
+        if (!app) throw new Error(`The image app ${job.app} is not installed.`);
+        const values: Record<string, unknown> = { prompt: job.prompt, expand: false, resolution: 2, steps: 6,
+          aspect: job.kind === "CHARACTER" ? "1:1 (Square)" : "16:9 (Widescreen)" };
+        if (job.app === "h3-image-edit") {
+          const base = styleAsset ? current.assets[styleAsset] : undefined;
+          if (!base?.path || !existsSync(base.path)) throw new Error("The style plate is missing, so the other references cannot share its medium.");
+          values.image = { bytes: new Uint8Array(readFileSync(base.path)), name: base.path.split("/").pop() || "style.png",
+            type: base.path.endsWith(".jpg") || base.path.endsWith(".jpeg") ? "image/jpeg" : "image/png" };
+        }
+        const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}`, undefined,
+          { production: { productionId, asset: { productionId, label: job.label, category: job.category } } });
+        let finished = history.get(entry.id);
+        for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          finished = history.get(entry.id);
+        }
+        if (!finished || finished.status !== "succeeded") throw new Error(`${job.label}: ${finished?.error?.message ?? finished?.status ?? "the run was lost"}`);
+        const indexed = indexProductionRun(finished);
+        const assetId = indexed.production_assets?.[0]?.id;
+        if (!assetId) throw new Error(`${job.label} rendered, but its file was not archived (${indexed.asset_registration_error ?? "no asset id"}).`);
+        if (job.kind === "STYLE") styleAsset = assetId;
+        const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
+        productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
+          source: { ...after.source, method: "text", assetIds: [assetId] } },
+          { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${assetId}`);
+        progress.done += 1;
+      }
+      await studio().control(studioId, productionId, "resume");
+      progress.finishedAt = new Date().toISOString();
+    } catch (error) {
+      progress.error = (error as Error).message;
+      progress.finishedAt = new Date().toISOString();
+      console.error(`[studio references] ${studioId}: ${progress.error}`);
+    }
+  })();
+  return { started: true, total: plan.length, running: true };
+}
+
+const cleanText = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
+
 function indexProductionRun(entry: import("./history.ts").Entry, owner?: string) {
   if (guard.hosted || entry.status !== "succeeded" || !entry.finished || !entry.production?.productionId) return {};
   try {
@@ -1205,6 +1280,7 @@ const server = createServer(async (req, res) => {
           const task = studioTextTasks.status(String(status.productionId ?? ""), id, status.next ?? []);
           const renderPermit = studioTextTasks.renderWaiting(id);
           return send(res, 200, { ...status, ...task,
+            ...(referenceBootstraps.get(id) ? { references: referenceBootstraps.get(id) } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
             gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(renderPermit || task.pending_text_task) } });
@@ -1229,6 +1305,7 @@ const server = createServer(async (req, res) => {
               return send(res, 409, { code: "STALE_RENDER_PERMIT", error: "The render permit is no longer pending. Poll studio_status." });
             return send(res, 200, { accepted: true, render_permit: body.render_permit });
           }
+          if (action === "references") return send(res, 202, bootstrapStudioReferences(id));
           if (!["pause", "resume", "cancel"].includes(action)) throw new InputError("Unknown Studio control action");
           return send(res, 200, await studio().control(id, typeof body?.production_id === "string" ? body.production_id : undefined, action as "pause" | "resume" | "cancel"));
         }
