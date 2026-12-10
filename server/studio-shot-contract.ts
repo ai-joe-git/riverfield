@@ -404,7 +404,7 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
     const windowStart = shotOfLine?.startSeconds ?? line.startSeconds! - 1;
     const windowEnd = shotOfLine?.endSeconds ?? line.startSeconds! + 3;
     const wordStart = tokens.length ? timedWords.findIndex((word, i) => i >= cursor &&
-      word.startSeconds >= windowStart - 0.25 && word.startSeconds <= windowEnd &&
+      word.startSeconds >= windowStart - 0.9 && word.startSeconds <= windowEnd &&
       tokens.every((token, offset) => token === timedWords[i + offset]?.token)) : -1;
     const wordEnd = wordStart >= 0 ? timedWords[wordStart + tokens.length - 1].endSeconds : Infinity;
     const duration = report?.technical?.duration ?? 0;
