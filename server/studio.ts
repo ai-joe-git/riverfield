@@ -913,7 +913,16 @@ export class StudioService {
           : `Rejected: ${blocking[0]?.message ?? "QA failed"}.`;
     this.patch(nextStudio, context.run.id, { qa: nextStudio.qa, limitations: nextStudio.limitations, unresolvedDefects: nextStudio.unresolvedDefects,
       scenes: nextScenes, progress: this.progress(nextStudio, context.run, "qa", reason) }, `qa:${scene.sceneId}`);
-    if (strictFindings.length) return { action: "stop", reason };
+    if (strictFindings.length) {
+      // A take can fail on its own anatomy: a deformed hand, a duplicated figure, a head that
+      // jumps size. That is a reason to render another take, not to stop the episode, as long as
+      // the scene still has render budget.
+      const RENDER_ARTIFACT = /oversized or detached body part|declared character is missing or duplicated|head (?:exceeds|height)|mouth|visual evidence is absent or uncertain|no frame could be extracted/i;
+      if (strictFindings.every((finding) => RENDER_ARTIFACT.test(finding)) &&
+          sceneRenderCount(context.run, scene.sceneId) < studio.options.maxRendersPerScene)
+        return { action: "regenerate", reason };
+      return { action: "stop", reason };
+    }
     if (result.status === "fail") {
       if (sceneRenderCount(context.run, scene.sceneId) >= studio.options.maxRendersPerScene) return { action: "stop", reason: `${reason} The scene has used its ${studio.options.maxRendersPerScene}-render budget.` };
       return { action: "regenerate", reason };
