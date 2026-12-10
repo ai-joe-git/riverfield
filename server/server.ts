@@ -2782,6 +2782,17 @@ void inference.run("Recover existing backend jobs", () => history.resume(
   } catch (error) { console.error("[studio] reconcile", error); }
 });
 
+// A durable run must never be left abandoned: a drive that died with a restart, a lost task or a
+// frozen process is picked up again within a minute. reconcile() only starts runs that are not
+// already in flight, so this is safe to call repeatedly.
+setInterval(() => {
+  try {
+    if (!process.env.COMFY_BASE_URL) return;
+    const { resumed } = studio().reconcile();
+    if (resumed.length) console.log(`[studio] watchdog resumed ${resumed.length} abandoned draft(s)`);
+  } catch (error) { console.error("[studio] watchdog", (error as Error).message); }
+}, 60_000).unref?.();
+
 const port = Number(process.env.PORT ?? 3000);
 server.listen(port, host, () => console.log(`riverfield on http://${host}:${port} (${apps.length} apps)`
   + (guard.passcode ? " · passcode required" : "") + (guard.maxRunsPerDay ? ` · ${guard.maxRunsPerDay} runs a day` : "")));

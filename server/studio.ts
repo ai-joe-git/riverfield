@@ -940,7 +940,7 @@ export class StudioService {
       const snapshot = this.deps.store.snapshot(production.id);
       for (const run of Object.values(snapshot.productionRuns ?? {})) {
         if (run.autonomy !== "draft" || !run.studio) continue;
-        if (!["running", "prepared"].includes(run.status)) continue;
+        if (!["running", "prepared", "queued"].includes(run.status)) continue;
         if (run.studio.progress.stage === "completed" || run.studio.progress.stage === "needs_attention") continue;
         if (this.active.has(run.id)) continue;
         resumed.push(run.id);
