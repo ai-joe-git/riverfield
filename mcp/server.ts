@@ -471,7 +471,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     text_tasks: z.boolean().optional().describe("The Studio uses harness text, vision and ASR over MCP. Kept for compatibility; false is rejected."),
     app: z.string().max(80).optional().describe("Video app id. Default h3-piflow-director."),
     language: z.string().max(60).optional(),
-    style: z.string().max(400).optional().describe("Visual style. Derived from the brief when omitted."),
+    style: z.string().max(400).optional().describe("Explicit visual style override. Omit it: the studio's art-director task writes the canonical STYLE block from the brief before the outline."),
     tone: z.string().max(300).optional(),
     audience: z.string().max(120).optional(),
     pure_t2v: z.boolean().optional().describe("Default false: Ref2VA is the mode for every commission, because the studio resolves or asks for character, place, prop and voice references. Set true only when the user explicitly asks for pure text-to-video."),
