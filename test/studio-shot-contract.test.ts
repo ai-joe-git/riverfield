@@ -244,3 +244,20 @@ test("a line spoken slightly late is still inside its own window", () => {
   assert.deepEqual(qa.blocking, [], JSON.stringify(qa.blocking));
   assert.equal(qa.matched, 1);
 });
+
+test("one untimed utterance covering several beats verifies every line by text", () => {
+  const shots = [
+    { ...shot, id: "s1", startSeconds: 0, endSeconds: 8, dialogue: [{ line: "The house belonged to a man", startSeconds: 0.5, endSeconds: 2.8 }] },
+    { ...shot, id: "s2", startSeconds: 8, endSeconds: 13.875, dialogue: [{ line: "who booked it for eleven years", startSeconds: 8.5, endSeconds: 10.8 }] },
+    { ...shot, id: "s3", startSeconds: 13.875, endSeconds: 19.75, dialogue: [{ line: "and never came.", startSeconds: 14.375, endSeconds: 15.5 }] },
+  ] as StudioShot[];
+  const report = {
+    dialogue: { provider: "harness", text: "The house belonged to a man who booked it for 11 years and never came.",
+      utterances: [{ id: "u1", text: "The house belonged to a man who booked it for 11 years and never came.", startSeconds: 2.72, endSeconds: 14.7, unclear: false, evidenceIds: [] }],
+      words: [], limitations: [], evidenceIds: [] }, technical: { duration: 20 },
+  } as unknown as ObservationReport;
+  const qa = shotDialogueQa(shots, report);
+  assert.deepEqual(qa.blocking, [], JSON.stringify(qa.blocking));
+  assert.equal(qa.matched, 3);
+  assert.ok(qa.warnings.some((w) => /no word timings/i.test(w)));
+});

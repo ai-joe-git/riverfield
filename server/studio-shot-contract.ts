@@ -338,27 +338,39 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
   const blocking: string[] = [];
   if (!lines.length) return { blocking, matched: 0, intended: 0, warnings: [] as string[] };
   const utterances = report?.dialogue?.utterances ?? [];
-  // A harness transcript without word timings still proves which words were spoken. It cannot
-  // prove the beat, so the dialogue is verified by text and the missing timing is a warning.
-  const transcriptText = String(report?.dialogue?.text ?? "").trim();
-  if (!utterances.length && transcriptText) {
-    const observed = dialogueTokens(transcriptText);
+  const transcriptText = String(report?.dialogue?.text ?? "").trim()
+    || utterances.map((utterance) => utterance.text).join(" ").trim();
+  const timedWords = (report?.dialogue?.words ?? []).flatMap(word =>
+    dialogueTokens(word.text).map(token => ({ ...word, token })));
+  const shotByLine = new Map(shots.flatMap(shot => (shot.dialogue ?? []).map((_, i) => [`${shot.id}-line-${i + 1}`, shot])));
+  // A harness transcript without word timings still proves which words were spoken. With utterance
+  // timings, each line is checked against the utterances that overlap its own window; with plain
+  // text only, it is checked against the whole transcript.
+  if (!timedWords.length && transcriptText) {
+    const duration = report?.technical?.duration ?? 0;
+    const whole = dialogueTokens(transcriptText);
     let matched = 0;
     for (const line of lines) {
-      if (containsSequence(observed, dialogueTokens(line.text))) matched += 1;
+      const target = shotByLine.get(line.id);
+      const start = target?.startSeconds ?? line.startSeconds! - 1;
+      const end = target?.endSeconds ?? line.startSeconds! + 3;
+      const overlapping = utterances.filter((utterance) =>
+        utterance.endSeconds > start - 0.1 && utterance.startSeconds < end + 0.1);
+      const heard = dialogueTokens(overlapping.map((utterance) => utterance.text).join(" "));
+      const observedEnd = overlapping.length ? Math.max(...overlapping.map((utterance) => utterance.endSeconds)) : 0;
+      const textMatch = containsSequence(utterances.length ? heard : whole, dialogueTokens(line.text));
+      const complete = !utterances.length || !duration || duration >= observedEnd + 0.12;
+      if (textMatch && complete) matched += 1;
       else blocking.push(`Line "${line.text}" is missing from the harness transcript.`);
     }
     return { blocking, matched, intended: lines.length,
       warnings: matched ? ["The harness transcript has no word timings; dialogue is verified by text, not by beat timing."] : [] };
   }
   const words = lines.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
-  const heard = utterances.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
-  if (!utterances.length || heard < words * 0.6)
-    blocking.push(`QA could not verify dialogue (${heard}/${words} words in timed ASR segments).`);
+  const heardWords = utterances.reduce((sum, line) => sum + dialogueTokens(line.text).length, 0);
+  if (!utterances.length || heardWords < words * 0.6)
+    blocking.push(`QA could not verify dialogue (${heardWords}/${words} words in timed ASR segments).`);
   let matched = 0;
-  const timedWords = (report?.dialogue?.words ?? []).flatMap(word =>
-    dialogueTokens(word.text).map(token => ({ ...word, token })));
-  const shotByLine = new Map(shots.flatMap(shot => (shot.dialogue ?? []).map((_, i) => [`${shot.id}-line-${i + 1}`, shot])));
   let cursor = 0;
   const alignment = alignDialogue(lines, report?.dialogue);
   for (const line of lines) {
@@ -374,7 +386,7 @@ export function shotDialogueQa(shots: StudioShot[], report?: ObservationReport) 
       word.startSeconds >= windowStart - 0.25 && word.startSeconds <= windowEnd &&
       tokens.every((token, offset) => token === timedWords[i + offset]?.token)) : -1;
     const wordEnd = wordStart >= 0 ? timedWords[wordStart + tokens.length - 1].endSeconds : Infinity;
-    const duration = report?.technical.duration ?? 0;
+    const duration = report?.technical?.duration ?? 0;
     if (wordStart >= 0 && wordEnd <= windowEnd + 0.35 && duration >= wordEnd + 0.12) {
       cursor = wordStart + tokens.length;
       matched++;

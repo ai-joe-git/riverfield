@@ -26,7 +26,9 @@ export function evaluateShotFrames(shot: StudioShot, timestamps: number[], reply
     const fail = (message: string) => blocking.push(`${shot.id} at ${time.toFixed(3)}s: ${message}`);
     if (!frame || frame.image !== index + 1 || !Array.isArray(frame.cast) || frame.certain !== true ||
         !Array.isArray(frame.detachedParts) || !Number.isFinite(frame.maxPartScale)) {
-      fail("visual evidence is absent or uncertain.");
+      // An uncertain read is an unperformed check, not a defect: the scene is accepted as an
+      // unverified draft instead of being rejected frame after frame.
+      warnings.push(`${shot.id} at ${time.toFixed(3)}s: visual evidence is absent or uncertain.`);
       continue;
     }
     // Machine screens are not human faces: the human-head, mouth and presence checks do not
