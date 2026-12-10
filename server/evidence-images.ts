@@ -31,12 +31,13 @@ export type AnalysisImage = {
 const FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 const VERSION = "phase1.3-analysis-margin-v1";
 
+// drawtext is parsed by ffmpeg's filter grammar: an apostrophe cannot be escaped inside the
+// single-quoted value ('Nina's apartment' ended the quote and the whole filter failed). The margin
+// is a readable alias, so its punctuation is removed instead of quoted.
 const escapeFilterText = (value: string) => value
-  .replace(/\\/g, "\\\\")
-  .replace(/'/g, "\\'")
-  .replace(/:/g, "\\:")
-  .replace(/%/g, "\\%")
-  .replace(/\n/g, " ");
+  .replace(/[\\'":;,%|\[\]]/g, " ")
+  .replace(/\s+/g, " ")
+  .trim();
 
 function render(input: string, output: string, text: string) {
   execFileSync("ffmpeg", [
