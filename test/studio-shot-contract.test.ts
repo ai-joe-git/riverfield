@@ -268,7 +268,8 @@ test("a phone-screen insert becomes a voice-over shot instead of a missing chara
     cast: [{ id: "character-chef", position: "left", depth: "middle" }], speaker: "character-chef" };
   const face = { ...shot, id: "face", size: "close" as const, startSeconds: 8, endSeconds: 14,
     description: "Medium close on the chef's face, lit by the phone's pale glow.",
-    cast: [{ id: "character-chef", position: "left", depth: "middle" }], speaker: "character-chef" };
+    cast: [{ id: "character-chef", position: "left", depth: "middle" }], speaker: "character-chef",
+    dialogue: [{ line: "Dinner is ready", startSeconds: 8.5, endSeconds: 10 }] };
   const sceneIn = { ...scene, targetSeconds: 14, shots: [insert, face] } as StudioScenePlan;
   const out = coerceInserts(sceneIn, identity);
   assert.deepEqual(out.shots[0].cast, []);
