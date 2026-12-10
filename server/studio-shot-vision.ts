@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { command } from "./media.ts";
 import { extractJson } from "./studio-writer.ts";
@@ -128,21 +128,28 @@ export async function reviewStudioShots(input: {
     }));
     const traits = new Map(identities.map(member => [member.id, member.traits]));
     const allFrames: Record<string, any>[] = [];
+    const checkedTimes: number[] = [];
     for (let offset = 0; offset < timestamps.length; offset += 12) {
       const batch = timestamps.slice(offset, offset + 12);
       const images: string[] = [];
+      const kept: number[] = [];
       for (const time of batch) {
         const file = join(input.directory, `text-task-${randomUUID()}.jpg`);
         // H3 videos often carry full-range YUV; the JPEG encoder refuses it unless the output
         // pixel format is stated, which used to fail the whole shot-evidence pass.
         await command("ffmpeg", ["-nostdin", "-v", "error", "-ss", String(time), "-i", input.source,
-          "-frames:v", "1", "-vf", "scale=640:-2", "-pix_fmt", "yuvj420p", "-q:v", "3", file]);
+          "-frames:v", "1", "-vf", "scale=640:-2", "-pix_fmt", "yuvj420p", "-q:v", "3", file]).catch(() => undefined);
+        // A timestamp past the end of the cut yields no frame. Publishing its path made every
+        // later QA task unreadable; skip it and keep the times in attachment order.
+        if (!existsSync(file)) { warnings.push(`No frame could be extracted at ${time.toFixed(3)}s.`); continue; }
+        kept.push(time);
         images.push(file);
       }
+      if (!images.length) continue;
       if (input.ending && index === input.shots.length - 1)
         endingImages.push(...images.filter((_, i) => (offset + i) % 4 === 0 || offset + i === timestamps.length - 1));
       const prompt = [
-        `Image times (seconds, in attachment order): ${JSON.stringify(batch)}.`,
+        `Image times (seconds, in attachment order): ${JSON.stringify(kept)}.`,
         `Identity reference (compare independently to pixels, never just repeat it): ${JSON.stringify(identities)}.`,
         'Return {"frames":[{"image":1,"certain":true,"cast":[{"id":"locked id or unknown","headHeightPct":20,"position":"observed position","depth":"observed depth","waistVisible":true,"occlusionPct":0,"identityMatch":true,"traits":{},"mouthMoving":false}],"detachedParts":[],"maxPartScale":1}]} with one record per image.',
         "Report every visible subject, including extras. Compare neighboring images for mouth motion, clothing, relative head or limb scale and artifacts. Head height is percent of the full picture. Record each observed canonical trait literally. Use certain=false if an identity, measurement or mouth motion cannot be established. Do not infer audio from the image.",
@@ -153,12 +160,13 @@ export async function reviewStudioShots(input: {
         try { parsed = extractJson(raw); break; } catch { /* Ask the same task once more with the same pixels. */ }
       }
       const frames = (parsed as { frames?: Record<string, any>[] } | undefined)?.frames;
-      allFrames.push(...batch.map((_, i) => frames?.[i]?.image === i + 1
-        ? { ...frames[i], image: offset + i + 1 } : {}));
+      const base = checkedTimes.length;
+      allFrames.push(...kept.map((_, i) => frames?.[i]?.image === i + 1 ? { ...frames[i], image: base + i + 1 } : {}));
+      checkedTimes.push(...kept);
     }
     const nonHuman = new Set((shot.cast ?? []).filter(member =>
       /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(input.blocks[member.id]?.text ?? ""))).map(member => member.id));
-    const checked = evaluateShotFrames(shot, timestamps, { frames: allFrames }, traits, nonHuman);
+    const checked = evaluateShotFrames(shot, checkedTimes, { frames: allFrames }, traits, nonHuman);
     blocking.push(...checked.blocking);
     warnings.push(...checked.warnings);
     maxHeadHeightPct = Math.max(maxHeadHeightPct, checked.maxHeadHeightPct);
