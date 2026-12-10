@@ -795,7 +795,7 @@ export class StudioService {
     const dialogue = studio.shotContract && plan ? shotDialogueQa(plan.shots, observation?.report) : undefined;
     const review = studio.shotContract && plan && candidate && observation?.report && !observation.report.failure
       ? await this.reviewShots(studio, plan, candidate.outputs[0].path).catch((error: Error) => ({
-        blocking: [`Shot evidence could not be verified: ${error.message}`], maxHeadHeightPct: undefined,
+        blocking: [`Shot evidence could not be verified: ${error.message}`], warnings: [], maxHeadHeightPct: undefined,
       })) : undefined;
     const strictFindings = studio.shotContract ? [...new Set([
       ...blocking.map(finding => finding.message), ...(dialogue?.blocking ?? []),
@@ -803,7 +803,7 @@ export class StudioService {
       ...result.missingChecks.filter(message => !/ASR produced no transcript|no recorded dialogue|timing is unavailable|no locked-block identity report|no resolved STYLE medium/i.test(message)),
     ])] : [];
     const qaStatus = strictFindings.length ? "fail" : studio.shotContract && result.status === "incomplete" ? "warn" : result.status;
-    const findings = [...strictFindings, ...result.findings.map((finding) => `${finding.category}: ${finding.message}`)];
+    const findings = [...strictFindings, ...(review?.warnings ?? []), ...result.findings.map((finding) => `${finding.category}: ${finding.message}`)];
     const qa = {
       status: qaStatus,
       ...(studio.shotContract ? { blockingFindings: strictFindings.filter((finding) => !/^coverage:\s/i.test(finding)), matchedLines: dialogue?.matched, intendedLines: dialogue?.intended,

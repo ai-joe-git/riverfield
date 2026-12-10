@@ -179,7 +179,7 @@ export async function compileScene(input: {
         ? "Extreme wide establishing shot, camera 8–10 metres away, characters in the lower third, full bodies head to feet, shelves and ceiling visible above them, no character cropped by the frame edge"
         : shot.size === "medium"
           ? "Chest-up medium two-shot, characters spaced across the frame, no character cropped by the frame edge"
-          : "Close shot, the speaking face fully in frame";
+          : "Close shot of the speaking subject alone in frame, no other character visible, the speaking face or screen fully in frame";
       if (ref2va) {
         prompt = ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,
           refs: input.refs!, explicitCount: input.explicitCount ?? 0, language: input.language, style: input.style, framing });

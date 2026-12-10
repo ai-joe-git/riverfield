@@ -118,9 +118,13 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   // The speaker's line comes immediately after the staging, before any listener-silence
   // sentence. A long silence mandate placed just before <d> makes the listener the nearest
   // antecedent and H3 speaks the line through the wrong face.
+  const speakerMachine = speaker && /\b(?:machine|robot|terminal|scanner|screen|computer|android)\b/i.test(String(snapshot.lockedBlocks?.[speak?.id ?? ""]?.text ?? ""));
+  const screenOn = speakerMachine
+    ? "Its screen is switched on and displays the pixelated green face with red eyes, black brows and an open speaker-grille mouth. "
+    : "";
   const lines = (shot.dialogue ?? []).map((line) => {
     const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen voice";
-    return `${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
+    return `${screenOn}${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
   });
   const environment = subjects.find((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "environments");
   const props = subjects.filter((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "props");
