@@ -917,7 +917,7 @@ export class StudioService {
       // A take can fail on its own anatomy: a deformed hand, a duplicated figure, a head that
       // jumps size. That is a reason to render another take, not to stop the episode, as long as
       // the scene still has render budget.
-      const RENDER_ARTIFACT = /oversized or detached body part|declared character is missing or duplicated|head (?:exceeds|height)|mouth|visual evidence is absent or uncertain|no frame could be extracted/i;
+      const RENDER_ARTIFACT = /oversized or detached body part|declared character is missing or duplicated|head (?:exceeds|height)|mouth|visual evidence is absent or uncertain|no frame could be extracted|not heard inside its beat|does not align to any intended dialogue line|dialogue deviation/i;
       if (strictFindings.every((finding) => RENDER_ARTIFACT.test(finding)) &&
           sceneRenderCount(context.run, scene.sceneId) < studio.options.maxRendersPerScene)
         return { action: "regenerate", reason };
