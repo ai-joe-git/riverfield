@@ -37,7 +37,8 @@ test("the shot compiler binds locked IDs and lets each beat carry its own stagin
   }] }, identity);
   assert.equal(two.length, 2);
   assert.notEqual(two[0].camera, two[1].camera, "a cut may change the camera");
-  assert.throws(() => bindStudioShots({ ...scene, shots: [{ ...shot, maxHeadHeightPct: 30 }] }, identity), /at most 22/);
+  // A framing request slightly over the size limit is clamped, not rejected.
+  assert.equal(bindStudioShots({ ...scene, shots: [{ ...shot, maxHeadHeightPct: 30 }] }, identity)[0].maxHeadHeightPct, 22);
 });
 
 test("missing, late and truncated ASR are blocking beyond one second", () => {

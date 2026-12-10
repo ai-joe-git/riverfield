@@ -303,9 +303,10 @@ export function bindStudioShots(scene: StudioScenePlan, identity: StudioIdentity
         new Set(cast.map(member => key(member.position))).size !== cast.length)
       return fail("at most four distinct characters with distinct positions and explicit depth are allowed.");
     if (cast.length >= 3 && shot.size !== "wide") return fail("three or four characters require a wide shot.");
-    const limit = shot.maxHeadHeightPct ?? headLimits[shot.size];
-    if (!Number.isFinite(limit) || limit <= 0 || limit > headLimits[shot.size])
-      return fail(`head height must be at most ${headLimits[shot.size]}% for ${shot.size}.`);
+    // The writer sometimes asks for a slightly larger head than the size allows (60 % in a medium
+    // shot). Clamp it to the contract instead of rejecting the whole scene.
+    const requested = Number(shot.maxHeadHeightPct ?? headLimits[shot.size]);
+    const limit = Math.min(headLimits[shot.size], Number.isFinite(requested) && requested > 0 ? requested : headLimits[shot.size]);
     const speaker = shot.speaker === null ? null : aliases.get(key(shot.speaker));
     if (speaker === undefined || (speaker && !cast.some(member => member.id === speaker)))
       return fail("the speaking character must be visible in this shot.");
