@@ -925,15 +925,15 @@
       "id": "unet_name",
       "type": "select",
       "label": "Render checkpoint",
-      "default": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
       "options": [
-        {
-          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 REF2VA INT8 ConvRot"
-        },
         {
           "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
           "label": "MiniMax H3 FL2VA INT8 ConvRot"
+        },
+        {
+          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+          "label": "MiniMax H3 REF2VA INT8 ConvRot"
         }
       ],
       "bind": [
@@ -942,7 +942,7 @@
           "field": "unet_name"
         }
       ],
-      "help": "The DiT is independent of the conditioning mode: any listed checkpoint can run in either FL2VA or REF2VA mode, including the FL2VA DiT with REF2VA references."
+      "help": "FL2VA INT8 ConvRot is the proven checkpoint for both FL2VA and REF2VA on this stack (the user-verified workflow). REF2VA INT8 ConvRot remains selectable if you explicitly want it."
     },
     {
       "id": "clip_name",
@@ -1583,8 +1583,8 @@
       "id": "dense_steps",
       "type": "text",
       "label": "Extra dense step indices",
-      "default": "",
-      "help": "Comma-separated step numbers that must run dense, e.g. 0,3.",
+      "default": "22,24,31-36,38-42,49",
+      "help": "Dense (full-attention) transformer layers. The verified pi-H3 workflow uses 22,24,31-36,38-42,49; leaving it empty degrades identity and detail.",
       "bind": [
         {
           "node": "42",

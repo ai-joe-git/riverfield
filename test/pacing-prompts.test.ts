@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { PACING_MARKER_START, pacingBlock } from "../server/pacing.ts";
-import { LOCKED_BLOCK_MARKER_START, lockedBlockPrompt } from "../server/locked-blocks.ts";
+import { PACING_MARKER_START } from "../server/pacing.ts";
+import { LOCKED_BLOCK_MARKER_START } from "../server/locked-blocks.ts";
+import { segmentRewriteBrief } from "../server/director-brief.ts";
 
-// The manifests carry literal system prompts, so server/pacing.ts cannot reach them at runtime.
-// These checks are the guard rail: any writer prompt that lacks the current generated block, or
-// carries a stale copy, fails the suite instead of silently shipping slow-motion prompts.
-const block = pacingBlock();
-const locked = lockedBlockPrompt();
+// The native H3 writer prompts must stay the pure guide the reference workflow uses. The
+// Riverfield pacing and locked-block appendices contradicted Ref2VA's subject_definitions and
+// are now injected in the user brief / applied after the rewrite instead of the system prompt.
 const APP = "apps/prompt-enhancer/app.json";
 const GRAPHS = [
   "apps/h3-piflow-director/workflow.api.json",
@@ -17,29 +16,26 @@ const GRAPHS = [
   "apps/studio-director/workflow.api.json",
 ];
 
-function assertCarries(file: string, where: string, text: string) {
-  const marker = text.split(PACING_MARKER_START).length - 1;
-  assert.equal(marker, 1, `${file} ${where}: expected exactly one generated pacing block, found ${marker}`);
-  assert.ok(text.includes(block), `${file} ${where}: pacing block is stale. Run scripts/apply-pacing-prompts.ts`);
-  const lockedMarker = text.split(LOCKED_BLOCK_MARKER_START).length - 1;
-  assert.equal(lockedMarker, 1, `${file} ${where}: expected exactly one locked-block contract, found ${lockedMarker}`);
-  assert.ok(text.includes(locked), `${file} ${where}: locked-block contract is stale. Run scripts/apply-pacing-prompts.ts`);
-  assert.ok(text.indexOf("<!-- /RIVERFIELD PACING -->") < text.indexOf(LOCKED_BLOCK_MARKER_START), `${file} ${where}: the locked-block contract follows pacing`);
-  assert.ok(text.trimEnd().endsWith("<!-- /RIVERFIELD LOCKED BLOCKS -->"), `${file} ${where}: the contract must close the system prompt`);
+function assertPure(file: string, where: string, text: unknown) {
+  assert.equal(typeof text, "string", `${file} ${where}: missing prompt value`);
+  assert.ok((text as string).length > 1000, `${file} ${where}: the native guide is missing`);
+  assert.ok(!(text as string).includes(PACING_MARKER_START), `${file} ${where}: the pacing appendix must not be in the system prompt`);
+  assert.ok(!(text as string).includes(LOCKED_BLOCK_MARKER_START), `${file} ${where}: the locked-block appendix must not be in the system prompt`);
 }
 
-test("every prompt-enhancer mode carries the pacing directive", () => {
+test("every prompt-enhancer mode carries the pure native guide", () => {
   const app = JSON.parse(readFileSync(APP, "utf8"));
   const mode = app.inputs.find((input: any) => input.id === "prompt_mode");
   assert.ok(mode && mode.options.length >= 5, "prompt-enhancer exposes its writer modes");
   for (const option of mode.options) {
     const value = option.sets?.find((set: any) => set.node === "sys" && set.field === "value")?.value;
-    assert.equal(typeof value, "string", `${option.value}: missing sys prompt`);
-    assertCarries(APP, option.value, value);
+    assertPure(APP, option.value, value);
+    if (option.value === "ref2va") assert.match(value, /Full-Reference Mode/);
+    else assert.match(value, /Video Prompt Writing Guide/);
   }
 });
 
-test("every Director inline writer carries the pacing directive", () => {
+test("every Director inline writer carries the pure native guide", () => {
   let prompts = 0;
   for (const file of GRAPHS) {
     const graph = JSON.parse(readFileSync(file, "utf8"));
@@ -47,18 +43,18 @@ test("every Director inline writer carries the pacing directive", () => {
       if (!/^(sys|enh_sys[a-z_]*)$/i.test(name)) continue;
       const value = node?.inputs?.value;
       if (value === undefined) continue; // the mode selector (`enh_sys_switch`) has no prompt text
-      assert.equal(typeof value, "string", `${file} ${name}: missing prompt value`);
-      assertCarries(file, name, value);
+      assertPure(file, name, value);
       prompts += 1;
     }
   }
   assert.ok(prompts >= 6, `expected the H3 writer prompts, found ${prompts}`);
 });
 
-test("the directive is appended without losing the original writer instructions", () => {
-  const app = JSON.parse(readFileSync(APP, "utf8"));
-  const option = app.inputs.find((input: any) => input.id === "prompt_mode").options[0];
-  const value: string = option.sets.find((set: any) => set.node === "sys").value;
-  assert.match(value, /Video Prompt Writing Guide/, "the native H3 guide survives");
-  assert.match(value, /integrated_multimodal_description/, "the required prompt sections survive");
+test("pacing is injected in the user brief, not the system prompt", () => {
+  const brief = segmentRewriteBrief({
+    appName: "h3-piflow-director", index: 1, total: 2, timing: "5.17 s", frames: 124,
+    draft: "Cartman speaks.", context: "", references: "",
+  });
+  assert.match(brief, /PACING for this window/);
+  assert.match(brief, /no slow motion/);
 });

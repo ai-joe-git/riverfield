@@ -52,7 +52,7 @@ test("extra library images remain durable across a reload without expanding Ref2
 
 test("pi-H3 Director exposes REF2VA and lets either DiT family run in either mode",()=>{
  const pi=apps.find(a=>a.id==="h3-piflow-director")!;
- assert.equal(pi.graph!['1'].inputs.unet_name,"minimax_h3_ref2va_pruned_int8_convrot.safetensors");
+ assert.equal(pi.graph!['1'].inputs.unet_name,"minimax_h3_fl2va_pruned_int8_convrot.safetensors");
  const mode=pi.inputs.find(i=>i.id==="flex_mode")!;
  assert.deepEqual(mode.options!.map(o=>o.value),["fl2va","ref2va"]);
  assert.equal(mode.default,"ref2va");

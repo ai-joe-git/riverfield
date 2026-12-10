@@ -43,13 +43,9 @@ export function directorRequestDefaults(app: DirectorApp, requested: Record<stri
   // Ref2VA is the pipeline default: the caller can reference any approved character, place,
   // prop or voice, and the dedicated checkpoint is selected unless the caller chose one.
   if (input("flex_mode")) values.flex_mode ??= "ref2va";
-  const unet = input("unet_name");
-  if (unet && values.unet_name == null) {
-    const want = values.flex_mode === "fl2va"
-      ? "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
-      : "minimax_h3_ref2va_pruned_int8_convrot.safetensors";
-    if (unet.options?.some(option => option.value === want)) values.unet_name = want;
-  }
+  // The checkpoint is independent of the mode on this stack: the verified workflow runs
+  // Ref2VA conditioning through the FL2VA INT8 ConvRot DiT. Leave the app default in place;
+  // a caller may still select the REF2VA checkpoint explicitly.
   // pi-H3 DWD is the default video pipeline and it runs without the inline enhancer: the
   // caller writes the prompts. Every other Director keeps the enhancer unless it is refused.
   const piH3 = app.id.startsWith("h3-piflow-");

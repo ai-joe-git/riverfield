@@ -1,17 +1,15 @@
 #!/usr/bin/env node
-// Inject the canonical pacing and Locked Block Protocol directives into every native H3 writer
-// system prompt. Both blocks are generated from server/ modules, never hand-edited in a manifest.
-//
-// The manifests carry their system prompts as literal strings, so they cannot import
-// server/pacing.ts at runtime. This script is the single writer: it rebuilds the block from
-// PACING_RULES and replaces the previous generated block in place, so editing pacing.ts and
-// re-running it is the only way the prompts change. test/pacing-prompts.test.ts fails when a
-// manifest drifts from the rules.
+// The native H3 writer system prompts are the authoritative guide. Riverfield used to append a
+// PACING block and the Locked Block Protocol to every writer prompt; the locked-block rule
+// ("never repeat the identity, write only variable content") contradicts Ref2VA's required
+// subject_definitions, and the verified workflow runs the pure guide. This script removes any
+// appendix and leaves the native guide byte-for-byte. Pacing is injected in the user brief by
+// server/director-brief.ts instead of the system prompt.
 //
 // Usage: node --experimental-strip-types scripts/apply-pacing-prompts.ts [--check]
 import { readFileSync, writeFileSync } from "node:fs";
-import { PACING_MARKER_END, PACING_MARKER_START, pacingBlock } from "../server/pacing.ts";
-import { LOCKED_BLOCK_MARKER_END, LOCKED_BLOCK_MARKER_START, lockedBlockPrompt } from "../server/locked-blocks.ts";
+import { PACING_MARKER_END, PACING_MARKER_START } from "../server/pacing.ts";
+import { LOCKED_BLOCK_MARKER_END, LOCKED_BLOCK_MARKER_START } from "../server/locked-blocks.ts";
 
 export const WRITER_APPS = ["apps/prompt-enhancer/app.json"];
 export const DIRECTOR_GRAPHS = [
@@ -20,21 +18,21 @@ export const DIRECTOR_GRAPHS = [
   "apps/pika-studio-director/workflow.api.json",
   "apps/studio-director/workflow.api.json",
 ];
-
-const block = pacingBlock();
-const lockedBlock = lockedBlockPrompt();
 const check = process.argv.includes("--check");
 
 function stripBlock(text: string, startMarker: string, endMarker: string): string {
   const start = text.indexOf(startMarker);
-  const end = text.indexOf(endMarker);
-  return start >= 0 && end > start ? text.slice(0, start) + text.slice(end + endMarker.length) : text;
+  if (start < 0) return text;
+  const end = text.indexOf(endMarker, start);
+  return end > start ? text.slice(0, start) + text.slice(end + endMarker.length) : text.slice(0, start);
 }
 
-export function inject(text: string): string {
-  const base = stripBlock(stripBlock(text, PACING_MARKER_START, PACING_MARKER_END), LOCKED_BLOCK_MARKER_START, LOCKED_BLOCK_MARKER_END)
-    .replace(/\s+$/, "");
-  return `${base}\n\n${block}\n\n${lockedBlock}`;
+/** Remove every Riverfield appendix, keeping the native guide exact. */
+export function purify(text: string): string {
+  return stripBlock(
+    stripBlock(text, PACING_MARKER_START, PACING_MARKER_END),
+    LOCKED_BLOCK_MARKER_START, LOCKED_BLOCK_MARKER_END,
+  ).replace(/\s+$/, "");
 }
 
 /** `prompt-enhancer`: every `prompt_mode` option writes the `sys` value. */
@@ -46,7 +44,7 @@ function applyWriterApp(data: Record<string, unknown>): number {
     for (const option of (input.options as Array<Record<string, unknown>> | undefined) ?? []) {
       for (const set of (option.sets as Array<Record<string, unknown>> | undefined) ?? []) {
         if (typeof set.value !== "string" || set.value.length <= 2000) continue;
-        const next = inject(set.value);
+        const next = purify(set.value);
         if (next !== set.value) { set.value = next; count += 1; }
       }
     }
@@ -69,7 +67,7 @@ function applyGraphRaw(raw: string, targets: Set<string>): { text: string; count
     try { value = JSON.parse(`"${body}"`); } catch { return match; }
     if (!targets.has(value)) return match;
     targets.delete(value);
-    const next = inject(value);
+    const next = purify(value);
     if (next === value) return match;
     count += 1;
     return `"value"${sep}"${JSON.stringify(next).slice(1, -1)}"`;
@@ -101,8 +99,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!check) writeFileSync(file, text);
   }
   if (check && changed) {
-    console.error(`Pacing directive is stale in ${changed} manifest(s). Run: node --experimental-strip-types scripts/apply-pacing-prompts.ts`);
+    console.error(`Riverfield appendix found in ${changed} manifest(s). Run: node --experimental-strip-types scripts/apply-pacing-prompts.ts`);
     process.exit(1);
   }
-  console.log(changed ? `${check ? "Would update" : "Updated"} ${changed} manifest(s).` : "Pacing directive already up to date.");
+  console.log(changed ? `${check ? "Would strip" : "Stripped"} ${changed} manifest(s).` : "Native writer prompts are already pure.");
 }

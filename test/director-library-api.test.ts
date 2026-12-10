@@ -67,14 +67,14 @@ test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints wi
   const registry=loadRegistry(process.cwd()).apps;
   const pi = registry.find(app => app.id === "h3-piflow-director")!;
   assert.deepEqual(directorRequestDefaults(pi, {}), {
-    flex_mode:"ref2va", unet_name:"minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+    flex_mode:"ref2va",
     prompt_enhancer:false, enhancer_model:DIRECTOR_ENHANCER_MODEL, render_profile:"build",
     megapixels:0.4, build_megapixels:0.4, build_steps:2,
   });
   const prod = directorRequestDefaults(pi, {render_profile:"production"});
   assert.deepEqual([prod.production_megapixels,prod.production_upscale], [0.97,""]);
   const custom = {render_profile:"production",production_megapixels:0.6,production_upscale:"x4",steps:6,prompt_enhancer:false};
-  assert.deepEqual(directorRequestDefaults(pi, custom), {...custom,flex_mode:"ref2va",unet_name:"minimax_h3_ref2va_pruned_int8_convrot.safetensors",enhancer_model:DIRECTOR_ENHANCER_MODEL});
+  assert.deepEqual(directorRequestDefaults(pi, custom), {...custom,flex_mode:"ref2va",enhancer_model:DIRECTOR_ENHANCER_MODEL});
   let nativeCapture!:(graph:any)=>void;
   const nativeDispatch=new Promise<any>(resolve=>nativeCapture=resolve);
   captured=nativeCapture;

@@ -6,7 +6,7 @@
 // anchor the audio encoder guesses who speaks and the opening of the shot turns into babble.
 import type { ProductionSnapshot } from "./production-types.ts";
 import type { StudioScenePlan, StudioShot } from "./studio-types.ts";
-import { shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
+import { matchingSettingBlock, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 
 const clean = (value: string) => String(value ?? "").replace(/\s+/g, " ").trim();
 /** Strip a trailing period so the joined prose never doubles punctuation. */
@@ -30,6 +30,15 @@ const stamp = (seconds: number) => {
 };
 const kindOf = (category: string | undefined) =>
   category === "environments" ? "place" : category === "props" ? "object" : "reference";
+/** A concise visual description from the canonical locked block. The subject line must carry
+ *  the features the reference picture cannot resolve at 0.4 MP, especially a machine's screen
+ *  face; a bare label lets H3 invent the face. */
+const describeBlock = (value: unknown, maxWords = 55, firstSentence = false) => {
+  const text = clean(String(value ?? "")).replace(/^[A-Z0-9 _-]+\s+—\s+/, "");
+  if (!text) return "";
+  const source = firstSentence ? text.split(/(?<=[.!?])\s+/)[0] ?? text : text;
+  return source.split(" ").slice(0, maxWords).join(" ").replace(/[.\s]+$/, "");
+};
 
 export type Ref2vaPromptInput = {
   scene: StudioScenePlan;
@@ -64,22 +73,28 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     const picture = local(slot) + 1;
     if (picture <= 0) continue;
     n += 1;
-    add(n, picture, `<Subject ${n}>: ${clean(asset.label)}, the ${kindOf(asset.category)} in <Picture ${picture}>.`, { asset: id });
+    const owner = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.source?.assetIds?.includes(id));
+    const detail = describeBlock(owner?.text);
+    add(n, picture, `<Subject ${n}>: ${detail || clean(asset.label)}, the ${kindOf(asset.category)} in <Picture ${picture}>.`, { asset: id });
   }
   for (const member of cast) {
     const slot = refs.byBlock.get(member.id);
     const picture = local(slot) + 1;
     if (picture <= 0) continue;
     n += 1;
-    const traits = snapshot.lockedBlocks[member.id]?.characterTraits;
-    const palette = traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
-    add(n, picture, `<Subject ${n}>: ${member.name}, the character in <Picture ${picture}>${palette}.`, { member: member.id });
+    const block = snapshot.lockedBlocks?.[member.id];
+    const traits = block?.characterTraits;
+    const detail = describeBlock(block?.text);
+    const palette = detail ? "" : traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
+    add(n, picture, `<Subject ${n}>: ${member.name}, the character in <Picture ${picture}>${detail ? ` — ${detail}` : ""}${palette}.`, { member: member.id });
   }
   if (refs.settingIndex !== undefined) {
     const picture = local(refs.settingIndex) + 1;
     if (picture > 0) {
       n += 1;
-      add(n, picture, `<Subject ${n}>: ${clean(scene.location || "the place")}, the place in <Picture ${picture}>.`);
+      const setting = matchingSettingBlock(snapshot, scene.location);
+      const detail = describeBlock(setting?.text, 55, true);
+      add(n, picture, `<Subject ${n}>: ${detail || clean(scene.location || "the place")}, the place in <Picture ${picture}>.`);
     }
   }
   const speaker = speak ? subjects.find((subject) => subject.member === speak.id) : undefined;

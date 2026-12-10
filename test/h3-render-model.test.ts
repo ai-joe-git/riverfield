@@ -54,7 +54,10 @@ test("Director render profiles use the matched DiT, CLIP projection and video VA
         const selection = id === "studio-director" ? {unet_name:convrot(mode)} : {flex_mode:mode};
         const graph=graphFor(app,directorRequestDefaults(app,{...selection,render_profile:profile,prompt_enhancer:false}));
         const flash = id === "h3-studio-director-flash";
-        assert.equal(graph["1"].inputs.unet_name, flash ? `minimax_h3_${mode}_hyperflow_flash_int8_convrot.safetensors` : convrot(mode), `${id} ${profile}`);
+        // The verified pi-H3 workflow runs Ref2VA conditioning through the FL2VA INT8 ConvRot
+        // DiT; the REF2VA checkpoint remains an explicit option but is not the default.
+        const expected = id === "h3-piflow-director" ? convrot("fl2va") : convrot(mode);
+        assert.equal(graph["1"].inputs.unet_name, flash ? `minimax_h3_${mode}_hyperflow_flash_int8_convrot.safetensors` : expected, `${id} ${profile}`);
         assert.equal(graph["1"].class_type, flash ? "HyperFlowINT8Loader" : "UNETLoader", id);
         assert.deepEqual(graph["30"].inputs.clip,["h3_platos_key",0],id);
         assert.equal(graph["3"].inputs.vae_name,lynnreal,id);
@@ -118,4 +121,14 @@ test("pi-H3 profiles default to the 0.4 MP / 2 step pipeline and 0.97 MP / 4 ste
     // ... and the profile field still wins when it is the smaller number.
     assert.equal(graphFor(app, directorRequestDefaults(app, {render_profile:"production", production_steps:2, steps:4}))["39:36"].inputs.value, 2);
   }
+});
+
+
+test("pi-H3 uses the verified FL2VA checkpoint and attention settings", () => {
+  const app = byId("h3-piflow-director");
+  assert.equal(app.inputs.find(i => i.id === "unet_name")?.default, convrot("fl2va"));
+  assert.equal(app.graph!["1"].inputs.unet_name, convrot("fl2va"));
+  assert.equal(app.inputs.find(i => i.id === "dense_steps")?.default, "22,24,31-36,38-42,49");
+  assert.equal(app.graph!["42"].inputs.dense_steps, "22,24,31-36,38-42,49");
+  assert.equal(app.graph!["42"].inputs.sparsity_ratio, 0.7);
 });
