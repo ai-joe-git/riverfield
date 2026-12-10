@@ -32,6 +32,9 @@ export type StudioTextTask = {
 
 type Pending = { task: StudioTextTask; resolve: (text: string) => void; reject: (error: Error) => void };
 
+/** How long a published task may stay unanswered before the studio stops waiting. */
+const TEXT_TASK_TIMEOUT_MS = Number(process.env.STUDIO_TEXT_TIMEOUT_MS ?? 10 * 60_000);
+
 export class StudioTextTasks {
   private pending = new Map<string, Pending>();
   private ordinals = new Map<string, number>();
@@ -88,10 +91,18 @@ export class StudioTextTasks {
       signal?.throwIfAborted();
       const task: StudioTextTask = { ...fields, id: `text-${randomUUID()}`, createdAt: new Date().toISOString() };
       return await new Promise<string>((resolve, reject) => {
+        // A harness that never answers must not hold the phase lock forever: every later task
+        // waits behind this one, the studio looks dead and no pending task is even visible.
+        const timer = setTimeout(() => {
+          if (this.pending.delete(task.id))
+            reject(new Error(`The harness did not answer the ${task.kind} task within ${Math.round(TEXT_TASK_TIMEOUT_MS / 60_000)} minutes.`));
+        }, TEXT_TASK_TIMEOUT_MS);
+        timer.unref?.();
+        const settle = () => clearTimeout(timer);
         const abort = () => {
-          if (this.pending.delete(task.id)) reject(signal?.reason ?? new Error("Text task aborted"));
+          if (this.pending.delete(task.id)) { settle(); reject(signal?.reason ?? new Error("Text task aborted")); }
         };
-        const cleanup = () => signal?.removeEventListener("abort", abort);
+        const cleanup = () => { settle(); signal?.removeEventListener("abort", abort); };
         this.pending.set(task.id, { task, resolve: text => { cleanup(); resolve(text); }, reject: error => { cleanup(); reject(error); } });
         signal?.addEventListener("abort", abort, { once: true });
       });
