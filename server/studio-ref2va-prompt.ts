@@ -6,7 +6,7 @@
 // anchor the audio encoder guesses who speaks and the opening of the shot turns into babble.
 import type { ProductionSnapshot } from "./production-types.ts";
 import type { StudioScenePlan, StudioShot } from "./studio-types.ts";
-import { matchingSettingBlock, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
+import { matchingSettingBlock, type SceneReferences } from "./studio-references.ts";
 
 const clean = (value: string) => String(value ?? "").replace(/\s+/g, " ").trim();
 /** Strip a trailing period so the joined prose never doubles punctuation. */
@@ -57,8 +57,9 @@ export type Ref2vaPromptInput = {
 /** Build the six-section Ref2VA prompt for one native window (one shot). */
 export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   const { scene, shot, cast, speak, snapshot, refs, explicitCount } = input;
-  const slots = shotReferenceSlots(refs, shot, explicitCount);
-  const local = (slot: number | undefined) => (slot === undefined ? -1 : slots.indexOf(slot));
+  // Ref2VA pictures are global to the scene: the verified workflow attaches the full ordered
+  // reference list and cites <Picture N> by that order, not a per-shot renumbering.
+  const pictureOf = (slot: number | undefined) => (slot === undefined ? -1 : slot + 1);
   type Subject = { n: number; picture: number; line: string; member?: string; asset?: string };
   const subjects: Subject[] = [];
   const add = (n: number, picture: number, line: string, extra: Partial<Subject> = {}) => {
@@ -70,7 +71,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     const id = refs.assets[slot];
     const asset = snapshot.assets?.[id];
     if (!asset) continue;
-    const picture = local(slot) + 1;
+    const picture = pictureOf(slot);
     if (picture <= 0) continue;
     n += 1;
     const owner = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.source?.assetIds?.includes(id));
@@ -79,7 +80,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   }
   for (const member of cast) {
     const slot = refs.byBlock.get(member.id);
-    const picture = local(slot) + 1;
+    const picture = pictureOf(slot);
     if (picture <= 0) continue;
     n += 1;
     const block = snapshot.lockedBlocks?.[member.id];
@@ -93,7 +94,7 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     add(n, picture, `<Subject ${n}>: ${member.name}, the ${machine ? "machine" : "character"} in <Picture ${picture}>${detail ? ` — ${detail}` : ""}${palette}.`, { member: member.id });
   }
   if (refs.settingIndex !== undefined) {
-    const picture = local(refs.settingIndex) + 1;
+    const picture = pictureOf(refs.settingIndex);
     if (picture > 0) {
       n += 1;
       const setting = matchingSettingBlock(snapshot, scene.location);

@@ -63,6 +63,42 @@ function windowBrief(scene: StudioScenePlan, windowShots: ReturnType<typeof grou
   ].join("\n");
 }
 
+/** The harness brief for one Ref2VA window: global picture inventory, exact shots and lines. */
+function ref2vaWindowBrief(input: {
+  scene: StudioScenePlan; windowShots: ReturnType<typeof groupShotsIntoWindows>[number];
+  identity: StudioIdentityState; refs: SceneReferences; snapshot: ProductionSnapshot;
+  style: string; language: string; seconds: number; index: number; count: number;
+}) {
+  const castName = (id: string) => input.identity.cast.find(row => row.blockId === id)?.name ?? id;
+  const inventory = input.refs.assets.map((id, index) => {
+    const asset = input.snapshot.assets?.[id];
+    const row = input.identity.cast.find(member => member.blockId &&
+      input.snapshot.lockedBlocks?.[member.blockId]?.source?.assetIds?.includes(id));
+    const setting = Object.values(input.snapshot.lockedBlocks ?? {}).find(block =>
+      block.kind === "SETTING" && block.source?.assetIds?.includes(id));
+    const label = row?.name ?? setting?.label ?? asset?.label ?? id;
+    const kind = row ? "character" : setting ? "place" : asset?.category === "props" ? "object" : "reference";
+    return `<Picture ${index + 1}> = ${label} (${kind})`;
+  });
+  const base = input.windowShots.shots[0]?.startSeconds ?? 0;
+  const shots = input.windowShots.shots.map((shot, index) => {
+    const names = (shot.cast ?? []).map(member => castName(member.id));
+    const speaker = shot.speaker ? castName(shot.speaker) : null;
+    const lines = (shot.dialogue ?? []).map(line =>
+      `${speaker ?? "the speaker"} says verbatim at ${(line.startSeconds - base).toFixed(2)}s: "${line.line}"`).join("; ");
+    return `[Shot ${index + 1}] ${shot.size ?? "medium"}, ${shot.camera || "fixed"}. ${shot.description}. Cast: ${names.join(", ") || "none"}. ${lines}`;
+  }).join("\n");
+  return [
+    `Write ONE MiniMax-H3 Ref2VA prompt for window ${input.index + 1}/${input.count} of scene "${input.scene.title}".`,
+    `Duration ${input.seconds.toFixed(2)} s. Style: ${input.style}. Location: ${input.scene.location}. Spoken language: ${languageTag(input.language)}.`,
+    `Global reference pictures — cite these exact numbers and never renumber them:`,
+    ...inventory,
+    `Shots in this window:`,
+    shots,
+    `Write the six sections subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Every spoken line is verbatim and inside <d>[${languageTag(input.language)}] ...</d>, anchored to its subject. Use only the pictures above; do not invent characters or props. The first line starts at the beginning of the window. When the self-checkout machine speaks, its screen is on and shows the pixelated green face with red eyes, black brows and a speaker-grille mouth; when it is silent, the screen is dark and motionless. Return only the prompt.`,
+  ].join("\n");
+}
+
 /** A valid H3 prompt when no writer model is available. It keeps the scene's own words. */
 export function deterministicH3Prompt(scene: StudioScenePlan, windowShots: ReturnType<typeof groupShotsIntoWindows>[number], input: { style: string; language: string; seconds: number }) {
   const tag = languageTag(input.language);
@@ -115,7 +151,7 @@ export async function compileScene(input: {
   signal?: AbortSignal;
   log?: (message: string) => void;
   /** The harness LLM writes this window; when set, ComfyUI is never asked for text. */
-  textTask?: (request: { system: string; prompt: string; maxTokens?: number }) => Promise<string>;
+  textTask?: (request: { system: string; prompt: string; maxTokens?: number; images?: string[] }) => Promise<string>;
 }): Promise<CompiledScene> {
   const windows = input.shotContract ? input.scene.shots.map(shot => ({
     shots: [shot], targetSeconds: shot.endSeconds! - shot.startSeconds!,
@@ -181,7 +217,22 @@ export async function compileScene(input: {
           ? "Chest-up medium two-shot, characters spaced across the frame, no character cropped by the frame edge"
           : "Close shot of the speaking subject alone in frame, no other character visible, the speaking face or screen fully in frame";
       if (ref2va) {
-        prompt = ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,
+        let generated = "";
+        if (input.textTask && input.enhancer) {
+          try {
+            const system = resolveNativeWriter(input.enhancer, "ref2va").system;
+            const images = input.refs!.assets.map(id => input.snapshot.assets?.[id]?.path).filter((path): path is string => !!path);
+            const brief = ref2vaWindowBrief({ scene: input.scene, windowShots, identity: input.identity, refs: input.refs!,
+              snapshot: input.snapshot, style: input.style, language: input.language,
+              seconds: windowShots.targetSeconds, index, count: windows.length });
+            const text = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096, images }));
+            if (text.length > 800 && text.includes("subject_definitions") && text.includes("detailed_description")) generated = text;
+            else warnings.push(`The harness Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}; using the deterministic six-section prompt.`);
+          } catch (error) {
+            warnings.push(`The harness Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+          }
+        }
+        prompt = generated || ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,
           refs: input.refs!, explicitCount: input.explicitCount ?? 0, language: input.language, style: input.style, framing });
       } else prompt = [
         `integrated_multimodal_description: [Shot 1] ${shot.size} shot, ${shot.camera}. ${framing}. ${input.style}. ${input.scene.location}. ${shot.description.replace(/<[^>]*>/g, "")}`,

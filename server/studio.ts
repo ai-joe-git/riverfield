@@ -494,10 +494,10 @@ export class StudioService {
       ],
       language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
       pureT2V: studio.options.pureT2V,
-      ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number }) => studioTextTasks.request({
+      ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number; images?: string[] }) => studioTextTasks.request({
         productionId: studio.productionId, studioId: studio.studioId, kind: "h3_prompt",
         system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
-        images: [], audio: [], videos: [], responseFormat: "text",
+        images: request.images ?? [], audio: [], videos: [], responseFormat: "text",
       }) } : {}),
       log: (message) => this.log(message),
     });
@@ -1060,9 +1060,9 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
     const selection = segmentIdentities(scene, identity);
     const cast = scene.shots[index]?.cast;
     if (cast) selection.characters = cast.map(member => member.id);
-    // A shot only sees its own cast, its setting and the explicit reference assets (props).
-    const shot = scene.shots[index];
-    const images = refs && shot ? shotReferenceSlots(refs, shot, explicitCount) : references.map((_, slot) => slot);
+    // Ref2VA uses the scene's full ordered reference list for every window, exactly like the
+    // verified single-prompt workflow. The prompt's <Picture N> are global, not per-shot.
+    const images = references.map((_, slot) => slot);
     windows.push({
       start, end: position, prompt, identities: selection,
       images, audios: [],
