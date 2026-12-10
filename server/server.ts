@@ -142,7 +142,7 @@ const publicAnalysisJob = (job: LockedAnalysisJob) => ({
     return { ...rest, ...(block?.key ? { key: block.key, blockStatus: block.status } : {}) };
   }),
 });
-function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
+function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; blockId?: string; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
   const model = observerModel(String(input.model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
   const requestKey = input.requestKey || `locked-analysis:${productionId}:${[...input.assetIds].sort().join(",")}:${model.id}:${input.force ? 1 : 0}`;
   for (const job of lockedAnalysisJobs.values())
@@ -167,6 +167,7 @@ function startLockedAnalysisJob(productionId: string, input: { assetIds: string[
       };
       const analysis = await analyzeAssetsIntoStore({
         productions, productionId, assetIds: job.assetIds, ...(input.kind ? { kind: input.kind } : {}),
+        ...(input.blockId ? { blockId: input.blockId } : {}),
         model: model.id, complete, force: job.force, signal: controller.signal,
         onProgress: (done, total, assetId) => { job.progress = { done, total, assetId }; },
       });
@@ -1462,6 +1463,7 @@ const server = createServer(async (req, res) => {
             if (kind && !["CHARACTER", "SETTING", "PROP", "STYLE"].includes(kind)) throw new InputError("kind must be CHARACTER, SETTING, PROP or STYLE");
             const job = startLockedAnalysisJob(id, {
               assetIds: requested, ...(kind ? { kind: kind as AnalysableKind } : {}),
+              ...(typeof body.blockId === "string" && body.blockId ? { blockId: String(body.blockId) } : {}),
               ...(typeof body.model === "string" ? { model: body.model } : {}),
               ...(body.force === true ? { force: true } : {}),
               ...(typeof body.requestKey === "string" || typeof body.request_id === "string"

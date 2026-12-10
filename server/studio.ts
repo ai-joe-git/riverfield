@@ -16,7 +16,7 @@ import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } f
 import { archiveProductionOutputs } from "./production-output.ts";
 import { ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
-import { StudioWriter, STUDIO_WRITER_SYSTEM, type StudioComplete } from "./studio-writer.ts";
+import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -106,7 +106,11 @@ export function deriveStyle(brief: string, franchise: string | undefined, reques
   // style is written into every prompt and the identity composer then rejects it as a conflict.
   if (/anime|animation|cartoon|paper[- ]?cut|south[- ]?park|2d|stop[- ]?motion/i.test(subject))
     return "2D-animated, construction-paper characters, flat matte backgrounds, thick black outlines, cinematic staging";
-  if (/sitcom|comedy|episode/i.test(brief)) return "live-action sitcom, multicam coverage, warm practical lighting, 16:9";
+  // An explicit art direction is not a genre cue: "inspired by ... paintings" must never become
+  // the live-action default, and the word "episode" does not make a drawing a multicam sitcom.
+  if (/paint|illustrat|art direction|visual style|aesthetic|inspired by|in the style of|airbrush|cel[- ]?shad|pixel art|watercolou?r|comic|manga|graphic novel/i.test(subject))
+    return "2D illustrated animation, painterly flat colour fields, drawn edges, cinematic staging";
+  if (/sitcom|comedy/i.test(brief)) return "live-action sitcom, multicam coverage, warm practical lighting, 16:9";
   if (/noir|thriller/i.test(brief)) return "live-action cinematic, high-contrast lighting, 2.39:1 framing";
   return "live-action cinematic, natural lighting, 16:9";
 }
@@ -205,7 +209,9 @@ export class StudioService {
     // identity composer injects, and a different options.style is a guaranteed STYLE_CONFLICT.
     const canonical = Object.values(snapshot.lockedBlocks ?? {}).find((block) =>
       block.kind === "STYLE" && !!block.text?.trim());
-    const style = options.style.trim() || canonical?.text.trim() || deriveStyle(brief, franchise.franchise, options.style);
+    // A new production has no canonical style yet: an explicit override wins, otherwise the art
+    // director task writes the medium from the commission before the outline (see prepare).
+    const style = options.style.trim() || canonical?.text.trim() || "";
     options.style = style;
     const identityState = ensureIdentityBlocks(this.deps.store, {
       productionId: identity.productionId, episodeId: identity.episodeId,
@@ -371,10 +377,16 @@ export class StudioService {
       studioTextTasks.cancelProduction(productionId, studioId);
     }
     else {
-      if (["awaiting_human", "failed"].includes(run.status))
+      // A failure before the first render is a setup problem (a missing reference, an unreachable
+      // place): the harness creates the assets and resumes. Only a rendered scene waiting for a
+      // decision needs studio_revise.
+      const rendersStarted = run.jobs.some((job) => job.kind === "render") ||
+        run.scenePlan.some((scene) => (scene.attempts ?? 0) > 0 || !!scene.candidateId ||
+          ["rendering", "candidate_registered", "observed", "validated", "awaiting_human", "approved", "rejected"].includes(scene.status));
+      if (["awaiting_human", "failed"].includes(run.status) && rendersStarted)
         throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
       const resume = async () => {
-        if (["paused", "prepared"].includes(run.status) && run.studio?.progress.stage === "needs_attention" &&
+        if (["paused", "prepared", "awaiting_human", "failed"].includes(run.status) && run.studio?.progress.stage === "needs_attention" &&
             !run.jobs.some(job => job.kind === "render") && !run.studio.pendingRevision) {
           await this.active.get(studioId)?.catch(() => {});
           const current = this.run(run.productionId, studioId);
@@ -483,8 +495,15 @@ export class StudioService {
       : sceneReferences(this.deps.store.snapshot(studio.productionId), identity, scene, studio.options.references);
     const compileExplicit = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => compileRefs.assets.includes(id)).length;
     const unreferenced = compileRefs.missing.filter((item) => item.startsWith("character reference:"));
-    if (!studio.options.pureT2V && unreferenced.length)
-      throw new Error(`Ref2VA cannot render an unreferenced character: ${unreferenced.join(", ")}. Create the reference with the image tools; the studio will not invent a text-only character.`);
+    const unplated = compileRefs.missing.filter((item) => item.startsWith("SETTING:") || item.startsWith("environment plate:"));
+    // A brand-new visual universe has no plate at all: rendering a scene before its place exists
+    // makes H3 invent a different background in every window. The studio pauses for references.
+    const referenceSnapshot = this.deps.store.snapshot(studio.productionId);
+    const hasAnyPlate = Object.values(referenceSnapshot.lockedBlocks ?? {})
+      .some((block) => block.kind === "SETTING" && (block.source?.assetIds?.length ?? 0) > 0);
+    const blockers = [...unreferenced, ...(!hasAnyPlate && !studio.identity.franchise ? unplated : [])];
+    if (!studio.options.pureT2V && blockers.length)
+      throw new Error(`Ref2VA cannot render unreferenced subjects: ${blockers.join(", ")}. This production has no approved reference for them yet. Create the references first: one STYLE plate with h3-image from the canonical STYLE block, then each character sheet, empty environment plate (label it with the scene's location text) and prop with h3-image-edit from that plate; transcribe each image into its locked block with locked_blocks analyze and the blockId; then call studio_control resume. The studio will not invent a text-only character or an unreferenced place.`);
     const result = await compileScene({
       scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp, refs: compileRefs, explicitCount: compileExplicit,
       ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),
@@ -542,6 +561,21 @@ export class StudioService {
     } catch {
       return { ...scene, action: `${scene.action} ${notes}`.trim(), status: "written" };
     }
+  }
+
+  /** A new production's art direction: the harness model writes the canonical STYLE block from
+   *  the commission before the outline, so the screenplay, every H3 prompt and every generated
+   *  reference share one medium. Existing productions reuse their canonical block instead. */
+  private async styleDirection(studio: StudioState, franchise?: string): Promise<string> {
+    if (!studio.options.textTasks) return deriveStyle(studio.brief, franchise, "");
+    const text = clean(await studioTextTasks.request({
+      productionId: studio.productionId, studioId: studio.studioId, kind: "style_direction",
+      system: STUDIO_ART_DIRECTOR_SYSTEM,
+      prompt: `COMMISSION:\n${studio.brief}\n\nTITLE: ${studio.title}\nDURATION: ${studio.requestedDurationSeconds} seconds\n\nWrite the STYLE block.`,
+      images: [], audio: [], videos: [], maxTokens: 700, responseFormat: "text",
+    }));
+    if (!text) throw new Error("The art director returned no style.");
+    return text;
   }
 
   private complete(studio: StudioState): StudioComplete {
@@ -616,6 +650,21 @@ export class StudioService {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
     if (studio.progress.stage === "write" || studio.progress.stage === "plan") {
+      if (!studio.options.style.trim()) {
+        const canonical = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
+          .find((block) => block.kind === "STYLE" && !!block.text?.trim());
+        const style = canonical?.text.trim() || await this.styleDirection(studio, studio.identity.franchise);
+        studio = this.patch(studio, runId, {
+          options: { ...studio.options, style },
+          identity: { ...studio.identity, style },
+        }, "style");
+        if (!canonical) {
+          this.deps.store.recordLockedBlock(productionId, {
+            kind: "STYLE", key: "STUDIO_STYLE", label: "production style", text: style, isDefault: true,
+            source: { method: "text" },
+          }, { kind: "agent", id: "studio-identity" }, "studio:style:v1");
+        }
+      }
       studio = this.patch(studio, runId, { progress: this.progress(studio, run, "write", "writing the screenplay") }, "write");
       const scaffold = planActs(studio.requestedDurationSeconds);
       const produced = slugifyTitle(studio.title);

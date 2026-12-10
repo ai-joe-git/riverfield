@@ -145,6 +145,8 @@ export async function analyzeAssetsIntoStore(input: {
   productionId: string;
   assetIds: string[];
   kind?: AnalysableKind;
+  /** Transcribe into this existing block instead of deriving a key from the asset label. */
+  blockId?: string;
   model: string;
   complete: AnalysisComplete;
   force?: boolean;
@@ -160,9 +162,13 @@ export async function analyzeAssetsIntoStore(input: {
     const asset = snapshot.assets[assetId];
     if (!asset) { results.push({ assetId, cached: false, error: `Unknown production asset ${assetId}` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
     const detected = analysisAssetKind(asset);
-    const targetKind = (input.kind ?? detected) as AnalysableKind | null;
+    const pinned = input.blockId ? snapshot.lockedBlocks[input.blockId] : undefined;
+    if (input.blockId && !pinned) { results.push({ assetId, cached: false, error: `Unknown locked block ${input.blockId}` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
+    if (pinned && !["CHARACTER", "SETTING", "PROP", "STYLE"].includes(pinned.kind)) { results.push({ assetId, cached: false, error: `Block ${pinned.key} is a ${pinned.kind}; only visual identities accept a reference image.` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
+    if (pinned && input.kind && input.kind !== pinned.kind) { results.push({ assetId, cached: false, error: `Block ${pinned.key} is a ${pinned.kind}, not a ${input.kind}.` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
+    const targetKind = (input.kind ?? pinned?.kind ?? detected) as AnalysableKind | null;
     if (!targetKind) { results.push({ assetId, cached: false, error: `Asset ${assetId} is not a character, setting, prop or style reference.` }); done += 1; input.onProgress?.(done, input.assetIds.length, assetId); continue; }
-    const existing = Object.values(snapshot.lockedBlocks ?? {})
+    const existing = (pinned as typeof snapshot.lockedBlocks[string] | undefined) ?? Object.values(snapshot.lockedBlocks ?? {})
       .find((block) => block.kind === targetKind && !block.variantOf && block.source.assetIds.includes(assetId));
     const currentHash = asset.path && existsSync(asset.path) ? hashFile(asset.path) : null;
     if (!input.force && existing && analysisCacheMatches(existing, asset, currentHash, input.model)) {

@@ -32,6 +32,13 @@ Fix exactly the reported problems. Keep every line that is not implicated. Never
   revise: `You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise.`,
 };
 
+/** The art-director task that fixes a new production's medium before any scene exists. */
+export const STUDIO_ART_DIRECTOR_SYSTEM = `You are Riverfield's art director. You write the production's canonical STYLE block.
+
+Return one paragraph of 70 to 120 words, nothing else. Fix, in concrete visible properties: the medium and rendering technique; the edge and line treatment; the surface texture and grain; the palette, saturation and value range; the lighting model; the camera and lens language; and how characters are built and animated.
+
+Translate any reference in the commission into the properties that produce that look. Never name a living artist, a studio, a franchise, a film or a copyrighted work. Never name a character, a place or a plot event. No list, no heading, no preamble.`;
+
 export type OutlineContext = {
   brief: string;
   title: string;
