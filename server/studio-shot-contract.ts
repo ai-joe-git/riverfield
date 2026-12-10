@@ -40,6 +40,12 @@ export function trimSpeakingCast(shot: StudioShot): StudioShot {
       next = { ...next, cast: cast.slice(0, 2) };
     }
   }
+  // A close-up frames the speaker alone. A listener in a close shot becomes a giant head in
+  // the foreground and steals the frame from the subject (the machine screen in particular).
+  if (speaking && (next.size ?? "medium") === "close") {
+    const speaker = (next.cast ?? []).find(member => key(member.id) === key(speaking));
+    if (speaker) next = { ...next, cast: [speaker] };
+  }
   if (!hasSpeech && next.speaker) next = { ...next, speaker: null };
   const size = next.size ?? ((next.cast?.length ?? 0) >= 3 ? "wide" : "medium");
   // A one- or two-shot belongs in a medium frame; wide is reserved for an insert or a real

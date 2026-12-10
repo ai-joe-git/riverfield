@@ -111,10 +111,12 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   const voice = declared ? `with this voice: ${declared}`
     : speak ? "in a clear, natural voice, conversational pace, at normal volume"
     : "in a flat synthetic adult voice, monotone, measured pace, at normal volume";
+  // The speaker's line comes immediately after the staging, before any listener-silence
+  // sentence. A long silence mandate placed just before <d> makes the listener the nearest
+  // antecedent and H3 speaks the line through the wrong face.
   const lines = (shot.dialogue ?? []).map((line) => {
-    const at = Math.max(0, (line.startSeconds ?? 0) - (shot.startSeconds ?? 0));
     const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen voice";
-    return `At ${stamp(at)}, ${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
+    return `${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
   });
   const environment = subjects.find((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "environments");
   const props = subjects.filter((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "props");
@@ -122,10 +124,12 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   // enough: the model fills the gap with babble, and that babble steals the next window's line.
   const noDialogue = lines.length ? "" : " [no dialogue] No character speaks, sings or vocalises in this shot; the only sound is ambience and physical foley.";
   const silence = silentSubjects.map((subject) =>
-    `<Subject ${subject.n}> remains completely silent with his mouth closed, speaking no dialogue. ` +
-    "The slightly open mouth is strictly a resting facial posture and not the beginning of speech. " +
-    "The lips do not form words or move. The jaw makes no speaking movements. " +
-    "The character does not mouth dialogue or utter any sound, remaining completely silent throughout.").join(" ");
+    lines.length
+      ? `<Subject ${subject.n}> listens silently with his mouth closed and says nothing.`
+      : `<Subject ${subject.n}> remains completely silent with his mouth closed, speaking no dialogue. ` +
+        "The slightly open mouth is strictly a resting facial posture and not the beginning of speech. " +
+        "The lips do not form words or move. The jaw makes no speaking movements. " +
+        "The character does not mouth dialogue or utter any sound, remaining completely silent throughout.").join(" ");
   const positions = subjects
     .filter((subject) => subject.member)
     .map((subject) => {
@@ -159,9 +163,9 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
       (positions.length ? ` ${positions.join("; ")}.` : "") +
       (environment ? ` The place is <Subject ${environment.n}>.` : "") +
       (props.length ? ` ${props.map((prop) => `<Subject ${prop.n}>`).join(", ")} ${props.length > 1 ? "are" : "is"} in frame.` : "") +
-      (silentSubjects.length || !lines.length ? " Everyone in frame moves and reacts silently." : "") +
+      (lines.length ? ` ${lines.join(" ")}` : "") +
       (silence ? ` ${silence}` : "") +
-      (lines.length ? ` ${lines.join(" ")}` : noDialogue),
+      (lines.length ? "" : noDialogue),
     `overall_soundscape: ${soundscape}`,
     `non_diegetic_music: ${clean(scene.music) || "N/A"}`,
   ].join("\n");

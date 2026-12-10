@@ -29,7 +29,8 @@ test("a Ref2VA shot anchors the speaker in subject_definitions with only its own
   assert.match(prompt, /<Subject 2>: Self-checkout terminal, the object in <Picture 2>/);
   assert.match(prompt, /<Subject 3>: Eric Cartman, the character in <Picture 3>/);
   assert.match(prompt, /<Subject 3> \(S1\) speaks/);
-  assert.match(prompt, /At 00:00\.500/);
+  assert.match(prompt, /<Subject 3> \(S1\) speaks/);
+  assert.doesNotMatch(prompt, /At 00:00\.500/);
   assert.match(prompt, /retention_analysis:/);
   assert.match(prompt, /overall_soundscape: Fluorescent hum, plastic unwrapping\. The ambience continues steadily through the whole shot\./);
   assert.doesNotMatch(prompt, /overall_soundscape:.*synthetic speaker voice/);
