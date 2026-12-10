@@ -99,6 +99,9 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
   };
 }
 
+/** A network hiccup is not a creative decision: retry it instead of parking the run. */
+const TRANSIENT_STUDIO_ERROR = /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|HTTP 50[234]|timed? ?out|network/i;
+
 export function deriveStyle(brief: string, franchise: string | undefined, requested: string) {
   if (requested.trim()) return requested.trim();
   const subject = `${brief} ${franchise ?? ""}`;
@@ -142,6 +145,7 @@ const receiptStatus = (run: ProductionRun): StudioReceipt["status"] => {
 export class StudioService {
   private readonly deps: StudioDependencies;
   private readonly active = new Map<string, Promise<void>>();
+  private readonly transientRetries = new Map<string, number>();
   private readonly library: CharacterLibrary;
 
   constructor(deps: StudioDependencies) {
@@ -391,7 +395,8 @@ export class StudioService {
       const rendersStarted = run.jobs.some((job) => job.kind === "render") ||
         run.scenePlan.some((scene) => (scene.attempts ?? 0) > 0 || !!scene.candidateId ||
           ["rendering", "candidate_registered", "observed", "validated", "awaiting_human", "approved", "rejected"].includes(scene.status));
-      if (["awaiting_human", "failed"].includes(run.status) && rendersStarted)
+      if (["awaiting_human", "failed"].includes(run.status) && rendersStarted &&
+          !TRANSIENT_STUDIO_ERROR.test(String((run.errors ?? []).at(-1) ?? "")))
         throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
       const resume = async () => {
         if (["paused", "prepared", "awaiting_human", "failed"].includes(run.status) && run.studio?.progress.stage === "needs_attention" &&
@@ -1008,8 +1013,18 @@ export class StudioService {
         }
         if (["awaiting_human", "paused", "canceled", "failed"].includes(run.status)) break;
       }
+      this.transientRetries.delete(runId);
     } catch (error) {
       const message = (error as Error).message;
+      const retries = this.transientRetries.get(runId) ?? 0;
+      if (TRANSIENT_STUDIO_ERROR.test(message) && retries < 5) {
+        // The GPU gateway, the worker or the harness dropped one request. Retry before deciding.
+        this.transientRetries.set(runId, retries + 1);
+        this.log(`studio ${runId}: transient failure (${message}); retry ${retries + 1}/5`);
+        setTimeout(() => { void this.drive(productionId, runId).catch(() => undefined); }, (retries + 1) * 10_000).unref?.();
+        return;
+      }
+      this.transientRetries.delete(runId);
       this.log(`studio ${runId}: ${message}`);
       run = this.run(productionId, runId);
       studio = run.studio!;
