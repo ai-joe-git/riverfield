@@ -99,10 +99,18 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
   const lines = (shot.dialogue ?? []).map((line) => {
     const at = Math.max(0, (line.startSeconds ?? 0) - (shot.startSeconds ?? 0));
     const who = speaker ? `<Subject ${speaker.n}>` : "the off-screen voice";
-    return `At ${stamp(at)}, ${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>.`;
+    return `At ${stamp(at)}, ${who} (S1) speaks ${voice}: <d>[${languageTag(input.language)}] ${clean(line.line)}</d>`;
   });
   const environment = subjects.find((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "environments");
   const props = subjects.filter((subject) => subject.asset && snapshot.assets?.[subject.asset]?.category === "props");
+  // A wordless window must say so in H3's own vocabulary. The silence mandates alone are not
+  // enough: the model fills the gap with babble, and that babble steals the next window's line.
+  const noDialogue = lines.length ? "" : " [no dialogue] No character speaks, sings or vocalises in this shot; the only sound is ambience and physical foley.";
+  const silence = silentSubjects.map((subject) =>
+    `<Subject ${subject.n}> remains completely silent with his mouth closed, speaking no dialogue. ` +
+    "The slightly open mouth is strictly a resting facial posture and not the beginning of speech. " +
+    "The lips do not form words or move. The jaw makes no speaking movements. " +
+    "The character does not mouth dialogue or utter any sound, remaining completely silent throughout.").join(" ");
   const positions = subjects
     .filter((subject) => subject.member)
     .map((subject) => {
@@ -111,12 +119,15 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
     })
     .filter(Boolean);
   const description = clean(shot.description).replace(/[<>]/g, "");
-  const soundscape = String(scene.soundscape || "")
-    .split(/(?<=[.,])\s+/)
-    .filter((clause) => !/\b(?:voice|voices|says|speaks|speaking|dialogue|whispers|shouts)\b/i.test(clause))
-    .join(" ")
-    .replace(/[,\s]+$/, "")
-    .trim() || "natural ambience";
+  const soundscape = (() => {
+    const value = String(scene.soundscape || "")
+      .split(/(?<=[.,])\s+/)
+      .filter((clause) => !/\b(?:voice|voices|says|speaks|speaking|dialogue|whispers|shouts)\b/i.test(clause))
+      .join(" ")
+      .replace(/[,\s]+$/, "")
+      .trim() || "natural ambience";
+    return `${/[.!?]$/.test(value) ? value : `${value}.`} The ambience continues steadily through the whole shot.`;
+  })();
   const retention = [
     "Keep the exact identity, palette, proportions, clothing and object details shown in the reference pictures.",
     environment ? `The place is ${`<Subject ${environment.n}>`} and stays the same space.` : "",
@@ -133,8 +144,9 @@ export function ref2vaShotPrompt(input: Ref2vaPromptInput): string {
       (positions.length ? ` ${positions.join("; ")}.` : "") +
       (environment ? ` The place is <Subject ${environment.n}>.` : "") +
       (props.length ? ` ${props.map((prop) => `<Subject ${prop.n}>`).join(", ")} ${props.length > 1 ? "are" : "is"} in frame.` : "") +
-      (lines.length ? ` ${lines.join(" ")}` : "") +
-      (silentSubjects.length ? ` ${silentSubjects.map((subject) => `<Subject ${subject.n}> remains completely silent: the slightly open mouth is a resting posture, the lips do not form words, the jaw makes no speaking movements, and no sound is uttered.`).join(" ")}` : ""),
+      (silentSubjects.length || !lines.length ? " Everyone in frame moves and reacts silently." : "") +
+      (silence ? ` ${silence}` : "") +
+      (lines.length ? ` ${lines.join(" ")}` : noDialogue),
     `overall_soundscape: ${soundscape}`,
     `non_diegetic_music: ${clean(scene.music) || "N/A"}`,
   ].join("\n");

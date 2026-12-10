@@ -117,6 +117,29 @@ export function normalizeBeatContract(scene: StudioScenePlan): StudioScenePlan {
   return { ...scene, shots, dialogue, targetSeconds: round(cursor) };
 }
 
+/** A silent window with visible faces is the one failure H3 will not obey: it fills the silence
+ *  with babble, and that babble steals the next window's line. A silent beat therefore becomes an
+ *  insert of the place with no people in frame; every speaking beat keeps its cast. */
+export function silenceUnsafeBeats(scene: StudioScenePlan, identity: StudioIdentityState): StudioShot[] {
+  const people = identity.cast
+    .filter((row) => !/\b(?:machine|robot|terminal|scanner|screen|computer|android|puppet|object)\b/i.test(`${row.name} ${row.description}`))
+    .flatMap((row) => String(row.name ?? row.key).split(/\s+/))
+    .map((word) => word.replace(/[^A-Za-z0-9]/g, ""))
+    .filter((word) => word.length >= 3);
+  const speech = /\b(?:mouth|mouths|lip|lips|speaks?|says?|talks?|voice|dialogue|whispers?|shouts?)\b/i;
+  return scene.shots.map((shot) => {
+    if ((shot.dialogue?.length ?? 0) > 0 || !(shot.cast?.length)) return shot;
+    const kept = shot.description.split(/(?<=[.!?])\s+/)
+      .filter((sentence) => !speech.test(sentence) &&
+        !people.some((word) => new RegExp(`\\b${word}\\b`, "i").test(sentence)));
+    const body = kept.join(" ").replace(/\s+/g, " ").trim();
+    return {
+      ...shot, cast: [], speaker: null, size: "medium", maxHeadHeightPct: 55,
+      description: `${body || `A static insert of ${scene.location}.`} No people are in frame.`,
+    };
+  });
+}
+
 /** Grow or shrink the beats so they cover the scene target exactly. */
 function rebalance(beats: Beat[], target: number) {
   const total = () => beats.reduce((sum, beat) => sum + beat.seconds, 0);

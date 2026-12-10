@@ -474,6 +474,9 @@ export class StudioService {
     const identity = studio.identity;
     if (studio.shotContract) {
       scene = normalizeBeatContract(scene);
+      // Research-backed prompt fix first: silence is declared before the line, "silently" is in
+      // the action and the ambience is continuous. `silenceUnsafeBeats` remains available as the
+      // last resort if a wordless face shot still babbles on the isolated window test.
       scene = { ...scene, shots: bindStudioShots(scene, identity) };
     }
     const compileRefs = studio.options.pureT2V ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }

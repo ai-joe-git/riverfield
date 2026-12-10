@@ -170,7 +170,9 @@ export async function compileScene(input: {
         const palette = traits ? ` (${Object.entries(traits).map(([name, value]) => `${name}: ${value}`).join(", ")})` : "";
         return `${member.name} at ${member.position}, ${member.depth}${palette}`;
       }).join("; ");
-      const framing = shot.size === "wide"
+      const framing = cast.length === 0
+        ? "Static insert of the place: no people in frame, nothing cropped by the frame edge, all objects centred and fully visible"
+        : shot.size === "wide"
         ? "Extreme wide establishing shot, camera 8–10 metres away, characters in the lower third, full bodies head to feet, shelves and ceiling visible above them, no character cropped by the frame edge"
         : shot.size === "medium"
           ? "Chest-up medium two-shot, characters spaced across the frame, no character cropped by the frame edge"

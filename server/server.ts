@@ -39,7 +39,8 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
@@ -55,12 +56,13 @@ import { StudioMcp } from "./agent-mcp.ts";
 import { discoverModels } from "./model-discovery.ts";
 import { build as studioMcpServer } from "../mcp/server.ts";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {MediaTools, imageThumb, videoPoster} from "./media.ts";
+import {MediaTools, imageThumb, probe, videoPoster} from "./media.ts";
 import {NativeRuntime} from "./native-runtime.ts";
 import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
 import {askTool} from "./production.ts";
 import {inputErrorBody} from "./input-error.ts";
+import { enforceH3Prompt, guardH3Values, isH3App, MAX_VOICE_REFERENCE_SECONDS } from "./h3-prompt-guard.ts";
 import {defaultDirectorForm} from "./director-form.ts";
 import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode,validatePromptPlan} from "./h3-plan.ts";
 import { segmentRewriteBrief } from "./director-brief.ts";
@@ -2386,6 +2388,27 @@ const server = createServer(async (req, res) => {
             }
           } else if (workspaceManaged && (resolved.prompt_enhancer === true || batchAudit)) {
             throw new InputError("This managed render requires native prompt preparation before GPU dispatch.");
+          }
+          // Hard H3 audio invariants, whatever wrote the prompt: an ambience is always present,
+          // every <d> line ends with punctuation, a wordless window says [no dialogue] and
+          // "silently", and a voice reference longer than 4 s is refused before the GPU.
+          if (!preparedAudit && isH3App(app.id, app.inputs)) {
+            const changed = guardH3Values(resolved as Record<string, unknown>);
+            if (changed.length) console.log(`[h3 prompt guard] ${app.id}: ${changed.join("; ")}`);
+            if (String(resolved.audio_mode ?? "reference") !== "locked") {
+              for (const slot of ["audio1", "audio2", "audio3"] as const) {
+                const file = resolved[slot] as { bytes?: Uint8Array; name?: string } | undefined;
+                if (!file?.bytes?.length) continue;
+                const dir = mkdtempSync(join(tmpdir(), "h3-audio-ref-"));
+                const path = join(dir, file.name || `${slot}.wav`);
+                writeFileSync(path, file.bytes);
+                try {
+                  const duration = (await probe(path)).duration;
+                  if (duration > MAX_VOICE_REFERENCE_SECONDS + 0.05)
+                    throw new InputError(`AUDIO_REFERENCE_TOO_LONG: ${slot} is ${duration.toFixed(2)}s. A voice-timbre reference must be at most ${MAX_VOICE_REFERENCE_SECONDS}s or H3 mumbles at the start; trim it, or set audio_mode: locked for a soundtrack.`);
+                } finally { rmSync(dir, { recursive: true, force: true }); }
+              }
+            }
           }
           try {
             await getRunner().ping();

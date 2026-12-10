@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LINE_LEAD, bindStudioShots, normalizeBeatContract, shotDialogueQa, retimeStudioShots } from "../server/studio-shot-contract.ts";
+import { LINE_LEAD, bindStudioShots, normalizeBeatContract, shotDialogueQa, retimeStudioShots, silenceUnsafeBeats } from "../server/studio-shot-contract.ts";
 import { evaluateShotFrames } from "../server/studio-shot-vision.ts";
 import { planH3Windows } from "../server/h3-plan.ts";
 import { parseOutline } from "../server/studio-writer.ts";
@@ -13,6 +13,20 @@ const shot: StudioShot = { id: "shot1", description: "The chef places the tray d
   cast: [{ id: "CHEF", position: "left", depth: "middle" }], speaker: "CHEF", maxHeadHeightPct: 22,
   startSeconds: 0, endSeconds: 6, dialogue: [{ line: "Dinner is ready", startSeconds: 1, endSeconds: 2.5 }] };
 const scene = { id: "scene1", title: "Dinner", shots: [shot], targetSeconds: 6, characters: ["CHEF"], location: "Kitchen" } as StudioScenePlan;
+
+test("a silent beat with faces becomes a people-free insert", () => {
+  const silent: StudioShot = { ...shot, dialogue: [], speaker: null, description: "The chef waits. The guest looks at the tray." };
+  const out = silenceUnsafeBeats({ ...scene, shots: [silent] }, {
+    cast: [{ key: "CHEF", name: "Chef", blockId: "character-chef" }, { key: "GUEST", name: "Guest", blockId: "character-guest" }],
+  } as StudioIdentityState);
+  assert.equal(out[0].cast?.length, 0);
+  assert.equal(out[0].speaker, null);
+  assert.doesNotMatch(out[0].description, /chef|guest/i);
+  assert.match(out[0].description, /No people are in frame/);
+  // A speaking beat is untouched.
+  const speaking = silenceUnsafeBeats(scene, { cast: [{ key: "CHEF", name: "Chef", blockId: "character-chef" }] } as StudioIdentityState);
+  assert.equal(speaking[0].cast?.length, 1);
+});
 
 test("the shot compiler binds locked IDs and lets each beat carry its own staging", () => {
   assert.equal(bindStudioShots(scene, identity)[0].speaker, "character-chef");

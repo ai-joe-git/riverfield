@@ -31,7 +31,7 @@ test("a Ref2VA shot anchors the speaker in subject_definitions with only its own
   assert.match(prompt, /<Subject 3> \(S1\) speaks/);
   assert.match(prompt, /At 00:00\.500/);
   assert.match(prompt, /retention_analysis:/);
-  assert.match(prompt, /overall_soundscape: Fluorescent hum, plastic unwrapping$/m);
+  assert.match(prompt, /overall_soundscape: Fluorescent hum, plastic unwrapping\. The ambience continues steadily through the whole shot\./);
   assert.doesNotMatch(prompt, /overall_soundscape:.*synthetic speaker voice/);
   assert.match(prompt, /non_diegetic_music: N\/A/);
 });
@@ -61,4 +61,18 @@ test("a machine speaker carries its declared synthetic voice and no off-screen r
   assert.doesNotMatch(prompt, /clear, natural voice/);
   assert.match(prompt, /\[Shot 1\] close shot/);
   assert.doesNotMatch(prompt, /\[Shot 1\] At 00:00\.000/);
+});
+
+test("a wordless Ref2VA window says [no dialogue] and closes every mouth", () => {
+  const snapshot = { assets: { env: { id: "env", label: "Lane", category: "environments" } }, lockedBlocks: {} } as any;
+  const scene = { location: "King Soopers self-checkout lane", soundscape: "Fluorescent hum.", music: "N/A" } as any;
+  const shot = { id: "s1", size: "medium", camera: "fixed", description: "An empty checkout lane.",
+    speaker: null, cast: [{ id: "lb-boy", position: "center", depth: "midground" }], dialogue: [],
+    startSeconds: 0, endSeconds: 5, maxHeadHeightPct: 55 } as any;
+  const refs: SceneReferences = { assets: ["env"], byBlock: new Map([["lb-boy", 0]]), missing: [] };
+  const prompt = ref2vaShotPrompt({ scene, shot, cast: [{ id: "lb-boy", name: "Boy", position: "center", depth: "midground" }],
+    silent: ["Boy"], snapshot, refs, explicitCount: 0, language: "English", style: "2D paper-cutout", framing: "Insert." });
+  assert.match(prompt, /\[no dialogue\] No character speaks/);
+  assert.match(prompt, /remains completely silent with his mouth closed, speaking no dialogue/);
+  assert.match(prompt, /The lips do not form words or move/);
 });
