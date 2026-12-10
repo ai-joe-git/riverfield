@@ -303,6 +303,7 @@ class Pantry:
             result = await self.unload()
             if text_owner:
                 self.text_owner = text_owner
+                log.info("text phase owned by %s (pid %s)", text_owner[0][:8], text_owner[1])
             return result
 
     async def unload(self) -> dict:
@@ -418,6 +419,7 @@ async def admission(request: web.Request) -> web.Response:
     pantry = request.app["pantry"]
     async with pantry.lock:
         if pantry.text_reserved():
+            log.warning("admission refused: text phase owned by %s (pid %s)", (pantry.text_owner or ("", 0))[0][:8], (pantry.text_owner or ("", 0))[1])
             return web.json_response({"code": "MEMORY_PRESSURE", "error": "MEMORY_PRESSURE: a Studio owns the text phase."}, status=409)
         if pantry.worker and (await pantry.worker.status())["state"] == "parked":
             await pantry.ensure_worker()

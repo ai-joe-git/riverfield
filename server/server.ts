@@ -734,7 +734,9 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           values.image = { bytes: new Uint8Array(readFileSync(base.path)), name: base.path.split("/").pop() || "style.png",
             type: base.path.endsWith(".jpg") || base.path.endsWith(".jpeg") ? "image/jpeg" : "image/png" };
         }
-        const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}`, undefined,
+        // A failed attempt must be retryable: the key carries the attempt so startRun cannot
+        // hand back the previous failed entry.
+        const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}:${Date.now()}`, undefined,
           { production: { productionId, asset: { productionId, label: job.label, category: job.category } } });
         let finished = history.get(entry.id);
         for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
