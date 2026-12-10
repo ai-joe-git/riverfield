@@ -179,3 +179,18 @@ test("framing is judged on the median, not a single noisy sample", () => {
   assert.deepEqual(evaluateShotFrames(plan, [1, 2], { frames: [frame(30, 1), frame(38, 2)] }, traits).blocking, []);
   assert.match(evaluateShotFrames(plan, [1, 2], { frames: [frame(50, 1), frame(52, 2)] }, traits).blocking.join(" "), /median/);
 });
+
+test("a long line keeps a beat long enough to be spoken", () => {
+  const line = "The guests of Suite 4 have requested nothing for the third consecutive morning";
+  const plan = { ...scene, targetSeconds: 3, shots: [{
+    ...shot, startSeconds: 0, endSeconds: 3,
+    dialogue: [{ line, startSeconds: 0.5, endSeconds: 3 }],
+  }] } as StudioScenePlan;
+  const normalized = normalizeBeatContract(plan);
+  const beat = normalized.shots[0];
+  const span = beat.endSeconds! - beat.startSeconds!;
+  const spoken = beat.dialogue![0].endSeconds! - beat.dialogue![0].startSeconds!;
+  assert.ok(span > 3.5, `the beat must stretch for 13 words, got ${span}s`);
+  assert.ok(spoken >= 4.5, `the line keeps its speech time, got ${spoken}s`);
+  assert.doesNotThrow(() => bindStudioShots(normalized, identity));
+});

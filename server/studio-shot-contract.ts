@@ -152,16 +152,24 @@ export function silenceUnsafeBeats(scene: StudioScenePlan, identity: StudioIdent
 }
 
 /** Grow or shrink the beats so they cover the scene target exactly. */
+/** The shortest beat that still fits its spoken line: a long line can never be squeezed under
+ *  its own speech time, or the shot contract rejects the beat for invalid timing. */
+function speechFloor(beat: Beat) {
+  const line = beat.shot.dialogue?.[0];
+  if (!line) return MIN_BEAT;
+  return round(Math.max(MIN_BEAT, Math.min(MAX_BEAT, LINE_LEAD + spokenSeconds(line.line) + LINE_TAIL)));
+}
+
 function rebalance(beats: Beat[], target: number) {
   const total = () => beats.reduce((sum, beat) => sum + beat.seconds, 0);
   let guard = 0;
   while (total() > target + 0.001 && guard++ < 500) {
     let index = -1;
     for (let i = beats.length - 1; i >= 0; i -= 1) {
-      if (beats[i].seconds > MIN_BEAT + 0.001) { index = i; break; }
+      if (beats[i].seconds > speechFloor(beats[i]) + 0.001) { index = i; break; }
     }
     if (index < 0) break;
-    beats[index].seconds = round(Math.max(MIN_BEAT, beats[index].seconds - 0.1));
+    beats[index].seconds = round(Math.max(speechFloor(beats[index]), beats[index].seconds - 0.1));
   }
   while (total() < target - 0.001 && guard++ < 1000) {
     // Spread the extra time across short beats first; only a long line may exceed six seconds.

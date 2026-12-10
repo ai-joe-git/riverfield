@@ -21,12 +21,13 @@ const words = (value: string) => norm(value).split(/\s+/).filter((word) => word.
 const mentions = (text: string, name: string) => words(name)
   .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
 /** A franchise needs the whole name: "a full SHORT episode" must never select Martin Short. */
-const mentionsName = (text: string, name: string) => {
+const mentionsName = (text: string, name: string, brief: string) => {
   const parts = nameTokens(name);
   if (!parts.length) return false;
   if (!parts.every((word) => new RegExp(`\\b${escapeRe(word)}\\b`).test(text))) return false;
-  // "Mr. Orange" must not collapse to the colour word; a one-word identity must be capitalised.
-  return parts.length >= 2 || mentionsCapitalized(text, name);
+  // A full name is a proper name: every word must be capitalised in the brief. Otherwise
+  // "a man in a black coat" would select Westworld's "The Man in Black" and its whole cast.
+  return parts.every((word) => mentionsCapitalized(brief, word));
 };
 
 export function loadCharacterLibrary(outDir: string): CharacterLibrary {
@@ -100,7 +101,7 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
     for (const character of characters) {
       // A full name is a strong signal; a single shared word ("short") is weak on its own but
       // still counts when the brief names several of the franchise's characters.
-      if (mentionsName(text, character.name)) score += 5;
+      if (mentionsName(text, character.name, brief)) score += 5;
       else if (mentionsCapitalized(brief, character.name)) score += 2;
     }
     if (score > best.score) best = { franchise, characters, score };
