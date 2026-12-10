@@ -41,6 +41,9 @@ test("a named franchise resolves from its tested characters, not a fuzzy title",
   assert.equal(resolveFranchise("Nobody fixes a sunset, kid.", loaded).franchise, undefined);
   // An explicitly quoted title still selects the franchise.
   assert.equal(resolveFranchise('An episode of "The Big Bang Theory".', loaded).franchise, "The Big Bang Theory");
+  // A title must be framed as a title: a scene called "The Office Window" is not The Office.
+  assert.equal(resolveFranchise("Create an episode of The Big Bang Theory.", loaded).franchise, "The Big Bang Theory");
+  assert.equal(resolveFranchise("Scene 1: The Office Window. She watches the frozen sun.", loaded).franchise, undefined);
 });
 
 test("a production is created once and re-resolved by title", () => {

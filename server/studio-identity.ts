@@ -59,10 +59,13 @@ const namesFranchise = (brief: string, franchise: string) => {
   if (new RegExp(`["\u201c']${escapeRe(name)}["\u201d']`).test(brief)) return true;
   // A one-word title ("Nobody", "Friends") is a common word: only quotes may select it.
   if (name.split(/\s+/).filter(Boolean).length < 2) return false;
+  // A multi-word title must be framed as a title, not happen to appear as words: "The Office
+  // Window" is a window, "an episode of The Office" is the show.
   for (const variant of new Set([name, name.replace(/^the\s+/i, "")])) {
     if (variant.length < 3 || variant.toLowerCase() === "the") continue;
-    const pattern = new RegExp(`(?<![\\w])${escapeRe(variant).replace(/\\ +/g, "\\s+")}(?![\\w])`);
-    if (pattern.test(brief)) return true;
+    const title = escapeRe(variant).replace(/\\ +/g, "\\s+");
+    if (new RegExp(`(?:episode|season|series|show|film|movie|production|sitcom|comedy|adaptation|remake)\\s+(?:of|called|titled|named|in)\\s+${title}(?![\\w])`, "i").test(brief)) return true;
+    if (new RegExp(`(?<![\\w])${title}\\s+(?:episode|season|series|show|film|movie)`, "i").test(brief)) return true;
   }
   return false;
 };
