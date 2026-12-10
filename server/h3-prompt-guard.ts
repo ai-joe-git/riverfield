@@ -85,6 +85,10 @@ export const MAX_VOICE_REFERENCE_SECONDS = 4;
 
 /** True when this app is an H3 video app that accepts prompts/segment windows. */
 export function isH3App(id: string, inputs: Array<{ id?: string }> = []) {
+  // h3-image, h3-image-edit and their variants are still-image apps. The video audio invariants
+  // would append "[no dialogue] ... everyone moves and reacts silently" and an overall_soundscape
+  // to a picture prompt: the model then paints a person reacting, or a flat speaker box in the sky.
+  if (/-image(?:-|$)/i.test(id)) return false;
   return id.startsWith("h3-") || inputs.some((input) => input.id === "segment_windows" || input.id === "flex_mode");
 }
 

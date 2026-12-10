@@ -48,5 +48,8 @@ test("segment windows are guarded one by one", () => {
 test("H3 apps are recognized without matching unrelated video apps", () => {
   assert.equal(isH3App("h3-piflow-director"), true);
   assert.equal(isH3App("wan-2-2", [{ id: "prompt" }]), false);
+  // A still-image app must never receive the video audio invariants.
+  for (const id of ["h3-image", "h3-image-edit", "h3-image-edit-minimax", "h3-image-character-swap"])
+    assert.equal(isH3App(id), false, id);
   assert.equal(MAX_VOICE_REFERENCE_SECONDS, 4);
 });
