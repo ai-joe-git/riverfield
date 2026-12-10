@@ -184,6 +184,27 @@ export function demoteNarrators(scene: StudioScenePlan, identity: StudioIdentity
   return { ...scene, shots, characters: scene.characters.filter(key => !voices.has(keyOf(key))) };
 }
 
+/** A phone/screen/hands insert has no face in frame: the line is a voice-over, and the shot must
+ *  not claim that a character is visible. Otherwise the QA rejects every frame for a missing cast
+ *  member that the framing never promised. */
+const INSERT_FRAME = /\b(insert|close(?:[- ]?up)? (?:on|of) (?:the )?(?:phone|screen|monitor|table|letter|note|page|object|hand|keyboard)|in [\w' ]{0,24}hands\b|over[- ]the[- ]shoulder (?:on|of) (?:the )?(?:screen|phone)|hands? (?:hold|holding|type|typing|thumb|scroll)|thumb (?:stops|hovers|presses|types|scrolls))\b/i;
+const FACE_FRAME = /\b(face|eyes|mouth|profile|cheek|chin|expression|looks at (her|his|the camera))\b/i;
+
+export function coerceInserts(scene: StudioScenePlan, identity: StudioIdentityState): StudioScenePlan {
+  let changed = false;
+  const shots = scene.shots.map(shot => {
+    const text = String(shot.description ?? "");
+    if (!INSERT_FRAME.test(text) || FACE_FRAME.test(text) || !(shot.cast ?? []).length) return shot;
+    const row = identity.cast.find(member => member.blockId === shot.speaker) ?? identity.cast.find(member => member.key === shot.speaker);
+    const first = identity.cast.find(member => (shot.cast ?? []).some(cast => cast.id === member.blockId));
+    const voice = row?.key ?? first?.key ?? "voice";
+    changed = true;
+    return { ...shot, cast: [], speaker: null,
+      dialogue: (shot.dialogue ?? []).map(line => (line.voice ? line : { ...line, voice })) };
+  });
+  return changed ? { ...scene, shots } : scene;
+}
+
 /** The shortest beat that still fits its spoken line: a long line can never be squeezed under
  *  its own speech time, or the shot contract rejects the beat for invalid timing. */
 function speechFloor(beat: Beat) {

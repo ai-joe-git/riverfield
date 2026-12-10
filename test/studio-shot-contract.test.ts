@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LINE_LEAD, bindStudioShots, demoteNarrators, normalizeBeatContract, shotDialogueQa, retimeStudioShots, silenceUnsafeBeats } from "../server/studio-shot-contract.ts";
+import { LINE_LEAD, bindStudioShots, coerceInserts, demoteNarrators, normalizeBeatContract, shotDialogueQa, retimeStudioShots, silenceUnsafeBeats } from "../server/studio-shot-contract.ts";
 import { evaluateShotFrames } from "../server/studio-shot-vision.ts";
 import { planH3Windows } from "../server/h3-plan.ts";
 import { parseOutline } from "../server/studio-writer.ts";
@@ -260,4 +260,21 @@ test("one untimed utterance covering several beats verifies every line by text",
   assert.deepEqual(qa.blocking, [], JSON.stringify(qa.blocking));
   assert.equal(qa.matched, 3);
   assert.ok(qa.warnings.some((w) => /no word timings/i.test(w)));
+});
+
+test("a phone-screen insert becomes a voice-over shot instead of a missing character", () => {
+  const insert = { ...shot, id: "insert", size: "close" as const, startSeconds: 0, endSeconds: 8,
+    description: "Close on the phone screen in Nina's hands: the contact name and a thread of messages under her thumb.",
+    cast: [{ id: "character-chef", position: "left", depth: "middle" }], speaker: "character-chef" };
+  const face = { ...shot, id: "face", size: "close" as const, startSeconds: 8, endSeconds: 14,
+    description: "Medium close on the chef's face, lit by the phone's pale glow.",
+    cast: [{ id: "character-chef", position: "left", depth: "middle" }], speaker: "character-chef" };
+  const sceneIn = { ...scene, targetSeconds: 14, shots: [insert, face] } as StudioScenePlan;
+  const out = coerceInserts(sceneIn, identity);
+  assert.deepEqual(out.shots[0].cast, []);
+  assert.equal(out.shots[0].speaker, null);
+  assert.equal(out.shots[0].dialogue![0].voice, "CHEF");
+  assert.equal(out.shots[1].speaker, "character-chef");
+  assert.equal(out.shots[1].cast!.length, 1);
+  assert.doesNotThrow(() => bindStudioShots(out, identity));
 });

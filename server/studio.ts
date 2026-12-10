@@ -19,7 +19,7 @@ import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./st
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
-import { bindStudioShots, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
+import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
@@ -499,7 +499,7 @@ export class StudioService {
     if (!directorApp) throw new Error(`The video app ${studio.options.app} is not installed.`);
     const identity = studio.identity;
     if (studio.shotContract) {
-      scene = normalizeBeatContract(demoteNarrators(scene, identity));
+      scene = normalizeBeatContract(coerceInserts(demoteNarrators(scene, identity), identity));
       // Research-backed prompt fix first: silence is declared before the line, "silently" is in
       // the action and the ambience is continuous. `silenceUnsafeBeats` remains available as the
       // last resort if a wordless face shot still babbles on the isolated window test.
@@ -749,14 +749,14 @@ export class StudioService {
         return checked;
       };
       let scenes = studio.shotContract
-        ? result.scenes.map(scene => normalizeBeatContract(demoteNarrators(scene, studio.identity)))
+        ? result.scenes.map(scene => normalizeBeatContract(coerceInserts(demoteNarrators(scene, studio.identity), studio.identity)))
         : result.scenes;
       let validation = validate(scenes);
       // Two repair passes: the first fixes structure, the second the remaining semantics.
       // A deterministic beat pass before each validation keeps a legacy plan from deadlocking.
       for (let attempt = 0; attempt < 2 && validation.issues.some((issue) => issue.blocking); attempt += 1) {
         scenes = await writer.repair(scenes, validation.issues, { castKeys, language: studio.options.language });
-        if (studio.shotContract) scenes = scenes.map(scene => normalizeBeatContract(demoteNarrators(scene, studio.identity)));
+        if (studio.shotContract) scenes = scenes.map(scene => normalizeBeatContract(coerceInserts(demoteNarrators(scene, studio.identity), studio.identity)));
         validation = validate(scenes);
       }
       if (studio.shotContract && validation.issues.some(issue => issue.blocking)) {
