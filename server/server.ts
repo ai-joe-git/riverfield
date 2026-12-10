@@ -1190,7 +1190,7 @@ async function wake(signal?: AbortSignal) {
 
 // The studio text task is performed by the harness LLM. In manual mode the worker stays
 // resident: only `./start.sh --on-demand` lets the studio park it and hand the GPU over.
-studioTextTasks.setRelease(async () => {
+studioTextTasks.setRelease(async (signal) => {
   const runner = getRunner();
   if (guard.hosted) { await runner.release(); return; }
   const lease = randomUUID();
@@ -1200,7 +1200,7 @@ studioTextTasks.setRelease(async () => {
       const response = await runner.workspaceComfy(true);
       if (!response.ok) throw new Error(`ComfyUI could not release the text phase (HTTP ${response.status}).`);
     }
-    await runner.release(undefined, lease);
+    await runner.release(signal, lease);
   } catch (error) {
     await complete().catch(() => {});
     throw error;

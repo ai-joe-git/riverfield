@@ -77,9 +77,9 @@ export class StudioTextTasks {
   cancelRender(studioId: string) { this.renders.get(studioId)?.cancel(); }
 
   /** Release the media GPU before publishing a task, so the harness model can run. */
-  private release?: () => Promise<void | (() => Promise<void>)>;
+  private release?: (signal?: AbortSignal) => Promise<void | (() => Promise<void>)>;
 
-  setRelease(release: () => Promise<void | (() => Promise<void>)>) { this.release = release; }
+  setRelease(release: (signal?: AbortSignal) => Promise<void | (() => Promise<void>)>) { this.release = release; }
 
   async request(input: Omit<StudioTextTask, "id" | "createdAt"> & { signal?: AbortSignal }): Promise<string> {
     const { signal, ...fields } = input;
@@ -87,7 +87,12 @@ export class StudioTextTasks {
     let complete: void | (() => Promise<void>) = undefined;
     try {
       signal?.throwIfAborted();
-      complete = await this.release?.();
+      // Releasing the GPU before a text task must never hang the whole studio: the request is
+      // bounded, and a slow release still lets the harness answer on CPU.
+      complete = await this.release?.(AbortSignal.timeout(120_000)).catch((error) => {
+        if ((error as Error)?.name !== "TimeoutError") throw error;
+        return undefined;
+      });
       signal?.throwIfAborted();
       const task: StudioTextTask = { ...fields, id: `text-${randomUUID()}`, createdAt: new Date().toISOString() };
       return await new Promise<string>((resolve, reject) => {
