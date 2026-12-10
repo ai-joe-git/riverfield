@@ -20,6 +20,11 @@ const words = (value: string) => norm(value).split(/\s+/).filter((word) => word.
 /** "Sheldon" must find "Sheldon Cooper" without treating a surname as a franchise token. */
 const mentions = (text: string, name: string) => words(name)
   .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+/** A franchise needs the whole name: "a full SHORT episode" must never select Martin Short. */
+const mentionsName = (text: string, name: string) => {
+  const parts = words(name);
+  return parts.length > 0 && parts.every((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+};
 
 export function loadCharacterLibrary(outDir: string): CharacterLibrary {
   const file = join(outDir, "known-characters", "index.json");
@@ -39,6 +44,13 @@ export type FranchiseResolution = {
   productionId?: string;
 };
 
+/** A franchise is named only as a whole token: never inside another word, and never a 2-letter name. */
+const namesFranchise = (text: string, franchise: string) => {
+  const name = norm(franchise).trim();
+  if (name.length < 3) return false;
+  return new RegExp(`(?:^|\\s)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|\\s)`).test(text);
+};
+
 /** Match an explicit franchise, or a brief naming several of its characters. No fuzzy guessing. */
 export function resolveFranchise(brief: string, library: CharacterLibrary, productions: Array<{ id: string; title: string; logline?: string }> = []): FranchiseResolution {
   const text = norm(brief);
@@ -51,15 +63,20 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
   let best: FranchiseResolution = { characters: [], score: 0 };
   for (const [franchise, characters] of byFranchise) {
     let score = 0;
-    if (text.includes(norm(franchise))) score += 12;
+    // A short franchise name must be a whole word: "ER" is inside "univer", and a substring hit
+    // turns an original series into a library franchise with the wrong title and cast.
+    if (namesFranchise(text, franchise)) score += 12;
     for (const character of characters) {
-      if (mentions(text, character.name)) score += 4;
+      // A full name is a strong signal; a single shared word ("short") is weak on its own but
+      // still counts when the brief names several of the franchise's characters.
+      if (mentionsName(text, character.name)) score += 5;
+      else if (mentions(text, character.name)) score += 2;
     }
     if (score > best.score) best = { franchise, characters, score };
   }
   // An existing production whose title is named is a stronger signal than a library guess.
   for (const production of productions) {
-    if (text.includes(norm(production.title)) && norm(production.title).length >= 4) {
+    if (namesFranchise(text, production.title)) {
       const characters = byFranchise.get(production.title) ?? [];
       return { franchise: production.title, characters, score: 20, productionId: production.id };
     }
@@ -119,9 +136,16 @@ export function resolveProduction(store: ProductionStore, input: {
 
 /** "Create a hilarious new 3-minute episode of The Big Bang Theory." → "The Big Bang Theory". */
 export function briefTitle(brief: string) {
-  const explicit = /\b(?:episode|series|show|film|movie|production)\s+(?:of|called|titled|named)\s+["“']?([^"”'.,!?]+)/i.exec(brief)
-    ?? /\b(?:of|called|titled|named)\s+["“']([^"”']+)["”']/i.exec(brief);
-  if (explicit?.[1]) return clean(explicit[1]).replace(/^(the|a|an)\s+/i, (m) => m);
+  // A quoted name is the most reliable signal: `called "Off"`.
+  const quoted = /\b(?:of|called|titled|named)\s+["“']([^"”']+)["”']/i.exec(brief);
+  if (quoted?.[1]) return clean(quoted[1]);
+  // "a new series called Off" without quotes. Never read through an article or the phrase
+  // "brand new serie/season/show": that is boilerplate, not the title.
+  const explicit = /\b(?:episode|series|serie|show|film|movie|production)\s+(?:called|titled|named)\s+(?:a|an|the)?\s*(?:brand[- ]new\s+)?(?:serie|series|season|show|film|movie|production)?\s*([^"”'.,!?]+)/i.exec(brief);
+  if (explicit?.[1]) {
+    const title = clean(explicit[1]).split(/\s+(?:about|where|which|who|with|that|set|in\s+which)\b/i)[0];
+    if (title) return title;
+  }
   const subject = brief.replace(/^[^A-Za-z0-9]*/, "").slice(0, 80);
   return clean(subject.split(/[.,!?;]/)[0] ?? subject).split(/\s+/).slice(0, 8).join(" ") || "Studio Production";
 }
