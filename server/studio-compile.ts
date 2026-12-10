@@ -77,7 +77,8 @@ function ref2vaWindowBrief(input: {
     const setting = Object.values(input.snapshot.lockedBlocks ?? {}).find(block =>
       block.kind === "SETTING" && block.source?.assetIds?.includes(id));
     const label = row?.name ?? setting?.label ?? asset?.label ?? id;
-    const kind = row ? "character" : setting ? "place" : asset?.category === "props" ? "object" : "reference";
+    const kind = row ? "character" : setting ? "place — empty backdrop, no characters or objects"
+      : asset?.category === "props" ? "object" : "reference";
     return `<Picture ${index + 1}> = ${label} (${kind})`;
   });
   const base = input.windowShots.shots[0]?.startSeconds ?? 0;
@@ -95,7 +96,7 @@ function ref2vaWindowBrief(input: {
     ...inventory,
     `Shots in this window:`,
     shots,
-    `Write the six sections subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Each subject_definitions entry must start \`<Subject N> is ... in <Picture N>\` with the same N as its picture. Every spoken line is verbatim and inside <d>[${languageTag(input.language)}] ...</d>; immediately before it write the speaking subject as \`<Subject N> (S1) says:\`. Use only the pictures above; do not invent characters or props. The first line starts at the beginning of the window. When the self-checkout machine speaks, its screen is on and shows the pixelated green face with red eyes, black brows and a speaker-grille mouth; when it is silent, the screen is dark and motionless. Return only the prompt.`,
+    `Write the six sections subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. Each subject_definitions entry must start \`<Subject N> is ... in <Picture N>\` with the same N as its picture. Every spoken line is verbatim and inside <d>[${languageTag(input.language)}] ...</d>; immediately before it write the speaking subject as \`<Subject N> (S1) says:\`. Use only the pictures above; do not invent characters or props. The place reference is an EMPTY backdrop: it contains no characters, machines, terminals, counters, props or objects. All characters and objects come only from their own pictures. Do not copy or invent any object from the place reference, and never duplicate a character or the machine. The first line starts at the beginning of the window. When the self-checkout machine speaks, its screen is on and shows the pixelated green face with red eyes, black brows and a speaker-grille mouth; when it is silent, the screen is dark and motionless. Return only the prompt.`,
   ].join("\n");
 }
 
