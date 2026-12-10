@@ -41,21 +41,23 @@ function settingPrompt(label: string, text: string, styleText: string) {
  * Ordered jobs for the production's missing references. The style plate comes first and becomes
  * the edit base for every sheet and plate, so the whole set shares one medium.
  */
-export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">): ReferenceJob[] {
+export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">, options: { force?: boolean; style?: string } = {}): ReferenceJob[] {
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
   const style = blocks.find((block) => block.kind === "STYLE" && clean(block.text));
-  const styleText = style ? clean(style.text) : "";
+  // The authored medium wins over a transcription: an image analysis of one plate describes that
+  // plate, it does not define the look of the production.
+  const styleText = clean(options.style) || (style ? clean(style.text) : "");
   const jobs: ReferenceJob[] = [];
-  const stylePlate = style?.source?.assetIds?.[0] && snapshot.assets[style.source.assetIds[0]] ? style.source.assetIds[0] : undefined;
+  const stylePlate = !options.force && style?.source?.assetIds?.[0] && snapshot.assets[style.source.assetIds[0]] ? style.source.assetIds[0] : undefined;
   if (style && !stylePlate) {
     jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, app: "h3-image",
-      category: "references", prompt: stylePrompt(style.text) });
+      category: "references", prompt: stylePrompt(styleText) });
   }
   const editBase = stylePlate ?? (jobs[0] ? "PENDING" : undefined);
   const app = editBase ? "h3-image-edit" : "h3-image";
   for (const block of blocks) {
-    if (block.source?.assetIds?.length) continue;
+    if (!options.force && block.source?.assetIds?.length) continue;
     if (block.kind === "CHARACTER") {
       if (!castBlocks.has(block.id)) continue;
       jobs.push({ blockId: block.id, kind: "CHARACTER", key: block.key, label: block.label, app,

@@ -50,3 +50,21 @@ test("blocks that already own a reference are not regenerated", () => {
   ], { "asset-style": { id: "asset-style" }, "asset-kei": { id: "asset-kei" }, "asset-car": { id: "asset-car" } });
   assert.deepEqual(referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }] } as any), []);
 });
+
+test("force regenerates a reference that already exists", () => {
+  const snap = snapshot([
+    block("lb-style", "STYLE", "STUDIO_STYLE", "Style.", ["asset-style"]),
+    block("lb-kei", "CHARACTER", "KEI", "A young man.", ["asset-kei"]),
+  ], { "asset-style": { id: "asset-style", path: "/tmp/style.png" }, "asset-kei": { id: "asset-kei", path: "/tmp/kei.png" } });
+  const plan = referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }] } as any, { force: true });
+  assert.deepEqual(plan.map((job) => job.key), ["STUDIO_STYLE", "KEI"]);
+  assert.equal(plan[0].app, "h3-image");
+  assert.equal(plan[1].app, "h3-image-edit");
+});
+
+test("the authored medium wins over a transcribed plate", () => {
+  const snap = snapshot([block("lb-style", "STYLE", "STUDIO_STYLE", "A road, a sun, a blue rectangle.")]);
+  const plan = referencePlan(snap, { cast: [] } as any, { style: "Flat painted 1980s illustration, lavender sky." });
+  assert.match(plan[0].prompt, /Flat painted 1980s illustration/);
+  assert.doesNotMatch(plan[0].prompt, /blue rectangle/);
+});

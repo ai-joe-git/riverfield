@@ -536,9 +536,10 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     title: "Pause, resume or cancel an autonomous production",
     description: "Durable controls for a studio production. Resume continues from the persisted checkpoint and reconciles an in-flight render instead of duplicating it. A run that paused before its first render for missing references has one call that builds them all: action references generates the STYLE plate, every character sheet and every empty environment plate from the studio's own locked blocks, attaches each image to its block and resumes the run. It returns immediately and reports progress in studio_status.references; do not create those images by hand and do not end the turn to wait. Cancel keeps every completed scene.",
     inputSchema: { ...studioIdShape.shape, action: z.enum(["pause", "resume", "cancel", "render_ready", "references"]),
-      render_permit: z.string().uuid().optional().describe("Exact pending permit. Set render_ready only after unloading the local model.") },
-  }, async ({ studio_id, action, render_permit }) => {
-    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/control`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ action, render_permit }) }), true); }
+      render_permit: z.string().uuid().optional().describe("Exact pending permit. Set render_ready only after unloading the local model."),
+      force: z.boolean().optional().describe("With action references: regenerate a reference that already exists, for example after the user rejects a plate.") },
+  }, async ({ studio_id, action, render_permit, force }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/control`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify({ action, render_permit, ...(force === undefined ? {} : { force }) }) }), true); }
     catch (e) { return fail(e); }
   });
 

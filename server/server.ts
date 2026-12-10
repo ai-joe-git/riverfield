@@ -697,7 +697,7 @@ const referenceBootstraps = new Map<string, { startedAt: string; total: number; 
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
  *  open while four images render. */
-function bootstrapStudioReferences(studioId: string): { started: boolean; total: number; running: boolean } {
+function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
   const status = studio().status(studioId);
   const productionId = String(status.productionId ?? "");
   const runId = String(status.runId ?? "");
@@ -709,7 +709,7 @@ function bootstrapStudioReferences(studioId: string): { started: boolean; total:
   const snapshot = productions.snapshot(productionId);
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
-  const plan = referencePlan(snapshot, state.identity);
+  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style });
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label };
@@ -723,7 +723,7 @@ function bootstrapStudioReferences(studioId: string): { started: boolean; total:
         const current = productions.snapshot(productionId);
         const block = current.lockedBlocks[job.blockId];
         if (!block) throw new Error(`The block for ${job.label} disappeared.`);
-        if (block.source?.assetIds?.length) { progress.done += 1; continue; }
+        if (!options.force && block.source?.assetIds?.length) { progress.done += 1; continue; }
         const app = byId.get(job.app);
         if (!app) throw new Error(`The image app ${job.app} is not installed.`);
         const values: Record<string, unknown> = { prompt: job.prompt, expand: false, resolution: 2, steps: 6,
@@ -1305,7 +1305,7 @@ const server = createServer(async (req, res) => {
               return send(res, 409, { code: "STALE_RENDER_PERMIT", error: "The render permit is no longer pending. Poll studio_status." });
             return send(res, 200, { accepted: true, render_permit: body.render_permit });
           }
-          if (action === "references") return send(res, 202, bootstrapStudioReferences(id));
+          if (action === "references") return send(res, 202, bootstrapStudioReferences(id, { force: body?.force === true }));
           if (!["pause", "resume", "cancel"].includes(action)) throw new InputError("Unknown Studio control action");
           return send(res, 200, await studio().control(id, typeof body?.production_id === "string" ? body.production_id : undefined, action as "pause" | "resume" | "cancel"));
         }
