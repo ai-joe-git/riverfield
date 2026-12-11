@@ -95,6 +95,164 @@
    "help": "REF2VA is the Director's conditioning: every window renders from the ordered Picture references. First/last frame shots use the separate H3 DWD UltraFrame — First and Last Frame app."
   },
   {
+   "id": "mode",
+   "type": "select",
+   "label": "Mode",
+   "default": "2+1 Fast (3 steps — Recommended)",
+   "options": [
+    {
+     "value": "2+1 Fast (3 steps — Recommended)",
+     "label": "2+1 Fast (3 steps — Recommended)"
+    },
+    {
+     "value": "3+1 Cinema (4 steps — Max Quality)",
+     "label": "3+1 Cinema (4 steps — Max Quality)"
+    },
+    {
+     "value": "1+1 Draft (2 steps — Ultra-Fast)",
+     "label": "1+1 Draft (2 steps — Ultra-Fast)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "mode"
+    }
+   ],
+   "help": "2+1 = 2 denoise steps + the upscale/finish step. 3+1 = 3 + 1 (opt-in). 1+1 = 1 + 1 draft."
+  },
+  {
+   "id": "resolution_preset",
+   "type": "select",
+   "label": "Resolution preset",
+   "default": "Landscape 1080p (1920x1088 <- 1344x768)",
+   "options": [
+    {
+     "value": "Portrait 2K (1440x2560 <- 768x1344)",
+     "label": "Portrait 2K (1440x2560 <- 768x1344)"
+    },
+    {
+     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
+     "label": "Landscape 1080p (1920x1088 <- 1344x768)"
+    },
+    {
+     "value": "Landscape 2K (2560x1440 <- 1344x768)",
+     "label": "Landscape 2K (2560x1440 <- 1344x768)"
+    },
+    {
+     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
+     "label": "Portrait 1080p (1088x1920 <- 768x1344)"
+    },
+    {
+     "value": "Square 2K (1440x1440 <- 768x768)",
+     "label": "Square 2K (1440x1440 <- 768x768)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
+     "label": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)",
+     "label": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
+     "label": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)"
+    },
+    {
+     "value": "Custom (use Low-Res & High-Res below)",
+     "label": "Custom (use Low-Res & High-Res below)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "resolution_preset"
+    }
+   ],
+   "help": "The node's own presets. Custom uses the Low/High fields below."
+  },
+  {
+   "id": "low_res_width",
+   "type": "number",
+   "label": "Low width (Custom)",
+   "default": 1344,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_width"
+    }
+   ],
+   "show_if": {
+    "input": "resolution_preset",
+    "equals": "Custom (use Low-Res & High-Res below)"
+   }
+  },
+  {
+   "id": "low_res_height",
+   "type": "number",
+   "label": "Low height (Custom)",
+   "default": 768,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_height"
+    }
+   ],
+   "show_if": {
+    "input": "resolution_preset",
+    "equals": "Custom (use Low-Res & High-Res below)"
+   }
+  },
+  {
+   "id": "high_res_width",
+   "type": "number",
+   "label": "High width (Custom)",
+   "default": 1920,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_width"
+    }
+   ],
+   "show_if": {
+    "input": "resolution_preset",
+    "equals": "Custom (use Low-Res & High-Res below)"
+   }
+  },
+  {
+   "id": "high_res_height",
+   "type": "number",
+   "label": "High height (Custom)",
+   "default": 1088,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_height"
+    }
+   ],
+   "show_if": {
+    "input": "resolution_preset",
+    "equals": "Custom (use Low-Res & High-Res below)"
+   }
+  },
+  {
    "id": "segment_count",
    "type": "number",
    "label": "Segments (panel)",
@@ -276,154 +434,6 @@
    "derived": true
   },
   {
-   "id": "mode",
-   "type": "select",
-   "label": "Mode",
-   "default": "1+1 Draft (2 steps — Ultra-Fast)",
-   "options": [
-    {
-     "value": "1+1 Draft (2 steps — Ultra-Fast)",
-     "label": "1+1 · 1 step + 1 upscale"
-    },
-    {
-     "value": "2+1 Fast (3 steps — Recommended)",
-     "label": "2+1 · 2 steps + 1 upscale"
-    },
-    {
-     "value": "3+1 Cinema (4 steps — Max Quality)",
-     "label": "3+1 · 3 steps + 1 upscale (explicit)"
-    }
-   ],
-   "bind": [
-    {
-     "node": "8",
-     "field": "mode"
-    }
-   ],
-   "help": "Build & Test is 1+1 Draft (2 steps). Production renders 3+1 Cinema (4 steps).",
-   "hidden": true
-  },
-  {
-   "id": "resolution_preset",
-   "type": "select",
-   "label": "Resolution preset",
-   "default": "Custom (use Low-Res & High-Res below)",
-   "options": [
-    {
-     "value": "Portrait 2K (1440x2560 <- 768x1344)",
-     "label": "Portrait 2K (1440x2560 <- 768x1344)"
-    },
-    {
-     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
-     "label": "Landscape 1080p (1920x1088 <- 1344x768)"
-    },
-    {
-     "value": "Landscape 2K (2560x1440 <- 1344x768)",
-     "label": "Landscape 2K (2560x1440 <- 1344x768)"
-    },
-    {
-     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
-     "label": "Portrait 1080p (1088x1920 <- 768x1344)"
-    },
-    {
-     "value": "Square 2K (1440x1440 <- 768x768)",
-     "label": "Square 2K (1440x1440 <- 768x768)"
-    },
-    {
-     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
-     "label": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)"
-    },
-    {
-     "value": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)",
-     "label": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)"
-    },
-    {
-     "value": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
-     "label": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)"
-    },
-    {
-     "value": "Custom (use Low-Res & High-Res below)",
-     "label": "Custom (use Low-Res & High-Res below)"
-    }
-   ],
-   "bind": [
-    {
-     "node": "8",
-     "field": "resolution_preset"
-    }
-   ],
-   "help": "Build & Test computes 0.4 MP; Production computes 0.97 MP from the aspect and megapixels below.",
-   "hidden": true
-  },
-  {
-   "id": "low_res_width",
-   "type": "number",
-   "label": "Stage 1 width",
-   "default": 832,
-   "min": 256,
-   "max": 2048,
-   "step": 32,
-   "hidden": true,
-   "derived": true,
-   "bind": [
-    {
-     "node": "8",
-     "field": "low_res_width"
-    }
-   ]
-  },
-  {
-   "id": "low_res_height",
-   "type": "number",
-   "label": "Stage 1 height",
-   "default": 512,
-   "min": 256,
-   "max": 2048,
-   "step": 32,
-   "hidden": true,
-   "derived": true,
-   "bind": [
-    {
-     "node": "8",
-     "field": "low_res_height"
-    }
-   ]
-  },
-  {
-   "id": "high_res_width",
-   "type": "number",
-   "label": "Stage 2 width",
-   "default": 832,
-   "min": 512,
-   "max": 4096,
-   "step": 32,
-   "hidden": true,
-   "derived": true,
-   "bind": [
-    {
-     "node": "8",
-     "field": "high_res_width"
-    }
-   ]
-  },
-  {
-   "id": "high_res_height",
-   "type": "number",
-   "label": "Stage 2 height",
-   "default": 512,
-   "min": 512,
-   "max": 4096,
-   "step": 32,
-   "hidden": true,
-   "derived": true,
-   "bind": [
-    {
-     "node": "8",
-     "field": "high_res_height"
-    }
-   ]
-  },
-  {
    "id": "frames",
    "type": "slider",
    "label": "Frames (24 fps)",
@@ -491,7 +501,8 @@
      "value": "21:9 (Ultrawide)",
      "label": "21:9 Ultrawide"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "render_profile",

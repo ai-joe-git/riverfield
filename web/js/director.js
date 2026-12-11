@@ -1441,126 +1441,30 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     refresh();
   }
 
-  /** Compact Build & Test / Production strip. It only edits render settings; Generate stays in the footer. */
+  /** Read-only render strip. Mode and resolution are chosen in the left panel only. */
   function drawRenderProfile() {
     if (!renderEl) return;
-    if (!profiles) { renderEl.replaceChildren(); renderEl.hidden = true; return; }
     renderEl.hidden = false;
-    const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
-    const active = f.values.render_profile === "production" ? "production" : "build";
-    const group = el("div", { class: "dir-profile-seg", role: "group", "aria-label": "Render profile" },
-      ...["build", "production"].map((id) => el("button", {
-        type: "button", "aria-pressed": String(active === id),
-        title: id === "build" ? `${fmtMp(profiles.build_megapixels)} preview, upscale disabled` : "Production generation at its own resolution",
-        onclick: () => chooseRenderProfile(id),
-      }, id === "build" ? "Build & Test" : "Production")));
-    const meta = renderMetadata(app, f.values);
-    if (active === "build") {
-      const prefMp = Number(f.values.production_megapixels);
-      const prefFactor = UPSCALE_FACTORS[String(f.values.production_upscale || "")] || UPSCALE_FACTORS[""];
-      const kept = Number.isFinite(prefMp) && (prefFactor.linear > 1 || Math.abs(prefMp - profiles.production_default_megapixels) > 1e-6);
-      const buildMp = Number(f.values.build_megapixels ?? profiles.build_megapixels);
-      const buildValue = el("b", {}, fmtMp(buildMp));
-      const note = el("span", { class: "dir-render-note" },
-        buildValue, dwdTier ? " · 2 steps, no upscale" : " · native, no upscale",
-        kept ? el("small", {}, `Production kept: ${fmtMp(prefMp)} · ${prefFactor.label}`) : null);
-      const native = meta?.generation?.width ? `${meta.generation.width} × ${meta.generation.height} · ${meta.generation.megapixels.toFixed(2)} MP` : "native resolution";
-      const previewValue = el("b", {}, native);
-      // The Build slider reports its value while the thumb moves: the readout, the native
-      // window and the Preview line all follow `input`, and only the persisted choice is
-      // committed on `change`. Previously the label only refreshed once the drag ended.
-      const slider = profiles.buildAdjustable ? el("input", {
-        type: "range", min: profiles.generation.min, max: profiles.generation.max, step: profiles.generation.step,
-        value: buildMp, "aria-label": "Build resolution",
-      }) : null;
-      if (slider) {
-        slider.addEventListener("input", () => {
-          const value = Number(slider.value);
-          f.values.build_megapixels = value;
-          f.values.megapixels = value;
-          buildValue.textContent = fmtMp(value);
-          const next = renderMetadata(app, { ...f.values, megapixels: value, build_megapixels: value });
-          previewValue.textContent = next?.generation?.width
-            ? `${next.generation.width} × ${next.generation.height} · ${next.generation.megapixels.toFixed(2)} MP`
-            : "native resolution";
-        });
-        slider.addEventListener("change", () => {
-          const result = resolveRenderProfile(app, { ...f.values, build_megapixels: Number(slider.value) });
-          if (result.errors.length) { toast(result.errors[0].message, { error: true }); return; }
-          if (adoptProfile(result.values)) saveDirty();
-          draw();
-        });
-      }
-      const resolution = slider ? el("label", { class: "dir-render-note" }, dwdTier ? "Working" : "Resolution", slider) : null;
-      renderEl.replaceChildren(group, ...(resolution ? [resolution] : []), note, el("span", { class: "dir-render-res single" }, el("small", {}, "Preview"), previewValue));
-      return;
-    }
-    const gen = profiles.generation;
-    const currentMp = Number(f.values.production_megapixels ?? profiles.production_default_megapixels);
-    const readout = el("span", { class: "dir-render-res" });
-    const updateReadout = () => {
-      const next = renderMetadata(app, f.values);
-      if (!next?.generation?.width || !next.output) { readout.replaceChildren(); return; }
-      // DWD UltraFrame works at the 0.4 MP draft size first and its 2+1 schedule upscales with
-      // LMS: the native row must not claim the 0.97 MP target was generated at that size.
-      const aspect = String(f.values.aspect ?? "16:9 (Widescreen)");
-      const low = dwdTier ? resolutionFor(aspect, Number(f.values.build_megapixels ?? 0.4), 32, 512) : null;
-      const high = dwdTier ? resolutionFor(aspect, Number(f.values.production_megapixels ?? 0.97), 32, 512) : null;
-      const native = low ? `${low.width} × ${low.height}` : `${next.generation.width} × ${next.generation.height}`;
-      const nativeMp = low ? low.megapixels : next.generation.megapixels;
-      const final = high ? `${high.width} × ${high.height}` : `${next.output.width} × ${next.output.height}`;
-      const finalMp = high ? high.megapixels : next.output.megapixels;
-      readout.replaceChildren(
-        el("span", { class: "dir-render-res-item" }, el("small", {}, "Native"), el("b", {}, native), el("small", {}, `${nativeMp.toFixed(2)} MP · 2 steps`)),
-        el("span", { class: "dir-render-arrow" }, "→"),
-        el("span", { class: "dir-render-res-item final" }, el("small", {}, dwdTier ? "Final · LMS" : "Final ≈"), el("b", {}, final), el("small", {},
-          dwdTier ? `${finalMp.toFixed(2)} MP · upscale + 1 step` : next.upscale === "off" ? `${finalMp.toFixed(2)} MP · no upscale` : `${finalMp.toFixed(2)} MP · ${next.upscale_linear_factor}× linear · ${next.upscale_pixel_area_factor}× pixels`)));
-    };
-    const mp = el("input", { class: "dir-range", type: "range", min: String(gen.min), max: String(gen.max), step: String(gen.step), value: String(currentMp), "aria-label": "Production generation resolution" });
-    const mpValue = el("b", { class: "dir-render-value" }, fmtMp(currentMp));
-    mp.addEventListener("input", () => {
-      const value = Number(mp.value);
-      f.values.production_megapixels = value;
-      f.values.megapixels = value;
-      mpValue.textContent = fmtMp(value);
-      saveDirty();
-      updateReadout();
-    });
-    const resolution = el("label", { class: "dir-render-field" }, el("span", {}, dwdTier ? "Output" : "Resolution"), mp, mpValue);
-    let upscale = null;
-    if (profiles.upscale) {
-      const chosenRaw = String(f.values.production_upscale ?? "");
-      const chosen = chosenRaw === "off" ? "" : chosenRaw;
-      upscale = el("div", { class: "dir-render-field", role: "group", "aria-label": "Production upscale" },
-        el("span", {}, "RelayVSR"),
-        el("div", { class: "dir-upscale-seg" }, ...profiles.upscale.options.map((option) => el("button", {
-          type: "button", "aria-pressed": String(option.value === chosen), title: `${option.label} · ${option.linear_factor}× linear, ${option.pixel_area_factor}× pixel area`,
-          onclick: () => {
-            const result = resolveRenderProfile(app, { ...f.values, render_profile: "production", production_upscale: option.value, upscale: option.value });
-            if (result.errors.length) { toast(result.errors[0].message, { error: true }); return; }
-            adoptProfile(result.values);
-            saveDirty();
-            draw();
-          },
-        }, option.value ? option.value.toUpperCase() : "Off"))));
-    }
-    let detail = null;
-    const detailUpscale = String(f.values.production_upscale || "") === "off" ? "" : String(f.values.production_upscale || "");
-    if (profiles.detail && detailUpscale) {
-      const value = Number(f.values.production_upscale_detail ?? profiles.detail.default);
-      const slider = el("input", { class: "dir-range", type: "range", min: String(profiles.detail.min), max: String(profiles.detail.max), step: String(profiles.detail.step), value: String(value), "aria-label": "RelayVSR detail", title: "How much of the Flash decoder restoration on top of a plain bicubic upscale is kept. 1 is the full model output." });
-      const shown = el("b", { class: "dir-render-value" }, fmt(value));
-      slider.addEventListener("input", () => {
-        const next = Number(slider.value);
-        f.values.production_upscale_detail = next;
-        f.values.upscale_detail = next;
-        shown.textContent = fmt(next);
-        saveDirty();
-      });
-      detail = el("label", { class: "dir-render-field" }, el("span", {}, "Detail"), slider, shown);
-    }
-    updateReadout();
-    renderEl.replaceChildren(...[group, resolution, upscale, detail, readout].filter(Boolean));
+    const mode = String(f.values.mode || "2+1 Fast (3 steps — Recommended)");
+    const preset = String(f.values.resolution_preset || "");
+    const parsed = /(\d+)x(\d+)\s*<-\s*(\d+)x(\d+)/.exec(preset);
+    const custom = !parsed;
+    const low = custom
+      ? [Number(f.values.low_res_width) || 0, Number(f.values.low_res_height) || 0]
+      : [Number(parsed[3]), Number(parsed[4])];
+    const high = custom
+      ? [Number(f.values.high_res_width) || 0, Number(f.values.high_res_height) || 0]
+      : [Number(parsed[1]), Number(parsed[2])];
+    const steps = /^1\+1/.test(mode) ? "1 step + 1 upscale" : /^3\+1/.test(mode) ? "3 steps + 1 upscale" : "2 steps + 1 upscale";
+    const mp = (w, h) => (w * h / 1048576);
+    const item = (label, w, h, sub) => el("span", { class: "dir-render-res-item" },
+      el("small", {}, label), el("b", {}, `${w} × ${h}`), el("small", {}, `${mp(w, h).toFixed(2)} MP${sub ? ` · ${sub}` : ""}`));
+    renderEl.replaceChildren(
+      el("span", { class: "dir-render-res-item" }, el("small", {}, "Mode"), el("b", {}, mode.replace(/\s*\(.*$/, "")), el("small", {}, steps)),
+      el("span", { class: "dir-render-arrow" }, "·"),
+      item("Native", low[0], low[1], ""),
+      el("span", { class: "dir-render-arrow" }, "→"),
+      item("Final · LMS", high[0], high[1], "upscale + finish"));
   }
 
   function drawHead() {

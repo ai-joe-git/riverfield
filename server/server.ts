@@ -1069,31 +1069,56 @@ const DWD_BUILD_MODE = "1+1 Draft (2 steps — Ultra-Fast)";
 const DWD_PRODUCTION_MODE = "2+1 Fast (3 steps — Recommended)";
 const DWD_FOUR_STEP_MODE = "3+1 Cinema (4 steps — Max Quality)";
 
+/** The "(1920x1088 <- 1344x768)" suffix of the node's preset labels: high first, then low. */
+function dwdPresetDims(preset: string) {
+  const match = /(\d+)x(\d+)\s*<-\s*(\d+)x(\d+)/.exec(preset);
+  if (!match) return undefined;
+  const high = { width: Number(match[1]), height: Number(match[2]) };
+  const low = { width: Number(match[3]), height: Number(match[4]) };
+  const megapixels = (d: { width: number; height: number }) => d.width * d.height / 1048576;
+  return { low: { ...low, megapixels: megapixels(low) }, high: { ...high, megapixels: megapixels(high) } };
+}
+
 function dwdRenderOptions(values: Values) {
   const profile = String(values.render_profile ?? "");
-  const explicit = typeof values.mode === "string" && /steps/i.test(values.mode) ? values.mode : "";
-  // A four-step schedule is opt-in only: either an explicit 3+1 mode or an explicit request.
+  const modeValue = typeof values.mode === "string" ? values.mode : "";
+  const presetValue = typeof values.resolution_preset === "string" ? values.resolution_preset : "";
+  // The Director panel owns mode + resolution (the node's own presets); the Studio owns the
+  // build/production tiers. A GUI run therefore carries mode/resolution_preset; a studio run does not.
+  const custom = Boolean(modeValue || presetValue);
+  const explicit = /steps/i.test(modeValue) ? modeValue : "";
   const fourStep = explicit === DWD_FOUR_STEP_MODE || values.dwd_four_steps === true || values.dwd_four_steps === "true";
-  const mode = fourStep ? DWD_FOUR_STEP_MODE
-    : profile === "production" ? DWD_PRODUCTION_MODE
-    : explicit || DWD_PRODUCTION_MODE;
   const aspect = String(values.aspect ?? "16:9 (Widescreen)");
-  const named = typeof values.resolution_preset === "string"
-    && values.resolution_preset && values.resolution_preset !== DWD_CUSTOM_PRESET ? values.resolution_preset : "";
   // Build & Test is a direct two-step render at the 0.4 MP working size, with no upscale at all.
-  if (profile === "build") {
+  if (!custom && profile === "build") {
     const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
-    return { mode, profile, preset: "", low, high: undefined, dims: low };
+    return { custom: false, build: true, mode: DWD_BUILD_MODE, profile: "build", preset: "", low, high: undefined, dims: low };
+  }
+  const mode = fourStep ? DWD_FOUR_STEP_MODE : explicit || DWD_PRODUCTION_MODE;
+  if (custom) {
+    const named = presetValue && presetValue !== DWD_CUSTOM_PRESET ? presetValue : "";
+    if (named) {
+      const parsed = dwdPresetDims(named);
+      return { custom: true, build: false, mode, profile: "legacy", preset: named, low: undefined, high: undefined,
+        dims: parsed?.low, out: parsed?.high };
+    }
+    const low = Number(values.low_res_width) > 0 && Number(values.low_res_height) > 0
+      ? { width: Number(values.low_res_width), height: Number(values.low_res_height),
+          megapixels: Number(values.low_res_width) * Number(values.low_res_height) / 1048576 }
+      : dwdDimensions(0.4, aspect);
+    const high = Number(values.high_res_width) > 0 && Number(values.high_res_height) > 0
+      ? { width: Number(values.high_res_width), height: Number(values.high_res_height),
+          megapixels: Number(values.high_res_width) * Number(values.high_res_height) / 1048576 }
+      : dwdDimensions(0.97, aspect);
+    return { custom: true, build: false, mode, profile: "legacy", preset: DWD_CUSTOM_PRESET, low, high, dims: low, out: high };
   }
   // Production is 2+1: the same 0.4 MP base, then the upscale and its single refinement step.
   const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
-  // The Output megapixels field is the value in force; production_megapixels only remembers the
-  // preference for when the tier is switched back.
   const highMegapixels = Number(values.megapixels) > 0 ? Number(values.megapixels)
     : Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : 0.97;
   const high = dwdDimensions(highMegapixels, aspect);
-  return { mode, profile, preset: named || DWD_CUSTOM_PRESET, low: named ? undefined : low,
-    high: named ? undefined : high, dims: named ? undefined : low };
+  return { custom: false, build: false, mode, profile: profile === "production" ? "production" : "legacy",
+    preset: DWD_CUSTOM_PRESET, low, high, dims: low, out: high };
 }
 
 /** One window references pictures by their Material Planner index (or by an explicit slot). */
@@ -1148,18 +1173,18 @@ function dwdWindows(values: Values): DwdWindow[] {
  */
 function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string,
   meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown> }) {
-  const buildTier = String(values.render_profile ?? "") === "build";
+  const options = dwdRenderOptions(values);
+  const buildTier = options.build;
   const referenceApp = byId.get(buildTier ? DWD_BUILD_APP : DWD_REFERENCE_APP);
   const textApp = byId.get(buildTier ? DWD_BUILD_TEXT_APP : DWD_TEXT_APP);
   if (!referenceApp) throw new InputError(buildTier ? "h3-dwd-build is not installed" : "h3-dwd-ultraframe is not installed");
   const windows = dwdWindows(values);
   if (!windows.length) throw new InputError("The timeline has no windows to render");
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
-  const options = dwdRenderOptions(values);
   const entry = history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
   // The Library must describe the real render, not just the form: the profile, the working size,
   // the window count, and (after the assembly) the measured output.
-  history.setRender(entry, { profile: options.profile === "production" ? "production" : options.profile === "build" ? "build" : "legacy",
+  history.setRender(entry, { profile: options.profile,
     mode: buildTier ? "direct 2 steps (no upscale)" : options.mode, windows: windows.length,
     ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
       megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
@@ -2870,7 +2895,9 @@ const server = createServer(async (req, res) => {
           // A Director batch promotes through the same window engine; submitting its single-window
           // graph here would render one empty prompt instead of the timeline.
           if (app.id === DWD_DIRECTOR_APP) {
-            const view = startDwdBatch(app, { ...resolved, prompt_enhancer: false }, requestKey, me,
+            // Promotion is the Production tier, not a replay of the preview's custom mode/preset.
+            const { mode: _mode, resolution_preset: _preset, ...productionValues } = resolved;
+            const view = startDwdBatch(app, { ...productionValues, render_profile: "production", prompt_enhancer: false }, requestKey, me,
               { lineage: { relation: "new_generation_from_preview", preview: id } });
             return send(res, 202, { ...view, preview: id });
           }

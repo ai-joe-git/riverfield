@@ -685,7 +685,7 @@ function dropzone(app, inp, rerender) {
 function sideField(app, inp, f, ui, rerender) {
   const set = (v) => {
     f.values[inp.id] = v; persistSoon();
-    if (["flex_mode", "unet_name", "model_name"].includes(inp.id))
+    if (["flex_mode", "unet_name", "model_name", "mode", "resolution_preset", "low_res_width", "low_res_height", "high_res_width", "high_res_height"].includes(inp.id))
       document.querySelectorAll(".dir").forEach(root => root.dispatchEvent(new Event("director-mode-change")));
   };
   // an option can carry the settings that go with it (the step count of a model, say)
