@@ -460,6 +460,28 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     } catch (e) { return fail(e); }
   });
 
+  registerTool("dwd_batches", {
+    title: "Render a DWD UltraFrame sequence",
+    description: "Render several DWD UltraFrame windows in order and assemble them losslessly. Each window is one prompt of 1-15 seconds with up to nine reference image paths; the studio uses the same engine per scene. Returns the assembled video with its absolute path.",
+    inputSchema: {
+      windows: z.array(z.object({
+        prompt: z.string().min(1).max(12000),
+        seconds: z.number().positive().max(15).optional().describe("Window length, 1-15 s at 24 fps (default 5.17)"),
+        seed: z.number().int().min(0).max(281474976710655).optional(),
+        images: z.array(z.string().min(1)).max(9).optional().describe("Absolute reference image paths, in Picture order"),
+      })).min(1).max(24),
+      mode: z.string().max(80).optional().describe("2+1 Fast (3 steps), 3+1 Cinema (4 steps) or 1+1 Draft (2 steps)"),
+      seed: z.number().int().min(0).max(281474976710655).optional(),
+      request_id: z.string().max(200).optional(),
+    },
+  }, async ({ windows, mode, seed, request_id }) => {
+    try {
+      const result = await call("/api/dwd/batch", { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" },
+        body: JSON.stringify({ windows, ...(mode ? { mode } : {}), ...(seed === undefined ? {} : { seed }), ...(request_id ? { requestKey: request_id } : {}) }) });
+      return text(result, true);
+    } catch (e) { return fail(e); }
+  });
+
   registerTool("assemble_director_batches", {
     title: "Assemble completed Director batches in episode order",
     description: "Losslessly assemble one successful History video per saved batch. Validates job provenance, audio, video format and planned frame counts. Returns one complete video in order.",

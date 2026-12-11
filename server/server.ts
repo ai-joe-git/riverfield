@@ -1044,6 +1044,42 @@ function enforceLockedApproval(report: LockedBlockReport | undefined, values: Va
     throw new InputError(`LOCKED_BLOCKS_NOT_APPROVED: approve ${report.unapproved.join(", ")} before rendering under the require_approved policy.`, [{ code: "LOCKED_BLOCKS_NOT_APPROVED", field: "production_id", message: "draft identity blocks are not allowed" }]);
 }
 
+type DwdWindow = { prompt: string; seconds?: number; seed?: number; images?: string[] };
+
+/** Render a sequence of DWD UltraFrame windows and concatenate them in order. */
+async function runDwdBatch(input: { windows: DwdWindow[]; mode?: string; seed?: number; requestKey?: string }): Promise<{ id: string; outputs: unknown[]; windows: number }> {
+  const app = byId.get("h3-dwd-ultraframe");
+  if (!app) throw new InputError("h3-dwd-ultraframe is not installed");
+  if (!input.windows.length) throw new InputError("Provide at least one window");
+  if (input.windows.length > 24) throw new InputError("At most 24 windows per batch");
+  const files: string[] = [];
+  for (const [index, window] of input.windows.entries()) {
+    if (!window.prompt?.trim()) throw new InputError(`Window ${index + 1} has no prompt`);
+    const frames = Math.max(22, Math.min(362, Math.round(Number(window.seconds ?? 5.17) * 24)));
+    const values: Record<string, unknown> = { prompt: window.prompt, frames,
+      mode: input.mode ?? "2+1 Fast (3 steps — Recommended)", seed: window.seed ?? Number(input.seed ?? 4015) + index };
+    for (const [slot, file] of (window.images ?? []).entries()) {
+      if (!existsSync(file)) throw new InputError(`Window ${index + 1}: missing reference ${file}`);
+      values[`image${slot + 1}`] = { bytes: new Uint8Array(readFileSync(file)), name: file.split("/").pop() || `ref${slot + 1}.png`,
+        type: /\.jpe?g$/i.test(file) ? "image/jpeg" : "image/png" };
+    }
+    const entry = startRun(app, values as Values, undefined, `${input.requestKey ?? "dwd-batch"}-${index + 1}`, undefined, {});
+    let done = history.get(entry.id);
+    for (let i = 0; done && !["succeeded", "failed", "canceled", "expired", "lost"].includes(done.status) && i < 3600; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      done = history.get(entry.id);
+    }
+    if (!done || done.status !== "succeeded") throw new Error(`Window ${index + 1}: ${done?.error?.message ?? done?.status ?? "render lost"}`);
+    const output = done.outputs.find((item) => item.type === "video");
+    const path = output ? history.file(done.id, output.file) : undefined;
+    if (!path) throw new Error(`Window ${index + 1}: no video output`);
+    files.push(path);
+  }
+  if (files.length === 1) return { id: "single", outputs: [{ type: "video", path: files[0] }], windows: 1 };
+  const output = await media.concatMany(files);
+  return { id: output.id, outputs: output.outputs, windows: files.length };
+}
+
 /** Submit in the background; the entry tells the UI how it goes. */
 function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
   if(requestKey){const old=history.findRequest(requestKey, owner);if(old){if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");return history.view(old);}}
@@ -1240,6 +1276,16 @@ const server = createServer(async (req, res) => {
     }
     if (parts[0] === "api") {
       const [, area, id, sub, arg] = parts;
+      if (area === "dwd" && id === "batch") {
+        localAccess(req);
+        if (req.method !== "POST") return send(res, 405, { error: "POST only" });
+        const body = await (await toRequest(req, 2 * 1024 * 1024)).json().catch(() => null) as Record<string, unknown> | null;
+        if (!body || !Array.isArray(body.windows) || !body.windows.length) throw new InputError("Expected { windows: [...] }");
+        return send(res, 200, await runDwdBatch({ windows: body.windows as DwdWindow[],
+          ...(typeof body.mode === "string" ? { mode: body.mode } : {}),
+          ...(typeof body.seed === "number" ? { seed: body.seed } : {}),
+          ...(typeof body.requestKey === "string" ? { requestKey: body.requestKey } : {}) }));
+      }
       if (area === "studio") {
         if (req.method === "GET" || req.method === "HEAD") lanAccess(req); else localAccess(req);
         if (req.method === "GET" && !id) return send(res, 200, { studios: studio().list() });
