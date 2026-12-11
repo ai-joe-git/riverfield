@@ -90,13 +90,9 @@
     {
      "value": "ref2va",
      "label": "REF2VA — ordered reference pictures"
-    },
-    {
-     "value": "fl2va",
-     "label": "FL2VA — first / last frame endpoints"
     }
    ],
-   "help": "REF2VA is the default: each window renders from the ordered Picture references."
+   "help": "REF2VA is the Director's conditioning: every window renders from the ordered Picture references. First/last frame shots use the separate H3 DWD UltraFrame — First and Last Frame app."
   },
   {
    "id": "segment_count",

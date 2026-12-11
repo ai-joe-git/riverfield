@@ -10,6 +10,7 @@ import type { AutonomyVerdict, RunAdapters, RunContext, RunHandle, RenderResult,
 import type { ObservationReport } from "./production-types.ts";
 import type { FileValue, Values } from "./runner.ts";
 import { H3DirectorForMode, planH3 } from "./h3-plan.ts";
+import { currentVideoApp } from "./retired-apps.ts";
 import { deriveObservedState, propFamily, propState } from "./observed-state.ts";
 import { classifyContinuityTransition } from "./continuity-analysis.ts";
 
@@ -198,7 +199,9 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const prompt = String(scene.renderConfig.global_prompt ?? this.scenePrompt(context, snapshot));
     const targetFrames = Number(scene.renderConfig.target_frames);
     const targetSeconds = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames / 24 : scene.targetDurationSeconds;
-    const isPi = scene.selectedApp === H3DirectorForMode.fl2va;
+    // A production planned under a parked engine keeps its scenes; only the engine changes.
+    const selectedApp = currentVideoApp(scene.selectedApp);
+    const isPi = selectedApp === H3DirectorForMode.fl2va;
     const pureT2V = scene.renderConfig.conditioning === "t2v" || scene.renderConfig.t2v === true;
     // Pure T2V: the reference assets are semantic sources only. No image, endpoint, video or
     // reference-audio file is ever attached, even when the scene names canonical identities.
@@ -223,8 +226,8 @@ export class LiveProductionRunAdapters implements RunAdapters {
       ...(pureT2V ? { pure_t2v: true } : { flex_mode: scene.renderConfig.conditioning === "ref2va" ? "ref2va" : "fl2va" }),
     };
     const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
-    const app = this.apps?.get(scene.selectedApp);
-    return { app: scene.selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
+    const app = this.apps?.get(selectedApp);
+    return { app: selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
   }
   async startRender(context: RunContext): Promise<RunHandle<RenderResult>> {
     const { app, values, files } = await this.renderRequest(context);

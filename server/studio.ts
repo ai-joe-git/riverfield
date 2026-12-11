@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { mkdirSync } from "node:fs";
 import type { App } from "./registry.ts";
+import { currentVideoApp } from "./retired-apps.ts";
 import type { ProductionRun, ProductionRunScene, ProductionSnapshot } from "./production-types.ts";
 import type { ProductionStore } from "./production-store.ts";
 import type { Runner } from "./runner.ts";
@@ -89,6 +90,8 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
   const merged = { ...DEFAULT_OPTIONS, ...overrides };
   return {
     ...merged,
+    // An explicit caller may still name a parked engine: render with its DWD replacement.
+    app: currentVideoApp(merged.app),
     profile: merged.profile === "production" && merged.productionConfirmed === true ? "production" : "build",
     pureT2V: merged.pureT2V === true,
     maxRendersPerScene: clamp(Math.round(merged.maxRendersPerScene), 1, 8),
