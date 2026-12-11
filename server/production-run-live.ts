@@ -279,7 +279,7 @@ export class LiveProductionRunAdapters implements RunAdapters {
     const job = await this.request(`/api/productions/${encodeURIComponent(context.run.productionId)}/observation-jobs`, {
       method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "production-run-live" },
       body: JSON.stringify({ sceneId: context.scene.sceneId, candidateId: context.scene.candidateId,
-        ...(context.run.studio?.options.textTasks ? { studio_id: context.run.id } : {}), profile: "fast", bindingIds: undefined, options: { visualFrames, buildMode: context.run.profile === "build" }, referenceAssetIds: observerRefs, requestKey: context.requestKey, workspace_observer: context.workspaceObserver }),
+        ...(context.run.studio?.options.textTasks ? { studio_id: context.run.id } : {}), profile: "fast", bindingIds: undefined, options: { visualFrames, buildMode: context.run.profile === "build", dialogueFree: context.run.studio?.design?.dialogueFree === true }, referenceAssetIds: observerRefs, requestKey: context.requestKey, workspace_observer: context.workspaceObserver }),
     });
     return { jobId: job.id, wait: async () => {
       const done = await this.waitJob("OBSERVATION", job.id);
