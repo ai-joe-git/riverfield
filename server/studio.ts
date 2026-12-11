@@ -72,6 +72,7 @@ const DEFAULT_OPTIONS: StudioOptions = {
   productionConfirmed: false,
   textTasks: false,
   app: "h3-dwd-director",
+  resolution: "",
   language: "English",
   aspect: "16:9",
   style: "",
@@ -92,6 +93,7 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
     ...merged,
     // An explicit caller may still name a parked engine: render with its DWD replacement.
     app: currentVideoApp(merged.app),
+    resolution: merged.resolution === "2k" || merged.resolution === "1080p" || merged.resolution === "720p" ? merged.resolution : "",
     profile: merged.profile === "production" && merged.productionConfirmed === true ? "production" : "build",
     pureT2V: merged.pureT2V === true,
     maxRendersPerScene: clamp(Math.round(merged.maxRendersPerScene), 1, 8),
@@ -99,6 +101,29 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
     wallClockMinutes: clamp(Number(merged.wallClockMinutes) || DEFAULT_OPTIONS.wallClockMinutes, 5, 60 * 24 * 30),
     references: Array.isArray(merged.references) ? merged.references.slice(0, 12) : [],
     seed: Number.isSafeInteger(merged.seed) && merged.seed >= 0 ? merged.seed : 0,
+  };
+}
+
+const STUDIO_PRESETS = {
+  "720p": { preset: "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)", width: 1280, height: 704 },
+  "1080p": { preset: "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)", width: 1920, height: 1088 },
+  "2k": { preset: "Landscape 2K (2560x1440 <- 1344x768)", width: 2560, height: 1440 },
+} as const;
+
+/** The exact DWD mode + preset a studio tier runs: draft 2+1/720p, production 3+1/1080p, 2k on request. */
+export function studioRenderTier(options: Pick<StudioOptions, "profile" | "resolution">) {
+  const production = options.profile === "production";
+  const resolution = options.resolution === "2k" || options.resolution === "1080p" || options.resolution === "720p"
+    ? options.resolution : production ? "1080p" : "720p";
+  const preset = STUDIO_PRESETS[resolution];
+  return {
+    mode: production ? "3+1 Cinema (4 steps — Max Quality)" : "2+1 Fast (3 steps — Recommended)",
+    preset: preset.preset, resolution,
+    width: preset.width, height: preset.height,
+    megapixels: Math.round(preset.width * preset.height / 1048576 * 100) / 100,
+    schedule: production ? "3+1" : "2+1",
+    steps: production ? 3 : 2,
+    upscale_steps: 1,
   };
 }
 
@@ -290,13 +315,14 @@ export class StudioService {
 
   private runScene(productionId: string, scene: StudioScenePlan, options: StudioOptions, identity: StudioState["identity"], refs: string[] = []): ProductionRunScene {
     void productionId; void identity;
+    const tier = studioRenderTier(options);
     return {
       sceneId: scene.id, title: scene.title, objective: scene.synopsis || scene.action || scene.title,
       intendedEvents: scene.action ? [scene.action] : [], dialogueRequirements: scene.dialogue.map((line) => line.line),
       characterIds: scene.characters, locationIds: [], propIds: [], targetDurationSeconds: scene.targetSeconds,
       intendedTransition: scene.transition, selectedApp: options.app, profile: options.profile,
       referenceAssetIds: options.pureT2V ? [] : refs, renderConfig: {
-        render_profile: options.profile, prompt_enhancer: false,
+        render_profile: options.profile, mode: tier.mode, resolution_preset: tier.preset, prompt_enhancer: false,
         ...(options.pureT2V ? { conditioning: "t2v", t2v: true } : { conditioning: "ref2va" }),
         ...(options.seed ? { seed: options.seed } : {}),
       },
@@ -1132,16 +1158,15 @@ export class StudioService {
       ...(actual && Math.abs(actual - requested) > Math.max(2, requested * 0.1) ? [`The delivered cut is ${actual.toFixed(1)}s for a ${requested}s request; it was not padded.`] : []),
       ...(qa.status !== "pass" ? [`QA verdict: ${qa.status}. Unperformed checks are listed and are not claimed as passes.`] : []),
     ])];
+    const tier = studioRenderTier(studio.options);
     const delivery = {
       productionId: run.productionId, episodeId: studio.episodeId, runId: run.id,
       video: { file: video.file, path: video.path, url: `/api/media/${output.id}/files/${encodeURIComponent(basename(video.file))}`,
         ...(asset?.[0] ? { assetId: asset[0].id, url: `/api/productions/${run.productionId}/media?assetId=${asset[0].id}` } : {}) },
       requestedDurationSeconds: requested, actualDurationSeconds: actual || Math.round(studio.scenes.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100,
       profile: studio.options.profile, app: studio.options.app,
-      megapixels: studio.options.profile === "production" ? 0.97 : 0.4,
-      schedule: studio.options.profile === "production" ? "2+1" : "2",
-      steps: 2,
-      upscale_steps: studio.options.profile === "production" ? 1 : 0,
+      resolution: { width: tier.width, height: tier.height }, megapixels: tier.megapixels,
+      schedule: tier.schedule, steps: tier.steps, upscale_steps: tier.upscale_steps,
       seed: studio.options.seed, scenes: studio.scenes.length,
       segments: studio.scenes.reduce((sum, scene) => sum + (scene.prompts?.length ?? 0), 0),
       qa, limitations, deliveredAt,

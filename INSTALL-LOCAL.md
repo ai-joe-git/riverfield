@@ -138,7 +138,7 @@ Settings (those validated on gfx1151/ROCm 10.1, ~30% faster):
 The turbo clones are regenerated from these workflows, so they have it too (after their LoRA).
 Applied/removed by `local/apply-h3-sla.py` (called by `start.sh` and `update.sh`).
 
-## DWD UltraFrame (H3 video: Build / Production)
+## DWD UltraFrame (H3 video: draft / production)
 
 The `h3-dwd-*` apps use the third-party pack
 [ComfyUI-DWD-UltraFrame](https://github.com/Relic-Studios/ComfyUI-DWD-UltraFrame) (AGPL-3.0)

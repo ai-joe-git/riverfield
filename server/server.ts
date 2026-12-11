@@ -1095,11 +1095,12 @@ function dwdRenderOptions(values: Values) {
     return { custom: false, build: true, mode: DWD_BUILD_MODE, profile: "build", preset: "", low, high: undefined, dims: low };
   }
   const mode = fourStep ? DWD_FOUR_STEP_MODE : explicit || DWD_PRODUCTION_MODE;
+  const declared = profile === "production" ? "production" : profile === "build" ? "build" : "legacy";
   if (custom) {
     const named = presetValue && presetValue !== DWD_CUSTOM_PRESET ? presetValue : "";
     if (named) {
       const parsed = dwdPresetDims(named);
-      return { custom: true, build: false, mode, profile: "legacy", preset: named, low: undefined, high: undefined,
+      return { custom: true, build: false, mode, profile: declared, preset: named, low: undefined, high: undefined,
         dims: parsed?.low, out: parsed?.high };
     }
     const low = Number(values.low_res_width) > 0 && Number(values.low_res_height) > 0
@@ -1110,7 +1111,7 @@ function dwdRenderOptions(values: Values) {
       ? { width: Number(values.high_res_width), height: Number(values.high_res_height),
           megapixels: Number(values.high_res_width) * Number(values.high_res_height) / 1048576 }
       : dwdDimensions(0.97, aspect);
-    return { custom: true, build: false, mode, profile: "legacy", preset: DWD_CUSTOM_PRESET, low, high, dims: low, out: high };
+    return { custom: true, build: false, mode, profile: declared, preset: DWD_CUSTOM_PRESET, low, high, dims: low, out: high };
   }
   // Production is 2+1: the same 0.4 MP base, then the upscale and its single refinement step.
   const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
@@ -1512,6 +1513,7 @@ const server = createServer(async (req, res) => {
               ...(options.production_confirmed === true ? { productionConfirmed: true } : {}),
               ...(options.text_tasks !== undefined ? { textTasks: options.text_tasks === true } : {}),
               ...(typeof options.app === "string" ? { app: options.app } : {}),
+              ...(options.resolution === "720p" || options.resolution === "1080p" || options.resolution === "2k" ? { resolution: options.resolution } : {}),
               ...(typeof options.language === "string" ? { language: options.language } : {}),
               ...(typeof options.style === "string" ? { style: options.style } : {}),
               ...(typeof options.tone === "string" ? { tone: options.tone } : {}),

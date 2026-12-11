@@ -91,3 +91,19 @@ test("a paper-cutout franchise is not given the live-action default style", asyn
   assert.match(nagai, /2D|illustrat|paint/i);
   assert.doesNotMatch(deriveStyle("Create a 30-second comedy episode about a fridge.", undefined, ""), /2D|illustrat/i);
 });
+
+
+test("studio tiers: draft 2+1 at 720p, production 3+1 at 1080p, 2K on request", async () => {
+  const { studioRenderTier } = await import("../server/studio.ts");
+  const draft = studioRenderTier({ profile: "build", resolution: "" });
+  assert.equal(draft.mode, "2+1 Fast (3 steps — Recommended)");
+  assert.match(draft.preset, /Fast 720p/);
+  assert.deepEqual([draft.width, draft.height], [1280, 704]);
+  const production = studioRenderTier({ profile: "production", resolution: "" });
+  assert.equal(production.mode, "3+1 Cinema (4 steps — Max Quality)");
+  assert.match(production.preset, /Landscape 1080p/);
+  assert.deepEqual([production.width, production.height], [1920, 1088]);
+  const twoK = studioRenderTier({ profile: "production", resolution: "2k" });
+  assert.match(twoK.preset, /Landscape 2K/);
+  assert.deepEqual([twoK.width, twoK.height], [2560, 1440]);
+});

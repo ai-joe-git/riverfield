@@ -13,10 +13,13 @@ export type StudioStage =
   | "completed" | "needs_attention" | "canceled";
 
 export type StudioProfile = "build" | "production";
+export type StudioResolution = "720p" | "1080p" | "2k";
 
 export type StudioOptions = {
-  /** Rendering profile. Autonomous drafts default to Build & Test (0.4 MP, 2-step DWD). */
+  /** Rendering profile. A draft is 2+1 Fast at 720p; production is 3+1 Cinema at 1080p. */
   profile: StudioProfile;
+  /** Explicit output resolution. Empty follows the profile: 720p draft, 1080p production. */
+  resolution?: StudioResolution | "";
   /** Production is only allowed when the caller explicitly confirms it. */
   productionConfirmed: boolean;
   /** The harness LLM performs the text/vision tasks declared by the MCP instead of ComfyUI. */
