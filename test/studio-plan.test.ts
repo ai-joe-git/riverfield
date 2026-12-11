@@ -83,6 +83,9 @@ test("a paper-cutout franchise is not given the live-action default style", asyn
   assert.match(deriveStyle("Create a 45-second South Park episode with a classic paper-cutout look", "South Park", ""), /2D|paper/i);
   assert.match(deriveStyle("a noir thriller in the rain", undefined, ""), /noir|contrast|cinematic/i);
   // An explicit art direction is not a genre: "episode" alone must not force a live-action sitcom.
+  const mirror = deriveStyle("Create a full short 1 minute episode of a brand new serie called Dilemna, visually inspired by the universe of Black Mirror in terms of artistic direction and dialogues.", undefined, "");
+  assert.match(mirror, /live-action|near-future/i);
+  assert.doesNotMatch(mirror, /2D|illustrat/i);
   const nagai = deriveStyle("Create a full short episode of a brand new series called Off, visually inspired by the universe of Hiroshi Nagai's paintings.", undefined, "");
   assert.doesNotMatch(nagai, /sitcom|live-action/i);
   assert.match(nagai, /2D|illustrat|paint/i);

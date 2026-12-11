@@ -112,9 +112,11 @@ export function deriveStyle(brief: string, franchise: string | undefined, reques
   // style is written into every prompt and the identity composer then rejects it as a conflict.
   if (/anime|animation|cartoon|paper[- ]?cut|south[- ]?park|2d|stop[- ]?motion/i.test(subject))
     return "2D-animated, construction-paper characters, flat matte backgrounds, thick black outlines, cinematic staging";
-  // An explicit art direction is not a genre cue: "inspired by ... paintings" must never become
-  // the live-action default, and the word "episode" does not make a drawing a multicam sitcom.
-  if (/paint|illustrat|art direction|visual style|aesthetic|inspired by|in the style of|airbrush|cel[- ]?shad|pixel art|watercolou?r|comic|manga|graphic novel/i.test(subject))
+  // The medium words decide, not "inspired by": a near-future live-action brief must not become
+  // an illustration just because it names an inspiration. Paintings/illustration still do.
+  if (/black[ -]?mirror|near[- ]future|dystopi/i.test(subject))
+    return "live-action near-future anthology, cool desaturated palette, grounded technology, cinematic 16:9";
+  if (/paint|illustrat|airbrush|cel[- ]?shad|pixel art|watercolou?r|comic|manga|graphic novel/i.test(subject))
     return "2D illustrated animation, painterly flat colour fields, drawn edges, cinematic staging";
   if (/sitcom|comedy/i.test(brief)) return "live-action sitcom, multicam coverage, warm practical lighting, 16:9";
   if (/noir|thriller/i.test(brief)) return "live-action cinematic, high-contrast lighting, 2.39:1 framing";
