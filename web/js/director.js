@@ -17,7 +17,7 @@ import {migrateH3Clip} from "./h3-text-encoder.js";
 // legal H3 value on release (or immediately with the H3 button in the segment editor).
 
 import { directorConditioningMode, libraryImageSlot } from "./director-mode.js";
-import { pacingStatus } from "./pacing.js";
+import { pacingStatus, framesForContent, detectLanguage, snapLength } from "./pacing.js";
 import { el, icon, toast, clamp, store, api } from "./util.js";
 import { modal } from "./agent-controls.js";
 import {
@@ -515,6 +515,27 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   function forgetMedia(slot) {
     if (slot.startsWith("image")) void mediaDelete(`${app.id}:${slot}`).catch(() => {});
   }
+  /** One click: size every window to the content it actually carries, then reflow hard cuts. */
+  function fitLengths() {
+    if (!st.windows.length) return;
+    const max = app.id === "h3-dwd-director" ? 362 : MAX_LENGTH;
+    const before = totalFrames();
+    let position = 0;
+    for (const window of st.windows) {
+      const prompt = String(window.prompt || f.values.global_prompt || "");
+      const frames = framesForContent(prompt, { min: Math.max(MIN_LEN, 22), max, language: detectLanguage(prompt) });
+      const length = Math.min(max, Math.max(MIN_LEN, snapLength(frames)));
+      window.start = position;
+      window.end = position + length;
+      position = window.end;
+    }
+    persistState(app, f, st);
+    stateCache.set(app.id, { raw: f.values.segment_windows, state: st });
+    saveDirty();
+    draw();
+    toast(`Segments fit: ${st.windows.length} window${st.windows.length === 1 ? "" : "s"}, ${(before / FPS).toFixed(1)}s → ${(totalFrames() / FPS).toFixed(1)}s. Video not started.`);
+  }
+
   function normalizeOverlaps() {
     if (!h3Planner || !st.windows.length) return false;
     let changed = false;
@@ -1556,6 +1577,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
           "aria-busy": promptBusy ? "true" : undefined,
           onclick: () => void generatePrompts(undefined, true),
         }, promptBusy ? promptSpinner() : icon("spark"), promptBusy ? (promptProgress ? `Writing ${promptProgress.done}/${promptProgress.total}…` : "Writing prompts…") : "Generate all prompts") : null,
+        el("button", { type: "button", class: "dir-toggle", title: "Resize every window to its spoken and visual content, then reflow hard cuts. Does not render.", onclick: fitLengths }, icon("scissors"), "Fit lengths"),
         el("button", { type: "button", class: "dir-toggle", onclick: () => openBatch() }, icon("code"), "Paste prompts"),
         settings, pure, two, upscaler, el("div", { class: "dir-zoombox" }, zoomOut, el("span", {}, `${Math.round(zoom)} px/s`), zoomIn),
       ].filter(Boolean)));
