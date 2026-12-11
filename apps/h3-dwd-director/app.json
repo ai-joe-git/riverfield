@@ -96,7 +96,8 @@
      "label": "FL2VA — first / last frame endpoints"
     }
    ],
-   "help": "REF2VA is the default: each window renders from the ordered Picture references."
+   "help": "REF2VA is the default: each window renders from the ordered Picture references.",
+   "hidden": true
   },
   {
    "id": "segment_count",
@@ -137,7 +138,8 @@
      "node": "9",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image2",
@@ -152,7 +154,8 @@
      "node": "10",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image3",
@@ -167,7 +170,8 @@
      "node": "11",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image4",
@@ -182,7 +186,8 @@
      "node": "img4",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image5",
@@ -197,7 +202,8 @@
      "node": "img5",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image6",
@@ -212,7 +218,8 @@
      "node": "img6",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image7",
@@ -227,7 +234,8 @@
      "node": "img7",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image8",
@@ -242,7 +250,8 @@
      "node": "img8",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "image9",
@@ -257,7 +266,8 @@
      "node": "img9",
      "field": "image"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "duration",
@@ -277,16 +287,16 @@
    "default": "1+1 Draft (2 steps — Ultra-Fast)",
    "options": [
     {
+     "value": "1+1 Draft (2 steps — Ultra-Fast)",
+     "label": "1+1 · 1 step + 1 upscale"
+    },
+    {
      "value": "2+1 Fast (3 steps — Recommended)",
-     "label": "2+1 Fast · 3 steps"
+     "label": "2+1 · 2 steps + 1 upscale"
     },
     {
      "value": "3+1 Cinema (4 steps — Max Quality)",
-     "label": "3+1 Cinema · 4 steps"
-    },
-    {
-     "value": "1+1 Draft (2 steps — Ultra-Fast)",
-     "label": "1+1 Draft · 2 steps"
+     "label": "3+1 · 3 steps + 1 upscale (explicit)"
     }
    ],
    "bind": [
@@ -295,7 +305,8 @@
      "field": "mode"
     }
    ],
-   "help": "Build & Test is 1+1 Draft (2 steps). Production renders 3+1 Cinema (4 steps)."
+   "help": "Build & Test is 1+1 Draft (2 steps). Production renders 3+1 Cinema (4 steps).",
+   "hidden": true
   },
   {
    "id": "resolution_preset",
@@ -346,7 +357,8 @@
      "field": "resolution_preset"
     }
    ],
-   "help": "Build & Test computes 0.4 MP; Production computes 0.97 MP from the aspect and megapixels below."
+   "help": "Build & Test computes 0.4 MP; Production computes 0.97 MP from the aspect and megapixels below.",
+   "hidden": true
   },
   {
    "id": "low_res_width",
@@ -484,7 +496,8 @@
      "value": "21:9 (Ultrawide)",
      "label": "21:9 Ultrawide"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "render_profile",
@@ -495,13 +508,14 @@
    "options": [
     {
      "value": "build",
-     "label": "Build & Test — 0.4 MP, 2 steps"
+     "label": "Build & Test — 0.4 MP, 1+1 (1 step + 1 upscale)"
     },
     {
      "value": "production",
-     "label": "Production — 0.97 MP, 4 steps"
+     "label": "Production — 0.97 MP, 2+1 (2 steps + 1 upscale)"
     }
-   ]
+   ],
+   "hidden": true
   },
   {
    "id": "megapixels",
@@ -511,7 +525,8 @@
    "min": 0.1,
    "max": 2,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "hidden": true
   },
   {
    "id": "build_megapixels",
@@ -521,7 +536,8 @@
    "min": 0.1,
    "max": 1,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "hidden": true
   },
   {
    "id": "production_megapixels",
@@ -531,7 +547,8 @@
    "min": 0.1,
    "max": 3,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "hidden": true
   },
   {
    "id": "pure_t2v",
@@ -546,7 +563,8 @@
    "type": "toggle",
    "label": "Enhance prompts with Qwen",
    "default": false,
-   "derived": true
+   "derived": true,
+   "hidden": true
   },
   {
    "id": "enhancer_model",
@@ -583,6 +601,22 @@
    "type": "textarea",
    "label": "Advanced timeline",
    "default": "",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "last_frame_export",
+   "type": "toggle",
+   "label": "Extract last frame",
+   "default": false,
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "dwd_four_steps",
+   "type": "toggle",
+   "label": "4-step 3+1 (explicit only)",
+   "default": false,
    "hidden": true,
    "derived": true
   }

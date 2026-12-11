@@ -4,6 +4,7 @@ export type Resolution = { width: number; height: number; megapixels: number };
 export type RenderProfileCapability = {
   supported: boolean;
   build_megapixels: number;
+  minimum_dimension: number;
   buildAdjustable: boolean;
   production_default_upscale: unknown;
   profileSteps: { build: unknown; production: unknown } | null;
@@ -54,7 +55,7 @@ export const ASPECT_RATIOS: Record<string, [number, number]>;
 export const UPSCALE_FACTORS: Record<string, { value: string; label: string; linear: number; area: number }>;
 
 export function renderProfileCapability(app: AppLike): RenderProfileCapability | null;
-export function resolutionFor(aspect: unknown, megapixels: unknown, multiple?: number): Resolution | null;
+export function resolutionFor(aspect: unknown, megapixels: unknown, multiple?: number, minimum?: number): Resolution | null;
 export function relayVSRPair(app: AppLike, factor: unknown): { factor: string; unet: string; vae: string } | null;
 export function renderMetadata(app: AppLike, values?: Record<string, unknown>): RenderMetadata | null;
 export function resolveRenderProfile(app: AppLike, values?: Record<string, unknown>): RenderProfileResult;

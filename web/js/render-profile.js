@@ -89,8 +89,14 @@ export function renderProfileCapability(app) {
       checkpoint_pair: relayVSRPairOf(option),
     };
   });
+  // A stage-2 target that cannot go below a size (DWD's 512 px floor) feeds the same floor
+  // into the preview geometry, so the panel never promises a size the renderer will refuse.
+  const minimumInput = input(app, "high_res_height");
+  const minimumWidthInput = input(app, "high_res_width");
+  const minimum_dimension = Math.max(number(minimumInput?.min, 0), number(minimumWidthInput?.min, 0));
   return {
     supported: true,
+    minimum_dimension,
     build_megapixels: clamp(number(buildInput?.default, BUILD_MEGAPIXELS), min, max),
     buildAdjustable: Boolean(buildInput),
     production_default_upscale: input(app, "production_upscale")?.default ?? upscaleInput?.default ?? "",
@@ -113,15 +119,23 @@ export function renderProfileCapability(app) {
 }
 
 /** The ComfyUI ResolutionSelector formula: target megapixels, then the nearest dimension multiple. */
-export function resolutionFor(aspect, megapixels, multiple = 32) {
+export function resolutionFor(aspect, megapixels, multiple = 32, minimum = 0) {
   const ratio = ratioOf(aspect);
   const mp = number(megapixels);
   const step = Math.max(1, Math.round(number(multiple, 32)));
   if (!ratio || mp <= 0) return null;
   const total = mp * 1024 * 1024;
   const scale = Math.sqrt(total / (ratio[0] * ratio[1]));
-  const width = roundHalfEven((ratio[0] * scale) / step) * step;
-  const height = roundHalfEven((ratio[1] * scale) / step) * step;
+  const floor = Math.max(0, Math.round(number(minimum, 0) / step) * step);
+  let width = roundHalfEven((ratio[0] * scale) / step) * step;
+  let height = roundHalfEven((ratio[1] * scale) / step) * step;
+  // A stage-2 target can impose a floor (DWD refuses under 512 px). Lift the short side and
+  // re-derive the other one from the requested aspect, so 0.4 MP 16:9 stays 16:9 instead of
+  // silently drifting to a different ratio.
+  if (floor > 0) {
+    if (height < floor) { height = floor; width = roundHalfEven((ratio[0] * height) / ratio[1] / step) * step; }
+    if (width < floor) { width = floor; height = roundHalfEven((ratio[1] * width) / ratio[0] / step) * step; }
+  }
   if (width < 1 || height < 1) return null;
   return { width, height, megapixels: (width * height) / (1024 * 1024) };
 }
@@ -163,7 +177,7 @@ export function renderMetadata(app, values = {}) {
   const requested = number(values.megapixels, number(megapixelsInput?.default, capability.production_default_megapixels));
   const multiple = number(values.multiple, number(input(app, "multiple")?.default, 32));
   const aspect = String(values.aspect ?? input(app, "aspect")?.default ?? "1:1 (Square)");
-  const native = resolutionFor(aspect, requested, multiple);
+  const native = resolutionFor(aspect, requested, multiple, capability.minimum_dimension);
   const rawUpscale = capability.upscale && profile !== "build" ? String(values.upscale ?? "") : "";
   const upscale = capability.upscale && Object.prototype.hasOwnProperty.call(UPSCALE_FACTORS, rawUpscale) ? rawUpscale : "";
   const factor = UPSCALE_FACTORS[upscale];

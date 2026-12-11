@@ -4,6 +4,7 @@ import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referencePlan } from "./studio-reference-plan.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
+import { resolutionFor } from "../web/js/render-profile.js";
 import { assertTrustedReferences } from "./asset-audit.ts";
 // @ts-ignore Shared browser/server mode resolver.
 import { H3_ENDPOINT_CAPACITY, directorConditioningMode, endpointInput, libraryImageSlot } from "../web/js/director-mode.js";
@@ -1054,29 +1055,27 @@ const DWD_CUSTOM_PRESET = "Custom (use Low-Res & High-Res below)";
 const DWD_TERMINAL = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
 const DWD_MAX_FRAMES = 362;
 
-/** A 0.4 MP / 0.97 MP render must stay a multiple of 32 on both axes, like the node itself. */
+/** The same geometry the Director panel previews: multiples of 32 with DWD's 512 px floor. */
 function dwdDimensions(megapixels: number, aspect: string) {
-  const match = /^(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)/.exec(aspect || "");
-  const [aw, ah] = match ? [Number(match[1]), Number(match[2])] : [16, 9];
-  const square = Math.sqrt(Math.max(0.05, megapixels) * 1_000_000 / (aw * ah));
-  // DWD's stage-2 target accepts 512 as its floor on both axes, so a 0.4 MP 16:9 test lands at
-  // 896x512 (0.46 MP) instead of an invalid 848x480.
-  const snap = (value: number) => Math.max(512, Math.round(value / 32) * 32);
-  return { width: snap(aw * square), height: snap(ah * square) };
+  const native = resolutionFor(aspect, megapixels, 32, 512);
+  return native ? { width: native.width, height: native.height, megapixels: native.megapixels } : { width: 896, height: 512, megapixels: 0.44 };
 }
 
 const DWD_BUILD_MODE = "1+1 Draft (2 steps — Ultra-Fast)";
-const DWD_PRODUCTION_MODE = "3+1 Cinema (4 steps — Max Quality)";
+// Production is 2 denoise steps plus the single upscale step (2+1), at 0.97 MP. The 3+1
+// four-step schedule is never implicit: only an explicit 3+1 request selects it.
+const DWD_PRODUCTION_MODE = "2+1 Fast (3 steps — Recommended)";
+const DWD_FOUR_STEP_MODE = "3+1 Cinema (4 steps — Max Quality)";
 
-/** Build & Test is two steps at 0.4 MP; Production is four steps at 0.97 MP. */
 function dwdRenderOptions(values: Values) {
   const profile = String(values.render_profile ?? "");
   const explicit = typeof values.mode === "string" && /steps/i.test(values.mode) ? values.mode : "";
-  // An explicit profile owns the step count: a promoted preview must actually run Production even
-  // though the preview's values still carry the Build mode.
-  const mode = profile === "production" ? DWD_PRODUCTION_MODE
+  // A four-step schedule is opt-in only: either an explicit 3+1 mode or an explicit request.
+  const fourStep = explicit === DWD_FOUR_STEP_MODE || values.dwd_four_steps === true || values.dwd_four_steps === "true";
+  const mode = fourStep ? DWD_FOUR_STEP_MODE
+    : profile === "production" ? DWD_PRODUCTION_MODE
     : profile === "build" ? DWD_BUILD_MODE
-    : explicit || DWD_BUILD_MODE;
+    : explicit || DWD_PRODUCTION_MODE;
   const megapixels = profile === "production"
     ? (Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.97)
     : profile === "build"
@@ -1145,7 +1144,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   // the window count, and (after the assembly) the measured output.
   history.setRender(entry, { profile: options.profile === "production" ? "production" : "build", mode: options.mode, windows: windows.length,
     ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
-      megapixels: Math.round(options.dims.width * options.dims.height / 10000) / 100 } } : {}) });
+      megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
   // The card says "In queue" until the first window is actually submitted, then mirrors that
   // window's progress; between windows it returns to the queue instead of showing a stale bar.
   history.setQueue(entry.id, 1);
@@ -1212,9 +1211,9 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       if (!output?.path) throw new Error("The assembled run produced no video");
       const measured = await probe(output.path).catch(() => null);
       history.setRender(entry, { ...(measured ? { output: { width: measured.width, height: measured.height,
-        megapixels: Math.round(measured.width * measured.height / 10000) / 100, duration: measured.duration, audio: measured.audio } } : {}),
+        megapixels: Math.round(measured.width * measured.height / 1048576 * 100) / 100, duration: measured.duration, audio: measured.audio } } : {}),
         ...(!options.dims && measured ? { generation: { width: measured.width, height: measured.height,
-          megapixels: Math.round(measured.width * measured.height / 10000) / 100 } } : {}) });
+          megapixels: Math.round(measured.width * measured.height / 1048576 * 100) / 100 } } : {}) });
       history.finishWith(entry, [output.path]);
       contact();
     } catch (error) {
