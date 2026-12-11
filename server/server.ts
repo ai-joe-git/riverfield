@@ -1050,6 +1050,8 @@ type DwdWindow = { prompt?: string; start?: number; end?: number; frames?: numbe
 
 const DWD_REFERENCE_APP = "h3-dwd-ultraframe";
 const DWD_TEXT_APP = "h3-dwd-t2v";
+const DWD_BUILD_APP = "h3-dwd-build";
+const DWD_BUILD_TEXT_APP = "h3-dwd-t2v-build";
 const DWD_DIRECTOR_APP = "h3-dwd-director";
 const DWD_CUSTOM_PRESET = "Custom (use Low-Res & High-Res below)";
 const DWD_TERMINAL = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
@@ -1074,17 +1076,21 @@ function dwdRenderOptions(values: Values) {
   const fourStep = explicit === DWD_FOUR_STEP_MODE || values.dwd_four_steps === true || values.dwd_four_steps === "true";
   const mode = fourStep ? DWD_FOUR_STEP_MODE
     : profile === "production" ? DWD_PRODUCTION_MODE
-    : profile === "build" ? DWD_BUILD_MODE
     : explicit || DWD_PRODUCTION_MODE;
-  const megapixels = profile === "production"
-    ? (Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.97)
-    : profile === "build"
-      ? (Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.4)
-      : (Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.4);
+  const aspect = String(values.aspect ?? "16:9 (Widescreen)");
   const named = typeof values.resolution_preset === "string"
     && values.resolution_preset && values.resolution_preset !== DWD_CUSTOM_PRESET ? values.resolution_preset : "";
-  return { mode, preset: named || DWD_CUSTOM_PRESET, profile,
-    dims: named ? undefined : dwdDimensions(megapixels, String(values.aspect ?? "16:9 (Widescreen)")) };
+  // Build & Test is a direct two-step render at the 0.4 MP working size, with no upscale at all.
+  if (profile === "build") {
+    const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
+    return { mode, profile, preset: "", low, high: undefined, dims: low };
+  }
+  // Production is 2+1: the same 0.4 MP base, then the upscale and its single refinement step.
+  const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
+  const highMegapixels = Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : 0.97;
+  const high = dwdDimensions(highMegapixels, aspect);
+  return { mode, profile, preset: named || DWD_CUSTOM_PRESET, low: named ? undefined : low,
+    high: named ? undefined : high, dims: named ? undefined : low };
 }
 
 /** One window references pictures by their Material Planner index (or by an explicit slot). */
@@ -1106,6 +1112,13 @@ function dwdWindowFiles(window: DwdWindow, values: Values): Record<string, impor
     else add(String(item));
   }
   return out;
+}
+
+/** MiniMax H3 only samples 17k+5 frames (22..362); the build graph has no config node to snap it. */
+function dwdSnapFrames(frames: number): number {
+  const f = Math.max(22, Math.min(DWD_MAX_FRAMES, Math.round(frames)));
+  const k = Math.max(1, Math.min(21, Math.round((f - 5) / 17)));
+  return 17 * k + 5;
 }
 
 function dwdWindowFrames(window: DwdWindow): number {
@@ -1132,9 +1145,10 @@ function dwdWindows(values: Values): DwdWindow[] {
  */
 function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string,
   meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown> }) {
-  const referenceApp = byId.get(DWD_REFERENCE_APP);
-  const textApp = byId.get(DWD_TEXT_APP);
-  if (!referenceApp) throw new InputError("h3-dwd-ultraframe is not installed");
+  const buildTier = String(values.render_profile ?? "") === "build";
+  const referenceApp = byId.get(buildTier ? DWD_BUILD_APP : DWD_REFERENCE_APP);
+  const textApp = byId.get(buildTier ? DWD_BUILD_TEXT_APP : DWD_TEXT_APP);
+  if (!referenceApp) throw new InputError(buildTier ? "h3-dwd-build is not installed" : "h3-dwd-ultraframe is not installed");
   const windows = dwdWindows(values);
   if (!windows.length) throw new InputError("The timeline has no windows to render");
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
@@ -1142,7 +1156,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   const entry = history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
   // The Library must describe the real render, not just the form: the profile, the working size,
   // the window count, and (after the assembly) the measured output.
-  history.setRender(entry, { profile: options.profile === "production" ? "production" : "build", mode: options.mode, windows: windows.length,
+  history.setRender(entry, { profile: options.profile === "production" ? "production" : options.profile === "build" ? "build" : "legacy",
+    mode: buildTier ? "direct 2 steps (no upscale)" : options.mode, windows: windows.length,
     ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
       megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
   // The card says "In queue" until the first window is actually submitted, then mirrors that
@@ -1170,14 +1185,18 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
             canceled.name = "Canceled";
             throw canceled;
           }
-          const childValues: Values = {
-            prompt, frames: Math.min(DWD_MAX_FRAMES, left), mode: options.mode,
-            seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
-            resolution_preset: options.preset,
-            ...(options.dims ? { low_res_width: options.dims.width, low_res_height: options.dims.height,
-              high_res_width: options.dims.width, high_res_height: options.dims.height } : {}),
-            ...(Object.keys(files).length ? files : {}),
-          };
+          // Build & Test: one direct two-step pass at the working size, no upscale stage.
+          const childValues: Values = buildTier
+            ? { prompt, frames: dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left)),
+                seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
+                width: options.low!.width, height: options.low!.height,
+                ...(Object.keys(files).length ? files : {}) }
+            : { prompt, frames: dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left)), mode: options.mode,
+                seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
+                resolution_preset: options.preset,
+                ...(options.low && options.high ? { low_res_width: options.low.width, low_res_height: options.low.height,
+                  high_res_width: options.high.width, high_res_height: options.high.height } : {}),
+                ...(Object.keys(files).length ? files : {}) };
           const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
           history.begin(entry);
           const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner,

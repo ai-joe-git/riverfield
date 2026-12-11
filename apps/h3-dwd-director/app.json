@@ -508,7 +508,7 @@
    "options": [
     {
      "value": "build",
-     "label": "Build & Test — 0.4 MP, 1+1 (1 step + 1 upscale)"
+     "label": "Build & Test — 0.4 MP, 2 steps, no upscale"
     },
     {
      "value": "production",

@@ -1,0 +1,288 @@
+{
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-dwd-build",
+ "name": "H3 DWD Build — 2 steps, no upscale",
+ "section": "video",
+ "pack": "video-h3",
+ "status": "ready",
+ "hidden": true,
+ "summary": "Build & Test DWD UltraFrame: direct 2-step single-stage render at the working size, no upscale.",
+ "workflow": "workflow.api.json",
+ "outputs": [
+  {
+   "node": "26",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Relic-Studios/DWD-UltraFrame",
+   "file": "DWD_Ultraframe.safetensors",
+   "dir": "loras",
+   "gb": 2.74,
+   "phase": "denoise",
+   "license": "AGPL-3.0"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 17.9,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  }
+ ],
+ "inputs": [
+  {
+   "id": "prompt",
+   "type": "textarea",
+   "label": "Prompt",
+   "required": true,
+   "default": "[Shot 1] <Subject 1> (S1) says: <d>[English] Hello.</d>",
+   "bind": [
+    {
+     "node": "13",
+     "field": "prompt"
+    }
+   ]
+  },
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "9",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "10",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "11",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img4",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img5",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img6",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img7",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img8",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img9",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "width",
+   "type": "number",
+   "label": "Width",
+   "default": 896,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "width"
+    }
+   ]
+  },
+  {
+   "id": "height",
+   "type": "number",
+   "label": "Height",
+   "default": 512,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "height"
+    }
+   ]
+  },
+  {
+   "id": "frames",
+   "type": "slider",
+   "label": "Frames (24 fps)",
+   "default": 124,
+   "min": 22,
+   "max": 362,
+   "step": 1,
+   "bind": [
+    {
+     "node": "13",
+     "field": "length"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": 4015,
+   "bind": [
+    {
+     "node": "16",
+     "field": "noise_seed"
+    }
+   ]
+  },
+  {
+   "id": "last_frame_export",
+   "type": "toggle",
+   "label": "Extract last frame",
+   "default": false,
+   "hidden": true,
+   "derived": true
+  }
+ ]
+}
