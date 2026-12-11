@@ -1,0 +1,67 @@
+# DWD UltraFrame — install and local patch
+
+RiverField's `h3-dwd-*` apps run the upstream node pack
+[Relic-Studios/ComfyUI-DWD-UltraFrame](https://github.com/Relic-Studios/ComfyUI-DWD-UltraFrame)
+(AGPL-3.0) with its `DWD_Ultraframe.safetensors` adapter.
+
+## The ROCm patch
+
+`dwd-ultraframe-rocm-sol-dtype.patch` applies to upstream commit **`f3eab37`**.
+
+`dwd_runtime/sol_h3.py` feeds the H3 DiT features straight into `norm_out`. On ROCm the DiT runs
+in bfloat16 while that head keeps fp16 weights, so decoding fails on a dtype mismatch. The patch
+casts at that boundary; it is harmless on CUDA.
+
+The patch modifies AGPL-3.0 code and is distributed under the same license. RiverField itself is
+MIT and only references the upstream pack, it does not vendor it.
+
+## Install
+
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/Relic-Studios/ComfyUI-DWD-UltraFrame.git
+cd ComfyUI-DWD-UltraFrame
+git checkout f3eab37
+git apply /path/to/riverfield/patches/dwd-ultraframe-rocm-sol-dtype.patch
+
+# adapter, Ref2VA int8 UNet, text encoder, video/audio VAEs, LMS upscaler
+python download_models.py --comfy ../.. --all
+```
+
+Or from this repository:
+
+```bash
+./patches/install-dwd-ultraframe.sh /path/to/ComfyUI
+```
+
+## The three files the pack does not download
+
+The validated RiverField stack replaces the pack's default text encoder and video VAE and adds the
+PLATO vision key. Put these under `ComfyUI/models/` (paths are the ones the manifests expect):
+
+| target | Hugging Face repo | source path |
+|---|---|---|
+| `clip_projections/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors` | `Alissonerdx/TE-PK-Minimax-H3` | `qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors` |
+| `text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors` | `Comfy-Org/MiniMax-H3` | `text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors` |
+| `vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors` | `Comfy-Org/MiniMax-H3` | `vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors` |
+
+Example with the Hugging Face CLI:
+
+```bash
+hf download Alissonerdx/TE-PK-Minimax-H3 \
+  qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors \
+  --local-dir /tmp/plato
+mv /tmp/plato/qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors \
+   ComfyUI/models/clip_projections/
+```
+
+## Restart
+
+Restart ComfyUI, then RiverField (`./start.sh`). The four video apps appear in Video:
+`h3-dwd-director`, `h3-dwd-ultraframe`, `h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v`.
+The hidden `h3-dwd-build` / `h3-dwd-t2v-build` graphs are the two-step Build tier.
+
+## Upstream
+
+The dtype fix is worth a pull request to Relic-Studios: it changes nothing on CUDA and unblocks
+ROCm. Once merged upstream, the patch can be dropped.

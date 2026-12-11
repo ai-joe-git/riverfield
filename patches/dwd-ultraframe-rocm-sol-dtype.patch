@@ -1,0 +1,18 @@
+diff --git a/dwd_runtime/sol_h3.py b/dwd_runtime/sol_h3.py
+index 06df80f..28fd92f 100644
+--- a/dwd_runtime/sol_h3.py
++++ b/dwd_runtime/sol_h3.py
+@@ -96,7 +96,12 @@ class SolH3DWDHead(NonCausalViT3DDecoder):
+         f0 = 0
+         for r0, r1 in rows:
+             n = (r1 - r0 - S) // (H * W)
+-            y = self.norm_out(x[r0:r1 - S]).view(n, H, W, D)
++            xn = x[r0:r1 - S]
++            # ROCm computes the H3 DiT in bfloat16 while this head's norm/proj keep fp16 weights.
++            # Cast at the boundary instead of failing on a dtype mismatch.
++            if xn.dtype != self.norm_out.weight.dtype:
++                xn = xn.to(self.norm_out.weight.dtype)
++            y = self.norm_out(xn).view(n, H, W, D)
+             out = [self.first_frame_proj_out(y[:1]).view(H, W, OUT_CH, first_t, PATCH, PATCH).permute(
+                 3, 2, 0, 4, 1, 5).reshape(first_t, OUT_CH, H * PATCH, W * PATCH)]
+             if n > 1:

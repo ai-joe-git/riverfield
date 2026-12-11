@@ -138,6 +138,30 @@ Réglages (ceux validés sur gfx1151/ROCm 10.1, ~30 % plus rapide) :
 Les clones turbo sont régénérés depuis ces workflows, donc ils l'ont aussi (après leur LoRA).
 Appliqué/retiré par `local/apply-h3-sla.py` (appelé par `start.sh` et `update.sh`).
 
+## DWD UltraFrame (H3 vidéo : Build / Production)
+
+Les apps `h3-dwd-*` utilisent le pack tiers
+[ComfyUI-DWD-UltraFrame](https://github.com/Relic-Studios/ComfyUI-DWD-UltraFrame) (AGPL-3.0)
+et son adaptateur `DWD_Ultraframe.safetensors`. Sur cette machine le pack est épinglé au commit
+`f3eab37` avec un correctif ROCm local : le DiT calcule en bf16 alors que la tête `norm_out`
+garde des poids fp16, et le décodage échoue sans un cast à cette frontière. Le patch est dans
+`patches/dwd-ultraframe-rocm-sol-dtype.patch` (inoffensif sur CUDA).
+
+Pour une autre machine :
+
+```bash
+./patches/install-dwd-ultraframe.sh /chemin/vers/ComfyUI
+cd /chemin/vers/ComfyUI/custom_nodes/ComfyUI-DWD-UltraFrame
+python download_models.py --comfy ../.. --all
+```
+
+Puis placer les trois fichiers de la stack validée que le pack ne télécharge pas (clé vision
+PLATO, encodeur de texte heretic, VAE lynn léger) : voir `patches/README.md`.
+
+Redémarrer ComfyUI et RiverField : les apps `h3-dwd-director`, `h3-dwd-ultraframe`,
+`h3-dwd-t2v`, `h3-dwd-i2v` et `h3-dwd-flf2v` apparaissent dans Vidéo. Le correctif mérite une
+PR upstream : il ne change rien sur CUDA et débloque ROCm.
+
 ## Ports
 
 `run-backend.sh` démarre à **8189** et prend le premier port libre au-delà : **8188 est
