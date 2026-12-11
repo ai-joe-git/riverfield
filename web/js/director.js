@@ -515,25 +515,59 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
   function forgetMedia(slot) {
     if (slot.startsWith("image")) void mediaDelete(`${app.id}:${slot}`).catch(() => {});
   }
-  /** One click: size every window to the content it actually carries, then reflow hard cuts. */
+  /**
+   * Fit lengths cannot invent dialogue: a window longer than its lines only stretches silence.
+   * Offer the honest choices with their measured totals instead of silently gutting the cut.
+   */
   function fitLengths() {
     if (!st.windows.length) return;
     const max = app.id === "h3-dwd-director" ? 362 : MAX_LENGTH;
+    const min = Math.max(MIN_LEN, app.id === "h3-dwd-director" ? 22 : MIN_LEN);
+    const prompts = st.windows.map((window) => String(window.prompt || f.values.global_prompt || ""));
+    const language = detectLanguage(prompts.join(" "));
     const before = totalFrames();
-    let position = 0;
-    for (const window of st.windows) {
-      const prompt = String(window.prompt || f.values.global_prompt || "");
-      const frames = framesForContent(prompt, { min: Math.max(MIN_LEN, 22), max, language: detectLanguage(prompt), speechOnly: true });
-      const length = Math.min(max, Math.max(MIN_LEN, snapLength(frames)));
-      window.start = position;
-      window.end = position + length;
-      position = window.end;
-    }
-    persistState(app, f, st);
-    stateCache.set(app.id, { raw: f.values.segment_windows, state: st });
-    saveDirty();
-    draw();
-    toast(`Segments fit: ${st.windows.length} window${st.windows.length === 1 ? "" : "s"}, ${(before / FPS).toFixed(1)}s → ${(totalFrames() / FPS).toFixed(1)}s. Video not started.`);
+    const contentFrames = prompts.map((prompt) => framesForContent(prompt, { min, max, language }));
+    const contentTotal = contentFrames.reduce((sum, frames) => sum + frames, 0);
+    const speechFrames = prompts.map((prompt) => framesForContent(prompt, { min, max, language, speechOnly: true }));
+    const speechTotal = speechFrames.reduce((sum, frames) => sum + frames, 0);
+    // Keep the order's duration: scale the content weights to the current total, in 17-frame steps.
+    const keepTotal = (() => {
+      const sum = contentTotal || 1;
+      const lengths = contentFrames.map((frames) => snapLength(Math.round(frames * before / sum)));
+      let drift = before - lengths.reduce((a, b) => a + b, 0);
+      for (let guard = 0; drift !== 0 && guard < lengths.length * 40; guard += 1) {
+        const index = guard % lengths.length;
+        const step = drift > 0 ? 17 : -17;
+        const next = snapLength(lengths[index] + step);
+        if (next >= min && next <= max) { drift -= next - lengths[index]; lengths[index] = next; }
+      }
+      return lengths;
+    })();
+    const apply = (lengths, label) => {
+      let position = 0;
+      st.windows.forEach((window, index) => {
+        const length = Math.min(max, Math.max(min, snapLength(Math.round(lengths[index]))));
+        window.start = position;
+        window.end = position + length;
+        position = window.end;
+      });
+      persistState(app, f, st);
+      stateCache.set(app.id, { raw: f.values.segment_windows, state: st });
+      saveDirty();
+      draw();
+      toast(`${label}: ${st.windows.length} windows, ${(before / FPS).toFixed(1)}s → ${(totalFrames() / FPS).toFixed(1)}s. Video not started.`);
+      dialog.close();
+    };
+    const dialog = modal("Fit lengths", `${st.windows.length} windows · ${(before / FPS).toFixed(1)}s. Length alone cannot add dialogue: keeping the duration leaves sparse shots flagged.`);
+    const choice = (title, detail, lengths, kind = "ghost") => el("button", { type: "button", class: `btn ${kind}`, style: { display: "block", width: "100%", textAlign: "left" },
+      onclick: () => apply(lengths, title) }, el("b", {}, title), el("div", { class: "help", style: { marginTop: "4px" } }, detail));
+    dialog.append(
+      el("div", { style: { display: "grid", gap: "10px" } },
+        choice(`Keep ${(keepTotal.reduce((a, b) => a + b, 0) / FPS).toFixed(1)}s`, "Redistributes the same duration by content: longer shots get more time, sparse ones less. Sparse-shot warnings remain.", keepTotal, "lime"),
+        choice(`Fit to content ≈${(contentTotal / FPS).toFixed(1)}s`, "Sizes each shot to its spoken line plus its visual staging. Some sparse flags can remain.", contentFrames),
+        choice(`Match the lines ≈${(speechTotal / FPS).toFixed(1)}s`, "Sizes each shot to the spoken line only. Clears every stretched-dialogue flag, but the cut gets much shorter.", speechFrames),
+        el("div", { class: "ag-dialog-actions" }, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel"))));
+    dialog.showModal();
   }
 
   function normalizeOverlaps() {
