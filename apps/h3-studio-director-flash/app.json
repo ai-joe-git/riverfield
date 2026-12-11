@@ -1,1210 +1,1210 @@
 {
-  "$schema": "../../schema/app.schema.json",
-  "id": "h3-studio-director-flash",
-  "hidden": true,
-  "name": "Flash H3 Studio Director",
-  "section": "video",
-  "pack": "video-h3-flash",
-  "status": "ready",
-  "summary": "MiniMax H3 INT8 ConvRot Director with per-segment references, synchronized sound, 4/6/8 steps and optional HyperFlow Flash INT8.",
-  "higgsfield_feature": "AI Director",
-  "source": {
-    "template": "RiverField_Director_studio.json (HyperFlow Flash variant)",
-    "comfyui": "0.45.0",
-    "notes": "MiniMax H3 INT8 ConvRot is the default. The standard INT8 and W6A8 choices share the native UNET loader, 12/3 AV sigma shift, beta schedule and Euler sampler. HyperFlow Flash INT8 keeps its own loader and learned schedule."
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-studio-director-flash",
+ "hidden": true,
+ "name": "[Parked] Flash H3 Studio Director",
+ "section": "video",
+ "pack": "video-h3-flash",
+ "status": "ready",
+ "summary": "MiniMax H3 INT8 ConvRot Director with per-segment references, synchronized sound, 4/6/8 steps and optional HyperFlow Flash INT8.",
+ "higgsfield_feature": "AI Director",
+ "source": {
+  "template": "RiverField_Director_studio.json (HyperFlow Flash variant)",
+  "comfyui": "0.45.0",
+  "notes": "MiniMax H3 INT8 ConvRot is the default. The standard INT8 and W6A8 choices share the native UNET loader, 12/3 AV sigma shift, beta schedule and Euler sampler. HyperFlow Flash INT8 keeps its own loader and learned schedule."
+ },
+ "inputs": [
+  {
+   "id": "segment_windows",
+   "type": "text",
+   "label": "Timeline (panel)",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Written by the Material Planner panel: windows, per-segment prompts and media assignment. In FL2VA, first_frame and last_frame are optional zero-based Picture bin slots per window. Reference images remain dormant. Ref2VA continues to use the ordered images list.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "segment_windows"
+    }
+   ]
   },
-  "inputs": [
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
     {
-      "id": "segment_windows",
-      "type": "text",
-      "label": "Timeline (panel)",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Written by the Material Planner panel: windows, per-segment prompts and media assignment. In FL2VA, first_frame and last_frame are optional zero-based Picture bin slots per window. Reference images remain dormant. Ref2VA continues to use the ordered images list.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_windows"
-        }
-      ]
+     "node": "rfplan",
+     "field": "image1"
     },
     {
-      "id": "image1",
-      "type": "image",
-      "label": "Picture 1",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image1"
-        },
-        {
-          "node": "enh_img1",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image1"
-        }
-      ]
-    },
-    {
-      "id": "image2",
-      "type": "image",
-      "label": "Picture 2",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image2"
-        },
-        {
-          "node": "enh_img2",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image2"
-        }
-      ]
-    },
-    {
-      "id": "image3",
-      "type": "image",
-      "label": "Picture 3",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image3"
-        },
-        {
-          "node": "enh_img3",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image3"
-        }
-      ]
-    },
-    {
-      "id": "image4",
-      "type": "image",
-      "label": "Picture 4",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image4"
-        },
-        {
-          "node": "enh_img4",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image4"
-        }
-      ]
-    },
-    {
-      "id": "image5",
-      "type": "image",
-      "label": "Picture 5",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image5"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "image6",
-      "type": "image",
-      "label": "Picture 6",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image6"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "image7",
-      "type": "image",
-      "label": "Picture 7",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image7"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "image8",
-      "type": "image",
-      "label": "Picture 8",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image8"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "image9",
-      "type": "image",
-      "label": "Picture 9",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image9"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "video1",
-      "type": "video",
-      "label": "Video 1",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video1"
-        },
-        {
-          "node": "enh_vid1",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video1"
-        }
-      ]
-    },
-    {
-      "id": "video2",
-      "type": "video",
-      "label": "Video 2",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video2"
-        },
-        {
-          "node": "enh_vid2",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video2"
-        }
-      ]
-    },
-    {
-      "id": "video3",
-      "type": "video",
-      "label": "Video 3",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video3"
-        },
-        {
-          "node": "enh_vid3",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video3"
-        }
-      ]
-    },
-    {
-      "id": "audio1",
-      "type": "audio",
-      "label": "Audio 1",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio1"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "audio2",
-      "type": "audio",
-      "label": "Audio 2",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio2"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "audio3",
-      "type": "audio",
-      "label": "Audio 3",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio3"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "audio_mode",
-      "type": "select",
-      "label": "Audio mode",
-      "default": "reference",
-      "options": [
-        {
-          "value": "reference",
-          "label": "Reference — H3 may regenerate it"
-        },
-        {
-          "value": "locked",
-          "label": "Keep original — injected unchanged"
-        }
-      ],
-      "help": "Applies to every reference audio in the bin.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio_mode"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "video_audio",
-      "type": "toggle",
-      "label": "Use the videos' own sound",
-      "default": true,
-      "help": "When on, each reference video's soundtrack is carried into its paired audio slot.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video_audio"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "global_prompt",
-      "type": "textarea",
-      "label": "Global prompt",
-      "required": false,
-      "default": "",
-      "help": "Used by every segment when ALL segment prompts are empty. Finite sampling requires a local prompt for every segment once any local prompt is supplied.",
-      "bind": [
-        {
-          "node": "prompt_source",
-          "field": "value"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "production_id",
-      "type": "text",
-      "label": "Production Engine ID",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Optional Production Engine association. When set, canonical memory is injected into the prompt enhancer; otherwise the existing Director context is used.",
-      "derived": true
-    },
-    {
-      "id": "production_scene_id",
-      "type": "text",
-      "label": "Production scene ID",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Optional scene within production_id, used to select bounded canonical memory.",
-      "derived": true
-    },
-    {
-      "id": "prompt_enhancer",
-      "type": "toggle",
-      "label": "Enhance prompt with Qwen3.8",
-      "default": true,
-      "help": "On by default. Qwen3.8 rewrites the global prompt and every Material Planner segment in order, feeding the previous scenes as context and telling the writer which segment it is enhancing. Segment timing and reference assignments are preserved.",
-      "bind": [
-        {
-          "node": "enh_on",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "enhancer_model",
-      "type": "select",
-      "label": "Prompt enhancer model",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_w4a8.safetensors",
-          "label": "Qwen3.8 27B W4A8 — balanced"
-        },
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
-        }
-      ],
-      "help": "Local text model used only when the prompt enhancer is on.",
-      "bind": [
-        {
-          "node": "enh_clip",
-          "field": "clip_name"
-        }
-      ]
-    },
-    {
-      "id": "duration",
-      "type": "slider",
-      "label": "Segment duration (s)",
-      "min": 0.5,
-      "max": 60,
-      "step": 0.1,
-      "default": 7.3,
-      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total ≈ segments × duration − seams.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "generation_seconds"
-        },
-        {
-          "node": "11",
-          "field": "generation_seconds"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "segment_count",
-      "type": "slider",
-      "label": "Segments",
-      "min": 1,
-      "max": 64,
-      "step": 1,
-      "default": 1,
-      "help": "Material segments: each gets its own window and its own line in the segment prompts.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_count"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "segment_prompts",
-      "type": "textarea",
-      "label": "Segment prompts",
-      "required": false,
-      "default": "",
-      "help": "Legacy line-split field. For Pika's multi-line six-section prompts use global_prompt for the whole prompt or segment_windows for per-segment prompts; do not put them here.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_prompts"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "start_seconds",
-      "type": "slider",
-      "label": "Timeline start (s)",
-      "min": 0,
-      "max": 3600,
-      "step": 0.5,
-      "default": 0,
-      "help": "Where the generation window starts on the material timeline.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "start_seconds"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "advanced_timeline_json",
-      "type": "textarea",
-      "label": "Advanced: raw timeline JSON",
-      "required": false,
-      "default": "",
-      "help": "Non-empty: replaces every planner field above and is passed to the Material Planner unchanged.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "advanced_timeline_json"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "flex_mode",
-      "type": "select",
-      "label": "Conditioning mode",
-      "default": "auto",
-      "options": [
-        {
-          "value": "auto",
-          "label": "auto — references if present, text-only otherwise"
-        },
-        {
-          "value": "ref2va",
-          "label": "ref2va — references → video (needs a picture or a clip)",
-          "sets": [
-            {
-              "node": "1",
-              "field": "unet_name",
-              "value": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors"
-            }
-          ]
-        },
-        {
-          "value": "fl2va",
-          "label": "fl2va — optional first / last frames",
-          "sets": [
-            {
-              "node": "1",
-              "field": "unet_name",
-              "value": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors"
-            }
-          ]
-        }
-      ],
-      "help": "Auto uses Ref2VA when a picture or video is assigned and FL2VA for text or frame endpoints. Each mode uses its own HyperFlow Flash INT8 checkpoint and 4, 6 or 8 steps."
-    },
-    {
-      "id": "aspect",
-      "type": "select",
-      "label": "Aspect ratio",
-      "default": "16:9 (Widescreen)",
-      "options": [
-        {
-          "value": "1:1 (Square)",
-          "label": "1:1 (Square)"
-        },
-        {
-          "value": "2:3 (Portrait Photo)",
-          "label": "2:3 (Portrait Photo)"
-        },
-        {
-          "value": "3:2 (Photo)",
-          "label": "3:2 (Photo)"
-        },
-        {
-          "value": "3:4 (Portrait Standard)",
-          "label": "3:4 (Portrait Standard)"
-        },
-        {
-          "value": "4:3 (Standard)",
-          "label": "4:3 (Standard)"
-        },
-        {
-          "value": "9:16 (Portrait Widescreen)",
-          "label": "9:16 (Portrait Widescreen)"
-        },
-        {
-          "value": "16:9 (Widescreen)",
-          "label": "16:9 (Widescreen)"
-        },
-        {
-          "value": "21:9 (Ultrawide)",
-          "label": "21:9 (Ultrawide)"
-        }
-      ],
-      "bind": [
-        {
-          "node": "41",
-          "field": "aspect_ratio"
-        }
-      ]
-    },
-    {
-      "id": "megapixels",
-      "type": "slider",
-      "label": "Resolution (MP)",
-      "min": 0.1,
-      "max": 3.0,
-      "step": 0.1,
-      "default": 0.3,
-      "hidden": true,
-      "help": "Native pixel budget, 0.1–3.0 MP, owned by the Director's Render profile strip. Build & Test always runs at 0.1 MP; Production uses its own remembered resolution.",
-      "bind": [
-        {
-          "node": "41",
-          "field": "megapixels"
-        }
-      ]
-    },
-    {
-      "id": "render_profile",
-      "type": "select",
-      "label": "Render profile",
-      "options": [
-        {
-          "value": "build",
-          "label": "Build & Test — 0.1 MP, no upscale"
-        },
-        {
-          "value": "production",
-          "label": "Production — 0.3 MP, RelayVSR x2 by default"
-        }
-      ],
-      "help": "Explicit Build & Test or Production request. Omitting it uses the manifest's declared starting profile, or the historical legacy settings when the app declares none. The Director panel writes it; agents may request it directly.",
-      "hidden": true,
-      "derived": true,
-      "default": "production"
-    },
-    {
-      "id": "production_megapixels",
-      "type": "slider",
-      "label": "Production resolution (MP)",
-      "min": 0.1,
-      "max": 3.0,
-      "step": 0.1,
-      "default": 0.3,
-      "help": "Remembered Production generation resolution. Build & Test never reads it and never changes it.",
-      "hidden": true,
-      "derived": true
-    },
-    {
-      "id": "production_upscale",
-      "type": "select",
-      "label": "Production upscale",
-      "default": "x2",
-      "options": [
-        {
-          "value": "",
-          "label": "Off — native model resolution"
-        },
-        {
-          "value": "x2",
-          "label": "X2 — 2× linear, 4× pixel area"
-        },
-        {
-          "value": "x4",
-          "label": "X4 — 4× linear, 16× pixel area"
-        }
-      ],
-      "help": "Remembered Production RelayVSR choice. Build & Test always disables upscaling without changing this preference.",
-      "hidden": true,
-      "derived": true
-    },
-    {
-      "id": "production_upscale_detail",
-      "type": "slider",
-      "label": "Production upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "help": "Remembered RelayVSR decoder detail for Production.",
-      "hidden": true,
-      "derived": true
-    },
-    {
-      "id": "upscale",
-      "type": "select",
-      "label": "Upscale",
-      "default": "x2",
-      "hidden": true,
-      "options": [
-        {
-          "value": "",
-          "label": "None — native model resolution",
-          "sets": [
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": false
-            }
-          ]
-        },
-        {
-          "value": "x2",
-          "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x2_fp32.safetensors"
-            },
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": true
-            }
-          ]
-        },
-        {
-          "value": "x4",
-          "label": "4× — RelayVSR x4 (the paper's 4× model)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x4_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x4_fp32.safetensors"
-            },
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": true
-            }
-          ]
-        }
-      ],
-      "help": "Optional RelayVSR pass on the director's final clip: the video is decoded, upscaled and re-encoded. None keeps the native result; x4 multiplies pixels by 16 and is slow.",
-      "bypass": [
-        {
-          "node": "vsr_switch",
-          "field": "on_false"
-        }
-      ]
-    },
-    {
-      "id": "upscale_detail",
-      "type": "slider",
-      "label": "Upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "hidden": true,
-      "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
-      "bind": [
-        {
-          "node": "vsr_decode",
-          "field": "detail"
-        }
-      ]
-    },
-    {
-      "id": "multiple",
-      "type": "slider",
-      "label": "Dimension multiple",
-      "min": 8,
-      "max": 128,
-      "step": 4,
-      "default": 32,
-      "bind": [
-        {
-          "node": "41",
-          "field": "multiple"
-        }
-      ],
-      "help": "Keep 32 for H3: the latent patch is 2, so a width that is only a multiple of 8 can make the first/last-frame latent odd and the run fails."
-    },
-    {
-      "id": "sla",
-      "type": "toggle",
-      "label": "Sparse attention (H3 SLA)",
-      "default": true,
-      "help": "The ROCm SLA node. Turn it off on CUDA/XPU, or on a backend that does not ship it: the node is bypassed and the model goes straight to the sampler. It is also bypassed automatically when the backend lacks the class.",
-      "bind": [
-        {
-          "node": "42",
-          "field": "enabled"
-        }
-      ],
-      "bypass": [
-        {
-          "node": "42",
-          "field": "model"
-        }
-      ]
-    },
-    {
-      "id": "steps",
-      "type": "select",
-      "label": "Steps",
-      "default": 8,
-      "options": [
-        {
-          "value": 4,
-          "label": "4 (fastest)"
-        },
-        {
-          "value": 6,
-          "label": "6 (fast)"
-        },
-        {
-          "value": 8,
-          "label": "8 (default, most detailed)"
-        }
-      ],
-      "help": "Eight steps by default. The standard MiniMax checkpoints use the native beta schedule, and HyperFlow uses its learned schedule.",
-      "bind": [
-        {
-          "node": "50",
-          "field": "steps"
-        }
-      ]
-    },
-    {
-      "id": "seed",
-      "type": "seed",
-      "label": "Seed",
-      "default": -1,
-      "help": "-1 picks a random seed",
-      "bind": [
-        {
-          "node": "30",
-          "field": "seed"
-        }
-      ]
-    },
-    {
-      "id": "clip_name",
-      "type": "select",
-      "label": "Text encoder",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
-        },
-        {
-          "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
-        }
-      ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
-      "bind": [
-        {
-          "node": "2",
-          "field": "clip_name"
-        }
-      ]
-    },
-    {
-      "id": "vae_name",
-      "type": "select",
-      "label": "Video VAE",
-      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "Lynnreal light INT8"
-        },
-        {
-          "value": "minimax_h3_video_vae_int8_convrot.safetensors",
-          "label": "Video VAE INT8 (2.8 GB)"
-        },
-        {
-          "value": "minimax_h3_video_vae_fp16.safetensors",
-          "label": "Video VAE FP16 (5.2 GB)"
-        }
-      ],
-      "help": "The video VAE used to decode every segment. Lynnreal light is the Flash default; the full INT8/FP16 VAEs may decode more detail at a higher cost.",
-      "bind": [
-        {
-          "node": "3",
-          "field": "vae_name"
-        }
-      ]
-    },
-    {
-      "id": "detail",
-      "type": "slider",
-      "label": "Sparse attention: detail",
-      "min": 0.8,
-      "max": 0.95,
-      "step": 0.05,
-      "default": 0.8,
-      "help": "Sparsity (higher = faster). 0.80 is the current Flash recipe; 0.9 is faster.",
-      "bind": [
-        {
-          "node": "42",
-          "field": "sparsity_ratio"
-        }
-      ]
-    },
-    {
-      "id": "filename_prefix",
-      "type": "text",
-      "label": "File name prefix",
-      "default": "riverfield/h3-studio-director-flash",
-      "bind": [
-        {
-          "node": "29",
-          "field": "filename_prefix"
-        }
-      ]
-    },
-    {
-      "id": "format",
-      "type": "select",
-      "label": "Container",
-      "default": "mp4",
-      "options": [
-        {
-          "value": "mp4",
-          "label": "mp4"
-        },
-        {
-          "value": "mkv",
-          "label": "mkv"
-        },
-        {
-          "value": "webm",
-          "label": "webm"
-        },
-        {
-          "value": "mov",
-          "label": "mov"
-        },
-        {
-          "value": "auto",
-          "label": "auto"
-        }
-      ],
-      "bind": [
-        {
-          "node": "29",
-          "field": "format"
-        }
-      ]
-    },
-    {
-      "id": "codec",
-      "type": "select",
-      "label": "Codec",
-      "default": "h264",
-      "options": [
-        {
-          "value": "h264",
-          "label": "h264"
-        },
-        {
-          "value": "av1",
-          "label": "av1"
-        },
-        {
-          "value": "prores",
-          "label": "prores"
-        },
-        {
-          "value": "auto",
-          "label": "auto"
-        }
-      ],
-      "help": "h264/av1 need mp4 or mkv; prores needs mov or mkv. Encoding mode stays automatic.",
-      "bind": [
-        {
-          "node": "29",
-          "field": "format.codec"
-        }
-      ]
-    },
-    {
-      "id": "pure_t2v",
-      "type": "toggle",
-      "label": "Pure T2V",
-      "default": false,
-      "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
-      "derived": true
-    },
-    {
-      "id": "locked_blocks_policy",
-      "type": "select",
-      "label": "Locked identity policy",
-      "default": "auto",
-      "options": [
-        {
-          "value": "auto",
-          "label": "Auto (cached analysis, drafts allowed)"
-        },
-        {
-          "value": "require_approved",
-          "label": "Require approved identities"
-        },
-        {
-          "value": "off",
-          "label": "Off (explicit experimental opt-out)"
-        }
-      ],
-      "help": "Pure T2V identity initialization: auto uses cached analysis and draft blocks, require_approved refuses drafts, off is the explicit experimental opt-out. Riverfield analyses only the assets the scene and prompts name.",
-      "derived": true
-    },
-    {
-      "id": "locked_blocks_model",
-      "type": "text",
-      "label": "Locked block observer",
-      "default": "",
-      "help": "Optional installed observer model id for automatic identity transcription. Empty uses the default installed multimodal observer.",
-      "derived": true
+     "node": "enh_img1",
+     "field": "image"
     }
-  ],
-  "outputs": [
+   ],
+   "hidden": true,
+   "unlink": [
     {
-      "node": "29",
-      "type": "video",
-      "label": "Video"
+     "node": "enh_gen",
+     "field": "images.image1"
     }
-  ],
-  "models": [
+   ]
+  },
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
     {
-      "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
-      "file": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.9,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
+     "node": "rfplan",
+     "field": "image2"
     },
     {
-      "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
-      "file": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 16.3,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "PrunaAI/p-h3-image-comfy",
-      "file": "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 4.8,
-      "phase": "encode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Alissonerdx/TE-PK-Minimax-H3",
-      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
-      "dir": "clip_projections",
-      "gb": 0.86,
-      "phase": "encode"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.14,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.81,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_fp16.safetensors",
-      "dir": "vae",
-      "gb": 5.21,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.61,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
-      "dir": "latent_upscale_models",
-      "gb": 0.64,
-      "phase": "aux",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_w4a8.safetensors",
-      "dir": "text_encoders",
-      "gb": 17.29,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "local/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "dir": "text_encoders",
-      "gb": 18.0,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true
+     "node": "enh_img2",
+     "field": "image"
     }
-  ],
-  "workflow": "workflow.api.json",
-  "layout": "director",
-  "panel_title": "Flash H3 Director",
-  "notes": "Each conditioning mode uses its dedicated HyperFlow Flash INT8 ConvRot checkpoint with the learned 4, 6 or 8-step sigma schedule.",
-  "custom_nodes": [
+   ],
+   "hidden": true,
+   "unlink": [
     {
-      "repo": "https://github.com/BennyDaBall930/comfyui_hyperflow_int8_nodes",
-      "commit": "71d37c6948acc25631d347ca54eb7e8a0b60ed76"
+     "node": "enh_gen",
+     "field": "images.image2"
+    }
+   ]
+  },
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image3"
     },
     {
-      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
-      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+     "node": "enh_img3",
+     "field": "image"
     }
-  ]
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image3"
+    }
+   ]
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image4"
+    },
+    {
+     "node": "enh_img4",
+     "field": "image"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image4"
+    }
+   ]
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image5"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image6"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image7"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image8"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image9"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "video1",
+   "type": "video",
+   "label": "Video 1",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video1"
+    },
+    {
+     "node": "enh_vid1",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video1"
+    }
+   ]
+  },
+  {
+   "id": "video2",
+   "type": "video",
+   "label": "Video 2",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video2"
+    },
+    {
+     "node": "enh_vid2",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video2"
+    }
+   ]
+  },
+  {
+   "id": "video3",
+   "type": "video",
+   "label": "Video 3",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video3"
+    },
+    {
+     "node": "enh_vid3",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video3"
+    }
+   ]
+  },
+  {
+   "id": "audio1",
+   "type": "audio",
+   "label": "Audio 1",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio1"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio2",
+   "type": "audio",
+   "label": "Audio 2",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio2"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio3",
+   "type": "audio",
+   "label": "Audio 3",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio3"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio_mode",
+   "type": "select",
+   "label": "Audio mode",
+   "default": "reference",
+   "options": [
+    {
+     "value": "reference",
+     "label": "Reference — H3 may regenerate it"
+    },
+    {
+     "value": "locked",
+     "label": "Keep original — injected unchanged"
+    }
+   ],
+   "help": "Applies to every reference audio in the bin.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio_mode"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "video_audio",
+   "type": "toggle",
+   "label": "Use the videos' own sound",
+   "default": true,
+   "help": "When on, each reference video's soundtrack is carried into its paired audio slot.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video_audio"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "global_prompt",
+   "type": "textarea",
+   "label": "Global prompt",
+   "required": false,
+   "default": "",
+   "help": "Used by every segment when ALL segment prompts are empty. Finite sampling requires a local prompt for every segment once any local prompt is supplied.",
+   "bind": [
+    {
+     "node": "prompt_source",
+     "field": "value"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "production_id",
+   "type": "text",
+   "label": "Production Engine ID",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Optional Production Engine association. When set, canonical memory is injected into the prompt enhancer; otherwise the existing Director context is used.",
+   "derived": true
+  },
+  {
+   "id": "production_scene_id",
+   "type": "text",
+   "label": "Production scene ID",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Optional scene within production_id, used to select bounded canonical memory.",
+   "derived": true
+  },
+  {
+   "id": "prompt_enhancer",
+   "type": "toggle",
+   "label": "Enhance prompt with Qwen3.8",
+   "default": true,
+   "help": "On by default. Qwen3.8 rewrites the global prompt and every Material Planner segment in order, feeding the previous scenes as context and telling the writer which segment it is enhancing. Segment timing and reference assignments are preserved.",
+   "bind": [
+    {
+     "node": "enh_on",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "enhancer_model",
+   "type": "select",
+   "label": "Prompt enhancer model",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_w4a8.safetensors",
+     "label": "Qwen3.8 27B W4A8 — balanced"
+    },
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
+    }
+   ],
+   "help": "Local text model used only when the prompt enhancer is on.",
+   "bind": [
+    {
+     "node": "enh_clip",
+     "field": "clip_name"
+    }
+   ]
+  },
+  {
+   "id": "duration",
+   "type": "slider",
+   "label": "Segment duration (s)",
+   "min": 0.5,
+   "max": 60,
+   "step": 0.1,
+   "default": 7.3,
+   "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total ≈ segments × duration − seams.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "generation_seconds"
+    },
+    {
+     "node": "11",
+     "field": "generation_seconds"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "segment_count",
+   "type": "slider",
+   "label": "Segments",
+   "min": 1,
+   "max": 64,
+   "step": 1,
+   "default": 1,
+   "help": "Material segments: each gets its own window and its own line in the segment prompts.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "segment_count"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "segment_prompts",
+   "type": "textarea",
+   "label": "Segment prompts",
+   "required": false,
+   "default": "",
+   "help": "Legacy line-split field. For Pika's multi-line six-section prompts use global_prompt for the whole prompt or segment_windows for per-segment prompts; do not put them here.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "segment_prompts"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "start_seconds",
+   "type": "slider",
+   "label": "Timeline start (s)",
+   "min": 0,
+   "max": 3600,
+   "step": 0.5,
+   "default": 0,
+   "help": "Where the generation window starts on the material timeline.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "start_seconds"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "advanced_timeline_json",
+   "type": "textarea",
+   "label": "Advanced: raw timeline JSON",
+   "required": false,
+   "default": "",
+   "help": "Non-empty: replaces every planner field above and is passed to the Material Planner unchanged.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "advanced_timeline_json"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "flex_mode",
+   "type": "select",
+   "label": "Conditioning mode",
+   "default": "auto",
+   "options": [
+    {
+     "value": "auto",
+     "label": "auto — references if present, text-only otherwise"
+    },
+    {
+     "value": "ref2va",
+     "label": "ref2va — references → video (needs a picture or a clip)",
+     "sets": [
+      {
+       "node": "1",
+       "field": "unet_name",
+       "value": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors"
+      }
+     ]
+    },
+    {
+     "value": "fl2va",
+     "label": "fl2va — optional first / last frames",
+     "sets": [
+      {
+       "node": "1",
+       "field": "unet_name",
+       "value": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors"
+      }
+     ]
+    }
+   ],
+   "help": "Auto uses Ref2VA when a picture or video is assigned and FL2VA for text or frame endpoints. Each mode uses its own HyperFlow Flash INT8 checkpoint and 4, 6 or 8 steps."
+  },
+  {
+   "id": "aspect",
+   "type": "select",
+   "label": "Aspect ratio",
+   "default": "16:9 (Widescreen)",
+   "options": [
+    {
+     "value": "1:1 (Square)",
+     "label": "1:1 (Square)"
+    },
+    {
+     "value": "2:3 (Portrait Photo)",
+     "label": "2:3 (Portrait Photo)"
+    },
+    {
+     "value": "3:2 (Photo)",
+     "label": "3:2 (Photo)"
+    },
+    {
+     "value": "3:4 (Portrait Standard)",
+     "label": "3:4 (Portrait Standard)"
+    },
+    {
+     "value": "4:3 (Standard)",
+     "label": "4:3 (Standard)"
+    },
+    {
+     "value": "9:16 (Portrait Widescreen)",
+     "label": "9:16 (Portrait Widescreen)"
+    },
+    {
+     "value": "16:9 (Widescreen)",
+     "label": "16:9 (Widescreen)"
+    },
+    {
+     "value": "21:9 (Ultrawide)",
+     "label": "21:9 (Ultrawide)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "41",
+     "field": "aspect_ratio"
+    }
+   ]
+  },
+  {
+   "id": "megapixels",
+   "type": "slider",
+   "label": "Resolution (MP)",
+   "min": 0.1,
+   "max": 3.0,
+   "step": 0.1,
+   "default": 0.3,
+   "hidden": true,
+   "help": "Native pixel budget, 0.1–3.0 MP, owned by the Director's Render profile strip. Build & Test always runs at 0.1 MP; Production uses its own remembered resolution.",
+   "bind": [
+    {
+     "node": "41",
+     "field": "megapixels"
+    }
+   ]
+  },
+  {
+   "id": "render_profile",
+   "type": "select",
+   "label": "Render profile",
+   "options": [
+    {
+     "value": "build",
+     "label": "Build & Test — 0.1 MP, no upscale"
+    },
+    {
+     "value": "production",
+     "label": "Production — 0.3 MP, RelayVSR x2 by default"
+    }
+   ],
+   "help": "Explicit Build & Test or Production request. Omitting it uses the manifest's declared starting profile, or the historical legacy settings when the app declares none. The Director panel writes it; agents may request it directly.",
+   "hidden": true,
+   "derived": true,
+   "default": "production"
+  },
+  {
+   "id": "production_megapixels",
+   "type": "slider",
+   "label": "Production resolution (MP)",
+   "min": 0.1,
+   "max": 3.0,
+   "step": 0.1,
+   "default": 0.3,
+   "help": "Remembered Production generation resolution. Build & Test never reads it and never changes it.",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "production_upscale",
+   "type": "select",
+   "label": "Production upscale",
+   "default": "x2",
+   "options": [
+    {
+     "value": "",
+     "label": "Off — native model resolution"
+    },
+    {
+     "value": "x2",
+     "label": "X2 — 2× linear, 4× pixel area"
+    },
+    {
+     "value": "x4",
+     "label": "X4 — 4× linear, 16× pixel area"
+    }
+   ],
+   "help": "Remembered Production RelayVSR choice. Build & Test always disables upscaling without changing this preference.",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "production_upscale_detail",
+   "type": "slider",
+   "label": "Production upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "help": "Remembered RelayVSR decoder detail for Production.",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "upscale",
+   "type": "select",
+   "label": "Upscale",
+   "default": "x2",
+   "hidden": true,
+   "options": [
+    {
+     "value": "",
+     "label": "None — native model resolution",
+     "sets": [
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": false
+      }
+     ]
+    },
+    {
+     "value": "x2",
+     "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x2_fp32.safetensors"
+      },
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": true
+      }
+     ]
+    },
+    {
+     "value": "x4",
+     "label": "4× — RelayVSR x4 (the paper's 4× model)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x4_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x4_fp32.safetensors"
+      },
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": true
+      }
+     ]
+    }
+   ],
+   "help": "Optional RelayVSR pass on the director's final clip: the video is decoded, upscaled and re-encoded. None keeps the native result; x4 multiplies pixels by 16 and is slow.",
+   "bypass": [
+    {
+     "node": "vsr_switch",
+     "field": "on_false"
+    }
+   ]
+  },
+  {
+   "id": "upscale_detail",
+   "type": "slider",
+   "label": "Upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "hidden": true,
+   "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
+   "bind": [
+    {
+     "node": "vsr_decode",
+     "field": "detail"
+    }
+   ]
+  },
+  {
+   "id": "multiple",
+   "type": "slider",
+   "label": "Dimension multiple",
+   "min": 8,
+   "max": 128,
+   "step": 4,
+   "default": 32,
+   "bind": [
+    {
+     "node": "41",
+     "field": "multiple"
+    }
+   ],
+   "help": "Keep 32 for H3: the latent patch is 2, so a width that is only a multiple of 8 can make the first/last-frame latent odd and the run fails."
+  },
+  {
+   "id": "sla",
+   "type": "toggle",
+   "label": "Sparse attention (H3 SLA)",
+   "default": true,
+   "help": "The ROCm SLA node. Turn it off on CUDA/XPU, or on a backend that does not ship it: the node is bypassed and the model goes straight to the sampler. It is also bypassed automatically when the backend lacks the class.",
+   "bind": [
+    {
+     "node": "42",
+     "field": "enabled"
+    }
+   ],
+   "bypass": [
+    {
+     "node": "42",
+     "field": "model"
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "type": "select",
+   "label": "Steps",
+   "default": 8,
+   "options": [
+    {
+     "value": 4,
+     "label": "4 (fastest)"
+    },
+    {
+     "value": 6,
+     "label": "6 (fast)"
+    },
+    {
+     "value": 8,
+     "label": "8 (default, most detailed)"
+    }
+   ],
+   "help": "Eight steps by default. The standard MiniMax checkpoints use the native beta schedule, and HyperFlow uses its learned schedule.",
+   "bind": [
+    {
+     "node": "50",
+     "field": "steps"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": -1,
+   "help": "-1 picks a random seed",
+   "bind": [
+    {
+     "node": "30",
+     "field": "seed"
+    }
+   ]
+  },
+  {
+   "id": "clip_name",
+   "type": "select",
+   "label": "Text encoder",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+    },
+    {
+     "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
+     "label": "p-h3-image text encoder INT8 — 4.8 GB"
+    }
+   ],
+   "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
+   "bind": [
+    {
+     "node": "2",
+     "field": "clip_name"
+    }
+   ]
+  },
+  {
+   "id": "vae_name",
+   "type": "select",
+   "label": "Video VAE",
+   "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+     "label": "Lynnreal light INT8"
+    },
+    {
+     "value": "minimax_h3_video_vae_int8_convrot.safetensors",
+     "label": "Video VAE INT8 (2.8 GB)"
+    },
+    {
+     "value": "minimax_h3_video_vae_fp16.safetensors",
+     "label": "Video VAE FP16 (5.2 GB)"
+    }
+   ],
+   "help": "The video VAE used to decode every segment. Lynnreal light is the Flash default; the full INT8/FP16 VAEs may decode more detail at a higher cost.",
+   "bind": [
+    {
+     "node": "3",
+     "field": "vae_name"
+    }
+   ]
+  },
+  {
+   "id": "detail",
+   "type": "slider",
+   "label": "Sparse attention: detail",
+   "min": 0.8,
+   "max": 0.95,
+   "step": 0.05,
+   "default": 0.8,
+   "help": "Sparsity (higher = faster). 0.80 is the current Flash recipe; 0.9 is faster.",
+   "bind": [
+    {
+     "node": "42",
+     "field": "sparsity_ratio"
+    }
+   ]
+  },
+  {
+   "id": "filename_prefix",
+   "type": "text",
+   "label": "File name prefix",
+   "default": "riverfield/h3-studio-director-flash",
+   "bind": [
+    {
+     "node": "29",
+     "field": "filename_prefix"
+    }
+   ]
+  },
+  {
+   "id": "format",
+   "type": "select",
+   "label": "Container",
+   "default": "mp4",
+   "options": [
+    {
+     "value": "mp4",
+     "label": "mp4"
+    },
+    {
+     "value": "mkv",
+     "label": "mkv"
+    },
+    {
+     "value": "webm",
+     "label": "webm"
+    },
+    {
+     "value": "mov",
+     "label": "mov"
+    },
+    {
+     "value": "auto",
+     "label": "auto"
+    }
+   ],
+   "bind": [
+    {
+     "node": "29",
+     "field": "format"
+    }
+   ]
+  },
+  {
+   "id": "codec",
+   "type": "select",
+   "label": "Codec",
+   "default": "h264",
+   "options": [
+    {
+     "value": "h264",
+     "label": "h264"
+    },
+    {
+     "value": "av1",
+     "label": "av1"
+    },
+    {
+     "value": "prores",
+     "label": "prores"
+    },
+    {
+     "value": "auto",
+     "label": "auto"
+    }
+   ],
+   "help": "h264/av1 need mp4 or mkv; prores needs mov or mkv. Encoding mode stays automatic.",
+   "bind": [
+    {
+     "node": "29",
+     "field": "format.codec"
+    }
+   ]
+  },
+  {
+   "id": "pure_t2v",
+   "type": "toggle",
+   "label": "Pure T2V",
+   "default": false,
+   "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
+   "derived": true
+  },
+  {
+   "id": "locked_blocks_policy",
+   "type": "select",
+   "label": "Locked identity policy",
+   "default": "auto",
+   "options": [
+    {
+     "value": "auto",
+     "label": "Auto (cached analysis, drafts allowed)"
+    },
+    {
+     "value": "require_approved",
+     "label": "Require approved identities"
+    },
+    {
+     "value": "off",
+     "label": "Off (explicit experimental opt-out)"
+    }
+   ],
+   "help": "Pure T2V identity initialization: auto uses cached analysis and draft blocks, require_approved refuses drafts, off is the explicit experimental opt-out. Riverfield analyses only the assets the scene and prompts name.",
+   "derived": true
+  },
+  {
+   "id": "locked_blocks_model",
+   "type": "text",
+   "label": "Locked block observer",
+   "default": "",
+   "help": "Optional installed observer model id for automatic identity transcription. Empty uses the default installed multimodal observer.",
+   "derived": true
+  }
+ ],
+ "outputs": [
+  {
+   "node": "29",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
+   "file": "minimax_h3_fl2va_hyperflow_flash_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 15.9,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "BennyDaBall/HyperFlow-H3-Flash-INT8-ComfyUI",
+   "file": "minimax_h3_ref2va_hyperflow_flash_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 16.3,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "PrunaAI/p-h3-image-comfy",
+   "file": "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors",
+   "dir": "text_encoders",
+   "gb": 4.8,
+   "phase": "encode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.81,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_video_vae_fp16.safetensors",
+   "dir": "vae",
+   "gb": 5.21,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+   "dir": "latent_upscale_models",
+   "gb": 0.64,
+   "phase": "aux",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_w4a8.safetensors",
+   "dir": "text_encoders",
+   "gb": 17.29,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "local/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 18.0,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  }
+ ],
+ "workflow": "workflow.api.json",
+ "layout": "director",
+ "panel_title": "Flash H3 Director",
+ "notes": "Each conditioning mode uses its dedicated HyperFlow Flash INT8 ConvRot checkpoint with the learned 4, 6 or 8-step sigma schedule.",
+ "custom_nodes": [
+  {
+   "repo": "https://github.com/BennyDaBall930/comfyui_hyperflow_int8_nodes",
+   "commit": "71d37c6948acc25631d347ca54eb7e8a0b60ed76"
+  },
+  {
+   "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+   "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+  }
+ ]
 }

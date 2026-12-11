@@ -1,658 +1,659 @@
 {
-  "$schema": "../../schema/app.schema.json",
-  "id": "h3-piflow-flf2v",
-  "name": "pi-H3 1.5 DWD First and Last Frame",
-  "section": "video",
-  "pack": "video-h3-piflow",
-  "status": "ready",
-  "higgsfield_feature": "Create Video",
-  "summary": "pi-H3 1.5 DWD carries a first frame to a last frame with synchronized audio in 2 or 4 steps, without a VAE video decoder; 0.2–2 MP, up to 40 s.",
-  "workflow": "workflow.api.json",
-  "source": {
-    "template": "pi-H3-DWD.json (pi-H3 1.5 FL2VA, DWD)",
-    "comfyui": "0.46.0",
-    "notes": "pi-H3 1.5 DWD on MiniMax H3 FL2VA: 2-step or 4-step DWD adapters predict the video frames at the last sampling step, so the video skips the VAE decoder. The video VAE still encodes the first and last keyframes; the audio VAE decodes the synchronized soundtrack. The pi-Flow scheduler, Load LakonLab Adapter, DWD Decode, BlockSparseAttention and H3 SLA nodes come from the tested pi-H3-DWD workflow. Requires comfyui-piflow 1.4.0 and the local sol_h3.py dtype patch for fp16 adapters on a bf16 base. Text, first-frame and first-and-last-frame conditioning are the three supported pi-H3 modes."
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-piflow-flf2v",
+ "name": "[Parked] H3 pi-H3 FLF2V",
+ "section": "video",
+ "pack": "video-h3-piflow",
+ "status": "ready",
+ "higgsfield_feature": "Create Video",
+ "summary": "pi-H3 1.5 DWD carries a first frame to a last frame with synchronized audio in 2 or 4 steps, without a VAE video decoder; 0.2–2 MP, up to 40 s.",
+ "workflow": "workflow.api.json",
+ "source": {
+  "template": "pi-H3-DWD.json (pi-H3 1.5 FL2VA, DWD)",
+  "comfyui": "0.46.0",
+  "notes": "pi-H3 1.5 DWD on MiniMax H3 FL2VA: 2-step or 4-step DWD adapters predict the video frames at the last sampling step, so the video skips the VAE decoder. The video VAE still encodes the first and last keyframes; the audio VAE decodes the synchronized soundtrack. The pi-Flow scheduler, Load LakonLab Adapter, DWD Decode, BlockSparseAttention and H3 SLA nodes come from the tested pi-H3-DWD workflow. Requires comfyui-piflow 1.4.0 and the local sol_h3.py dtype patch for fp16 adapters on a bf16 base. Text, first-frame and first-and-last-frame conditioning are the three supported pi-H3 modes."
+ },
+ "inputs": [
+  {
+   "id": "first_frame",
+   "type": "image",
+   "label": "First frame",
+   "required": true,
+   "limits": {
+    "max_mb": 20
+   },
+   "bind": [
+    {
+     "node": "100",
+     "field": "image"
+    }
+   ]
   },
-  "inputs": [
+  {
+   "id": "last_frame",
+   "type": "image",
+   "label": "Last frame",
+   "required": true,
+   "limits": {
+    "max_mb": 20
+   },
+   "bind": [
     {
-      "id": "first_frame",
-      "type": "image",
-      "label": "First frame",
-      "required": true,
-      "limits": {
-        "max_mb": 20
+     "node": "102",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "prompt",
+   "type": "textarea",
+   "label": "Prompt",
+   "required": true,
+   "default": "The camera slowly pushes in as the scene comes alive; footsteps, cloth movement and a soft room tone.",
+   "help": "Put spoken words in quotes; describe sounds and music too.",
+   "bind": [
+    {
+     "node": "6",
+     "field": "prompt"
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "type": "select",
+   "label": "Steps",
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
+    },
+    {
+     "value": 4,
+     "label": "4 steps"
+    }
+   ],
+   "help": "Selects the pi-H3 1.5 2-step or 4-step DWD adapter and its pi-Flow schedule automatically: 2 steps uses max_raw_t 0.93, 4 steps 0.96; final_step_size_scale is 0.6.",
+   "bind": [
+    {
+     "node": "39:36",
+     "field": "value"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "duration",
+   "type": "slider",
+   "label": "Duration (s)",
+   "min": 2,
+   "max": 40,
+   "step": 1,
+   "default": 5,
+   "help": "24 fps, snapped to the H3 5+17n grid. pi-H3 is tested at 5, 10 and 15 s; longer is untested and costs proportionally more time.",
+   "bind": [
+    {
+     "node": "40:31",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "aspect",
+   "type": "select",
+   "label": "Aspect ratio",
+   "default": "16:9 (Widescreen)",
+   "options": [
+    {
+     "value": "16:9 (Widescreen)",
+     "label": "16:9"
+    },
+    {
+     "value": "9:16 (Portrait Widescreen)",
+     "label": "9:16"
+    },
+    {
+     "value": "1:1 (Square)",
+     "label": "1:1"
+    },
+    {
+     "value": "4:3 (Standard)",
+     "label": "4:3"
+    },
+    {
+     "value": "3:4 (Portrait Standard)",
+     "label": "3:4"
+    },
+    {
+     "value": "21:9 (Ultrawide)",
+     "label": "21:9"
+    }
+   ],
+   "bind": [
+    {
+     "node": "30",
+     "field": "aspect_ratio"
+    }
+   ]
+  },
+  {
+   "id": "render_profile",
+   "type": "select",
+   "label": "Render profile",
+   "default": "build",
+   "options": [
+    {
+     "value": "build",
+     "label": "Build & Test"
+    },
+    {
+     "value": "production",
+     "label": "Production"
+    }
+   ],
+   "derived": true
+  },
+  {
+   "id": "build_megapixels",
+   "type": "slider",
+   "label": "Build & Test resolution (MP)",
+   "min": 0.2,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.4,
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "build"
+   }
+  },
+  {
+   "id": "build_steps",
+   "type": "select",
+   "label": "Build & Test steps",
+   "default": 2,
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
+    },
+    {
+     "value": 4,
+     "label": "4 steps"
+    }
+   ],
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "build"
+   }
+  },
+  {
+   "id": "production_megapixels",
+   "type": "slider",
+   "label": "Production resolution (MP)",
+   "min": 0.2,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.97,
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "production"
+   }
+  },
+  {
+   "id": "production_steps",
+   "type": "select",
+   "label": "Production steps",
+   "default": 4,
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
+    },
+    {
+     "value": 4,
+     "label": "4 steps"
+    }
+   ],
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "production"
+   }
+  },
+  {
+   "id": "megapixels",
+   "type": "slider",
+   "label": "Resolution (MP)",
+   "min": 0.2,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.5,
+   "help": "0.97 MP is 1344x768 in 16:9; 0.4 MP is the fast draft size. The DWD head predicts the frames, so there is no video VAE decode.",
+   "bind": [
+    {
+     "node": "30",
+     "field": "megapixels"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "multiple",
+   "type": "select",
+   "label": "Size multiple",
+   "default": 32,
+   "options": [
+    {
+     "value": 8,
+     "label": "8"
+    },
+    {
+     "value": 16,
+     "label": "16"
+    },
+    {
+     "value": 32,
+     "label": "32 (H3 default)"
+    },
+    {
+     "value": 64,
+     "label": "64"
+    }
+   ],
+   "help": "Keep 32 for H3: the latent patch is 2, so a size multiple of 8 can make the first/last-frame latent odd and the run fails.",
+   "bind": [
+    {
+     "node": "30",
+     "field": "multiple"
+    }
+   ]
+  },
+  {
+   "id": "upscale",
+   "type": "select",
+   "label": "Upscale",
+   "default": "",
+   "options": [
+    {
+     "value": "",
+     "label": "None — native model resolution"
+    },
+    {
+     "value": "x2",
+     "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
       },
-      "bind": [
-        {
-          "node": "100",
-          "field": "image"
-        }
-      ]
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x2_fp32.safetensors"
+      }
+     ]
     },
     {
-      "id": "last_frame",
-      "type": "image",
-      "label": "Last frame",
-      "required": true,
-      "limits": {
-        "max_mb": 20
+     "value": "x4",
+     "label": "4× — RelayVSR x4 (the paper 4× model)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x4_int8_convrot.safetensors"
       },
-      "bind": [
-        {
-          "node": "102",
-          "field": "image"
-        }
-      ]
-    },
-    {
-      "id": "prompt",
-      "type": "textarea",
-      "label": "Prompt",
-      "required": true,
-      "default": "The camera slowly pushes in as the scene comes alive; footsteps, cloth movement and a soft room tone.",
-      "help": "Put spoken words in quotes; describe sounds and music too.",
-      "bind": [
-        {
-          "node": "6",
-          "field": "prompt"
-        }
-      ]
-    },
-    {
-      "id": "steps",
-      "type": "select",
-      "label": "Steps",
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        }
-      ],
-      "help": "Selects the pi-H3 1.5 2-step or 4-step DWD adapter and its pi-Flow schedule automatically: 2 steps uses max_raw_t 0.93, 4 steps 0.96; final_step_size_scale is 0.6.",
-      "bind": [
-        {
-          "node": "39:36",
-          "field": "value"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "duration",
-      "type": "slider",
-      "label": "Duration (s)",
-      "min": 2,
-      "max": 40,
-      "step": 1,
-      "default": 5,
-      "help": "24 fps, snapped to the H3 5+17n grid. pi-H3 is tested at 5, 10 and 15 s; longer is untested and costs proportionally more time.",
-      "bind": [
-        {
-          "node": "40:31",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "aspect",
-      "type": "select",
-      "label": "Aspect ratio",
-      "default": "16:9 (Widescreen)",
-      "options": [
-        {
-          "value": "16:9 (Widescreen)",
-          "label": "16:9"
-        },
-        {
-          "value": "9:16 (Portrait Widescreen)",
-          "label": "9:16"
-        },
-        {
-          "value": "1:1 (Square)",
-          "label": "1:1"
-        },
-        {
-          "value": "4:3 (Standard)",
-          "label": "4:3"
-        },
-        {
-          "value": "3:4 (Portrait Standard)",
-          "label": "3:4"
-        },
-        {
-          "value": "21:9 (Ultrawide)",
-          "label": "21:9"
-        }
-      ],
-      "bind": [
-        {
-          "node": "30",
-          "field": "aspect_ratio"
-        }
-      ]
-    },
-    {
-      "id": "render_profile",
-      "type": "select",
-      "label": "Render profile",
-      "default": "build",
-      "options": [
-        {
-          "value": "build",
-          "label": "Build & Test"
-        },
-        {
-          "value": "production",
-          "label": "Production"
-        }
-      ],
-      "derived": true
-    },
-    {
-      "id": "build_megapixels",
-      "type": "slider",
-      "label": "Build & Test resolution (MP)",
-      "min": 0.2,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.4,
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "build"
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x4_fp32.safetensors"
       }
-    },
-    {
-      "id": "build_steps",
-      "type": "select",
-      "label": "Build & Test steps",
-      "default": 2,
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        }
-      ],
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "build"
-      }
-    },
-    {
-      "id": "production_megapixels",
-      "type": "slider",
-      "label": "Production resolution (MP)",
-      "min": 0.2,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.97,
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "production"
-      }
-    },
-    {
-      "id": "production_steps",
-      "type": "select",
-      "label": "Production steps",
-      "default": 4,
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        }
-      ],
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "production"
-      }
-    },
-    {
-      "id": "megapixels",
-      "type": "slider",
-      "label": "Resolution (MP)",
-      "min": 0.2,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.5,
-      "help": "0.97 MP is 1344x768 in 16:9; 0.4 MP is the fast draft size. The DWD head predicts the frames, so there is no video VAE decode.",
-      "bind": [
-        {
-          "node": "30",
-          "field": "megapixels"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "multiple",
-      "type": "select",
-      "label": "Size multiple",
-      "default": 32,
-      "options": [
-        {
-          "value": 8,
-          "label": "8"
-        },
-        {
-          "value": 16,
-          "label": "16"
-        },
-        {
-          "value": 32,
-          "label": "32 (H3 default)"
-        },
-        {
-          "value": 64,
-          "label": "64"
-        }
-      ],
-      "help": "Keep 32 for H3: the latent patch is 2, so a size multiple of 8 can make the first/last-frame latent odd and the run fails.",
-      "bind": [
-        {
-          "node": "30",
-          "field": "multiple"
-        }
-      ]
-    },
-    {
-      "id": "upscale",
-      "type": "select",
-      "label": "Upscale",
-      "default": "",
-      "options": [
-        {
-          "value": "",
-          "label": "None — native model resolution"
-        },
-        {
-          "value": "x2",
-          "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x2_fp32.safetensors"
-            }
-          ]
-        },
-        {
-          "value": "x4",
-          "label": "4× — RelayVSR x4 (the paper 4× model)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x4_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x4_fp32.safetensors"
-            }
-          ]
-        }
-      ],
-      "help": "Optional RelayVSR pass after DWD: none keeps the predicted frames; x2/x4 use the matching DIT and Flash VAE, and x4 multiplies pixels by 16.",
-      "bypass": [
-        {
-          "node": "vsr_decode",
-          "field": "images"
-        }
-      ],
-      "show_if": {
-        "input": "render_profile",
-        "equals": "production"
-      }
-    },
-    {
-      "id": "upscale_detail",
-      "type": "slider",
-      "label": "Upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output.",
-      "bind": [
-        {
-          "node": "vsr_decode",
-          "field": "detail"
-        }
-      ]
-    },
-    {
-      "id": "unet_name",
-      "type": "select",
-      "label": "Render checkpoint",
-      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 INT8 ConvRot"
-        }
-      ],
-      "bind": [
-        {
-          "node": "1",
-          "field": "unet_name"
-        }
-      ]
-    },
-    {
-      "id": "clip_name",
-      "type": "select",
-      "label": "Text encoder",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
-        },
-        {
-          "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 — 4.8 GB"
-        }
-      ],
-      "bind": [
-        {
-          "node": "3",
-          "field": "clip_name"
-        }
-      ],
-      "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
-    },
-    {
-      "id": "vae_name",
-      "type": "select",
-      "label": "Video VAE",
-      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "Lynnreal light INT8"
-        }
-      ],
-      "bind": [
-        {
-          "node": "4",
-          "field": "vae_name"
-        }
-      ]
-    },
-    {
-      "id": "sla_detail",
-      "type": "slider",
-      "label": "Sparse attention: detail",
-      "min": 0.5,
-      "max": 0.9,
-      "step": 0.05,
-      "default": 0.85,
-      "help": "Fraction of key blocks skipped by H3 SLA. Lower keeps more exact blocks; 0.85 is the Flash recipe.",
-      "bind": [
-        {
-          "node": "41",
-          "field": "sparsity_ratio"
-        }
-      ]
-    },
-    {
-      "id": "filename_prefix",
-      "type": "text",
-      "label": "Filename prefix",
-      "default": "riverfield/h3-piflow-flf2v",
-      "bind": [
-        {
-          "node": "15",
-          "field": "filename_prefix"
-        }
-      ]
-    },
-    {
-      "id": "format",
-      "type": "select",
-      "label": "Container",
-      "default": "mp4",
-      "options": [
-        {
-          "value": "mp4",
-          "label": "MP4"
-        },
-        {
-          "value": "mkv",
-          "label": "MKV"
-        },
-        {
-          "value": "webm",
-          "label": "WebM"
-        },
-        {
-          "value": "mov",
-          "label": "MOV"
-        },
-        {
-          "value": "auto",
-          "label": "Auto"
-        }
-      ],
-      "bind": [
-        {
-          "node": "15",
-          "field": "format"
-        }
-      ]
-    },
-    {
-      "id": "codec",
-      "type": "select",
-      "label": "Codec",
-      "default": "h264",
-      "options": [
-        {
-          "value": "h264",
-          "label": "H.264"
-        },
-        {
-          "value": "av1",
-          "label": "AV1"
-        },
-        {
-          "value": "prores",
-          "label": "ProRes"
-        },
-        {
-          "value": "auto",
-          "label": "Auto"
-        }
-      ],
-      "bind": [
-        {
-          "node": "15",
-          "field": "format.codec"
-        }
-      ]
-    },
-    {
-      "id": "seed",
-      "type": "seed",
-      "label": "Seed",
-      "default": -1,
-      "help": "-1 picks a random seed",
-      "bind": [
-        {
-          "node": "10",
-          "field": "noise_seed"
-        }
-      ]
-    },
-    {
-      "id": "sla",
-      "type": "toggle",
-      "label": "H3 SLA attention",
-      "default": true,
-      "help": "The ROCm H3 SLA node. Off, or on a backend that does not ship it: the node is bypassed and the model goes straight to the next attention stage.",
-      "bind": [
-        {
-          "node": "41",
-          "field": "enabled"
-        }
-      ],
-      "bypass": [
-        {
-          "node": "41",
-          "field": "model"
-        }
-      ]
-    },
-    {
-      "id": "block_sparse",
-      "type": "toggle",
-      "label": "Block sparse attention (Sol-Attn)",
-      "default": true,
-      "help": "pi-H3 1.5's Sol-Attn block sparse attention. Off runs dense attention: slower and more VRAM.",
-      "bypass": [
-        {
-          "node": "20",
-          "field": "model"
-        }
-      ],
-      "bind": [
-        {
-          "node": "200",
-          "field": "value"
-        }
-      ]
+     ]
     }
-  ],
-  "outputs": [
+   ],
+   "help": "Optional RelayVSR pass after DWD: none keeps the predicted frames; x2/x4 use the matching DIT and Flash VAE, and x4 multiplies pixels by 16.",
+   "bypass": [
     {
-      "node": "15",
-      "type": "video",
-      "label": "Video"
+     "node": "vsr_decode",
+     "field": "images"
     }
-  ],
-  "models": [
+   ],
+   "show_if": {
+    "input": "render_profile",
+    "equals": "production"
+   }
+  },
+  {
+   "id": "upscale_detail",
+   "type": "slider",
+   "label": "Upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output.",
+   "bind": [
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Alissonerdx/TE-PK-Minimax-H3",
-      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
-      "dir": "clip_projections",
-      "gb": 0.86,
-      "phase": "encode"
-    },
-    {
-      "repo": "local/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "dir": "text_encoders",
-      "gb": 18.0,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.14,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.61,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
-      "dir": "loras",
-      "gb": 2.19,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
-      "dir": "loras",
-      "gb": 2.19,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "aux",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "aux",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "aux",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "aux",
-      "license": "Apache-2.0",
-      "optional": true
+     "node": "vsr_decode",
+     "field": "detail"
     }
-  ],
-  "custom_nodes": [
+   ]
+  },
+  {
+   "id": "unet_name",
+   "type": "select",
+   "label": "Render checkpoint",
+   "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "options": [
     {
-      "repo": "https://github.com/Lakonik/ComfyUI-piFlow",
-      "commit": "bcb6ffb"
+     "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+     "label": "MiniMax H3 INT8 ConvRot"
+    }
+   ],
+   "bind": [
+    {
+     "node": "1",
+     "field": "unet_name"
+    }
+   ]
+  },
+  {
+   "id": "clip_name",
+   "type": "select",
+   "label": "Text encoder",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
     },
     {
-      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
-      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+     "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
+     "label": "p-h3-image text encoder INT8 — 4.8 GB"
     }
-  ]
+   ],
+   "bind": [
+    {
+     "node": "3",
+     "field": "clip_name"
+    }
+   ],
+   "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
+  },
+  {
+   "id": "vae_name",
+   "type": "select",
+   "label": "Video VAE",
+   "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+     "label": "Lynnreal light INT8"
+    }
+   ],
+   "bind": [
+    {
+     "node": "4",
+     "field": "vae_name"
+    }
+   ]
+  },
+  {
+   "id": "sla_detail",
+   "type": "slider",
+   "label": "Sparse attention: detail",
+   "min": 0.5,
+   "max": 0.9,
+   "step": 0.05,
+   "default": 0.85,
+   "help": "Fraction of key blocks skipped by H3 SLA. Lower keeps more exact blocks; 0.85 is the Flash recipe.",
+   "bind": [
+    {
+     "node": "41",
+     "field": "sparsity_ratio"
+    }
+   ]
+  },
+  {
+   "id": "filename_prefix",
+   "type": "text",
+   "label": "Filename prefix",
+   "default": "riverfield/h3-piflow-flf2v",
+   "bind": [
+    {
+     "node": "15",
+     "field": "filename_prefix"
+    }
+   ]
+  },
+  {
+   "id": "format",
+   "type": "select",
+   "label": "Container",
+   "default": "mp4",
+   "options": [
+    {
+     "value": "mp4",
+     "label": "MP4"
+    },
+    {
+     "value": "mkv",
+     "label": "MKV"
+    },
+    {
+     "value": "webm",
+     "label": "WebM"
+    },
+    {
+     "value": "mov",
+     "label": "MOV"
+    },
+    {
+     "value": "auto",
+     "label": "Auto"
+    }
+   ],
+   "bind": [
+    {
+     "node": "15",
+     "field": "format"
+    }
+   ]
+  },
+  {
+   "id": "codec",
+   "type": "select",
+   "label": "Codec",
+   "default": "h264",
+   "options": [
+    {
+     "value": "h264",
+     "label": "H.264"
+    },
+    {
+     "value": "av1",
+     "label": "AV1"
+    },
+    {
+     "value": "prores",
+     "label": "ProRes"
+    },
+    {
+     "value": "auto",
+     "label": "Auto"
+    }
+   ],
+   "bind": [
+    {
+     "node": "15",
+     "field": "format.codec"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": -1,
+   "help": "-1 picks a random seed",
+   "bind": [
+    {
+     "node": "10",
+     "field": "noise_seed"
+    }
+   ]
+  },
+  {
+   "id": "sla",
+   "type": "toggle",
+   "label": "H3 SLA attention",
+   "default": true,
+   "help": "The ROCm H3 SLA node. Off, or on a backend that does not ship it: the node is bypassed and the model goes straight to the next attention stage.",
+   "bind": [
+    {
+     "node": "41",
+     "field": "enabled"
+    }
+   ],
+   "bypass": [
+    {
+     "node": "41",
+     "field": "model"
+    }
+   ]
+  },
+  {
+   "id": "block_sparse",
+   "type": "toggle",
+   "label": "Block sparse attention (Sol-Attn)",
+   "default": true,
+   "help": "pi-H3 1.5's Sol-Attn block sparse attention. Off runs dense attention: slower and more VRAM.",
+   "bypass": [
+    {
+     "node": "20",
+     "field": "model"
+    }
+   ],
+   "bind": [
+    {
+     "node": "200",
+     "field": "value"
+    }
+   ]
+  }
+ ],
+ "outputs": [
+  {
+   "node": "15",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode"
+  },
+  {
+   "repo": "local/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 18.0,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Lakonik/pi-H3",
+   "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+   "dir": "loras",
+   "gb": 2.19,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Lakonik/pi-H3",
+   "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+   "dir": "loras",
+   "gb": 2.19,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "optional": true
+  }
+ ],
+ "custom_nodes": [
+  {
+   "repo": "https://github.com/Lakonik/ComfyUI-piFlow",
+   "commit": "bcb6ffb"
+  },
+  {
+   "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+   "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+  }
+ ],
+ "hidden": true
 }

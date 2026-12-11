@@ -1,848 +1,848 @@
 {
-  "$schema": "../../schema/app.schema.json",
-  "id": "h3-r2v",
-  "hidden": true,
-  "name": "H3 Reference to Video",
-  "section": "video",
-  "pack": "video-h3",
-  "status": "ready",
-  "higgsfield_feature": "Reference to Video",
-  "summary": "The complete MiniMax H3 reference pipeline: nine pictures, three clips with their own sound and three audio clips, optional, in one shot with its soundtrack.",
-  "workflow": "workflow.api.json",
-  "source": {
-    "template": "video_minimax_h3_r2v.json (ComfyUI user workflow)",
-    "comfyui": "0.42.0",
-    "notes": "Converted with tools/import_workflow.py, then rebuilt around the node's autogrow slots: nine ref_images, three ref_videos with their paired ref_video_audios (from GetVideoComponents), three ref_audios. Every slot is optional; the runner cuts the edge and prunes the loader when a slot is empty (input.unlink + runner.pruneGraph), so an unused slot never runs a LoadImage on a placeholder. Steps, sampler and the turbo LoRA keep the workflow's own switches."
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-r2v",
+ "hidden": true,
+ "name": "[Parked] H3 Reference to Video",
+ "section": "video",
+ "pack": "video-h3",
+ "status": "ready",
+ "higgsfield_feature": "Reference to Video",
+ "summary": "The complete MiniMax H3 reference pipeline: nine pictures, three clips with their own sound and three audio clips, optional, in one shot with its soundtrack.",
+ "workflow": "workflow.api.json",
+ "source": {
+  "template": "video_minimax_h3_r2v.json (ComfyUI user workflow)",
+  "comfyui": "0.42.0",
+  "notes": "Converted with tools/import_workflow.py, then rebuilt around the node's autogrow slots: nine ref_images, three ref_videos with their paired ref_video_audios (from GetVideoComponents), three ref_audios. Every slot is optional; the runner cuts the edge and prunes the loader when a slot is empty (input.unlink + runner.pruneGraph), so an unused slot never runs a LoadImage on a placeholder. Steps, sampler and the turbo LoRA keep the workflow's own switches."
+ },
+ "inputs": [
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img0",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_0"
+    }
+   ],
+   "required": false
   },
-  "inputs": [
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
     {
-      "id": "image1",
-      "type": "image",
-      "label": "Picture 1",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img0",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_0"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image2",
-      "type": "image",
-      "label": "Picture 2",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img1",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_1"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image3",
-      "type": "image",
-      "label": "Picture 3",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img2",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_2"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image4",
-      "type": "image",
-      "label": "Picture 4",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img3",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_3"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image5",
-      "type": "image",
-      "label": "Picture 5",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img4",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_4"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image6",
-      "type": "image",
-      "label": "Picture 6",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img5",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_5"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image7",
-      "type": "image",
-      "label": "Picture 7",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img6",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_6"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image8",
-      "type": "image",
-      "label": "Picture 8",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img7",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_7"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "image9",
-      "type": "image",
-      "label": "Picture 9",
-      "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "img8",
-          "field": "image"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_images.ref_image_8"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "video1",
-      "type": "video",
-      "label": "Video 1",
-      "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "vid0",
-          "field": "file"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_videos.ref_video_0"
-        },
-        {
-          "node": "136",
-          "field": "ref_video_audios.ref_video_audio_0"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "video2",
-      "type": "video",
-      "label": "Video 2",
-      "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "vid1",
-          "field": "file"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_videos.ref_video_1"
-        },
-        {
-          "node": "136",
-          "field": "ref_video_audios.ref_video_audio_1"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "video3",
-      "type": "video",
-      "label": "Video 3",
-      "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "vid2",
-          "field": "file"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_videos.ref_video_2"
-        },
-        {
-          "node": "136",
-          "field": "ref_video_audios.ref_video_audio_2"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "audio1",
-      "type": "audio",
-      "label": "Audio 1",
-      "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "aud0",
-          "field": "audio"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_audios.ref_audio_0"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "audio2",
-      "type": "audio",
-      "label": "Audio 2",
-      "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "aud1",
-          "field": "audio"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_audios.ref_audio_1"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "audio3",
-      "type": "audio",
-      "label": "Audio 3",
-      "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "aud2",
-          "field": "audio"
-        }
-      ],
-      "unlink": [
-        {
-          "node": "136",
-          "field": "ref_audios.ref_audio_2"
-        }
-      ],
-      "required": false
-    },
-    {
-      "id": "prompt",
-      "type": "textarea",
-      "label": "Prompt",
-      "required": true,
-      "default": "A street cook in Mexico City flips tacos on a hot griddle, steam and sizzling sound. He looks up and says: \"Two more coming right up!\" The camera pushes in slowly.",
-      "help": "Reference the slots by name: <Picture 1>, <Video 1>, <Audio 1>. Spoken words go in quotes.",
-      "bind": [
-        {
-          "node": "138",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "unet_name",
-      "type": "select",
-      "label": "Render checkpoint",
-      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 FL2VA INT8 ConvRot"
-        },
-        {
-          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 INT8 ConvRot"
-        },
-        {
-          "value": "minimax_h3_ref2va_pruned_w6a8.safetensors",
-          "label": "MiniMax H3 REF2VA W6A8 (16 GB)"
-        }
-      ],
-      "bind": [
-        {
-          "node": "127",
-          "field": "unet_name"
-        }
-      ],
-      "help": " FL2VA INT8 ConvRot is the proven checkpoint for Ref2VA on this stack; the REF2VA checkpoints remain selectable."
-    },
-    {
-      "id": "clip_name",
-      "type": "select",
-      "label": "Text encoder",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
-        },
-        {
-          "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
-        }
-      ],
-      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output.",
-      "bind": [
-        {
-          "node": "128",
-          "field": "clip_name"
-        }
-      ]
-    },
-    {
-      "id": "vae_name",
-      "type": "select",
-      "label": "Video VAE",
-      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "Lynnreal light INT8"
-        },
-        {
-          "value": "minimax_h3_video_vae_int8_convrot.safetensors",
-          "label": "MiniMax H3 video INT8"
-        },
-        {
-          "value": "minimax_h3_video_vae_fp16.safetensors",
-          "label": "MiniMax H3 video FP16"
-        }
-      ],
-      "bind": [
-        {
-          "node": "119",
-          "field": "vae_name"
-        }
-      ]
-    },
-    {
-      "id": "aspect",
-      "type": "select",
-      "label": "Format",
-      "default": "16:9 (Widescreen)",
-      "options": [
-        {
-          "value": "16:9 (Widescreen)",
-          "label": "16:9"
-        },
-        {
-          "value": "9:16 (Portrait Widescreen)",
-          "label": "9:16"
-        },
-        {
-          "value": "1:1 (Square)",
-          "label": "1:1"
-        },
-        {
-          "value": "4:3 (Standard)",
-          "label": "4:3"
-        },
-        {
-          "value": "3:4 (Portrait Standard)",
-          "label": "3:4"
-        },
-        {
-          "value": "3:2 (Photo)",
-          "label": "3:2"
-        },
-        {
-          "value": "2:3 (Portrait Photo)",
-          "label": "2:3"
-        },
-        {
-          "value": "21:9 (Ultrawide)",
-          "label": "21:9"
-        }
-      ],
-      "bind": [
-        {
-          "node": "115",
-          "field": "aspect_ratio"
-        }
-      ]
-    },
-    {
-      "id": "megapixels",
-      "type": "slider",
-      "label": "Resolution (MP)",
-      "min": 0.4,
-      "max": 1.5,
-      "step": 0.1,
-      "default": 0.4,
-      "help": "Total pixels of the clip, sides rounded to 32. 0.4 MP is 832x480 at 16:9; higher is sharper and much slower.",
-      "bind": [
-        {
-          "node": "115",
-          "field": "megapixels"
-        }
-      ]
-    },
-    {
-      "id": "upscale",
-      "type": "select",
-      "label": "Upscale",
-      "default": "",
-      "options": [
-        {
-          "value": "",
-          "label": "None \u2014 native model resolution"
-        },
-        {
-          "value": "x2",
-          "label": "2\u00d7 \u2014 RelayVSR x2 (lightx2v DIT + Flash VAE)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x2_fp32.safetensors"
-            }
-          ]
-        },
-        {
-          "value": "x4",
-          "label": "4\u00d7 \u2014 RelayVSR x4 (the paper's 4\u00d7 model)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x4_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x4_fp32.safetensors"
-            }
-          ]
-        }
-      ],
-      "help": "Optional RelayVSR pass on the decoded frames before encoding. None keeps the native result; x2/x4 use the matching DIT and Flash VAE, and x4 multiplies pixels by 16 and is slow.",
-      "bypass": [
-        {
-          "node": "vsr_decode",
-          "field": "images"
-        }
-      ]
-    },
-    {
-      "id": "upscale_detail",
-      "type": "slider",
-      "label": "Upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
-      "bind": [
-        {
-          "node": "vsr_decode",
-          "field": "detail"
-        }
-      ]
-    },
-    {
-      "id": "duration",
-      "type": "slider",
-      "label": "Seconds",
-      "min": 1,
-      "max": 40,
-      "step": 1,
-      "default": 5,
-      "help": "Up to 40. The frame count is 24 fps rounded up to the H3 5+17n grid (40 s = 974 frames).",
-      "bind": [
-        {
-          "node": "132",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "sampler",
-      "type": "select",
-      "label": "Sampler",
-      "default": "euler",
-      "options": [
-        {
-          "value": "euler",
-          "label": "euler"
-        },
-        {
-          "value": "res_multistep",
-          "label": "res_multistep"
-        }
-      ],
-      "help": "euler is the workflow's default and what the turbo LoRA expects; res_multistep is smoother at 20 steps.",
-      "bind": [
-        {
-          "node": "123",
-          "field": "sampler_name"
-        }
-      ]
-    },
-    {
-      "id": "turbo",
-      "type": "toggle",
-      "label": "Turbo (4-step LoRA)",
-      "default": false,
-      "help": "On: the ref2v turbo LoRA is patched in and the sampler runs the fast branch. Set Steps to about 4.",
-      "bind": [
-        {
-          "node": "146",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "steps",
-      "type": "slider",
-      "label": "Steps",
-      "min": 2,
-      "max": 40,
-      "step": 1,
-      "default": 20,
-      "help": "4 with Turbo on, 20 with it off. Written to both branches of the workflow's own switch.",
-      "bind": [
-        {
-          "node": "143",
-          "field": "value"
-        },
-        {
-          "node": "144",
-          "field": "value"
-        }
-      ]
-    },
-    {
-      "id": "sla",
-      "type": "toggle",
-      "label": "Sparse attention (Sol-Attn)",
-      "default": true,
-      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler \u2014 use it on CUDA/XPU.",
-      "bind": [
-        {
-          "node": "159",
-          "field": "enabled"
-        },
-        {
-          "node": "160",
-          "field": "enabled"
-        }
-      ],
-      "bypass": [
-        {
-          "node": "159",
-          "field": "model"
-        },
-        {
-          "node": "160",
-          "field": "model"
-        }
-      ]
-    },
-    {
-      "id": "detail",
-      "type": "slider",
-      "label": "Sparse attention: detail",
-      "min": 0.5,
-      "max": 0.9,
-      "step": 0.05,
-      "default": 0.7,
-      "help": "0.9 = 90% des blocs ignor\u00e9s (le plus rapide, 19 min pour 8 s \u00e0 0.8 MP). 0.7 = 30% de blocs exacts (~24 min, bien meilleur sur le mouvement). 0.5 = 50% (~30 min). 0.0 = dense (52 min).",
-      "bind": [
-        {
-          "node": "159",
-          "field": "sparsity_ratio"
-        },
-        {
-          "node": "160",
-          "field": "sparsity_ratio"
-        }
-      ]
-    },
-    {
-      "id": "seed",
-      "type": "seed",
-      "label": "Seed",
-      "default": -1,
-      "help": "-1 picks a random seed.",
-      "bind": [
-        {
-          "node": "129",
-          "field": "noise_seed"
-        }
-      ]
+     "node": "img1",
+     "field": "image"
     }
-  ],
-  "outputs": [
+   ],
+   "unlink": [
     {
-      "node": "92",
-      "type": "video",
-      "label": "Clip"
+     "node": "136",
+     "field": "ref_images.ref_image_1"
     }
-  ],
-  "models": [
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Alissonerdx/TE-PK-Minimax-H3",
-      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
-      "dir": "clip_projections",
-      "gb": 0.86,
-      "phase": "encode"
-    },
-    {
-      "repo": "local/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "dir": "text_encoders",
-      "gb": 18.0,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.14,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.61,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "local/MiniMax-H3-W6A8",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
-      "dir": "diffusion_models",
-      "gb": 15.98,
-      "phase": "denoise",
-      "local": true,
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.81,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_fp16.safetensors",
-      "dir": "vae",
-      "gb": 5.21,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    }
-  ],
-  "credits": [
-    "MiniMax H3 (MiniMax H3 Community License)",
-    "ref2v turbo LoRA 4-step (community, local file)"
-  ],
-  "notes": "Reference to video: the model keeps the people, places and voices you give it. Nine pictures, three videos and three audio clips can be mixed freely, all optional; the prompt refers to them as <Picture 1>, <Video 1>, <Audio 1>. A reference video brings its own frames and its own soundtrack, so give it a clip with sound. Turbo patches the workflow's own 4-step LoRA in place of the full model branch; set Steps to 4 with it, 20 without. Resolution is the template's ResolutionSelector (aspect + megapixels), and the frame count comes from Seconds through the workflow's own formula. The LoRA is a local file, not in the video-h3 pack.",
-  "test": {
-    "prompt": "A red bicycle on a white background, product shot",
-    "duration": 2,
-    "megapixels": 0.4
+   ],
+   "required": false
   },
-  "custom_nodes": [
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
     {
-      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
-      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+     "node": "img2",
+     "field": "image"
     }
-  ]
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_2"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img3",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_3"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img4",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_4"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img5",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_5"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img6",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_6"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img7",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_7"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "help": "Up to nine. They become <Picture N> in the prompt; each one keeps its identity in the shot.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img8",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_images.ref_image_8"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "video1",
+   "type": "video",
+   "label": "Video 1",
+   "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "vid0",
+     "field": "file"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_videos.ref_video_0"
+    },
+    {
+     "node": "136",
+     "field": "ref_video_audios.ref_video_audio_0"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "video2",
+   "type": "video",
+   "label": "Video 2",
+   "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "vid1",
+     "field": "file"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_videos.ref_video_1"
+    },
+    {
+     "node": "136",
+     "field": "ref_video_audios.ref_video_audio_1"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "video3",
+   "type": "video",
+   "label": "Video 3",
+   "help": "Up to three. Its frames become <Video N> and its own soundtrack is used as that video's audio reference; give it a video with a sound track.",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "vid2",
+     "field": "file"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_videos.ref_video_2"
+    },
+    {
+     "node": "136",
+     "field": "ref_video_audios.ref_video_audio_2"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "audio1",
+   "type": "audio",
+   "label": "Audio 1",
+   "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "aud0",
+     "field": "audio"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_audios.ref_audio_0"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "audio2",
+   "type": "audio",
+   "label": "Audio 2",
+   "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "aud1",
+     "field": "audio"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_audios.ref_audio_1"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "audio3",
+   "type": "audio",
+   "label": "Audio 3",
+   "help": "Up to three. A voice to copy, a music bed, a sound: they become <Audio N>, separate from the videos' own sound.",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "aud2",
+     "field": "audio"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "136",
+     "field": "ref_audios.ref_audio_2"
+    }
+   ],
+   "required": false
+  },
+  {
+   "id": "prompt",
+   "type": "textarea",
+   "label": "Prompt",
+   "required": true,
+   "default": "A street cook in Mexico City flips tacos on a hot griddle, steam and sizzling sound. He looks up and says: \"Two more coming right up!\" The camera pushes in slowly.",
+   "help": "Reference the slots by name: <Picture 1>, <Video 1>, <Audio 1>. Spoken words go in quotes.",
+   "bind": [
+    {
+     "node": "138",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "unet_name",
+   "type": "select",
+   "label": "Render checkpoint",
+   "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+     "label": "MiniMax H3 FL2VA INT8 ConvRot"
+    },
+    {
+     "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+     "label": "MiniMax H3 INT8 ConvRot"
+    },
+    {
+     "value": "minimax_h3_ref2va_pruned_w6a8.safetensors",
+     "label": "MiniMax H3 REF2VA W6A8 (16 GB)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "127",
+     "field": "unet_name"
+    }
+   ],
+   "help": " FL2VA INT8 ConvRot is the proven checkpoint for Ref2VA on this stack; the REF2VA checkpoints remain selectable."
+  },
+  {
+   "id": "clip_name",
+   "type": "select",
+   "label": "Text encoder",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+    },
+    {
+     "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
+     "label": "p-h3-image text encoder INT8 — 4.8 GB"
+    }
+   ],
+   "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output.",
+   "bind": [
+    {
+     "node": "128",
+     "field": "clip_name"
+    }
+   ]
+  },
+  {
+   "id": "vae_name",
+   "type": "select",
+   "label": "Video VAE",
+   "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+     "label": "Lynnreal light INT8"
+    },
+    {
+     "value": "minimax_h3_video_vae_int8_convrot.safetensors",
+     "label": "MiniMax H3 video INT8"
+    },
+    {
+     "value": "minimax_h3_video_vae_fp16.safetensors",
+     "label": "MiniMax H3 video FP16"
+    }
+   ],
+   "bind": [
+    {
+     "node": "119",
+     "field": "vae_name"
+    }
+   ]
+  },
+  {
+   "id": "aspect",
+   "type": "select",
+   "label": "Format",
+   "default": "16:9 (Widescreen)",
+   "options": [
+    {
+     "value": "16:9 (Widescreen)",
+     "label": "16:9"
+    },
+    {
+     "value": "9:16 (Portrait Widescreen)",
+     "label": "9:16"
+    },
+    {
+     "value": "1:1 (Square)",
+     "label": "1:1"
+    },
+    {
+     "value": "4:3 (Standard)",
+     "label": "4:3"
+    },
+    {
+     "value": "3:4 (Portrait Standard)",
+     "label": "3:4"
+    },
+    {
+     "value": "3:2 (Photo)",
+     "label": "3:2"
+    },
+    {
+     "value": "2:3 (Portrait Photo)",
+     "label": "2:3"
+    },
+    {
+     "value": "21:9 (Ultrawide)",
+     "label": "21:9"
+    }
+   ],
+   "bind": [
+    {
+     "node": "115",
+     "field": "aspect_ratio"
+    }
+   ]
+  },
+  {
+   "id": "megapixels",
+   "type": "slider",
+   "label": "Resolution (MP)",
+   "min": 0.4,
+   "max": 1.5,
+   "step": 0.1,
+   "default": 0.4,
+   "help": "Total pixels of the clip, sides rounded to 32. 0.4 MP is 832x480 at 16:9; higher is sharper and much slower.",
+   "bind": [
+    {
+     "node": "115",
+     "field": "megapixels"
+    }
+   ]
+  },
+  {
+   "id": "upscale",
+   "type": "select",
+   "label": "Upscale",
+   "default": "",
+   "options": [
+    {
+     "value": "",
+     "label": "None — native model resolution"
+    },
+    {
+     "value": "x2",
+     "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x2_fp32.safetensors"
+      }
+     ]
+    },
+    {
+     "value": "x4",
+     "label": "4× — RelayVSR x4 (the paper's 4× model)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x4_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x4_fp32.safetensors"
+      }
+     ]
+    }
+   ],
+   "help": "Optional RelayVSR pass on the decoded frames before encoding. None keeps the native result; x2/x4 use the matching DIT and Flash VAE, and x4 multiplies pixels by 16 and is slow.",
+   "bypass": [
+    {
+     "node": "vsr_decode",
+     "field": "images"
+    }
+   ]
+  },
+  {
+   "id": "upscale_detail",
+   "type": "slider",
+   "label": "Upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
+   "bind": [
+    {
+     "node": "vsr_decode",
+     "field": "detail"
+    }
+   ]
+  },
+  {
+   "id": "duration",
+   "type": "slider",
+   "label": "Seconds",
+   "min": 1,
+   "max": 40,
+   "step": 1,
+   "default": 5,
+   "help": "Up to 40. The frame count is 24 fps rounded up to the H3 5+17n grid (40 s = 974 frames).",
+   "bind": [
+    {
+     "node": "132",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "sampler",
+   "type": "select",
+   "label": "Sampler",
+   "default": "euler",
+   "options": [
+    {
+     "value": "euler",
+     "label": "euler"
+    },
+    {
+     "value": "res_multistep",
+     "label": "res_multistep"
+    }
+   ],
+   "help": "euler is the workflow's default and what the turbo LoRA expects; res_multistep is smoother at 20 steps.",
+   "bind": [
+    {
+     "node": "123",
+     "field": "sampler_name"
+    }
+   ]
+  },
+  {
+   "id": "turbo",
+   "type": "toggle",
+   "label": "Turbo (4-step LoRA)",
+   "default": false,
+   "help": "On: the ref2v turbo LoRA is patched in and the sampler runs the fast branch. Set Steps to about 4.",
+   "bind": [
+    {
+     "node": "146",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "steps",
+   "type": "slider",
+   "label": "Steps",
+   "min": 2,
+   "max": 40,
+   "step": 1,
+   "default": 20,
+   "help": "4 with Turbo on, 20 with it off. Written to both branches of the workflow's own switch.",
+   "bind": [
+    {
+     "node": "143",
+     "field": "value"
+    },
+    {
+     "node": "144",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "sla",
+   "type": "toggle",
+   "label": "Sparse attention (Sol-Attn)",
+   "default": true,
+   "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler — use it on CUDA/XPU.",
+   "bind": [
+    {
+     "node": "159",
+     "field": "enabled"
+    },
+    {
+     "node": "160",
+     "field": "enabled"
+    }
+   ],
+   "bypass": [
+    {
+     "node": "159",
+     "field": "model"
+    },
+    {
+     "node": "160",
+     "field": "model"
+    }
+   ]
+  },
+  {
+   "id": "detail",
+   "type": "slider",
+   "label": "Sparse attention: detail",
+   "min": 0.5,
+   "max": 0.9,
+   "step": 0.05,
+   "default": 0.7,
+   "help": "0.9 = 90% des blocs ignorés (le plus rapide, 19 min pour 8 s à 0.8 MP). 0.7 = 30% de blocs exacts (~24 min, bien meilleur sur le mouvement). 0.5 = 50% (~30 min). 0.0 = dense (52 min).",
+   "bind": [
+    {
+     "node": "159",
+     "field": "sparsity_ratio"
+    },
+    {
+     "node": "160",
+     "field": "sparsity_ratio"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": -1,
+   "help": "-1 picks a random seed.",
+   "bind": [
+    {
+     "node": "129",
+     "field": "noise_seed"
+    }
+   ]
+  }
+ ],
+ "outputs": [
+  {
+   "node": "92",
+   "type": "video",
+   "label": "Clip"
+  }
+ ],
+ "models": [
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode"
+  },
+  {
+   "repo": "local/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 18.0,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "local/MiniMax-H3-W6A8",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
+   "dir": "diffusion_models",
+   "gb": 15.98,
+   "phase": "denoise",
+   "local": true,
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.81,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_video_vae_fp16.safetensors",
+   "dir": "vae",
+   "gb": 5.21,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  }
+ ],
+ "credits": [
+  "MiniMax H3 (MiniMax H3 Community License)",
+  "ref2v turbo LoRA 4-step (community, local file)"
+ ],
+ "notes": "Reference to video: the model keeps the people, places and voices you give it. Nine pictures, three videos and three audio clips can be mixed freely, all optional; the prompt refers to them as <Picture 1>, <Video 1>, <Audio 1>. A reference video brings its own frames and its own soundtrack, so give it a clip with sound. Turbo patches the workflow's own 4-step LoRA in place of the full model branch; set Steps to 4 with it, 20 without. Resolution is the template's ResolutionSelector (aspect + megapixels), and the frame count comes from Seconds through the workflow's own formula. The LoRA is a local file, not in the video-h3 pack.",
+ "test": {
+  "prompt": "A red bicycle on a white background, product shot",
+  "duration": 2,
+  "megapixels": 0.4
+ },
+ "custom_nodes": [
+  {
+   "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+   "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+  }
+ ]
 }

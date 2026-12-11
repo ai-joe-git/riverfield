@@ -1,1957 +1,1958 @@
 {
-  "$schema": "../../schema/app.schema.json",
-  "id": "h3-piflow-director",
-  "name": "pi-H3 1.5 Director",
-  "section": "video",
-  "pack": "video-h3-piflow",
-  "status": "ready",
-  "summary": "pi-H3 1.5 FL2VA Director: independent scenes, optional first/last frames, native audio and pi-H3 1.5 2/4/6-step DWD adapters.",
-  "workflow": "workflow.api.json",
-  "source": {
-    "template": "studio-director + pi-H3 1.5 DWD adapters",
-    "comfyui": "0.46.0",
-    "notes": "The FL2VA-only Material Planner and pi-Flow DWD adapter ladder use MiniMax H3 INT8 ConvRot, projected Qwen3.8 and Lynnreal by default. The finite segment sampler uses DWD to decode the generated video in single-stage mode. The video VAE encodes frame endpoints and supports optional two-stage refinement."
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-piflow-director",
+ "name": "[Parked] pi-H3 1.5 Director",
+ "section": "video",
+ "pack": "video-h3-piflow",
+ "status": "ready",
+ "summary": "pi-H3 1.5 FL2VA Director: independent scenes, optional first/last frames, native audio and pi-H3 1.5 2/4/6-step DWD adapters.",
+ "workflow": "workflow.api.json",
+ "source": {
+  "template": "studio-director + pi-H3 1.5 DWD adapters",
+  "comfyui": "0.46.0",
+  "notes": "The FL2VA-only Material Planner and pi-Flow DWD adapter ladder use MiniMax H3 INT8 ConvRot, projected Qwen3.8 and Lynnreal by default. The finite segment sampler uses DWD to decode the generated video in single-stage mode. The video VAE encodes frame endpoints and supports optional two-stage refinement."
+ },
+ "inputs": [
+  {
+   "id": "flex_mode",
+   "type": "select",
+   "label": "Conditioning mode",
+   "default": "ref2va",
+   "options": [
+    {
+     "value": "fl2va",
+     "label": "FL2VA — optional first / last frames",
+     "sets": [
+      {
+       "node": "enh_ref",
+       "field": "value",
+       "value": false
+      }
+     ]
+    },
+    {
+     "value": "ref2va",
+     "label": "REF2VA — ordered reference pictures, video and audio",
+     "sets": [
+      {
+       "node": "enh_ref",
+       "field": "value",
+       "value": true
+      }
+     ]
+    }
+   ],
+   "help": "REF2VA is the default: it keeps the people, places, sounds and voices attached as <Picture N> / <Video N> / <Audio N> references and switches the prompt writer to the reference format. FL2VA is only for an explicit first/last-frame request. Both checkpoints run either mode, but the dedicated REF2VA checkpoint is selected for ref2va and the FL2VA checkpoint for fl2va."
   },
-  "inputs": [
+  {
+   "id": "segment_windows",
+   "type": "text",
+   "label": "Timeline (panel)",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Written by the Material Planner panel: windows, per-segment prompts and media assignment. In FL2VA, first_frame and last_frame are optional zero-based Picture bin slots per window. Reference images remain dormant. Ref2VA continues to use the ordered images list.",
+   "bind": [
     {
-      "id": "flex_mode",
-      "type": "select",
-      "label": "Conditioning mode",
-      "default": "ref2va",
-      "options": [
-        {
-          "value": "fl2va",
-          "label": "FL2VA \u2014 optional first / last frames",
-          "sets": [
-            {
-              "node": "enh_ref",
-              "field": "value",
-              "value": false
-            }
-          ]
-        },
-        {
-          "value": "ref2va",
-          "label": "REF2VA \u2014 ordered reference pictures, video and audio",
-          "sets": [
-            {
-              "node": "enh_ref",
-              "field": "value",
-              "value": true
-            }
-          ]
-        }
-      ],
-      "help": "REF2VA is the default: it keeps the people, places, sounds and voices attached as <Picture N> / <Video N> / <Audio N> references and switches the prompt writer to the reference format. FL2VA is only for an explicit first/last-frame request. Both checkpoints run either mode, but the dedicated REF2VA checkpoint is selected for ref2va and the FL2VA checkpoint for fl2va."
+     "node": "rfplan",
+     "field": "segment_windows"
+    }
+   ]
+  },
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image1"
     },
     {
-      "id": "segment_windows",
-      "type": "text",
-      "label": "Timeline (panel)",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Written by the Material Planner panel: windows, per-segment prompts and media assignment. In FL2VA, first_frame and last_frame are optional zero-based Picture bin slots per window. Reference images remain dormant. Ref2VA continues to use the ordered images list.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_windows"
-        }
-      ]
+     "node": "enh_img1",
+     "field": "image"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image1"
+    }
+   ]
+  },
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image2"
     },
     {
-      "id": "image1",
-      "type": "image",
-      "label": "Picture 1",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image1"
-        },
-        {
-          "node": "enh_img1",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image1"
-        }
-      ]
+     "node": "enh_img2",
+     "field": "image"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image2"
+    }
+   ]
+  },
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image3"
     },
     {
-      "id": "image2",
-      "type": "image",
-      "label": "Picture 2",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image2"
-        },
-        {
-          "node": "enh_img2",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image2"
-        }
-      ]
+     "node": "enh_img3",
+     "field": "image"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image3"
+    }
+   ]
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image4"
     },
     {
-      "id": "image3",
-      "type": "image",
-      "label": "Picture 3",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image3"
-        },
-        {
-          "node": "enh_img3",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image3"
-        }
-      ]
+     "node": "enh_img4",
+     "field": "image"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "images.image4"
+    }
+   ]
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image5"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image6"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image7"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image8"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "required": false,
+   "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "image9"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "video1",
+   "type": "video",
+   "label": "Video 1",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video1"
     },
     {
-      "id": "image4",
-      "type": "image",
-      "label": "Picture 4",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image4"
-        },
-        {
-          "node": "enh_img4",
-          "field": "image"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "images.image4"
-        }
-      ]
+     "node": "enh_vid1",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video1"
+    }
+   ]
+  },
+  {
+   "id": "video2",
+   "type": "video",
+   "label": "Video 2",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video2"
     },
     {
-      "id": "image5",
-      "type": "image",
-      "label": "Picture 5",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image5"
-        }
-      ],
-      "hidden": true
+     "node": "enh_vid2",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video2"
+    }
+   ]
+  },
+  {
+   "id": "video3",
+   "type": "video",
+   "label": "Video 3",
+   "required": false,
+   "help": "Reference videos for the material bin (up to three).",
+   "limits": {
+    "max_mb": 200
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video3"
     },
     {
-      "id": "image6",
-      "type": "image",
-      "label": "Picture 6",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image6"
-        }
-      ],
-      "hidden": true
+     "node": "enh_vid3",
+     "field": "file"
+    }
+   ],
+   "hidden": true,
+   "unlink": [
+    {
+     "node": "enh_gen",
+     "field": "videos.video3"
+    }
+   ]
+  },
+  {
+   "id": "audio1",
+   "type": "audio",
+   "label": "Audio 1",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio1"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio2",
+   "type": "audio",
+   "label": "Audio 2",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio2"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio3",
+   "type": "audio",
+   "label": "Audio 3",
+   "required": false,
+   "help": "Reference audio for the material bin (up to three).",
+   "limits": {
+    "max_mb": 50
+   },
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio3"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "audio_mode",
+   "type": "select",
+   "label": "Audio mode",
+   "default": "reference",
+   "options": [
+    {
+     "value": "reference",
+     "label": "Reference — H3 may regenerate it"
     },
     {
-      "id": "image7",
-      "type": "image",
-      "label": "Picture 7",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image7"
-        }
-      ],
-      "hidden": true
+     "value": "locked",
+     "label": "Keep original — injected unchanged"
+    }
+   ],
+   "help": "Applies to every reference audio in the bin.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "audio_mode"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "video_audio",
+   "type": "toggle",
+   "label": "Use the videos' own sound",
+   "default": true,
+   "help": "When on, each reference video's soundtrack is carried into its paired audio slot.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "video_audio"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "global_prompt",
+   "type": "textarea",
+   "label": "Global prompt",
+   "required": false,
+   "default": "",
+   "help": "Used for the current generation window and reused by every segment whose own prompt is empty.",
+   "bind": [
+    {
+     "node": "prompt_source",
+     "field": "value"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "production_id",
+   "type": "text",
+   "label": "Production Engine ID",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Optional Production Engine association. When set, canonical memory is injected into the prompt enhancer; otherwise the existing Director context is used.",
+   "derived": true
+  },
+  {
+   "id": "production_scene_id",
+   "type": "text",
+   "label": "Production scene ID",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "help": "Optional scene within production_id, used to select bounded canonical memory.",
+   "derived": true
+  },
+  {
+   "id": "prompt_enhancer",
+   "type": "toggle",
+   "label": "Enhance prompt with Qwen3.8",
+   "default": true,
+   "help": "On by default. Qwen3.8 rewrites the global prompt and every Material Planner segment in order, feeding the previous scenes as context and telling the writer which segment it is enhancing. Segment timing and reference assignments are preserved.",
+   "bind": [
+    {
+     "node": "enh_on",
+     "field": "value"
+    }
+   ]
+  },
+  {
+   "id": "enhancer_model",
+   "type": "select",
+   "label": "Prompt enhancer model",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 — uncensored"
+    }
+   ],
+   "help": "Local text model used only when the prompt enhancer is on.",
+   "bind": [
+    {
+     "node": "enh_clip",
+     "field": "clip_name"
+    }
+   ]
+  },
+  {
+   "id": "duration",
+   "type": "slider",
+   "label": "Segment duration (s)",
+   "min": 0.5,
+   "max": 60,
+   "step": 0.1,
+   "default": 7.3,
+   "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total ≈ segments × duration − seams.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "generation_seconds"
     },
     {
-      "id": "image8",
-      "type": "image",
-      "label": "Picture 8",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image8"
-        }
-      ],
-      "hidden": true
+     "node": "11",
+     "field": "generation_seconds"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "segment_count",
+   "type": "slider",
+   "label": "Segments",
+   "min": 1,
+   "max": 64,
+   "step": 1,
+   "default": 1,
+   "help": "Material segments: each gets its own window and its own line in the segment prompts.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "segment_count"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "segment_prompts",
+   "type": "textarea",
+   "label": "Segment prompts",
+   "required": false,
+   "default": "",
+   "help": "One prompt per segment, one per line. Empty lines fall back to the global prompt.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "segment_prompts"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "start_seconds",
+   "type": "slider",
+   "label": "Timeline start (s)",
+   "min": 0,
+   "max": 3600,
+   "step": 0.5,
+   "default": 0,
+   "help": "Where the generation window starts on the material timeline.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "start_seconds"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "two_stage",
+   "type": "toggle",
+   "label": "Two-stage sampling (SelfLift)",
+   "default": false,
+   "help": "Low-res pass, latent lift, then a few high-res steps.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "two_stage"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "upscaler",
+   "type": "select",
+   "label": "Latent upscaler",
+   "default": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+   "options": [
+    {
+     "value": "",
+     "label": "None"
     },
     {
-      "id": "image9",
-      "type": "image",
-      "label": "Picture 9",
-      "required": false,
-      "help": "Reference pictures for the planner's material bin (up to nine). Empty slots are ignored.",
-      "limits": {
-        "max_mb": 30
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "image9"
-        }
-      ],
-      "hidden": true
+     "value": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
+     "label": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
     },
     {
-      "id": "video1",
-      "type": "video",
-      "label": "Video 1",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video1"
-        },
-        {
-          "node": "enh_vid1",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video1"
-        }
-      ]
+     "value": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+     "label": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+    }
+   ],
+   "help": "H3 latent upscaler used by the two-stage pass.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "upscaler"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "high_steps",
+   "type": "slider",
+   "label": "High-res steps",
+   "min": 0,
+   "max": 20,
+   "step": 1,
+   "default": 2,
+   "help": "Steps spent at high resolution; must stay below the scheduler's step count.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "high_steps"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "advanced_timeline_json",
+   "type": "textarea",
+   "label": "Advanced: raw timeline JSON",
+   "required": false,
+   "default": "",
+   "help": "Non-empty: replaces every planner field above and is passed to the Material Planner unchanged.",
+   "bind": [
+    {
+     "node": "rfplan",
+     "field": "advanced_timeline_json"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "aspect",
+   "type": "select",
+   "label": "Aspect ratio",
+   "default": "16:9 (Widescreen)",
+   "options": [
+    {
+     "value": "1:1 (Square)",
+     "label": "1:1 (Square)"
     },
     {
-      "id": "video2",
-      "type": "video",
-      "label": "Video 2",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video2"
-        },
-        {
-          "node": "enh_vid2",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video2"
-        }
-      ]
+     "value": "2:3 (Portrait Photo)",
+     "label": "2:3 (Portrait Photo)"
     },
     {
-      "id": "video3",
-      "type": "video",
-      "label": "Video 3",
-      "required": false,
-      "help": "Reference videos for the material bin (up to three).",
-      "limits": {
-        "max_mb": 200
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video3"
-        },
-        {
-          "node": "enh_vid3",
-          "field": "file"
-        }
-      ],
-      "hidden": true,
-      "unlink": [
-        {
-          "node": "enh_gen",
-          "field": "videos.video3"
-        }
-      ]
+     "value": "3:2 (Photo)",
+     "label": "3:2 (Photo)"
     },
     {
-      "id": "audio1",
-      "type": "audio",
-      "label": "Audio 1",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio1"
-        }
-      ],
-      "hidden": true
+     "value": "3:4 (Portrait Standard)",
+     "label": "3:4 (Portrait Standard)"
     },
     {
-      "id": "audio2",
-      "type": "audio",
-      "label": "Audio 2",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio2"
-        }
-      ],
-      "hidden": true
+     "value": "4:3 (Standard)",
+     "label": "4:3 (Standard)"
     },
     {
-      "id": "audio3",
-      "type": "audio",
-      "label": "Audio 3",
-      "required": false,
-      "help": "Reference audio for the material bin (up to three).",
-      "limits": {
-        "max_mb": 50
-      },
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio3"
-        }
-      ],
-      "hidden": true
+     "value": "9:16 (Portrait Widescreen)",
+     "label": "9:16 (Portrait Widescreen)"
     },
     {
-      "id": "audio_mode",
-      "type": "select",
-      "label": "Audio mode",
-      "default": "reference",
-      "options": [
-        {
-          "value": "reference",
-          "label": "Reference \u2014 H3 may regenerate it"
-        },
-        {
-          "value": "locked",
-          "label": "Keep original \u2014 injected unchanged"
-        }
-      ],
-      "help": "Applies to every reference audio in the bin.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "audio_mode"
-        }
-      ],
-      "hidden": true
+     "value": "16:9 (Widescreen)",
+     "label": "16:9 (Widescreen)"
     },
     {
-      "id": "video_audio",
-      "type": "toggle",
-      "label": "Use the videos' own sound",
-      "default": true,
-      "help": "When on, each reference video's soundtrack is carried into its paired audio slot.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "video_audio"
-        }
-      ],
-      "hidden": true
+     "value": "21:9 (Ultrawide)",
+     "label": "21:9 (Ultrawide)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "41",
+     "field": "aspect_ratio"
+    }
+   ]
+  },
+  {
+   "id": "render_profile",
+   "type": "select",
+   "label": "Render profile",
+   "default": "build",
+   "options": [
+    {
+     "value": "build",
+     "label": "Build & Test"
     },
     {
-      "id": "global_prompt",
-      "type": "textarea",
-      "label": "Global prompt",
-      "required": false,
-      "default": "",
-      "help": "Used for the current generation window and reused by every segment whose own prompt is empty.",
-      "bind": [
-        {
-          "node": "prompt_source",
-          "field": "value"
-        }
-      ],
-      "hidden": true
+     "value": "production",
+     "label": "Production"
+    }
+   ],
+   "derived": true,
+   "hidden": true
+  },
+  {
+   "id": "build_megapixels",
+   "type": "slider",
+   "label": "Build & Test resolution (MP)",
+   "min": 0.1,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.4,
+   "derived": true,
+   "hidden": true
+  },
+  {
+   "id": "build_steps",
+   "type": "select",
+   "label": "Build & Test steps",
+   "default": 2,
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
     },
     {
-      "id": "production_id",
-      "type": "text",
-      "label": "Production Engine ID",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Optional Production Engine association. When set, canonical memory is injected into the prompt enhancer; otherwise the existing Director context is used.",
-      "derived": true
+     "value": 4,
+     "label": "4 steps"
     },
     {
-      "id": "production_scene_id",
-      "type": "text",
-      "label": "Production scene ID",
-      "hidden": true,
-      "required": false,
-      "default": "",
-      "help": "Optional scene within production_id, used to select bounded canonical memory.",
-      "derived": true
+     "value": 6,
+     "label": "6 steps"
+    }
+   ],
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "build"
+   }
+  },
+  {
+   "id": "production_megapixels",
+   "type": "slider",
+   "label": "Production resolution (MP)",
+   "min": 0.1,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.97,
+   "derived": true,
+   "hidden": true
+  },
+  {
+   "id": "production_steps",
+   "type": "select",
+   "label": "Production steps",
+   "default": 4,
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
     },
     {
-      "id": "prompt_enhancer",
-      "type": "toggle",
-      "label": "Enhance prompt with Qwen3.8",
-      "default": true,
-      "help": "On by default. Qwen3.8 rewrites the global prompt and every Material Planner segment in order, feeding the previous scenes as context and telling the writer which segment it is enhancing. Segment timing and reference assignments are preserved.",
-      "bind": [
-        {
-          "node": "enh_on",
-          "field": "value"
-        }
-      ]
+     "value": 4,
+     "label": "4 steps"
     },
     {
-      "id": "enhancer_model",
-      "type": "select",
-      "label": "Prompt enhancer model",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 \u2014 uncensored"
-        }
-      ],
-      "help": "Local text model used only when the prompt enhancer is on.",
-      "bind": [
-        {
-          "node": "enh_clip",
-          "field": "clip_name"
-        }
-      ]
+     "value": 6,
+     "label": "6 steps"
+    }
+   ],
+   "derived": true,
+   "show_if": {
+    "input": "render_profile",
+    "equals": "production"
+   }
+  },
+  {
+   "id": "production_upscale",
+   "type": "select",
+   "label": "Production upscale",
+   "default": "",
+   "options": [
+    {
+     "value": "",
+     "label": "Off — native model resolution"
     },
     {
-      "id": "duration",
-      "type": "slider",
-      "label": "Segment duration (s)",
-      "min": 0.5,
-      "max": 60,
-      "step": 0.1,
-      "default": 7.3,
-      "help": "Generation duration of one segment, rounded to an H3-legal 5+17n frame count. Total \u2248 segments \u00d7 duration \u2212 seams.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "generation_seconds"
-        },
-        {
-          "node": "11",
-          "field": "generation_seconds"
-        }
-      ],
-      "hidden": true
+     "value": "x2",
+     "label": "X2 — 2× linear, 4× pixel area"
     },
     {
-      "id": "segment_count",
-      "type": "slider",
-      "label": "Segments",
-      "min": 1,
-      "max": 64,
-      "step": 1,
-      "default": 1,
-      "help": "Material segments: each gets its own window and its own line in the segment prompts.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_count"
-        }
-      ],
-      "hidden": true
-    },
+     "value": "x4",
+     "label": "X4 — 4× linear, 16× pixel area"
+    }
+   ],
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "megapixels",
+   "type": "slider",
+   "label": "Resolution (MP)",
+   "min": 0.1,
+   "max": 2.0,
+   "step": 0.01,
+   "default": 0.5,
+   "hidden": true,
+   "help": "Rounded to the dimension multiple below. Owned by the Director's Render profile strip.",
+   "bind": [
     {
-      "id": "segment_prompts",
-      "type": "textarea",
-      "label": "Segment prompts",
-      "required": false,
-      "default": "",
-      "help": "One prompt per segment, one per line. Empty lines fall back to the global prompt.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "segment_prompts"
-        }
-      ],
-      "hidden": true
-    },
+     "node": "41",
+     "field": "megapixels"
+    }
+   ]
+  },
+  {
+   "id": "production_upscale_detail",
+   "type": "slider",
+   "label": "Production upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "help": "Remembered RelayVSR decoder detail for Production.",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "upscale",
+   "type": "select",
+   "label": "Upscale",
+   "default": "",
+   "hidden": true,
+   "options": [
     {
-      "id": "start_seconds",
-      "type": "slider",
-      "label": "Timeline start (s)",
-      "min": 0,
-      "max": 3600,
-      "step": 0.5,
-      "default": 0,
-      "help": "Where the generation window starts on the material timeline.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "start_seconds"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "two_stage",
-      "type": "toggle",
-      "label": "Two-stage sampling (SelfLift)",
-      "default": false,
-      "help": "Low-res pass, latent lift, then a few high-res steps.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "two_stage"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "upscaler",
-      "type": "select",
-      "label": "Latent upscaler",
-      "default": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
-      "options": [
-        {
-          "value": "",
-          "label": "None"
-        },
-        {
-          "value": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
-          "label": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
-        },
-        {
-          "value": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
-          "label": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
-        }
-      ],
-      "help": "H3 latent upscaler used by the two-stage pass.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "upscaler"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "high_steps",
-      "type": "slider",
-      "label": "High-res steps",
-      "min": 0,
-      "max": 20,
-      "step": 1,
-      "default": 2,
-      "help": "Steps spent at high resolution; must stay below the scheduler's step count.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "high_steps"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "advanced_timeline_json",
-      "type": "textarea",
-      "label": "Advanced: raw timeline JSON",
-      "required": false,
-      "default": "",
-      "help": "Non-empty: replaces every planner field above and is passed to the Material Planner unchanged.",
-      "bind": [
-        {
-          "node": "rfplan",
-          "field": "advanced_timeline_json"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "aspect",
-      "type": "select",
-      "label": "Aspect ratio",
-      "default": "16:9 (Widescreen)",
-      "options": [
-        {
-          "value": "1:1 (Square)",
-          "label": "1:1 (Square)"
-        },
-        {
-          "value": "2:3 (Portrait Photo)",
-          "label": "2:3 (Portrait Photo)"
-        },
-        {
-          "value": "3:2 (Photo)",
-          "label": "3:2 (Photo)"
-        },
-        {
-          "value": "3:4 (Portrait Standard)",
-          "label": "3:4 (Portrait Standard)"
-        },
-        {
-          "value": "4:3 (Standard)",
-          "label": "4:3 (Standard)"
-        },
-        {
-          "value": "9:16 (Portrait Widescreen)",
-          "label": "9:16 (Portrait Widescreen)"
-        },
-        {
-          "value": "16:9 (Widescreen)",
-          "label": "16:9 (Widescreen)"
-        },
-        {
-          "value": "21:9 (Ultrawide)",
-          "label": "21:9 (Ultrawide)"
-        }
-      ],
-      "bind": [
-        {
-          "node": "41",
-          "field": "aspect_ratio"
-        }
-      ]
-    },
-    {
-      "id": "render_profile",
-      "type": "select",
-      "label": "Render profile",
-      "default": "build",
-      "options": [
-        {
-          "value": "build",
-          "label": "Build & Test"
-        },
-        {
-          "value": "production",
-          "label": "Production"
-        }
-      ],
-      "derived": true,
-      "hidden": true
-    },
-    {
-      "id": "build_megapixels",
-      "type": "slider",
-      "label": "Build & Test resolution (MP)",
-      "min": 0.1,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.4,
-      "derived": true,
-      "hidden": true
-    },
-    {
-      "id": "build_steps",
-      "type": "select",
-      "label": "Build & Test steps",
-      "default": 2,
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        },
-        {
-          "value": 6,
-          "label": "6 steps"
-        }
-      ],
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "build"
+     "value": "",
+     "label": "None — native model resolution",
+     "sets": [
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": false
       }
+     ]
     },
     {
-      "id": "production_megapixels",
-      "type": "slider",
-      "label": "Production resolution (MP)",
-      "min": 0.1,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.97,
-      "derived": true,
-      "hidden": true
-    },
-    {
-      "id": "production_steps",
-      "type": "select",
-      "label": "Production steps",
-      "default": 4,
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        },
-        {
-          "value": 6,
-          "label": "6 steps"
-        }
-      ],
-      "derived": true,
-      "show_if": {
-        "input": "render_profile",
-        "equals": "production"
+     "value": "x2",
+     "label": "2× — RelayVSR x2 (lightx2v DIT + Flash VAE)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x2_fp32.safetensors"
+      },
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": true
       }
+     ]
     },
     {
-      "id": "production_upscale",
-      "type": "select",
-      "label": "Production upscale",
-      "default": "",
-      "options": [
-        {
-          "value": "",
-          "label": "Off \u2014 native model resolution"
-        },
-        {
-          "value": "x2",
-          "label": "X2 \u2014 2\u00d7 linear, 4\u00d7 pixel area"
-        },
-        {
-          "value": "x4",
-          "label": "X4 \u2014 4\u00d7 linear, 16\u00d7 pixel area"
-        }
-      ],
-      "hidden": true,
-      "derived": true
-    },
-    {
-      "id": "megapixels",
-      "type": "slider",
-      "label": "Resolution (MP)",
-      "min": 0.1,
-      "max": 2.0,
-      "step": 0.01,
-      "default": 0.5,
-      "hidden": true,
-      "help": "Rounded to the dimension multiple below. Owned by the Director's Render profile strip.",
-      "bind": [
-        {
-          "node": "41",
-          "field": "megapixels"
-        }
-      ]
-    },
-    {
-      "id": "production_upscale_detail",
-      "type": "slider",
-      "label": "Production upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "help": "Remembered RelayVSR decoder detail for Production.",
-      "hidden": true,
-      "derived": true
-    },
-    {
-      "id": "upscale",
-      "type": "select",
-      "label": "Upscale",
-      "default": "",
-      "hidden": true,
-      "options": [
-        {
-          "value": "",
-          "label": "None \u2014 native model resolution",
-          "sets": [
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": false
-            }
-          ]
-        },
-        {
-          "value": "x2",
-          "label": "2\u00d7 \u2014 RelayVSR x2 (lightx2v DIT + Flash VAE)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x2_lightx2v_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x2_fp32.safetensors"
-            },
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": true
-            }
-          ]
-        },
-        {
-          "value": "x4",
-          "label": "4\u00d7 \u2014 RelayVSR x4 (the paper's 4\u00d7 model)",
-          "sets": [
-            {
-              "node": "vsr_unet",
-              "field": "unet_name",
-              "value": "relayvsr_x4_int8_convrot.safetensors"
-            },
-            {
-              "node": "vsr_vae",
-              "field": "vae_name",
-              "value": "relayvsr_flash_vae_x4_fp32.safetensors"
-            },
-            {
-              "node": "vsr_switch",
-              "field": "switch",
-              "value": true
-            }
-          ]
-        }
-      ],
-      "help": "Optional RelayVSR pass on the director's final clip: the video is decoded, upscaled and re-encoded. None keeps the native result; x4 multiplies pixels by 16 and is slow.",
-      "bypass": [
-        {
-          "node": "vsr_switch",
-          "field": "on_false"
-        }
-      ]
-    },
-    {
-      "id": "upscale_detail",
-      "type": "slider",
-      "label": "Upscale detail",
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "default": 1,
-      "hidden": true,
-      "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
-      "bind": [
-        {
-          "node": "vsr_decode",
-          "field": "detail"
-        }
-      ]
-    },
-    {
-      "id": "multiple",
-      "type": "slider",
-      "label": "Dimension multiple",
-      "min": 8,
-      "max": 128,
-      "step": 4,
-      "default": 32,
-      "bind": [
-        {
-          "node": "41",
-          "field": "multiple"
-        }
-      ]
-    },
-    {
-      "id": "unet_name",
-      "type": "select",
-      "label": "Render checkpoint",
-      "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 FL2VA INT8 ConvRot"
-        },
-        {
-          "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-          "label": "MiniMax H3 REF2VA INT8 ConvRot"
-        }
-      ],
-      "bind": [
-        {
-          "node": "1",
-          "field": "unet_name"
-        }
-      ],
-      "help": "FL2VA INT8 ConvRot is the proven checkpoint for both FL2VA and REF2VA on this stack (the user-verified workflow). REF2VA INT8 ConvRot remains selectable if you explicitly want it."
-    },
-    {
-      "id": "clip_name",
-      "type": "select",
-      "label": "Text encoder",
-      "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "options": [
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 + Plato\u2019s Key"
-        },
-        {
-          "value": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
-          "label": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
-        },
-        {
-          "value": "gemma4_e2b_it_int8_convrot.safetensors",
-          "label": "gemma4_e2b_it_int8_convrot.safetensors"
-        },
-        {
-          "value": "ming_image_0.1_ling_mini_2.0_layer_int8_convrot.safetensors",
-          "label": "ming_image_0.1_ling_mini_2.0_layer_int8_convrot.safetensors"
-        },
-        {
-          "value": "ming_image_0.1_ling_mini_2.0_w4a8.safetensors",
-          "label": "ming_image_0.1_ling_mini_2.0_w4a8.safetensors"
-        },
-        {
-          "value": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
-          "label": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors"
-        },
-        {
-          "value": "mistral_3_small_flux2_fp4_mixed.safetensors",
-          "label": "mistral_3_small_flux2_fp4_mixed.safetensors"
-        },
-        {
-          "value": "qwen3.5_2b_bf16.safetensors",
-          "label": "qwen3.5_2b_bf16.safetensors"
-        },
-        {
-          "value": "qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors",
-          "label": "qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
-          "label": "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
-        },
-        {
-          "value": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
-          "label": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
-          "label": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3.5_9b_w4a8_gptq.safetensors",
-          "label": "qwen3.5_9b_w4a8_gptq.safetensors"
-        },
-        {
-          "value": "qwen3vl_4b_fp8_scaled.safetensors",
-          "label": "qwen3vl_4b_fp8_scaled.safetensors"
-        },
-        {
-          "value": "qwen3vl_4b_int8_convrot.safetensors",
-          "label": "qwen3vl_4b_int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen3vl_8b_int8_convrot.safetensors",
-          "label": "qwen3vl_8b_int8_convrot.safetensors"
-        },
-        {
-          "value": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
-          "label": "qwen_2.5_vl_7b_fp8_scaled.safetensors"
-        },
-        {
-          "value": "qwen_3_4b_fp8_mixed.safetensors",
-          "label": "qwen_3_4b_fp8_mixed.safetensors"
-        },
-        {
-          "value": "qwen_3_8b_fp8mixed.safetensors",
-          "label": "qwen_3_8b_fp8mixed.safetensors"
-        },
-        {
-          "value": "t5gemma_b_b_ul2.safetensors",
-          "label": "t5gemma_b_b_ul2.safetensors"
-        },
-        {
-          "value": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-          "label": "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
-        },
-        {
-          "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
-          "label": "p-h3-image text encoder INT8 \u2014 4.8 GB"
-        }
-      ],
-      "bind": [
-        {
-          "node": "2",
-          "field": "clip_name"
-        }
-      ],
-      "help": "Qwen3.8 27B uses the calibrated Plato\u2019s Key vision projection. Other listed encoders use their native CLIP output."
-    },
-    {
-      "id": "clip_type",
-      "type": "select",
-      "label": "Text encoder type",
-      "default": "minimax",
-      "options": [
-        {
-          "value": "stable_diffusion",
-          "label": "stable_diffusion"
-        },
-        {
-          "value": "stable_cascade",
-          "label": "stable_cascade"
-        },
-        {
-          "value": "sd3",
-          "label": "sd3"
-        },
-        {
-          "value": "stable_audio",
-          "label": "stable_audio"
-        },
-        {
-          "value": "mochi",
-          "label": "mochi"
-        },
-        {
-          "value": "ltxv",
-          "label": "ltxv"
-        },
-        {
-          "value": "pixart",
-          "label": "pixart"
-        },
-        {
-          "value": "cosmos",
-          "label": "cosmos"
-        },
-        {
-          "value": "lumina2",
-          "label": "lumina2"
-        },
-        {
-          "value": "wan",
-          "label": "wan"
-        },
-        {
-          "value": "hidream",
-          "label": "hidream"
-        },
-        {
-          "value": "chroma",
-          "label": "chroma"
-        },
-        {
-          "value": "ace",
-          "label": "ace"
-        },
-        {
-          "value": "omnigen2",
-          "label": "omnigen2"
-        },
-        {
-          "value": "qwen_image",
-          "label": "qwen_image"
-        },
-        {
-          "value": "hunyuan_image",
-          "label": "hunyuan_image"
-        },
-        {
-          "value": "flux2",
-          "label": "flux2"
-        },
-        {
-          "value": "ovis",
-          "label": "ovis"
-        },
-        {
-          "value": "longcat_image",
-          "label": "longcat_image"
-        },
-        {
-          "value": "cogvideox",
-          "label": "cogvideox"
-        },
-        {
-          "value": "lens",
-          "label": "lens"
-        },
-        {
-          "value": "pixeldit",
-          "label": "pixeldit"
-        },
-        {
-          "value": "ideogram4",
-          "label": "ideogram4"
-        },
-        {
-          "value": "boogu",
-          "label": "boogu"
-        },
-        {
-          "value": "krea2",
-          "label": "krea2"
-        },
-        {
-          "value": "joyimage",
-          "label": "joyimage"
-        },
-        {
-          "value": "mage",
-          "label": "mage"
-        },
-        {
-          "value": "minimax",
-          "label": "minimax"
-        },
-        {
-          "value": "yue2",
-          "label": "yue2"
-        },
-        {
-          "value": "flux3",
-          "label": "flux3"
-        },
-        {
-          "value": "moss_image",
-          "label": "moss_image"
-        },
-        {
-          "value": "fibo2",
-          "label": "fibo2"
-        }
-      ],
-      "bind": [
-        {
-          "node": "2",
-          "field": "type"
-        }
-      ],
-      "show_if": {
-        "input": "clip_name",
-        "not_equals": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"
+     "value": "x4",
+     "label": "4× — RelayVSR x4 (the paper's 4× model)",
+     "sets": [
+      {
+       "node": "vsr_unet",
+       "field": "unet_name",
+       "value": "relayvsr_x4_int8_convrot.safetensors"
+      },
+      {
+       "node": "vsr_vae",
+       "field": "vae_name",
+       "value": "relayvsr_flash_vae_x4_fp32.safetensors"
+      },
+      {
+       "node": "vsr_switch",
+       "field": "switch",
+       "value": true
       }
-    },
-    {
-      "id": "clip_device",
-      "type": "select",
-      "label": "Text encoder device",
-      "default": "default",
-      "options": [
-        {
-          "value": "default",
-          "label": "default"
-        },
-        {
-          "value": "cpu",
-          "label": "cpu"
-        }
-      ],
-      "bind": [
-        {
-          "node": "2",
-          "field": "device"
-        }
-      ]
-    },
-    {
-      "id": "vae_name",
-      "type": "select",
-      "label": "Video VAE",
-      "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "options": [
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "Lynnreal light INT8"
-        },
-        {
-          "value": "Wan2_1_VAE_bf16.safetensors",
-          "label": "Wan2_1_VAE_bf16.safetensors"
-        },
-        {
-          "value": "ae.safetensors",
-          "label": "ae.safetensors"
-        },
-        {
-          "value": "flux2-vae.safetensors",
-          "label": "flux2-vae.safetensors"
-        },
-        {
-          "value": "flux2-vae_small.safetensors",
-          "label": "flux2-vae_small.safetensors"
-        },
-        {
-          "value": "full_encoder_small_decoder.safetensors",
-          "label": "full_encoder_small_decoder.safetensors"
-        },
-        {
-          "value": "ltx-2.5-audio-vae-bf16.safetensors",
-          "label": "ltx-2.5-audio-vae-bf16.safetensors"
-        },
-        {
-          "value": "ltx-2.5-video-vae-bf16.safetensors",
-          "label": "ltx-2.5-video-vae-bf16.safetensors"
-        },
-        {
-          "value": "ming_image_vae_bf16.safetensors",
-          "label": "ming_image_vae_bf16.safetensors"
-        },
-        {
-          "value": "minimax_h3_audio_vae_fp32.safetensors",
-          "label": "minimax_h3_audio_vae_fp32.safetensors"
-        },
-        {
-          "value": "minimax_music3_dav.safetensors",
-          "label": "minimax_music3_dav.safetensors"
-        },
-        {
-          "value": "qwen_image_2.1_vae_bf16.safetensors",
-          "label": "qwen_image_2.1_vae_bf16.safetensors"
-        },
-        {
-          "value": "qwen_image_vae.safetensors",
-          "label": "qwen_image_vae.safetensors"
-        },
-        {
-          "value": "seedvr2_ema_vae_fp16.safetensors",
-          "label": "seedvr2_ema_vae_fp16.safetensors"
-        },
-        {
-          "value": "trellis_2_shape_vae_bf16.safetensors",
-          "label": "trellis_2_shape_vae_bf16.safetensors"
-        },
-        {
-          "value": "trellis_2_texture_vae_bf16.safetensors",
-          "label": "trellis_2_texture_vae_bf16.safetensors"
-        },
-        {
-          "value": "wan_2.1_vae.safetensors",
-          "label": "wan_2.1_vae.safetensors"
-        },
-        {
-          "value": "taeh3.safetensors",
-          "label": "taeh3.safetensors"
-        },
-        {
-          "value": "pixel_space",
-          "label": "pixel_space"
-        }
-      ],
-      "bind": [
-        {
-          "node": "3",
-          "field": "vae_name"
-        }
-      ]
-    },
-    {
-      "id": "audio_vae_name",
-      "type": "select",
-      "label": "Audio VAE",
-      "default": "minimax_h3_audio_vae_fp32.safetensors",
-      "options": [
-        {
-          "value": "Wan2_1_VAE_bf16.safetensors",
-          "label": "Wan2_1_VAE_bf16.safetensors"
-        },
-        {
-          "value": "ae.safetensors",
-          "label": "ae.safetensors"
-        },
-        {
-          "value": "flux2-vae.safetensors",
-          "label": "flux2-vae.safetensors"
-        },
-        {
-          "value": "flux2-vae_small.safetensors",
-          "label": "flux2-vae_small.safetensors"
-        },
-        {
-          "value": "full_encoder_small_decoder.safetensors",
-          "label": "full_encoder_small_decoder.safetensors"
-        },
-        {
-          "value": "ltx-2.5-audio-vae-bf16.safetensors",
-          "label": "ltx-2.5-audio-vae-bf16.safetensors"
-        },
-        {
-          "value": "ltx-2.5-video-vae-bf16.safetensors",
-          "label": "ltx-2.5-video-vae-bf16.safetensors"
-        },
-        {
-          "value": "ming_image_vae_bf16.safetensors",
-          "label": "ming_image_vae_bf16.safetensors"
-        },
-        {
-          "value": "minimax_h3_audio_vae_fp32.safetensors",
-          "label": "minimax_h3_audio_vae_fp32.safetensors"
-        },
-        {
-          "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-          "label": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
-        },
-        {
-          "value": "minimax_music3_dav.safetensors",
-          "label": "minimax_music3_dav.safetensors"
-        },
-        {
-          "value": "qwen_image_2.1_vae_bf16.safetensors",
-          "label": "qwen_image_2.1_vae_bf16.safetensors"
-        },
-        {
-          "value": "qwen_image_vae.safetensors",
-          "label": "qwen_image_vae.safetensors"
-        },
-        {
-          "value": "seedvr2_ema_vae_fp16.safetensors",
-          "label": "seedvr2_ema_vae_fp16.safetensors"
-        },
-        {
-          "value": "trellis_2_shape_vae_bf16.safetensors",
-          "label": "trellis_2_shape_vae_bf16.safetensors"
-        },
-        {
-          "value": "trellis_2_texture_vae_bf16.safetensors",
-          "label": "trellis_2_texture_vae_bf16.safetensors"
-        },
-        {
-          "value": "wan_2.1_vae.safetensors",
-          "label": "wan_2.1_vae.safetensors"
-        },
-        {
-          "value": "taeh3.safetensors",
-          "label": "taeh3.safetensors"
-        },
-        {
-          "value": "pixel_space",
-          "label": "pixel_space"
-        }
-      ],
-      "bind": [
-        {
-          "node": "8",
-          "field": "vae_name"
-        }
-      ]
-    },
-    {
-      "id": "sampler_name",
-      "type": "select",
-      "label": "Sampler",
-      "default": "euler",
-      "options": [
-        {
-          "value": "euler",
-          "label": "euler"
-        }
-      ],
-      "bind": [
-        {
-          "node": "13",
-          "field": "sampler_name"
-        }
-      ],
-      "help": "pi-H3 1.5 uses the euler pi-Flow schedule."
-    },
-    {
-      "id": "steps",
-      "type": "select",
-      "label": "Steps",
-      "options": [
-        {
-          "value": 2,
-          "label": "2 steps"
-        },
-        {
-          "value": 4,
-          "label": "4 steps"
-        },
-        {
-          "value": 6,
-          "label": "6 steps"
-        }
-      ],
-      "help": "Switches the pi-H3 1.5 adapter and the pi-Flow schedule: 2 steps uses max_raw_t 0.93; 4 and 6 steps use 0.96 with the 4-step adapter (the 4-step adapter works at any step count >= 4).",
-      "bind": [
-        {
-          "node": "39:36",
-          "field": "value"
-        }
-      ],
-      "hidden": true
-    },
-    {
-      "id": "seed",
-      "type": "seed",
-      "label": "Seed",
-      "default": -1,
-      "help": "-1 picks a random seed",
-      "bind": [
-        {
-          "node": "30",
-          "field": "seed"
-        }
-      ]
-    },
-    {
-      "id": "continue_audio_latent",
-      "type": "toggle",
-      "label": "Continue audio latent across segments",
-      "default": true,
-      "bind": [
-        {
-          "node": "30",
-          "field": "continue_audio_latent"
-        }
-      ]
-    },
-    {
-      "id": "ref_image_size",
-      "type": "select",
-      "label": "Reference image size",
-      "default": "match",
-      "options": [
-        {
-          "value": "match",
-          "label": "Match the output"
-        },
-        {
-          "value": "max",
-          "label": "Native maximum"
-        }
-      ],
-      "bind": [
-        {
-          "node": "30",
-          "field": "ref_image_size"
-        }
-      ]
-    },
-    {
-      "id": "sla_enabled",
-      "type": "toggle",
-      "label": "Sparse attention (Sol-Attn)",
-      "default": true,
-      "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler \u2014 use it on CUDA/XPU.",
-      "bind": [
-        {
-          "node": "42",
-          "field": "enabled"
-        }
-      ],
-      "bypass": [
-        {
-          "node": "42",
-          "field": "model"
-        }
-      ]
-    },
-    {
-      "id": "detail",
-      "type": "slider",
-      "label": "Sparse attention: detail",
-      "min": 0.0,
-      "max": 0.95,
-      "step": 0.05,
-      "default": 0.8,
-      "help": "Fraction of key blocks skipped. Lower = more exact blocks = better detail, slower.",
-      "bind": [
-        {
-          "node": "42",
-          "field": "sparsity_ratio"
-        }
-      ]
-    },
-    {
-      "id": "block_size",
-      "type": "select",
-      "label": "Sparse block size",
-      "default": "64",
-      "options": [
-        {
-          "value": "32",
-          "label": "32"
-        },
-        {
-          "value": "64",
-          "label": "64"
-        },
-        {
-          "value": "128",
-          "label": "128"
-        }
-      ],
-      "bind": [
-        {
-          "node": "42",
-          "field": "block_size"
-        }
-      ]
-    },
-    {
-      "id": "min_seq_len",
-      "type": "slider",
-      "label": "Sparse from (tokens)",
-      "min": 0,
-      "max": 65536,
-      "step": 1024,
-      "default": 8192,
-      "bind": [
-        {
-          "node": "42",
-          "field": "min_seq_len"
-        }
-      ]
-    },
-    {
-      "id": "dense_last_steps",
-      "type": "slider",
-      "label": "Dense last steps",
-      "min": 0,
-      "max": 10,
-      "step": 1,
-      "default": 0,
-      "bind": [
-        {
-          "node": "42",
-          "field": "dense_last_steps"
-        }
-      ]
-    },
-    {
-      "id": "dense_steps",
-      "type": "text",
-      "label": "Extra dense step indices",
-      "default": "22,24,31-36,38-42,49",
-      "help": "Dense (full-attention) transformer layers. The verified pi-H3 workflow uses 22,24,31-36,38-42,49; leaving it empty degrades identity and detail.",
-      "bind": [
-        {
-          "node": "42",
-          "field": "dense_steps"
-        }
-      ]
-    },
-    {
-      "id": "protect_audio",
-      "type": "toggle",
-      "label": "Protect audio and text prefix",
-      "default": true,
-      "bind": [
-        {
-          "node": "42",
-          "field": "protect_audio"
-        }
-      ]
-    },
-    {
-      "id": "dense_backend",
-      "type": "select",
-      "label": "Dense fallback backend",
-      "default": "auto",
-      "options": [
-        {
-          "value": "pytorch",
-          "label": "pytorch"
-        },
-        {
-          "value": "comfy_kitchen",
-          "label": "comfy_kitchen"
-        },
-        {
-          "value": "sage:auto",
-          "label": "sage:auto"
-        },
-        {
-          "value": "sage:qk_int8_pv_fp16_cuda",
-          "label": "sage:qk_int8_pv_fp16_cuda"
-        },
-        {
-          "value": "sage:qk_int8_pv_fp16_triton",
-          "label": "sage:qk_int8_pv_fp16_triton"
-        },
-        {
-          "value": "sage:qk_int8_pv_fp8_cuda",
-          "label": "sage:qk_int8_pv_fp8_cuda"
-        },
-        {
-          "value": "sage:qk_int8_pv_fp8_cuda++",
-          "label": "sage:qk_int8_pv_fp8_cuda++"
-        },
-        {
-          "value": "auto",
-          "label": "auto"
-        }
-      ],
-      "bind": [
-        {
-          "node": "42",
-          "field": "dense_backend"
-        }
-      ]
-    },
-    {
-      "id": "disable_fp16_accum",
-      "type": "toggle",
-      "label": "Disable fp16 accumulation",
-      "default": true,
-      "bind": [
-        {
-          "node": "42",
-          "field": "disable_fp16_accum"
-        }
-      ]
-    },
-    {
-      "id": "stabilize_motion",
-      "type": "toggle",
-      "label": "Stabilize motion across steps",
-      "default": false,
-      "bind": [
-        {
-          "node": "42",
-          "field": "stabilize_motion"
-        }
-      ]
-    },
-    {
-      "id": "h3_cache",
-      "type": "toggle",
-      "label": "H3 residual cache",
-      "default": false,
-      "bind": [
-        {
-          "node": "42",
-          "field": "h3_cache"
-        }
-      ]
-    },
-    {
-      "id": "reference_protection",
-      "type": "toggle",
-      "label": "Reference protection",
-      "default": false,
-      "bind": [
-        {
-          "node": "42",
-          "field": "reference_protection"
-        }
-      ]
-    },
-    {
-      "id": "filename_prefix",
-      "type": "text",
-      "label": "File name prefix",
-      "default": "riverfield/h3-piflow-director",
-      "bind": [
-        {
-          "node": "29",
-          "field": "filename_prefix"
-        }
-      ]
-    },
-    {
-      "id": "format",
-      "type": "select",
-      "label": "Container",
-      "default": "mp4",
-      "options": [
-        {
-          "value": "mp4",
-          "label": "mp4"
-        },
-        {
-          "value": "mkv",
-          "label": "mkv"
-        },
-        {
-          "value": "webm",
-          "label": "webm"
-        },
-        {
-          "value": "mov",
-          "label": "mov"
-        },
-        {
-          "value": "auto",
-          "label": "auto"
-        }
-      ],
-      "bind": [
-        {
-          "node": "29",
-          "field": "format"
-        }
-      ]
-    },
-    {
-      "id": "codec",
-      "type": "select",
-      "label": "Codec",
-      "default": "h264",
-      "options": [
-        {
-          "value": "h264",
-          "label": "h264"
-        },
-        {
-          "value": "av1",
-          "label": "av1"
-        },
-        {
-          "value": "prores",
-          "label": "prores"
-        },
-        {
-          "value": "auto",
-          "label": "auto"
-        }
-      ],
-      "help": "h264/av1 need mp4 or mkv; prores needs mov or mkv. Encoding mode stays automatic.",
-      "bind": [
-        {
-          "node": "29",
-          "field": "format.codec"
-        }
-      ]
-    },
-    {
-      "id": "pure_t2v",
-      "type": "toggle",
-      "label": "Pure T2V",
-      "default": false,
-      "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
-      "derived": true
-    },
-    {
-      "id": "locked_blocks_policy",
-      "type": "select",
-      "label": "Locked identity policy",
-      "default": "auto",
-      "options": [
-        {
-          "value": "auto",
-          "label": "Auto (cached analysis, drafts allowed)"
-        },
-        {
-          "value": "require_approved",
-          "label": "Require approved identities"
-        },
-        {
-          "value": "off",
-          "label": "Off (explicit experimental opt-out)"
-        }
-      ],
-      "help": "Pure T2V identity initialization: auto uses cached analysis and draft blocks, require_approved refuses drafts, off is the explicit experimental opt-out. Riverfield analyses only the assets the scene and prompts name.",
-      "derived": true
-    },
-    {
-      "id": "locked_blocks_model",
-      "type": "text",
-      "label": "Locked block observer",
-      "default": "",
-      "help": "Optional installed observer model id for automatic identity transcription. Empty uses the default installed multimodal observer.",
-      "derived": true
+     ]
     }
-  ],
-  "outputs": [
+   ],
+   "help": "Optional RelayVSR pass on the director's final clip: the video is decoded, upscaled and re-encoded. None keeps the native result; x4 multiplies pixels by 16 and is slow.",
+   "bypass": [
     {
-      "node": "29",
-      "type": "video",
-      "label": "Video"
+     "node": "vsr_switch",
+     "field": "on_false"
     }
-  ],
-  "models": [
+   ]
+  },
+  {
+   "id": "upscale_detail",
+   "type": "slider",
+   "label": "Upscale detail",
+   "min": 0,
+   "max": 1,
+   "step": 0.05,
+   "default": 1,
+   "hidden": true,
+   "help": "RelayVSR: how much of what the Flash decoder adds on top of a plain bicubic upscale is kept. 1 is the full model output, lower is calmer and closer to the source.",
+   "bind": [
     {
-      "repo": "PrunaAI/p-h3-image-comfy",
-      "file": "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors",
-      "dir": "text_encoders",
-      "gb": 4.8,
-      "phase": "encode",
-      "license": "MiniMax H3 Community License",
-      "optional": true
-    },
-    {
-      "repo": "Alissonerdx/TE-PK-Minimax-H3",
-      "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
-      "dir": "clip_projections",
-      "gb": 0.86,
-      "phase": "encode"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 1.99,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.61,
-      "phase": "decode",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
-      "dir": "latent_upscale_models",
-      "gb": 0.64,
-      "phase": "aux",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
-      "dir": "loras",
-      "gb": 2.19,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Lakonik/pi-H3",
-      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
-      "dir": "loras",
-      "gb": 2.19,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 5.16,
-      "phase": "denoise",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "Comfy-Org/RelayVSR",
-      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
-      "dir": "vae",
-      "gb": 0.13,
-      "phase": "decode",
-      "license": "Apache-2.0",
-      "optional": true
-    },
-    {
-      "repo": "local/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "dir": "text_encoders",
-      "gb": 18.0,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
-    },
-    {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-      "dir": "diffusion_models",
-      "gb": 20.97,
-      "phase": "denoise",
-      "license": "MiniMax H3 Community License"
+     "node": "vsr_decode",
+     "field": "detail"
     }
-  ],
-  "higgsfield_feature": "AI Director",
-  "notes": "FL2VA-only pi-H3 1.5 Director. Each scene has optional first_frame and last_frame indices into the picture library. Leave both empty for text-to-video. The library is for access and reuse; only selected endpoints condition a scene. Ref2VA reference assignment is not used in this app. New scenes use zero-overlap hard cuts; any continuation overlap must be explicitly requested.\n\nThe installed minimax_h3_fl2va_pruned_int8_convrot DiT is paired with the pi-H3 1.5 DWD adapters: 2 steps uses the 2-step adapter and max_raw_t 0.93; 4 or 6 steps uses the 4-step adapter and max_raw_t 0.96. This Director retains its normal per-segment video VAE decode, native audio, optional RelayVSR and existing sampler controls. No Pika Flex adapter is added.\n\nThe native H3 prompt enhancer remains enabled by default. T2VA, I2VA, L2VA and FL2VA presets are selected from each scene's actual endpoint assignments. Native system prompts and sampling are preserved. segment_windows accepts independent windows, prompts, endpoint indices and existing audio assignments. plan_segments supports this app for native timing; rendering still requires explicit submission. DWD produces video frames in the single-stage path. The VAE encodes image endpoints and is used by the optional two-stage render.",
-  "layout": "director",
-  "custom_nodes": [
+   ]
+  },
+  {
+   "id": "multiple",
+   "type": "slider",
+   "label": "Dimension multiple",
+   "min": 8,
+   "max": 128,
+   "step": 4,
+   "default": 32,
+   "bind": [
     {
-      "repo": "https://github.com/Lakonik/ComfyUI-piFlow",
-      "commit": "bcb6ffb"
+     "node": "41",
+     "field": "multiple"
+    }
+   ]
+  },
+  {
+   "id": "unet_name",
+   "type": "select",
+   "label": "Render checkpoint",
+   "default": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+     "label": "MiniMax H3 FL2VA INT8 ConvRot"
     },
     {
-      "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
-      "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+     "value": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+     "label": "MiniMax H3 REF2VA INT8 ConvRot"
     }
-  ],
-  "panel_title": "pi-H3 1.5 Director"
+   ],
+   "bind": [
+    {
+     "node": "1",
+     "field": "unet_name"
+    }
+   ],
+   "help": "FL2VA INT8 ConvRot is the proven checkpoint for both FL2VA and REF2VA on this stack (the user-verified workflow). REF2VA INT8 ConvRot remains selectable if you explicitly want it."
+  },
+  {
+   "id": "clip_name",
+   "type": "select",
+   "label": "Text encoder",
+   "default": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 + Plato’s Key"
+    },
+    {
+     "value": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+     "label": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+    },
+    {
+     "value": "gemma4_e2b_it_int8_convrot.safetensors",
+     "label": "gemma4_e2b_it_int8_convrot.safetensors"
+    },
+    {
+     "value": "ming_image_0.1_ling_mini_2.0_layer_int8_convrot.safetensors",
+     "label": "ming_image_0.1_ling_mini_2.0_layer_int8_convrot.safetensors"
+    },
+    {
+     "value": "ming_image_0.1_ling_mini_2.0_w4a8.safetensors",
+     "label": "ming_image_0.1_ling_mini_2.0_w4a8.safetensors"
+    },
+    {
+     "value": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+     "label": "minimax_music3_text_encoder_pruned_int8_convrot.safetensors"
+    },
+    {
+     "value": "mistral_3_small_flux2_fp4_mixed.safetensors",
+     "label": "mistral_3_small_flux2_fp4_mixed.safetensors"
+    },
+    {
+     "value": "qwen3.5_2b_bf16.safetensors",
+     "label": "qwen3.5_2b_bf16.safetensors"
+    },
+    {
+     "value": "qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors",
+     "label": "qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors"
+    },
+    {
+     "value": "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
+     "label": "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors"
+    },
+    {
+     "value": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
+     "label": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors"
+    },
+    {
+     "value": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+     "label": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors"
+    },
+    {
+     "value": "qwen3.5_9b_w4a8_gptq.safetensors",
+     "label": "qwen3.5_9b_w4a8_gptq.safetensors"
+    },
+    {
+     "value": "qwen3vl_4b_fp8_scaled.safetensors",
+     "label": "qwen3vl_4b_fp8_scaled.safetensors"
+    },
+    {
+     "value": "qwen3vl_4b_int8_convrot.safetensors",
+     "label": "qwen3vl_4b_int8_convrot.safetensors"
+    },
+    {
+     "value": "qwen3vl_8b_int8_convrot.safetensors",
+     "label": "qwen3vl_8b_int8_convrot.safetensors"
+    },
+    {
+     "value": "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+     "label": "qwen_2.5_vl_7b_fp8_scaled.safetensors"
+    },
+    {
+     "value": "qwen_3_4b_fp8_mixed.safetensors",
+     "label": "qwen_3_4b_fp8_mixed.safetensors"
+    },
+    {
+     "value": "qwen_3_8b_fp8mixed.safetensors",
+     "label": "qwen_3_8b_fp8mixed.safetensors"
+    },
+    {
+     "value": "t5gemma_b_b_ul2.safetensors",
+     "label": "t5gemma_b_b_ul2.safetensors"
+    },
+    {
+     "value": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+     "label": "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+    },
+    {
+     "value": "p-h3-image_text_encoder_int8_convrot.safetensors",
+     "label": "p-h3-image text encoder INT8 — 4.8 GB"
+    }
+   ],
+   "bind": [
+    {
+     "node": "2",
+     "field": "clip_name"
+    }
+   ],
+   "help": "Qwen3.8 27B uses the calibrated Plato’s Key vision projection. Other listed encoders use their native CLIP output."
+  },
+  {
+   "id": "clip_type",
+   "type": "select",
+   "label": "Text encoder type",
+   "default": "minimax",
+   "options": [
+    {
+     "value": "stable_diffusion",
+     "label": "stable_diffusion"
+    },
+    {
+     "value": "stable_cascade",
+     "label": "stable_cascade"
+    },
+    {
+     "value": "sd3",
+     "label": "sd3"
+    },
+    {
+     "value": "stable_audio",
+     "label": "stable_audio"
+    },
+    {
+     "value": "mochi",
+     "label": "mochi"
+    },
+    {
+     "value": "ltxv",
+     "label": "ltxv"
+    },
+    {
+     "value": "pixart",
+     "label": "pixart"
+    },
+    {
+     "value": "cosmos",
+     "label": "cosmos"
+    },
+    {
+     "value": "lumina2",
+     "label": "lumina2"
+    },
+    {
+     "value": "wan",
+     "label": "wan"
+    },
+    {
+     "value": "hidream",
+     "label": "hidream"
+    },
+    {
+     "value": "chroma",
+     "label": "chroma"
+    },
+    {
+     "value": "ace",
+     "label": "ace"
+    },
+    {
+     "value": "omnigen2",
+     "label": "omnigen2"
+    },
+    {
+     "value": "qwen_image",
+     "label": "qwen_image"
+    },
+    {
+     "value": "hunyuan_image",
+     "label": "hunyuan_image"
+    },
+    {
+     "value": "flux2",
+     "label": "flux2"
+    },
+    {
+     "value": "ovis",
+     "label": "ovis"
+    },
+    {
+     "value": "longcat_image",
+     "label": "longcat_image"
+    },
+    {
+     "value": "cogvideox",
+     "label": "cogvideox"
+    },
+    {
+     "value": "lens",
+     "label": "lens"
+    },
+    {
+     "value": "pixeldit",
+     "label": "pixeldit"
+    },
+    {
+     "value": "ideogram4",
+     "label": "ideogram4"
+    },
+    {
+     "value": "boogu",
+     "label": "boogu"
+    },
+    {
+     "value": "krea2",
+     "label": "krea2"
+    },
+    {
+     "value": "joyimage",
+     "label": "joyimage"
+    },
+    {
+     "value": "mage",
+     "label": "mage"
+    },
+    {
+     "value": "minimax",
+     "label": "minimax"
+    },
+    {
+     "value": "yue2",
+     "label": "yue2"
+    },
+    {
+     "value": "flux3",
+     "label": "flux3"
+    },
+    {
+     "value": "moss_image",
+     "label": "moss_image"
+    },
+    {
+     "value": "fibo2",
+     "label": "fibo2"
+    }
+   ],
+   "bind": [
+    {
+     "node": "2",
+     "field": "type"
+    }
+   ],
+   "show_if": {
+    "input": "clip_name",
+    "not_equals": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"
+   }
+  },
+  {
+   "id": "clip_device",
+   "type": "select",
+   "label": "Text encoder device",
+   "default": "default",
+   "options": [
+    {
+     "value": "default",
+     "label": "default"
+    },
+    {
+     "value": "cpu",
+     "label": "cpu"
+    }
+   ],
+   "bind": [
+    {
+     "node": "2",
+     "field": "device"
+    }
+   ]
+  },
+  {
+   "id": "vae_name",
+   "type": "select",
+   "label": "Video VAE",
+   "default": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "options": [
+    {
+     "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+     "label": "Lynnreal light INT8"
+    },
+    {
+     "value": "Wan2_1_VAE_bf16.safetensors",
+     "label": "Wan2_1_VAE_bf16.safetensors"
+    },
+    {
+     "value": "ae.safetensors",
+     "label": "ae.safetensors"
+    },
+    {
+     "value": "flux2-vae.safetensors",
+     "label": "flux2-vae.safetensors"
+    },
+    {
+     "value": "flux2-vae_small.safetensors",
+     "label": "flux2-vae_small.safetensors"
+    },
+    {
+     "value": "full_encoder_small_decoder.safetensors",
+     "label": "full_encoder_small_decoder.safetensors"
+    },
+    {
+     "value": "ltx-2.5-audio-vae-bf16.safetensors",
+     "label": "ltx-2.5-audio-vae-bf16.safetensors"
+    },
+    {
+     "value": "ltx-2.5-video-vae-bf16.safetensors",
+     "label": "ltx-2.5-video-vae-bf16.safetensors"
+    },
+    {
+     "value": "ming_image_vae_bf16.safetensors",
+     "label": "ming_image_vae_bf16.safetensors"
+    },
+    {
+     "value": "minimax_h3_audio_vae_fp32.safetensors",
+     "label": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    {
+     "value": "minimax_music3_dav.safetensors",
+     "label": "minimax_music3_dav.safetensors"
+    },
+    {
+     "value": "qwen_image_2.1_vae_bf16.safetensors",
+     "label": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    {
+     "value": "qwen_image_vae.safetensors",
+     "label": "qwen_image_vae.safetensors"
+    },
+    {
+     "value": "seedvr2_ema_vae_fp16.safetensors",
+     "label": "seedvr2_ema_vae_fp16.safetensors"
+    },
+    {
+     "value": "trellis_2_shape_vae_bf16.safetensors",
+     "label": "trellis_2_shape_vae_bf16.safetensors"
+    },
+    {
+     "value": "trellis_2_texture_vae_bf16.safetensors",
+     "label": "trellis_2_texture_vae_bf16.safetensors"
+    },
+    {
+     "value": "wan_2.1_vae.safetensors",
+     "label": "wan_2.1_vae.safetensors"
+    },
+    {
+     "value": "taeh3.safetensors",
+     "label": "taeh3.safetensors"
+    },
+    {
+     "value": "pixel_space",
+     "label": "pixel_space"
+    }
+   ],
+   "bind": [
+    {
+     "node": "3",
+     "field": "vae_name"
+    }
+   ]
+  },
+  {
+   "id": "audio_vae_name",
+   "type": "select",
+   "label": "Audio VAE",
+   "default": "minimax_h3_audio_vae_fp32.safetensors",
+   "options": [
+    {
+     "value": "Wan2_1_VAE_bf16.safetensors",
+     "label": "Wan2_1_VAE_bf16.safetensors"
+    },
+    {
+     "value": "ae.safetensors",
+     "label": "ae.safetensors"
+    },
+    {
+     "value": "flux2-vae.safetensors",
+     "label": "flux2-vae.safetensors"
+    },
+    {
+     "value": "flux2-vae_small.safetensors",
+     "label": "flux2-vae_small.safetensors"
+    },
+    {
+     "value": "full_encoder_small_decoder.safetensors",
+     "label": "full_encoder_small_decoder.safetensors"
+    },
+    {
+     "value": "ltx-2.5-audio-vae-bf16.safetensors",
+     "label": "ltx-2.5-audio-vae-bf16.safetensors"
+    },
+    {
+     "value": "ltx-2.5-video-vae-bf16.safetensors",
+     "label": "ltx-2.5-video-vae-bf16.safetensors"
+    },
+    {
+     "value": "ming_image_vae_bf16.safetensors",
+     "label": "ming_image_vae_bf16.safetensors"
+    },
+    {
+     "value": "minimax_h3_audio_vae_fp32.safetensors",
+     "label": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    {
+     "value": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+     "label": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
+    },
+    {
+     "value": "minimax_music3_dav.safetensors",
+     "label": "minimax_music3_dav.safetensors"
+    },
+    {
+     "value": "qwen_image_2.1_vae_bf16.safetensors",
+     "label": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    {
+     "value": "qwen_image_vae.safetensors",
+     "label": "qwen_image_vae.safetensors"
+    },
+    {
+     "value": "seedvr2_ema_vae_fp16.safetensors",
+     "label": "seedvr2_ema_vae_fp16.safetensors"
+    },
+    {
+     "value": "trellis_2_shape_vae_bf16.safetensors",
+     "label": "trellis_2_shape_vae_bf16.safetensors"
+    },
+    {
+     "value": "trellis_2_texture_vae_bf16.safetensors",
+     "label": "trellis_2_texture_vae_bf16.safetensors"
+    },
+    {
+     "value": "wan_2.1_vae.safetensors",
+     "label": "wan_2.1_vae.safetensors"
+    },
+    {
+     "value": "taeh3.safetensors",
+     "label": "taeh3.safetensors"
+    },
+    {
+     "value": "pixel_space",
+     "label": "pixel_space"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "vae_name"
+    }
+   ]
+  },
+  {
+   "id": "sampler_name",
+   "type": "select",
+   "label": "Sampler",
+   "default": "euler",
+   "options": [
+    {
+     "value": "euler",
+     "label": "euler"
+    }
+   ],
+   "bind": [
+    {
+     "node": "13",
+     "field": "sampler_name"
+    }
+   ],
+   "help": "pi-H3 1.5 uses the euler pi-Flow schedule."
+  },
+  {
+   "id": "steps",
+   "type": "select",
+   "label": "Steps",
+   "options": [
+    {
+     "value": 2,
+     "label": "2 steps"
+    },
+    {
+     "value": 4,
+     "label": "4 steps"
+    },
+    {
+     "value": 6,
+     "label": "6 steps"
+    }
+   ],
+   "help": "Switches the pi-H3 1.5 adapter and the pi-Flow schedule: 2 steps uses max_raw_t 0.93; 4 and 6 steps use 0.96 with the 4-step adapter (the 4-step adapter works at any step count >= 4).",
+   "bind": [
+    {
+     "node": "39:36",
+     "field": "value"
+    }
+   ],
+   "hidden": true
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": -1,
+   "help": "-1 picks a random seed",
+   "bind": [
+    {
+     "node": "30",
+     "field": "seed"
+    }
+   ]
+  },
+  {
+   "id": "continue_audio_latent",
+   "type": "toggle",
+   "label": "Continue audio latent across segments",
+   "default": true,
+   "bind": [
+    {
+     "node": "30",
+     "field": "continue_audio_latent"
+    }
+   ]
+  },
+  {
+   "id": "ref_image_size",
+   "type": "select",
+   "label": "Reference image size",
+   "default": "match",
+   "options": [
+    {
+     "value": "match",
+     "label": "Match the output"
+    },
+    {
+     "value": "max",
+     "label": "Native maximum"
+    }
+   ],
+   "bind": [
+    {
+     "node": "30",
+     "field": "ref_image_size"
+    }
+   ]
+  },
+  {
+   "id": "sla_enabled",
+   "type": "toggle",
+   "label": "Sparse attention (Sol-Attn)",
+   "default": true,
+   "help": "The ROCm SLA node. Off (or a backend without the class): the node is bypassed and the model goes straight to the sampler — use it on CUDA/XPU.",
+   "bind": [
+    {
+     "node": "42",
+     "field": "enabled"
+    }
+   ],
+   "bypass": [
+    {
+     "node": "42",
+     "field": "model"
+    }
+   ]
+  },
+  {
+   "id": "detail",
+   "type": "slider",
+   "label": "Sparse attention: detail",
+   "min": 0.0,
+   "max": 0.95,
+   "step": 0.05,
+   "default": 0.8,
+   "help": "Fraction of key blocks skipped. Lower = more exact blocks = better detail, slower.",
+   "bind": [
+    {
+     "node": "42",
+     "field": "sparsity_ratio"
+    }
+   ]
+  },
+  {
+   "id": "block_size",
+   "type": "select",
+   "label": "Sparse block size",
+   "default": "64",
+   "options": [
+    {
+     "value": "32",
+     "label": "32"
+    },
+    {
+     "value": "64",
+     "label": "64"
+    },
+    {
+     "value": "128",
+     "label": "128"
+    }
+   ],
+   "bind": [
+    {
+     "node": "42",
+     "field": "block_size"
+    }
+   ]
+  },
+  {
+   "id": "min_seq_len",
+   "type": "slider",
+   "label": "Sparse from (tokens)",
+   "min": 0,
+   "max": 65536,
+   "step": 1024,
+   "default": 8192,
+   "bind": [
+    {
+     "node": "42",
+     "field": "min_seq_len"
+    }
+   ]
+  },
+  {
+   "id": "dense_last_steps",
+   "type": "slider",
+   "label": "Dense last steps",
+   "min": 0,
+   "max": 10,
+   "step": 1,
+   "default": 0,
+   "bind": [
+    {
+     "node": "42",
+     "field": "dense_last_steps"
+    }
+   ]
+  },
+  {
+   "id": "dense_steps",
+   "type": "text",
+   "label": "Extra dense step indices",
+   "default": "22,24,31-36,38-42,49",
+   "help": "Dense (full-attention) transformer layers. The verified pi-H3 workflow uses 22,24,31-36,38-42,49; leaving it empty degrades identity and detail.",
+   "bind": [
+    {
+     "node": "42",
+     "field": "dense_steps"
+    }
+   ]
+  },
+  {
+   "id": "protect_audio",
+   "type": "toggle",
+   "label": "Protect audio and text prefix",
+   "default": true,
+   "bind": [
+    {
+     "node": "42",
+     "field": "protect_audio"
+    }
+   ]
+  },
+  {
+   "id": "dense_backend",
+   "type": "select",
+   "label": "Dense fallback backend",
+   "default": "auto",
+   "options": [
+    {
+     "value": "pytorch",
+     "label": "pytorch"
+    },
+    {
+     "value": "comfy_kitchen",
+     "label": "comfy_kitchen"
+    },
+    {
+     "value": "sage:auto",
+     "label": "sage:auto"
+    },
+    {
+     "value": "sage:qk_int8_pv_fp16_cuda",
+     "label": "sage:qk_int8_pv_fp16_cuda"
+    },
+    {
+     "value": "sage:qk_int8_pv_fp16_triton",
+     "label": "sage:qk_int8_pv_fp16_triton"
+    },
+    {
+     "value": "sage:qk_int8_pv_fp8_cuda",
+     "label": "sage:qk_int8_pv_fp8_cuda"
+    },
+    {
+     "value": "sage:qk_int8_pv_fp8_cuda++",
+     "label": "sage:qk_int8_pv_fp8_cuda++"
+    },
+    {
+     "value": "auto",
+     "label": "auto"
+    }
+   ],
+   "bind": [
+    {
+     "node": "42",
+     "field": "dense_backend"
+    }
+   ]
+  },
+  {
+   "id": "disable_fp16_accum",
+   "type": "toggle",
+   "label": "Disable fp16 accumulation",
+   "default": true,
+   "bind": [
+    {
+     "node": "42",
+     "field": "disable_fp16_accum"
+    }
+   ]
+  },
+  {
+   "id": "stabilize_motion",
+   "type": "toggle",
+   "label": "Stabilize motion across steps",
+   "default": false,
+   "bind": [
+    {
+     "node": "42",
+     "field": "stabilize_motion"
+    }
+   ]
+  },
+  {
+   "id": "h3_cache",
+   "type": "toggle",
+   "label": "H3 residual cache",
+   "default": false,
+   "bind": [
+    {
+     "node": "42",
+     "field": "h3_cache"
+    }
+   ]
+  },
+  {
+   "id": "reference_protection",
+   "type": "toggle",
+   "label": "Reference protection",
+   "default": false,
+   "bind": [
+    {
+     "node": "42",
+     "field": "reference_protection"
+    }
+   ]
+  },
+  {
+   "id": "filename_prefix",
+   "type": "text",
+   "label": "File name prefix",
+   "default": "riverfield/h3-piflow-director",
+   "bind": [
+    {
+     "node": "29",
+     "field": "filename_prefix"
+    }
+   ]
+  },
+  {
+   "id": "format",
+   "type": "select",
+   "label": "Container",
+   "default": "mp4",
+   "options": [
+    {
+     "value": "mp4",
+     "label": "mp4"
+    },
+    {
+     "value": "mkv",
+     "label": "mkv"
+    },
+    {
+     "value": "webm",
+     "label": "webm"
+    },
+    {
+     "value": "mov",
+     "label": "mov"
+    },
+    {
+     "value": "auto",
+     "label": "auto"
+    }
+   ],
+   "bind": [
+    {
+     "node": "29",
+     "field": "format"
+    }
+   ]
+  },
+  {
+   "id": "codec",
+   "type": "select",
+   "label": "Codec",
+   "default": "h264",
+   "options": [
+    {
+     "value": "h264",
+     "label": "h264"
+    },
+    {
+     "value": "av1",
+     "label": "av1"
+    },
+    {
+     "value": "prores",
+     "label": "prores"
+    },
+    {
+     "value": "auto",
+     "label": "auto"
+    }
+   ],
+   "help": "h264/av1 need mp4 or mkv; prores needs mov or mkv. Encoding mode stays automatic.",
+   "bind": [
+    {
+     "node": "29",
+     "field": "format.codec"
+    }
+   ]
+  },
+  {
+   "id": "pure_t2v",
+   "type": "toggle",
+   "label": "Pure T2V",
+   "default": false,
+   "help": "Reject every image, endpoint, video and reference-audio slot. Canonical production assets are read for their identity blocks only; the render receives no conditioning media. Riverfield validates this server-side.",
+   "derived": true
+  },
+  {
+   "id": "locked_blocks_policy",
+   "type": "select",
+   "label": "Locked identity policy",
+   "default": "auto",
+   "options": [
+    {
+     "value": "auto",
+     "label": "Auto (cached analysis, drafts allowed)"
+    },
+    {
+     "value": "require_approved",
+     "label": "Require approved identities"
+    },
+    {
+     "value": "off",
+     "label": "Off (explicit experimental opt-out)"
+    }
+   ],
+   "help": "Pure T2V identity initialization: auto uses cached analysis and draft blocks, require_approved refuses drafts, off is the explicit experimental opt-out. Riverfield analyses only the assets the scene and prompts name.",
+   "derived": true
+  },
+  {
+   "id": "locked_blocks_model",
+   "type": "text",
+   "label": "Locked block observer",
+   "default": "",
+   "help": "Optional installed observer model id for automatic identity transcription. Empty uses the default installed multimodal observer.",
+   "derived": true
+  }
+ ],
+ "outputs": [
+  {
+   "node": "29",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "PrunaAI/p-h3-image-comfy",
+   "file": "text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors",
+   "dir": "text_encoders",
+   "gb": 4.8,
+   "phase": "encode",
+   "license": "MiniMax H3 Community License",
+   "optional": true
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 1.99,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+   "dir": "latent_upscale_models",
+   "gb": 0.64,
+   "phase": "aux",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Lakonik/pi-H3",
+   "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+   "dir": "loras",
+   "gb": 2.19,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Lakonik/pi-H3",
+   "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+   "dir": "loras",
+   "gb": 2.19,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 5.16,
+   "phase": "denoise",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "Comfy-Org/RelayVSR",
+   "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.13,
+   "phase": "decode",
+   "license": "Apache-2.0",
+   "optional": true
+  },
+  {
+   "repo": "local/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 18.0,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  }
+ ],
+ "higgsfield_feature": "AI Director",
+ "notes": "FL2VA-only pi-H3 1.5 Director. Each scene has optional first_frame and last_frame indices into the picture library. Leave both empty for text-to-video. The library is for access and reuse; only selected endpoints condition a scene. Ref2VA reference assignment is not used in this app. New scenes use zero-overlap hard cuts; any continuation overlap must be explicitly requested.\n\nThe installed minimax_h3_fl2va_pruned_int8_convrot DiT is paired with the pi-H3 1.5 DWD adapters: 2 steps uses the 2-step adapter and max_raw_t 0.93; 4 or 6 steps uses the 4-step adapter and max_raw_t 0.96. This Director retains its normal per-segment video VAE decode, native audio, optional RelayVSR and existing sampler controls. No Pika Flex adapter is added.\n\nThe native H3 prompt enhancer remains enabled by default. T2VA, I2VA, L2VA and FL2VA presets are selected from each scene's actual endpoint assignments. Native system prompts and sampling are preserved. segment_windows accepts independent windows, prompts, endpoint indices and existing audio assignments. plan_segments supports this app for native timing; rendering still requires explicit submission. DWD produces video frames in the single-stage path. The VAE encodes image endpoints and is used by the optional two-stage render.",
+ "layout": "director",
+ "custom_nodes": [
+  {
+   "repo": "https://github.com/Lakonik/ComfyUI-piFlow",
+   "commit": "bcb6ffb"
+  },
+  {
+   "repo": "https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders",
+   "commit": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+  }
+ ],
+ "panel_title": "pi-H3 1.5 Director",
+ "hidden": true
 }

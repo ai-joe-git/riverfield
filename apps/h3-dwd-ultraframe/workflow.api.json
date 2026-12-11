@@ -14,15 +14,15 @@
     0
    ],
    "adapter_name": "DWD_Ultraframe.safetensors",
-   "adapter_strength": 1,
-   "shift_video": 12,
-   "shift_audio": 6,
-   "enable_sparse_attention": true,
+   "adapter_strength": 1.0,
+   "shift_video": 12.0,
+   "shift_audio": 6.0,
+   "enable_sparse_attention": false,
    "dense_blocks": "0, 1",
-   "sparse_tau": 1,
-   "sparse_start_percent": 0,
+   "sparse_tau": 1.0,
+   "sparse_start_percent": 0.0,
    "auto_download_if_missing": true,
-   "attention_preset": "Fast Sparse (dense 0,1 | tau 1.0 \u2014 Fastest)"
+   "attention_preset": "Full Dense (All 50 Blocks \u2014 Max Realism, Slowest)"
   }
  },
  "4": {
@@ -55,15 +55,15 @@
   "class_type": "DWDUltraFrameConfig",
   "inputs": {
    "mode": "2+1 Fast (3 steps \u2014 Recommended)",
-   "resolution_preset": "Landscape 1080p (1920x1088 <- 1344x768)",
-   "low_res_width": 1344,
-   "low_res_height": 768,
-   "high_res_width": 1920,
-   "high_res_height": 1088,
+   "resolution_preset": "Portrait 2K (1440x2560 <- 768x1344)",
+   "low_res_width": 768,
+   "low_res_height": 1344,
+   "high_res_width": 1440,
+   "high_res_height": 2560,
    "frames": 124,
    "snap_valid_frames": true,
    "model": [
-    "3",
+    "sla",
     0
    ]
   }
@@ -71,26 +71,26 @@
  "9": {
   "class_type": "LoadImage",
   "inputs": {
-   "image": "uf_test/nina_portrait.png"
+   "image": "uf_test/blank.png"
   }
  },
  "10": {
   "class_type": "LoadImage",
   "inputs": {
-   "image": "uf_test/env.png"
+   "image": "uf_test/blank.png"
   }
  },
  "11": {
   "class_type": "LoadImage",
   "inputs": {
-   "image": "uf_test/env.png"
+   "image": "uf_test/blank.png"
   }
  },
  "13": {
   "class_type": "MiniMaxH3ReferenceToVideo",
   "inputs": {
    "clip": [
-    "pk",
+    "plato",
     0
    ],
    "vae": [
@@ -102,20 +102,29 @@
     0
    ],
    "prompt": "",
-   "width": 1344,
-   "height": 768,
-   "length": 124,
+   "width": [
+    "8",
+    0
+   ],
+   "height": [
+    "8",
+    1
+   ],
+   "length": [
+    "8",
+    4
+   ],
    "ref_image_size": "match",
    "ref_images.ref_image_0": [
-    "img1",
+    "9",
     0
    ],
    "ref_images.ref_image_1": [
-    "img2",
+    "10",
     0
    ],
    "ref_images.ref_image_2": [
-    "img3",
+    "11",
     0
    ],
    "ref_images.ref_image_3": [
@@ -148,7 +157,7 @@
   "class_type": "MiniMaxH3ReferenceToVideo",
   "inputs": {
    "clip": [
-    "pk",
+    "plato",
     0
    ],
    "vae": [
@@ -160,20 +169,29 @@
     0
    ],
    "prompt": "",
-   "width": 1920,
-   "height": 1088,
-   "length": 124,
+   "width": [
+    "8",
+    2
+   ],
+   "height": [
+    "8",
+    3
+   ],
+   "length": [
+    "8",
+    4
+   ],
    "ref_image_size": "max",
    "ref_images.ref_image_0": [
-    "img1",
+    "9",
     0
    ],
    "ref_images.ref_image_1": [
-    "img2",
+    "10",
     0
    ],
    "ref_images.ref_image_2": [
-    "img3",
+    "11",
     0
    ],
    "ref_images.ref_image_3": [
@@ -218,7 +236,7 @@
   "class_type": "BasicGuider",
   "inputs": {
    "model": [
-    "3",
+    "sla",
     0
    ],
    "conditioning": [
@@ -283,7 +301,7 @@
   "class_type": "BasicGuider",
   "inputs": {
    "model": [
-    "3",
+    "sla",
     0
    ],
    "conditioning": [
@@ -346,7 +364,7 @@
     "23",
     0
    ],
-   "fps": 24,
+   "fps": 24.0,
    "audio": [
     "24",
     0
@@ -364,12 +382,12 @@
     "25",
     0
    ],
-   "filename_prefix": "dwd_uf_test/r2v_1080p",
+   "filename_prefix": "riverfield/h3-dwd-ultraframe",
    "format": "mp4",
    "codec": "h264"
   }
  },
- "pk": {
+ "plato": {
   "class_type": "PlatosKeyPatchCLIP",
   "inputs": {
    "clip": [
@@ -382,22 +400,25 @@
    "inject_token0_sink": true
   }
  },
- "img1": {
-  "class_type": "LoadImage",
+ "sla": {
+  "class_type": "H3SLAAttentionROCM",
   "inputs": {
-   "image": "uf_test/blank.png"
-  }
- },
- "img2": {
-  "class_type": "LoadImage",
-  "inputs": {
-   "image": "uf_test/blank.png"
-  }
- },
- "img3": {
-  "class_type": "LoadImage",
-  "inputs": {
-   "image": "uf_test/blank.png"
+   "model": [
+    "3",
+    0
+   ],
+   "sparsity_ratio": 0.8,
+   "block_size": "64",
+   "min_seq_len": 8192,
+   "dense_last_steps": 0,
+   "protect_audio": true,
+   "enabled": true,
+   "dense_steps": "22,24,31-36,38-42,49",
+   "dense_backend": "auto",
+   "disable_fp16_accum": true,
+   "stabilize_motion": false,
+   "h3_cache": false,
+   "reference_protection": false
   }
  },
  "img4": {
