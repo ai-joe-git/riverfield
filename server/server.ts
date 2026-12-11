@@ -1059,7 +1059,9 @@ function dwdDimensions(megapixels: number, aspect: string) {
   const match = /^(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)/.exec(aspect || "");
   const [aw, ah] = match ? [Number(match[1]), Number(match[2])] : [16, 9];
   const square = Math.sqrt(Math.max(0.05, megapixels) * 1_000_000 / (aw * ah));
-  const snap = (value: number) => Math.max(256, Math.round(value / 32) * 32);
+  // DWD's stage-2 target accepts 512 as its floor on both axes, so a 0.4 MP 16:9 test lands at
+  // 896x512 (0.46 MP) instead of an invalid 848x480.
+  const snap = (value: number) => Math.max(512, Math.round(value / 32) * 32);
   return { width: snap(aw * square), height: snap(ah * square) };
 }
 
@@ -1137,7 +1139,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       for (const [index, window] of windows.entries()) {
         const prompt = String(window.prompt ?? "").trim();
         if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
-        const files = dwdWindowFiles(window, values);
+        const files = values.pure_t2v === true || values.pure_t2v === "true" ? {} : dwdWindowFiles(window, values);
         const target = Object.keys(files).length ? referenceApp : textApp;
         if (!target) throw new Error("Neither h3-dwd-ultraframe nor h3-dwd-t2v is installed");
         const framesTotal = Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window)));
@@ -2560,7 +2562,25 @@ const server = createServer(async (req, res) => {
           if (app.id === DWD_DIRECTOR_APP) {
             const prior = requestValues.requestKey ? history.findRequest(requestValues.requestKey, me) : undefined;
             if (prior) return send(res, 202, history.view(prior));
-            return send(res, 202, startDwdBatch(app, requestValues.values, requestValues.requestKey, me));
+            let directed = requestValues.values;
+            const scopedPlan = form.get("plan_id");
+            if (typeof scopedPlan === "string" && scopedPlan) {
+              localAccess(req);
+              const plan = plans.get(scopedPlan);
+              if (!plan) throw new InputError("Unknown or expired plan. Call plan_segments again.");
+              if (plan.app !== app.id) throw new InputError(`Plan ${plan.id} belongs to ${plan.app}, not ${app.id}.`);
+              const validation = validatePromptPlan(plan.windows.map((window) => window.prompt), plan.windows);
+              if (!validation.performed || validation.status === "failed")
+                throw new InputError(`PLAN_NOT_VALIDATED: ${validation.reason ?? "the plan's prompts failed validation"}`);
+              directed = valuesFromPlan(plan, directed);
+            }
+            const pure = form.get("pure_t2v") === "1" || form.get("pure_t2v") === "true" || directed.pure_t2v === true || directed.pure_t2v === "true";
+            if (pure) {
+              const spec = JSON.parse(String(directed.segment_windows ?? "{}"));
+              directed = { ...directed, pure_t2v: true, flex_mode: "fl2va",
+                segment_windows: JSON.stringify({ ...spec, windows: (spec.windows ?? []).map((window: DwdWindow) => ({ ...window, images: [], audios: [] })) }) };
+            }
+            return send(res, 202, startDwdBatch(app, directed, requestValues.requestKey, me));
           }
           let { values } = requestValues;
           const { preset, requestKey } = requestValues;

@@ -170,8 +170,8 @@ timeline clips indexed into `video1..video3` and are sliced per segment by their
 | `RIVERFIELD_OUT` | `<repo>/out` | where history lives (for absolute paths) |
 
 
-For H3 Studio Director Flash hard cuts, call `plan_segments` with
-`app: "h3-studio-director-flash"` for Ref2VA or `app: "h3-piflow-director"` for FL2VA, I2V or T2V. `overlap_frames` defaults to `0`. Request timing
+For H3 DWD UltraFrame hard cuts, call `plan_segments` with
+`app: "h3-dwd-director"` (Ref2VA, FL2VA, I2V and T2V all run on it). `overlap_frames` defaults to `0`. Request timing
 without prompts first, then send the completed timeline object in
 `run_app.values.segment_windows` together with the ordered file slots. The MCP
 server serializes the timeline. The existing JSON string form also works.

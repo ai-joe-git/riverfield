@@ -48,7 +48,7 @@ export function directorRequestDefaults(app: DirectorApp, requested: Record<stri
   // a caller may still select the REF2VA checkpoint explicitly.
   // pi-H3 DWD is the default video pipeline and it runs without the inline enhancer: the
   // caller writes the prompts. Every other Director keeps the enhancer unless it is refused.
-  const piH3 = app.id.startsWith("h3-piflow-");
+  const piH3 = app.id.startsWith("h3-piflow-") || app.id.startsWith("h3-dwd-");
   if (input("prompt_enhancer")) values.prompt_enhancer ??= !piH3;
   const model = input("enhancer_model");
   if (isDirector && model?.options?.some(option => option.value === DIRECTOR_ENHANCER_MODEL))
