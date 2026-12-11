@@ -1,0 +1,410 @@
+{
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-dwd-ultraframe",
+ "name": "H3 DWD UltraFrame — Reference to Video",
+ "section": "video",
+ "pack": "video-h3",
+ "status": "ready",
+ "summary": "DWD UltraFrame 2+1 (Ref2VA-distilled), PLATO vision key on Qwen3.8 27B, ROCm SLA 0.8, LMS latent upscaler and the lynn light VAE. 1080p at 3 steps.",
+ "workflow": "workflow.api.json",
+ "inputs": [
+  {
+   "id": "prompt",
+   "type": "textarea",
+   "label": "Prompt",
+   "default": "subject_definitions:\n<Subject 1> is the character in <Picture 1>.\n\nsummary:\n\nretention_analysis:\n\ndetailed_description:\n[Shot 1] <Subject 1> (S1) says: <d>[English] Hello.</d>\n\noverall_soundscape:\nRoom tone.\n\nnon_diegetic_music:\nN/A.",
+   "required": true,
+   "bind": [
+    {
+     "node": "13",
+     "field": "prompt"
+    },
+    {
+     "node": "14",
+     "field": "prompt"
+    }
+   ]
+  },
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img1",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_0"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_0"
+    }
+   ]
+  },
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img2",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_1"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_1"
+    }
+   ]
+  },
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img3",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_2"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_2"
+    }
+   ]
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img4",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_3"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_3"
+    }
+   ]
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img5",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_4"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_4"
+    }
+   ]
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img6",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_5"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_5"
+    }
+   ]
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img7",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_6"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_6"
+    }
+   ]
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img8",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_7"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_7"
+    }
+   ]
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "help": "Up to nine references; each becomes <Picture N> in the prompt. Unset slots are unlinked.",
+   "limits": {
+    "max_mb": 30
+   },
+   "required": false,
+   "bind": [
+    {
+     "node": "img9",
+     "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_8"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_8"
+    }
+   ]
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "label": "Mode",
+   "default": "2+1 Fast (3 steps — Recommended)",
+   "options": [
+    {
+     "value": "2+1 Fast (3 steps — Recommended)",
+     "label": "2+1 Fast · 3 steps"
+    },
+    {
+     "value": "3+1 Cinema (4 steps — Max Quality)",
+     "label": "3+1 Cinema · 4 steps"
+    },
+    {
+     "value": "1+1 Draft (2 steps — Ultra-Fast)",
+     "label": "1+1 Draft · 2 steps"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "mode"
+    }
+   ]
+  },
+  {
+   "id": "frames",
+   "type": "slider",
+   "label": "Frames (24 fps)",
+   "default": 124,
+   "min": 22,
+   "max": 362,
+   "step": 1,
+   "bind": [
+    {
+     "node": "8",
+     "field": "frames"
+    },
+    {
+     "node": "13",
+     "field": "length"
+    },
+    {
+     "node": "14",
+     "field": "length"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": 4015,
+   "bind": [
+    {
+     "node": "16",
+     "field": "noise_seed"
+    },
+    {
+     "node": "20",
+     "field": "noise_seed"
+    }
+   ]
+  },
+  {
+   "id": "filename_prefix",
+   "type": "text",
+   "label": "Output prefix",
+   "default": "riverfield/h3-dwd-ultraframe",
+   "hidden": true,
+   "bind": [
+    {
+     "node": "26",
+     "field": "filename_prefix"
+    }
+   ]
+  }
+ ],
+ "outputs": [
+  {
+   "node": "26",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Relic-Studios/DWD-UltraFrame",
+   "file": "DWD_Ultraframe.safetensors",
+   "dir": "loras",
+   "gb": 2.74,
+   "phase": "denoise",
+   "license": "AGPL-3.0"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 17.9,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "h3_upscaler_lms_v0.1.safetensors",
+   "dir": "latent_upscale_models",
+   "gb": 0.69,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "local": true
+  }
+ ]
+}
