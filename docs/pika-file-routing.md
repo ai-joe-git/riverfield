@@ -1,6 +1,6 @@
 # Maya session: repair the actual file-input contract
 
-**Superseded interface design:** the experimental per-app `oneOf` tool schema described below was subsequently removed after the local model returned empty calls. Cinematic entries now open [Director guidé](director-guided.md): deterministic form settings, plain-text-only writing, and code-built actions. The safe transport normalizer remains for legacy/general callers; the guided writer receives no tools at all.
+**Superseded interface design:** the experimental per-app `oneOf` tool schema described below was subsequently removed after the local model returned empty calls. Cinematic entries now open [Guided Director](director-guided.md): deterministic form settings, plain-text-only writing, and code-built actions. The safe transport normalizer remains for legacy/general callers; the guided writer receives no tools at all.
 
 Inspected conversation `8e5ced38-8a41-42c3-9db5-72952874b004` and the uncommitted working tree. Both MOSS jobs succeeded and their files are retained. The selected duration is **18.63 seconds / three native segments**, not a one-segment pilot.
 
