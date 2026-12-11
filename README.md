@@ -8,7 +8,8 @@ Open-source Higgsfield on ComfyUI: every app is one folder, every model is open 
 
 One brief and one runtime are enough. Riverfield resolves the franchise and its tested characters,
 writes and directs the episode, compiles native H3 prompts with canonical identities, renders scene
-by scene with pi-H3 1.5 DWD (Build & Test, 0.4 MP, 2 steps), observes and QA-checks every scene,
+by scene with DWD UltraFrame (Build & Test: one direct two-step render at 0.4 MP, no upscale;
+Production: 2+1, two steps then the LMS upscale and its finish step), observes and QA-checks every scene,
 repairs what is recoverable, assembles the episode and delivers it. The production is durable and
 resumable; a restart never duplicates a render. Canonical approval remains a human CLI action.
 
@@ -32,6 +33,8 @@ Architecture, QA policy, MCP surface and limitations: [`docs/studio-architecture
 ## RiverField apps
 
 RiverField adds these apps on top of upstream Freefield. Every app is a folder in `apps/`, with an API-format workflow and a manifest.
+In this fork the H3 video path is the **DWD UltraFrame** family; the pi-H3, Flash, Pika and old Studio
+engines stay on disk as `[Parked]` and hidden, so only the curated catalog appears in the app store.
 
 | App | What it does | Engine | Measured here (gfx1151, ROCm 10.1) |
 |---|---|---|---|
@@ -39,11 +42,11 @@ RiverField adds these apps on top of upstream Freefield. Every app is a folder i
 | `extend-video-turbo` | MiniMax H3 extend with the same 3-step turbo LoRA; steps, sampler and sparse-attention controls | H3 int8 | — |
 | `h3-image`, `h3-image-edit`, `h3-image-edit-minimax` | MiniMax **H3 Image** text-to-image at 4 MP default, 6 steps at CFG 1, sampler/scheduler, DiT/encoder/VAE pickers and Qwen3.8-27B prompt expansion; **p-H3 Image Edit** (PrunaAI's H3 FL2VA + LoRA) takes up to **9 pictures** and keeps its fixed 8-step ManualSigmas schedule; **MiniMax H3 Image Edit** keeps the original 16-picture edit graph with prompt expansion | H3 Image int8 / P-H3 | 481 s for 4.19 MP (t2i); edits not measured |
 | `h3-video-flash`, `h3-i2v-flash`, `h3-flf2v-flash`, `h3-r2v-flash` | MiniMax **H3 Flash**: 6 steps at CFG 1 with euler + the Flash sigma ladder on HyperFlow's H3 Flash INT8 checkpoints; text to video with sound, one picture to video, first-and-last-frame, or up to four reference pictures; up to 40 s; SLA 0.85, the usual H3 controls and optional **RelayVSR x2/x4** upscale | H3 Flash int8 | 53–67 min for 15 s, 1.0 MP |
-| `h3-piflow-t2v`, `h3-piflow-i2v`, `h3-piflow-flf2v` | **pi-H3 1.5 DWD**: MiniMax H3 in **2 or 4 steps**, frames predicted at the last step **without a VAE decoder**; text, first frame, or first-and-last-frame, synchronized audio, 0.2–2 MP, up to 40 s (tested to 15) | H3 int8 + pi-H3 1.5 DWD adapters | — |
-| `h3-piflow-director`, `h3-piflow-r2v` | **pi-H3 1.5 Director / Reference**: 2/4-step pi-H3 1.5 adapters, multi-shot Material Planner or the H3 reference pipeline; the director adds a **6-step mode**, has Build & Test (0.4 MP / 2 steps) / Production (0.97 MP / 4 steps) profiles with optional **RelayVSR x2/x4**, and uses the standard H3 VAE per segment, the reference app uses DWD and is experimental on Ref2VA | H3 int8 + pi-H3 1.5 adapters | — |
+| `h3-dwd-director`, `h3-dwd-ultraframe`, `h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v` | **DWD UltraFrame**, the validated H3 video stack: the Director renders each timeline window through the Ref2VA int8 checkpoint + the DWD adapter + the PLATO vision key + ROCm SLA 0.8 + the LMS upscaler + the lynn VAE, then assembles the clips with their native audio. Build & Test is a direct **two-step** render at 0.4 MP **without upscale**; Production is **2+1** (two steps, LMS upscale, one finish step). The four single-shot apps cover references, text, one image and first/last frame. The node pack is upstream AGPL-3.0 with a pinned ROCm patch and a documented install: [`patches/README.md`](patches/README.md) | H3 int8 + DWD UltraFrame | 5.4 s assembled in 10.8 min (2 windows, 0.4 MP, 2 steps) |
 
-The pi-H3 1.5 adapter, loader and sampler audit is documented in
-[`docs/pi-h3-1.5-migration.md`](docs/pi-h3-1.5-migration.md).
+The pi-H3, Flash, Pika and old Studio families remain on disk as `[Parked]` and hidden. The DWD
+node pack is upstream AGPL-3.0 with a pinned ROCm fix (bf16 DiT, fp16 `norm_out` head): install,
+patch and the three extra model files are in [`patches/README.md`](patches/README.md).
 | `h3-studio-director-flash` | The **Material Planner** director on the Flash checkpoints: per-segment prompts and ordered references, `auto`/`ref2va`/`fl2va`, 4/6/8 steps (default 8), euler, Flash sigmas, video VAE picker, explicit **Build & Test** (0.1 MP, no upscale) and **Production** (0.3 MP default, optional **RelayVSR x2/x4**) profiles, preview-to-production promotion | H3 Flash int8 | 53 min for 15 s, 1.0 MP |
 | `reshoot-turbo` | Re-shoot with the 4-step Ref2V LoRA instead of the 8-step one | H3 + CrossView | — |
 | `music-turbo`, `music-turbo-hq` | MiniMax Music 3 with its 8-step turbo LoRA, at 8 and 12 steps | Music 3 | 111 s / 181 s for 20 s |
@@ -137,9 +140,9 @@ local or remote provider you choose; conversations live under `out/agent/`.
 
 ## Status
 
-| | |
+| Area | Status |
 |---|---|
-| Apps | **169 ready, plus one draft** (upstream's 120, `moss-image` now out of draft, plus RiverField's own: 4 MiniMax H3 turbo, **5 MiniMax H3 Flash**, **5 pi-H3**, **2 MiniMax H3 Image**, 2 MiniMax Music 3 turbo, 2 YuE2, 4 text to speech, MOSS Turbo, **MOSS Turbo Jib Mix (18+)**, **Qwen Image Edit Turbo**, **Image to 3D**, **Gaussian Splat**, **Lipsync**, **H3 Reference to Video**, **H3 Pika Flex**, **Pika Video**, **Pika Text to Video**, **H3 Long Shot**, **Character Angles**, the two **fast upscalers**, **RelayVSR Upscale**, the two **Studio Director** apps, the **H3 Prompt Generator**, the **LTX 2.5 Prompt Generator**, and the three **LTX Director** variants (Sequential, 4x; the four-chain one still draft) — see [RiverField apps](#riverfield-apps)) |
+| Apps | **25 ready visible, plus one draft** — this fork's curated catalog. **177 app folders** are on disk; the inherited apps and the parked H3/Pika/Studio families stay hidden. Visible: the five **DWD UltraFrame** apps, the two **H3 Image** apps, Music 3 / YuE2 / TTS, MOSS Turbo, Image to 3D, Gaussian Splat, the LTX directors and prompt tools, the fast upscalers and RelayVSR — see [RiverField apps](#riverfield-apps) |
 | Agent | **Riverfield Agent**: native chat with local (llama.cpp, Ollama, vLLM, LM Studio, Halogen) and remote (OpenAI, OpenRouter, Anthropic) providers, real MCP tool execution, streaming, approvals, media previews and persistence |
 | Open weights | No API or partner nodes. Every model is a file you download, listed in its app's `app.json` with its Hugging Face repo, size and license; the cloud text-encoder branch of Lightricks' examples is removed |
 | Workflows | Built from official sources by `tools/build_apps.py` (ComfyUI's templates, Lightricks' ComfyUI-LTXVideo examples, Comfy's `comfy-reshoot`); the H3 Image pair comes from ComfyUI's `image_minimax_h3_image_t2i.json` and `image_minimax_h3_image_edit.json`, flattened with `tools/ui2api.py`; the template apps reuse those bases and the two smoke apps are hand-written. `tools/import_workflow.py` drafts a new app from any other ComfyUI workflow. All accepted by ComfyUI's validator: ComfyUI `63e5bf5` (0.44.0), ComfyUI-LTXVideo `44c8a36`, ComfyUI-CrossViewWarp `fbb1e93` |
@@ -340,9 +343,8 @@ limitations: [`docs/production-engine-phase0.md`](docs/production-engine-phase0.
 | `smooth` | Slow motion / smoothing | FILM frame interpolation | fits whole, 0.1 GB | ready |
 | `video`, `video-t2v` | Create Video (with audio) | **LTX 2.5** 22B distilled (int8): text, or a photo with an optional last frame, to a clip with synchronized audio, 0.2–2 MP, up to 30 s | tight: 21.5 GB largest phase | ready |
 | `h3-video`, `h3-photo` | Create Video (with audio), optional **RelayVSR x2/x4** | MiniMax H3 (int8) from Comfy's templates: text or a photo to a clip with speech, sound and music, 20 steps, no turbo LoRA, up to 40 s | needs Modal: 27.1 GB text encoder | ready |
-| `h3-piflow-t2v`, `h3-piflow-i2v`, `h3-piflow-flf2v` | Create Video (with audio) | MiniMax H3 FL2VA + **pi-H3 1.5 DWD** adapters: **2 or 4 steps**, text, first frame, or first-and-last frame; DWD predicts frames without a video VAE decoder; synchronized audio, 0.2–2 MP, up to 40 s (tested to 15) | needs Modal: 25.4 GB denoise phase | ready |
-| `h3-piflow-director` | AI Director | **pi-H3 1.5 Director**: Material Planner segments on the 2/4/6-step pi-H3 1.5 adapters; standard H3 VAE decode per segment, because DWD is single-shot only; Production can optionally add RelayVSR x2/x4 | needs Modal: 25.4 GB denoise phase | ready |
-| `h3-piflow-r2v` | Create Video (with audio) | **pi-H3 1.5 DWD Reference**: 9 pictures, 3 clips, 3 audios, 2/4-step DWD adapters and DWD Decode; experimental on the Ref2VA base | needs Modal: 25.4 GB denoise phase | ready |
+| `h3-dwd-director` | AI Director | **DWD UltraFrame Director**: each timeline window on the Ref2VA int8 base with the DWD adapter, PLATO, SLA 0.8, LMS and the lynn VAE; the node's own Mode (1+1 / 2+1 / 3+1) and Resolution presets in the left panel; Build tier is a direct two-step render without upscale | needs Modal: 25.4 GB denoise phase | ready |
+| `h3-dwd-ultraframe`, `h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v` | Create Video (with audio) | **DWD UltraFrame single-shot**: references, text, one image or first/last frame on the same validated stack, with native speech and sound | needs Modal: 25.4 GB denoise phase | ready |
 | `extend-video` | Extend Video | MiniMax H3 from the clip's last frame, the new part joined after it with its sound; up to 40 s added | needs Modal: 27.1 GB text encoder | ready |
 | `vfx-clean-plate`, `vfx-day-to-night`, `vfx-water` | VFX | LTX-2.5 + official IC-LoRAs | tight: 21.8–22.4 GB | ready |
 | `transitions` | Effects / Transitions | LTX-2.5 + transition LoRA (2.3) | tight: 21.9 GB | ready |
@@ -567,7 +569,7 @@ same workflows as on Modal.
   how long the lab example took on the GPU.
 - **Video** (and the upload-first tools): controls in a left column (*Create video*, *Edit video*, *Motion control*),
   results on the right.
-- **Director** apps (`studio-director`, `pika-studio-director`, `h3-studio-director-flash`, `h3-piflow-director`, `ltx-director`) open a **Material Planner** on the right: a media bin
+- **Director** apps (`h3-dwd-director`, `ltx-director`) open a **Material Planner** on the right: a media bin
   with thumbnails and drop targets, a frame-accurate timeline whose GEN windows snap to `5+17n` frames, trimmable
   video/audio clips with edit-style snapping (neighbours, zero, playhead) and a live drop preview, per-segment prompts,
   ordered `<Picture N>` / `<Audio N>` references, a global prompt and the Generate button. With no media in the bin the
