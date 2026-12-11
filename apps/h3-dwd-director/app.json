@@ -96,8 +96,7 @@
      "label": "FL2VA — first / last frame endpoints"
     }
    ],
-   "help": "REF2VA is the default: each window renders from the ordered Picture references.",
-   "hidden": true
+   "help": "REF2VA is the default: each window renders from the ordered Picture references."
   },
   {
    "id": "segment_count",
@@ -496,8 +495,7 @@
      "value": "21:9 (Ultrawide)",
      "label": "21:9 Ultrawide"
     }
-   ],
-   "hidden": true
+   ]
   },
   {
    "id": "render_profile",
@@ -514,8 +512,7 @@
      "value": "production",
      "label": "Production — 0.97 MP, 2+1 (2 steps + 1 upscale)"
     }
-   ],
-   "hidden": true
+   ]
   },
   {
    "id": "megapixels",
@@ -525,8 +522,7 @@
    "min": 0.1,
    "max": 2,
    "step": 0.05,
-   "derived": true,
-   "hidden": true
+   "derived": true
   },
   {
    "id": "build_megapixels",
@@ -536,8 +532,7 @@
    "min": 0.1,
    "max": 1,
    "step": 0.05,
-   "derived": true,
-   "hidden": true
+   "derived": true
   },
   {
    "id": "production_megapixels",
@@ -547,8 +542,7 @@
    "min": 0.1,
    "max": 3,
    "step": 0.05,
-   "derived": true,
-   "hidden": true
+   "derived": true
   },
   {
    "id": "pure_t2v",
@@ -563,15 +557,13 @@
    "type": "toggle",
    "label": "Enhance prompts with Qwen",
    "default": false,
-   "derived": true,
-   "hidden": true
+   "derived": true
   },
   {
    "id": "enhancer_model",
    "type": "select",
    "label": "Prompt model",
    "default": "qwen3.8_27b_uncensored_heretic",
-   "hidden": true,
    "derived": true,
    "options": [
     {

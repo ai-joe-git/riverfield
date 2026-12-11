@@ -24,6 +24,7 @@ import {
   renderProfileCapability,
   renderMetadata,
   resolveRenderProfile,
+  resolutionFor,
   switchRenderProfile,
   migrateRenderProfile,
   UPSCALE_FACTORS,
@@ -1401,8 +1402,9 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       const kept = Number.isFinite(prefMp) && (prefFactor.linear > 1 || Math.abs(prefMp - profiles.production_default_megapixels) > 1e-6);
       const buildMp = Number(f.values.build_megapixels ?? profiles.build_megapixels);
       const buildValue = el("b", {}, fmtMp(buildMp));
+      const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
       const note = el("span", { class: "dir-render-note" },
-        buildValue, " · native, no upscale",
+        buildValue, dwdTier ? " · 2 steps, no upscale" : " · native, no upscale",
         kept ? el("small", {}, `Production kept: ${fmtMp(prefMp)} · ${prefFactor.label}`) : null);
       const native = meta?.generation?.width ? `${meta.generation.width} × ${meta.generation.height} · ${meta.generation.megapixels.toFixed(2)} MP` : "native resolution";
       const previewValue = el("b", {}, native);
@@ -1438,16 +1440,24 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     const gen = profiles.generation;
     const currentMp = Number(f.values.production_megapixels ?? profiles.production_default_megapixels);
     const readout = el("span", { class: "dir-render-res" });
+    const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
     const updateReadout = () => {
       const next = renderMetadata(app, f.values);
       if (!next?.generation?.width || !next.output) { readout.replaceChildren(); return; }
-      const native = `${next.generation.width} × ${next.generation.height}`;
-      const final = `${next.output.width} × ${next.output.height}`;
+      // DWD UltraFrame works at the 0.4 MP draft size first and its 2+1 schedule upscales with
+      // LMS: the native row must not claim the 0.97 MP target was generated at that size.
+      const aspect = String(f.values.aspect ?? "16:9 (Widescreen)");
+      const low = dwdTier ? resolutionFor(aspect, Number(f.values.build_megapixels ?? 0.4), 32, 512) : null;
+      const high = dwdTier ? resolutionFor(aspect, Number(f.values.production_megapixels ?? 0.97), 32, 512) : null;
+      const native = low ? `${low.width} × ${low.height}` : `${next.generation.width} × ${next.generation.height}`;
+      const nativeMp = low ? low.megapixels : next.generation.megapixels;
+      const final = high ? `${high.width} × ${high.height}` : `${next.output.width} × ${next.output.height}`;
+      const finalMp = high ? high.megapixels : next.output.megapixels;
       readout.replaceChildren(
-        el("span", { class: "dir-render-res-item" }, el("small", {}, "Native"), el("b", {}, native), el("small", {}, `${next.generation.megapixels.toFixed(2)} MP`)),
+        el("span", { class: "dir-render-res-item" }, el("small", {}, "Native"), el("b", {}, native), el("small", {}, `${nativeMp.toFixed(2)} MP · 2 steps`)),
         el("span", { class: "dir-render-arrow" }, "→"),
-        el("span", { class: "dir-render-res-item final" }, el("small", {}, "Final ≈"), el("b", {}, final), el("small", {},
-          next.upscale === "off" ? `${next.output.megapixels.toFixed(2)} MP · no upscale` : `${next.output.megapixels.toFixed(2)} MP · ${next.upscale_linear_factor}× linear · ${next.upscale_pixel_area_factor}× pixels`)));
+        el("span", { class: "dir-render-res-item final" }, el("small", {}, dwdTier ? "Final · LMS" : "Final ≈"), el("b", {}, final), el("small", {},
+          dwdTier ? `${finalMp.toFixed(2)} MP · upscale + 1 step` : next.upscale === "off" ? `${finalMp.toFixed(2)} MP · no upscale` : `${finalMp.toFixed(2)} MP · ${next.upscale_linear_factor}× linear · ${next.upscale_pixel_area_factor}× pixels`)));
     };
     const mp = el("input", { class: "dir-range", type: "range", min: String(gen.min), max: String(gen.max), step: String(gen.step), value: String(currentMp), "aria-label": "Production generation resolution" });
     const mpValue = el("b", { class: "dir-render-value" }, fmtMp(currentMp));
