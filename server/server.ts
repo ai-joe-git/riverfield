@@ -1065,17 +1065,26 @@ function dwdDimensions(megapixels: number, aspect: string) {
   return { width: snap(aw * square), height: snap(ah * square) };
 }
 
+const DWD_BUILD_MODE = "1+1 Draft (2 steps — Ultra-Fast)";
+const DWD_PRODUCTION_MODE = "3+1 Cinema (4 steps — Max Quality)";
+
 /** Build & Test is two steps at 0.4 MP; Production is four steps at 0.97 MP. */
 function dwdRenderOptions(values: Values) {
-  const profile = String(values.render_profile ?? "build");
-  const requested = typeof values.mode === "string" ? values.mode : "";
-  const mode = /steps/i.test(requested) ? requested
-    : profile === "production" ? "3+1 Cinema (4 steps — Max Quality)" : "1+1 Draft (2 steps — Ultra-Fast)";
-  const megapixels = Number(values.megapixels) > 0 ? Number(values.megapixels)
-    : profile === "production" ? 0.97 : 0.4;
+  const profile = String(values.render_profile ?? "");
+  const explicit = typeof values.mode === "string" && /steps/i.test(values.mode) ? values.mode : "";
+  // An explicit profile owns the step count: a promoted preview must actually run Production even
+  // though the preview's values still carry the Build mode.
+  const mode = profile === "production" ? DWD_PRODUCTION_MODE
+    : profile === "build" ? DWD_BUILD_MODE
+    : explicit || DWD_BUILD_MODE;
+  const megapixels = profile === "production"
+    ? (Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.97)
+    : profile === "build"
+      ? (Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.4)
+      : (Number(values.megapixels) > 0 ? Number(values.megapixels) : 0.4);
   const named = typeof values.resolution_preset === "string"
     && values.resolution_preset && values.resolution_preset !== DWD_CUSTOM_PRESET ? values.resolution_preset : "";
-  return { mode, preset: named || DWD_CUSTOM_PRESET,
+  return { mode, preset: named || DWD_CUSTOM_PRESET, profile,
     dims: named ? undefined : dwdDimensions(megapixels, String(values.aspect ?? "16:9 (Widescreen)")) };
 }
 
@@ -1122,14 +1131,21 @@ function dwdWindows(values: Values): DwdWindow[] {
  * a time through h3-dwd-ultraframe (or h3-dwd-t2v when a window has no reference), then assemble
  * losslessly. It is the per-window layer the Director panel and the Studio both call.
  */
-function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string) {
+function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string,
+  meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown> }) {
   const referenceApp = byId.get(DWD_REFERENCE_APP);
   const textApp = byId.get(DWD_TEXT_APP);
   if (!referenceApp) throw new InputError("h3-dwd-ultraframe is not installed");
   const windows = dwdWindows(values);
   if (!windows.length) throw new InputError("The timeline has no windows to render");
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
-  const entry = history.start(app, values, undefined, requestKey, owner, {});
+  const options = dwdRenderOptions(values);
+  const entry = history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
+  // The Library must describe the real render, not just the form: the profile, the working size,
+  // the window count, and (after the assembly) the measured output.
+  history.setRender(entry, { profile: options.profile === "production" ? "production" : "build", mode: options.mode, windows: windows.length,
+    ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
+      megapixels: Math.round(options.dims.width * options.dims.height / 10000) / 100 } } : {}) });
   // The card says "In queue" until the first window is actually submitted, then mirrors that
   // window's progress; between windows it returns to the queue instead of showing a stale bar.
   history.setQueue(entry.id, 1);
@@ -1139,7 +1155,6 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       + Math.max(1, Math.ceil(Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window))) / DWD_MAX_FRAMES)), 0);
     let partsDone = 0;
     try {
-      const options = dwdRenderOptions(values);
       const baseSeed = Number(values.seed ?? 4015) || 4015;
       for (const [index, window] of windows.entries()) {
         const prompt = String(window.prompt ?? "").trim();
@@ -1195,6 +1210,11 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       const output = clips.length === 1 ? { path: clips[0] }
         : (await media.concatMany(clips)).outputs[0];
       if (!output?.path) throw new Error("The assembled run produced no video");
+      const measured = await probe(output.path).catch(() => null);
+      history.setRender(entry, { ...(measured ? { output: { width: measured.width, height: measured.height,
+        megapixels: Math.round(measured.width * measured.height / 10000) / 100, duration: measured.duration, audio: measured.audio } } : {}),
+        ...(!options.dims && measured ? { generation: { width: measured.width, height: measured.height,
+          megapixels: Math.round(measured.width * measured.height / 10000) / 100 } } : {}) });
       history.finishWith(entry, [output.path]);
       contact();
     } catch (error) {
@@ -2826,6 +2846,13 @@ const server = createServer(async (req, res) => {
             values[input.id] = { bytes: new Uint8Array(readFileSync(file)), name: input.name };
           }
           const resolved = resolveValues(app, values);
+          // A Director batch promotes through the same window engine; submitting its single-window
+          // graph here would render one empty prompt instead of the timeline.
+          if (app.id === DWD_DIRECTOR_APP) {
+            const view = startDwdBatch(app, { ...resolved, prompt_enhancer: false }, requestKey, me,
+              { lineage: { relation: "new_generation_from_preview", preview: id } });
+            return send(res, 202, { ...view, preview: id });
+          }
           const prepared = preview.render?.workspacePreparation as {
             preparationId: string; prompts: ReturnType<typeof workspacePromptHashes>;
           } | undefined;

@@ -373,6 +373,12 @@ export class History {
     this.save(current);
   }
 
+  /** Attach or extend the render facts shown in the Library viewer (profile, sizes, batch). */
+  setRender(entry: Entry, render: Record<string, unknown>): void {
+    entry.render = { ...(entry.render ?? {}), ...render };
+    this.save(entry);
+  }
+
   /** Replace the recorded non-file values after a prompt preflight enhances a director timeline. */
   updateValues(entry: Entry, values: Values): void {
     const shown: Record<string, unknown> = { ...entry.values };
