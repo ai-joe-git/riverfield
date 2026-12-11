@@ -70,7 +70,7 @@ const DEFAULT_OPTIONS: StudioOptions = {
   profile: "build",
   productionConfirmed: false,
   textTasks: false,
-  app: "h3-piflow-director",
+  app: "h3-dwd-director",
   language: "English",
   aspect: "16:9",
   style: "",

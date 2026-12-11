@@ -263,13 +263,12 @@ export function directorPromptMode(input: { flexMode?: string; hasVisual: boolea
 }
 
 /**
- * Both conditioning modes run on the pi-H3 1.5 DWD Director: it exposes REF2VA next to FL2VA and
- * lets either DiT family run in either mode. Flash H3 Director is still reachable by naming it
- * explicitly; automation never picks it on its own any more.
+ * Every H3 mode runs on the DWD UltraFrame Director: each timeline window renders through the
+ * validated Ref2VA + PLATO + SLA 0.8 + LMS + lynn stack and is assembled losslessly.
  */
 export const H3DirectorForMode = {
-  fl2va: "h3-piflow-director",
-  ref2va: "h3-piflow-director",
+  fl2va: "h3-dwd-director",
+  ref2va: "h3-dwd-director",
 } as const;
 
 const stableIds = (max: number) => z.array(z.string().min(1).max(160)).max(max).default([]);

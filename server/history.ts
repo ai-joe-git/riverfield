@@ -12,7 +12,7 @@ import type { RenderProductionScope } from "./production-assets.ts";
 import { endpointInput } from "../web/js/director-mode.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ComfyEvent } from "@comfyorg/sdk";
@@ -317,6 +317,42 @@ export class History {
     };
     this.save(entry);
     this.live.set(id, { progress: null, queue: null, preview: null });
+    return entry;
+  }
+
+  /** A batch or a Director timeline is accepted by the API before its windows have rendered. */
+  begin(entry: Entry): void {
+    if (TERMINAL.has(entry.status)) return;
+    entry.status = "running";
+    entry.started ??= new Date().toISOString();
+    this.save(entry);
+  }
+
+  /** True when the user asked to stop this run; a batch checks it between windows. */
+  canceled(id: string): boolean {
+    return this.removed.has(id) || (this.live.get(id)?.cancelRequested ?? false);
+  }
+
+  /** Record an assembled media file (a Director batch, a concat) as the run's own output. */
+  finishWith(entry: Entry, paths: string[]): Entry {
+    const folder = join(this.dir, entry.id);
+    let n = 0;
+    for (const source of paths) {
+      if (!existsSync(source)) continue;
+      const ext = extname(source) || ".mp4";
+      const file = `out-${String(++n).padStart(2, "0")}${ext}`;
+      copyFileSync(source, join(folder, file));
+      entry.outputs.push({ file, type: mediaKind(ext, "video"), name: source.split("/").pop() || file, node: "assembled" });
+    }
+    if (!entry.outputs.length) { this.fail(entry, "the assembled run produced no video"); return entry; }
+    entry.status = "succeeded";
+    entry.started ??= new Date().toISOString();
+    entry.finished = new Date().toISOString();
+    entry.seconds = secondsBetween(entry.started, entry.finished);
+    entry.total = secondsBetween(entry.created, entry.finished);
+    entry.error = null;
+    this.save(entry);
+    this.live.delete(entry.id);
     return entry;
   }
 

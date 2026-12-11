@@ -1044,40 +1044,155 @@ function enforceLockedApproval(report: LockedBlockReport | undefined, values: Va
     throw new InputError(`LOCKED_BLOCKS_NOT_APPROVED: approve ${report.unapproved.join(", ")} before rendering under the require_approved policy.`, [{ code: "LOCKED_BLOCKS_NOT_APPROVED", field: "production_id", message: "draft identity blocks are not allowed" }]);
 }
 
-type DwdWindow = { prompt: string; seconds?: number; seed?: number; images?: string[] };
+type DwdWindow = { prompt?: string; start?: number; end?: number; frames?: number; seconds?: number; seed?: number;
+  images?: Array<number | string>; sources?: Record<string, import("./runner.ts").FileValue> };
 
-/** Render a sequence of DWD UltraFrame windows and concatenate them in order. */
-async function runDwdBatch(input: { windows: DwdWindow[]; mode?: string; seed?: number; requestKey?: string }): Promise<{ id: string; outputs: unknown[]; windows: number }> {
-  const app = byId.get("h3-dwd-ultraframe");
-  if (!app) throw new InputError("h3-dwd-ultraframe is not installed");
-  if (!input.windows.length) throw new InputError("Provide at least one window");
-  if (input.windows.length > 24) throw new InputError("At most 24 windows per batch");
-  const files: string[] = [];
-  for (const [index, window] of input.windows.entries()) {
-    if (!window.prompt?.trim()) throw new InputError(`Window ${index + 1} has no prompt`);
-    const frames = Math.max(22, Math.min(362, Math.round(Number(window.seconds ?? 5.17) * 24)));
-    const values: Record<string, unknown> = { prompt: window.prompt, frames,
-      mode: input.mode ?? "2+1 Fast (3 steps — Recommended)", seed: window.seed ?? Number(input.seed ?? 4015) + index };
-    for (const [slot, file] of (window.images ?? []).entries()) {
-      if (!existsSync(file)) throw new InputError(`Window ${index + 1}: missing reference ${file}`);
-      values[`image${slot + 1}`] = { bytes: new Uint8Array(readFileSync(file)), name: file.split("/").pop() || `ref${slot + 1}.png`,
-        type: /\.jpe?g$/i.test(file) ? "image/jpeg" : "image/png" };
+const DWD_REFERENCE_APP = "h3-dwd-ultraframe";
+const DWD_TEXT_APP = "h3-dwd-t2v";
+const DWD_DIRECTOR_APP = "h3-dwd-director";
+const DWD_CUSTOM_PRESET = "Custom (use Low-Res & High-Res below)";
+const DWD_TERMINAL = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
+const DWD_MAX_FRAMES = 362;
+
+/** A 0.4 MP / 0.97 MP render must stay a multiple of 32 on both axes, like the node itself. */
+function dwdDimensions(megapixels: number, aspect: string) {
+  const match = /^(\d+(?:\.\d+)?)\s*[:x/]\s*(\d+(?:\.\d+)?)/.exec(aspect || "");
+  const [aw, ah] = match ? [Number(match[1]), Number(match[2])] : [16, 9];
+  const square = Math.sqrt(Math.max(0.05, megapixels) * 1_000_000 / (aw * ah));
+  const snap = (value: number) => Math.max(256, Math.round(value / 32) * 32);
+  return { width: snap(aw * square), height: snap(ah * square) };
+}
+
+/** Build & Test is two steps at 0.4 MP; Production is four steps at 0.97 MP. */
+function dwdRenderOptions(values: Values) {
+  const profile = String(values.render_profile ?? "build");
+  const requested = typeof values.mode === "string" ? values.mode : "";
+  const mode = /steps/i.test(requested) ? requested
+    : profile === "production" ? "3+1 Cinema (4 steps — Max Quality)" : "1+1 Draft (2 steps — Ultra-Fast)";
+  const megapixels = Number(values.megapixels) > 0 ? Number(values.megapixels)
+    : profile === "production" ? 0.97 : 0.4;
+  const named = typeof values.resolution_preset === "string"
+    && values.resolution_preset && values.resolution_preset !== DWD_CUSTOM_PRESET ? values.resolution_preset : "";
+  return { mode, preset: named || DWD_CUSTOM_PRESET,
+    dims: named ? undefined : dwdDimensions(megapixels, String(values.aspect ?? "16:9 (Widescreen)")) };
+}
+
+/** One window references pictures by their Material Planner index (or by an explicit slot). */
+function dwdWindowFiles(window: DwdWindow, values: Values): Record<string, import("./runner.ts").FileValue> {
+  const out: Record<string, import("./runner.ts").FileValue> = {};
+  const add = (key: string | undefined) => {
+    if (!key) return;
+    const value = values[key];
+    if (!value || typeof value !== "object" || !(value as import("./runner.ts").FileValue).bytes) return;
+    out[`image${Object.keys(out).length + 1}`] = value as import("./runner.ts").FileValue;
+  };
+  for (const [slot, value] of Object.entries(window.sources ?? {})) {
+    if (value && typeof value === "object" && (value as import("./runner.ts").FileValue).bytes) {
+      out[`image${Object.keys(out).length + 1}`] = value;
     }
-    const entry = startRun(app, values as Values, undefined, `${input.requestKey ?? "dwd-batch"}-${index + 1}`, undefined, {});
-    let done = history.get(entry.id);
-    for (let i = 0; done && !["succeeded", "failed", "canceled", "expired", "lost"].includes(done.status) && i < 3600; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      done = history.get(entry.id);
-    }
-    if (!done || done.status !== "succeeded") throw new Error(`Window ${index + 1}: ${done?.error?.message ?? done?.status ?? "render lost"}`);
-    const output = done.outputs.find((item) => item.type === "video");
-    const path = output ? history.file(done.id, output.file) : undefined;
-    if (!path) throw new Error(`Window ${index + 1}: no video output`);
-    files.push(path);
   }
-  if (files.length === 1) return { id: "single", outputs: [{ type: "video", path: files[0] }], windows: 1 };
-  const output = await media.concatMany(files);
-  return { id: output.id, outputs: output.outputs, windows: files.length };
+  for (const item of Array.isArray(window.images) ? window.images : []) {
+    if (typeof item === "number") add(`image${item + 1}`);
+    else add(String(item));
+  }
+  return out;
+}
+
+function dwdWindowFrames(window: DwdWindow): number {
+  const range = Number(window.end) - Number(window.start);
+  if (Number.isFinite(range) && range >= 5) return Math.round(range);
+  if (Number(window.frames) >= 5) return Math.round(Number(window.frames));
+  if (Number(window.seconds) > 0) return Math.round(Number(window.seconds) * 24);
+  return 124;
+}
+
+function dwdWindows(values: Values): DwdWindow[] {
+  let spec: unknown;
+  try { spec = typeof values.segment_windows === "string" ? JSON.parse(values.segment_windows) : values.segment_windows; }
+  catch { throw new InputError("segment_windows is not valid JSON"); }
+  const windows = (spec as { windows?: unknown })?.windows;
+  if (!Array.isArray(windows)) throw new InputError("segment_windows carries no windows");
+  return windows as DwdWindow[];
+}
+
+/**
+ * Start a multi-window DWD run and return its history entry at once. The windows render one at
+ * a time through h3-dwd-ultraframe (or h3-dwd-t2v when a window has no reference), then assemble
+ * losslessly. It is the per-window layer the Director panel and the Studio both call.
+ */
+function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string) {
+  const referenceApp = byId.get(DWD_REFERENCE_APP);
+  const textApp = byId.get(DWD_TEXT_APP);
+  if (!referenceApp) throw new InputError("h3-dwd-ultraframe is not installed");
+  const windows = dwdWindows(values);
+  if (!windows.length) throw new InputError("The timeline has no windows to render");
+  if (windows.length > 128) throw new InputError("At most 128 windows per run");
+  const entry = history.start(app, values, undefined, requestKey, owner, {});
+  history.begin(entry);
+  void (async () => {
+    const clips: string[] = [];
+    try {
+      const options = dwdRenderOptions(values);
+      const baseSeed = Number(values.seed ?? 4015) || 4015;
+      for (const [index, window] of windows.entries()) {
+        const prompt = String(window.prompt ?? "").trim();
+        if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
+        const files = dwdWindowFiles(window, values);
+        const target = Object.keys(files).length ? referenceApp : textApp;
+        if (!target) throw new Error("Neither h3-dwd-ultraframe nor h3-dwd-t2v is installed");
+        const framesTotal = Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window)));
+        let part = 0;
+        for (let left = framesTotal; left > 0; left -= DWD_MAX_FRAMES) {
+          part += 1;
+          if (history.canceled(entry.id)) {
+            const canceled = new Error("canceled");
+            canceled.name = "Canceled";
+            throw canceled;
+          }
+          const childValues: Values = {
+            prompt, frames: Math.min(DWD_MAX_FRAMES, left), mode: options.mode,
+            seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
+            resolution_preset: options.preset,
+            ...(options.dims ? { low_res_width: options.dims.width, low_res_height: options.dims.height,
+              high_res_width: options.dims.width, high_res_height: options.dims.height } : {}),
+            ...(Object.keys(files).length ? files : {}),
+          };
+          const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
+          const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner);
+          for (;;) {
+            if (history.canceled(entry.id)) {
+              runControllers.get(child.id)?.abort();
+              const canceled = new Error("canceled");
+              canceled.name = "Canceled";
+              throw canceled;
+            }
+            const done = history.get(child.id);
+            if (!done) throw new Error(`${label}: the render record disappeared`);
+            if (DWD_TERMINAL.has(done.status)) {
+              if (done.status !== "succeeded") throw new Error(`${label}: ${done.error?.message ?? done.status}`);
+              const video = done.outputs.find((output) => output.type === "video");
+              const path = video ? history.file(done.id, video.file) : undefined;
+              if (!path) throw new Error(`${label}: no video output`);
+              clips.push(path);
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+        }
+      }
+      const output = clips.length === 1 ? { path: clips[0] }
+        : (await media.concatMany(clips)).outputs[0];
+      if (!output?.path) throw new Error("The assembled run produced no video");
+      history.finishWith(entry, [output.path]);
+      contact();
+    } catch (error) {
+      const message = (error as Error).message;
+      if ((error as Error).name === "Canceled" || history.canceled(entry.id)) history.fail(entry, "Canceled", "canceled");
+      else history.fail(entry, message);
+      contact();
+    }
+  })();
+  return history.view(entry);
 }
 
 /** Submit in the background; the entry tells the UI how it goes. */
@@ -1281,10 +1396,23 @@ const server = createServer(async (req, res) => {
         if (req.method !== "POST") return send(res, 405, { error: "POST only" });
         const body = await (await toRequest(req, 2 * 1024 * 1024)).json().catch(() => null) as Record<string, unknown> | null;
         if (!body || !Array.isArray(body.windows) || !body.windows.length) throw new InputError("Expected { windows: [...] }");
-        return send(res, 200, await runDwdBatch({ windows: body.windows as DwdWindow[],
+        const app = byId.get(DWD_DIRECTOR_APP) ?? byId.get(DWD_REFERENCE_APP);
+        if (!app) throw new InputError("No DWD app is installed");
+        const prepared = (body.windows as DwdWindow[]).map((window, index) => {
+          const sources: Record<string, import("./runner.ts").FileValue> = {};
+          for (const [slot, file] of (window.images ?? []).entries()) {
+            if (typeof file !== "string") continue;
+            if (!existsSync(file)) throw new InputError(`Window ${index + 1}: missing reference ${file}`);
+            sources[`image${slot + 1}`] = { bytes: new Uint8Array(readFileSync(file)), name: file.split("/").pop() || `ref${slot + 1}.png`,
+              type: /\.jpe?g$/i.test(file) ? "image/jpeg" : "image/png" };
+          }
+          return { ...window, sources, images: [] };
+        });
+        const values: Values = { segment_windows: JSON.stringify({ windows: prepared }),
           ...(typeof body.mode === "string" ? { mode: body.mode } : {}),
-          ...(typeof body.seed === "number" ? { seed: body.seed } : {}),
-          ...(typeof body.requestKey === "string" ? { requestKey: body.requestKey } : {}) }));
+          ...(typeof body.seed === "number" ? { seed: body.seed } : {}) };
+        return send(res, 202, startDwdBatch(app, values,
+          typeof body.requestKey === "string" ? body.requestKey : undefined));
       }
       if (area === "studio") {
         if (req.method === "GET" || req.method === "HEAD") lanAccess(req); else localAccess(req);
@@ -2327,7 +2455,7 @@ const server = createServer(async (req, res) => {
           const raw = directorBatchInput.safeParse(await (await toRequest(req, 2)).json());
           if (!raw.success) throw new InputError(raw.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; "));
           const app = byId.get("h3-studio-director-flash");
-          const pi = byId.get("h3-piflow-director");
+          const pi = byId.get("h3-dwd-director");
           if (!app || !pi) throw new InputError("The H3 Director presets are unavailable.");
           const snapshot = productions.snapshot(raw.data.productionId);
           const scope = checkedProductionScope(snapshot, raw.data);
@@ -2427,6 +2555,13 @@ const server = createServer(async (req, res) => {
           const request = await toRequest(req);
           const form = await request.formData();
           const requestValues = await readValues(app, request, form);
+          // The DWD Director is a per-window runner, not one graph: its timeline renders through
+          // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
+          if (app.id === DWD_DIRECTOR_APP) {
+            const prior = requestValues.requestKey ? history.findRequest(requestValues.requestKey, me) : undefined;
+            if (prior) return send(res, 202, history.view(prior));
+            return send(res, 202, startDwdBatch(app, requestValues.values, requestValues.requestKey, me));
+          }
           let { values } = requestValues;
           const { preset, requestKey } = requestValues;
           const planId = form.get("plan_id");

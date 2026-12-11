@@ -91,7 +91,7 @@
    "id": "image1",
    "type": "image",
    "label": "Picture 1",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -100,13 +100,23 @@
      "node": "9",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_0"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_0"
+    }
    ]
   },
   {
    "id": "image2",
    "type": "image",
    "label": "Picture 2",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -115,13 +125,23 @@
      "node": "10",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_1"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_1"
+    }
    ]
   },
   {
    "id": "image3",
    "type": "image",
    "label": "Picture 3",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -130,13 +150,23 @@
      "node": "11",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_2"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_2"
+    }
    ]
   },
   {
    "id": "image4",
    "type": "image",
    "label": "Picture 4",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -145,13 +175,23 @@
      "node": "img4",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_3"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_3"
+    }
    ]
   },
   {
    "id": "image5",
    "type": "image",
    "label": "Picture 5",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -160,13 +200,23 @@
      "node": "img5",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_4"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_4"
+    }
    ]
   },
   {
    "id": "image6",
    "type": "image",
    "label": "Picture 6",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -175,13 +225,23 @@
      "node": "img6",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_5"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_5"
+    }
    ]
   },
   {
    "id": "image7",
    "type": "image",
    "label": "Picture 7",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -190,13 +250,23 @@
      "node": "img7",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_6"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_6"
+    }
    ]
   },
   {
    "id": "image8",
    "type": "image",
    "label": "Picture 8",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -205,13 +275,23 @@
      "node": "img8",
      "field": "image"
     }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_7"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_7"
+    }
    ]
   },
   {
    "id": "image9",
    "type": "image",
    "label": "Picture 9",
-   "required": true,
+   "required": false,
    "limits": {
     "max_mb": 30
    },
@@ -219,6 +299,16 @@
     {
      "node": "img9",
      "field": "image"
+    }
+   ],
+   "unlink": [
+    {
+     "node": "13",
+     "field": "ref_images.ref_image_8"
+    },
+    {
+     "node": "14",
+     "field": "ref_images.ref_image_8"
     }
    ]
   },
@@ -245,6 +335,120 @@
     {
      "node": "8",
      "field": "mode"
+    }
+   ]
+  },
+  {
+   "id": "resolution_preset",
+   "type": "select",
+   "label": "Resolution preset",
+   "default": "Portrait 2K (1440x2560 <- 768x1344)",
+   "options": [
+    {
+     "value": "Portrait 2K (1440x2560 <- 768x1344)",
+     "label": "Portrait 2K (1440x2560 <- 768x1344)"
+    },
+    {
+     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
+     "label": "Landscape 1080p (1920x1088 <- 1344x768)"
+    },
+    {
+     "value": "Landscape 2K (2560x1440 <- 1344x768)",
+     "label": "Landscape 2K (2560x1440 <- 1344x768)"
+    },
+    {
+     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
+     "label": "Portrait 1080p (1088x1920 <- 768x1344)"
+    },
+    {
+     "value": "Square 2K (1440x1440 <- 768x768)",
+     "label": "Square 2K (1440x1440 <- 768x768)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
+     "label": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)",
+     "label": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
+     "label": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)"
+    },
+    {
+     "value": "Custom (use Low-Res & High-Res below)",
+     "label": "Custom (use Low-Res & High-Res below)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "resolution_preset"
+    }
+   ]
+  },
+  {
+   "id": "low_res_width",
+   "type": "number",
+   "label": "Stage 1 width",
+   "default": 768,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_width"
+    }
+   ]
+  },
+  {
+   "id": "low_res_height",
+   "type": "number",
+   "label": "Stage 1 height",
+   "default": 1344,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_height"
+    }
+   ]
+  },
+  {
+   "id": "high_res_width",
+   "type": "number",
+   "label": "Stage 2 width",
+   "default": 1440,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_width"
+    }
+   ]
+  },
+  {
+   "id": "high_res_height",
+   "type": "number",
+   "label": "Stage 2 height",
+   "default": 2560,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "hidden": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_height"
     }
    ]
   },

@@ -1,0 +1,590 @@
+{
+ "$schema": "../../schema/app.schema.json",
+ "id": "h3-dwd-director",
+ "name": "H3 DWD UltraFrame — Director",
+ "section": "video",
+ "pack": "video-h3",
+ "status": "ready",
+ "layout": "director",
+ "panel_title": "DWD UltraFrame Director",
+ "summary": "Multi-window DWD UltraFrame Director: each window renders through Ref2VA + PLATO + SLA 0.8 + LMS + lynn, then assembles with native audio.",
+ "workflow": "workflow.api.json",
+ "outputs": [
+  {
+   "node": "26",
+   "type": "video",
+   "label": "Video"
+  }
+ ],
+ "models": [
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+   "dir": "diffusion_models",
+   "gb": 20.97,
+   "phase": "denoise",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Relic-Studios/DWD-UltraFrame",
+   "file": "DWD_Ultraframe.safetensors",
+   "dir": "loras",
+   "gb": 2.74,
+   "phase": "denoise",
+   "license": "AGPL-3.0"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "dir": "clip_projections",
+   "gb": 0.86,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 17.9,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+   "dir": "vae",
+   "gb": 2.14,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License",
+   "local": true
+  },
+  {
+   "repo": "Comfy-Org/MiniMax-H3",
+   "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "dir": "vae",
+   "gb": 0.61,
+   "phase": "decode",
+   "license": "MiniMax H3 Community License"
+  },
+  {
+   "repo": "Alissonerdx/TE-PK-Minimax-H3",
+   "file": "h3_upscaler_lms_v0.1.safetensors",
+   "dir": "latent_upscale_models",
+   "gb": 0.69,
+   "phase": "aux",
+   "license": "Apache-2.0",
+   "local": true
+  }
+ ],
+ "higgsfield_feature": "AI Director",
+ "inputs": [
+  {
+   "id": "flex_mode",
+   "type": "select",
+   "label": "Conditioning mode",
+   "default": "ref2va",
+   "derived": true,
+   "options": [
+    {
+     "value": "ref2va",
+     "label": "REF2VA — ordered reference pictures"
+    },
+    {
+     "value": "fl2va",
+     "label": "FL2VA — first / last frame endpoints"
+    }
+   ],
+   "help": "REF2VA is the default: each window renders from the ordered Picture references."
+  },
+  {
+   "id": "segment_count",
+   "type": "number",
+   "label": "Segments (panel)",
+   "default": 1,
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "segment_windows",
+   "type": "text",
+   "label": "Timeline (panel)",
+   "hidden": true,
+   "required": false,
+   "default": "",
+   "derived": true,
+   "help": "Written by the Director panel: windows, per-window prompts and reference assignment."
+  },
+  {
+   "id": "global_prompt",
+   "type": "textarea",
+   "label": "Global prompt",
+   "default": "",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "image1",
+   "type": "image",
+   "label": "Picture 1",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "9",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image2",
+   "type": "image",
+   "label": "Picture 2",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "10",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image3",
+   "type": "image",
+   "label": "Picture 3",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "11",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image4",
+   "type": "image",
+   "label": "Picture 4",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img4",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image5",
+   "type": "image",
+   "label": "Picture 5",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img5",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image6",
+   "type": "image",
+   "label": "Picture 6",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img6",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image7",
+   "type": "image",
+   "label": "Picture 7",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img7",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image8",
+   "type": "image",
+   "label": "Picture 8",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img8",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "image9",
+   "type": "image",
+   "label": "Picture 9",
+   "required": false,
+   "limits": {
+    "max_mb": 30
+   },
+   "bind": [
+    {
+     "node": "img9",
+     "field": "image"
+    }
+   ]
+  },
+  {
+   "id": "duration",
+   "type": "slider",
+   "label": "Scene seconds",
+   "default": 7.3,
+   "min": 1,
+   "max": 150,
+   "step": 0.1,
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "mode",
+   "type": "select",
+   "label": "Mode",
+   "default": "1+1 Draft (2 steps — Ultra-Fast)",
+   "options": [
+    {
+     "value": "2+1 Fast (3 steps — Recommended)",
+     "label": "2+1 Fast · 3 steps"
+    },
+    {
+     "value": "3+1 Cinema (4 steps — Max Quality)",
+     "label": "3+1 Cinema · 4 steps"
+    },
+    {
+     "value": "1+1 Draft (2 steps — Ultra-Fast)",
+     "label": "1+1 Draft · 2 steps"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "mode"
+    }
+   ],
+   "help": "Build & Test is 1+1 Draft (2 steps). Production renders 3+1 Cinema (4 steps)."
+  },
+  {
+   "id": "resolution_preset",
+   "type": "select",
+   "label": "Resolution preset",
+   "default": "Custom (use Low-Res & High-Res below)",
+   "options": [
+    {
+     "value": "Portrait 2K (1440x2560 <- 768x1344)",
+     "label": "Portrait 2K (1440x2560 <- 768x1344)"
+    },
+    {
+     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
+     "label": "Landscape 1080p (1920x1088 <- 1344x768)"
+    },
+    {
+     "value": "Landscape 2K (2560x1440 <- 1344x768)",
+     "label": "Landscape 2K (2560x1440 <- 1344x768)"
+    },
+    {
+     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
+     "label": "Portrait 1080p (1088x1920 <- 768x1344)"
+    },
+    {
+     "value": "Square 2K (1440x1440 <- 768x768)",
+     "label": "Square 2K (1440x1440 <- 768x768)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
+     "label": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)",
+     "label": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
+     "label": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)"
+    },
+    {
+     "value": "Custom (use Low-Res & High-Res below)",
+     "label": "Custom (use Low-Res & High-Res below)"
+    }
+   ],
+   "bind": [
+    {
+     "node": "8",
+     "field": "resolution_preset"
+    }
+   ],
+   "help": "Build & Test computes 0.4 MP; Production computes 0.97 MP from the aspect and megapixels below."
+  },
+  {
+   "id": "low_res_width",
+   "type": "number",
+   "label": "Stage 1 width",
+   "default": 832,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_width"
+    }
+   ]
+  },
+  {
+   "id": "low_res_height",
+   "type": "number",
+   "label": "Stage 1 height",
+   "default": 480,
+   "min": 256,
+   "max": 2048,
+   "step": 32,
+   "hidden": true,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "low_res_height"
+    }
+   ]
+  },
+  {
+   "id": "high_res_width",
+   "type": "number",
+   "label": "Stage 2 width",
+   "default": 832,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "hidden": true,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_width"
+    }
+   ]
+  },
+  {
+   "id": "high_res_height",
+   "type": "number",
+   "label": "Stage 2 height",
+   "default": 480,
+   "min": 512,
+   "max": 4096,
+   "step": 32,
+   "hidden": true,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "high_res_height"
+    }
+   ]
+  },
+  {
+   "id": "frames",
+   "type": "slider",
+   "label": "Frames (24 fps)",
+   "default": 124,
+   "min": 22,
+   "max": 362,
+   "step": 1,
+   "hidden": true,
+   "derived": true,
+   "bind": [
+    {
+     "node": "8",
+     "field": "frames"
+    },
+    {
+     "node": "13",
+     "field": "length"
+    },
+    {
+     "node": "14",
+     "field": "length"
+    }
+   ]
+  },
+  {
+   "id": "seed",
+   "type": "seed",
+   "label": "Seed",
+   "default": 4015,
+   "bind": [
+    {
+     "node": "16",
+     "field": "noise_seed"
+    },
+    {
+     "node": "20",
+     "field": "noise_seed"
+    }
+   ]
+  },
+  {
+   "id": "aspect",
+   "type": "select",
+   "label": "Aspect",
+   "default": "16:9 (Widescreen)",
+   "derived": true,
+   "options": [
+    {
+     "value": "16:9 (Widescreen)",
+     "label": "16:9 Widescreen"
+    },
+    {
+     "value": "9:16 (Portrait Widescreen)",
+     "label": "9:16 Portrait"
+    },
+    {
+     "value": "1:1 (Square)",
+     "label": "1:1 Square"
+    },
+    {
+     "value": "4:3 (Standard)",
+     "label": "4:3 Standard"
+    },
+    {
+     "value": "21:9 (Ultrawide)",
+     "label": "21:9 Ultrawide"
+    }
+   ]
+  },
+  {
+   "id": "render_profile",
+   "type": "select",
+   "label": "Render profile",
+   "default": "build",
+   "derived": true,
+   "options": [
+    {
+     "value": "build",
+     "label": "Build & Test — 0.4 MP, 2 steps"
+    },
+    {
+     "value": "production",
+     "label": "Production — 0.97 MP, 4 steps"
+    }
+   ]
+  },
+  {
+   "id": "megapixels",
+   "type": "number",
+   "label": "Megapixels",
+   "default": 0.4,
+   "min": 0.1,
+   "max": 2,
+   "step": 0.05,
+   "derived": true
+  },
+  {
+   "id": "build_megapixels",
+   "type": "number",
+   "label": "Build megapixels",
+   "default": 0.4,
+   "min": 0.1,
+   "max": 1,
+   "step": 0.05,
+   "derived": true
+  },
+  {
+   "id": "production_megapixels",
+   "type": "number",
+   "label": "Production megapixels",
+   "default": 0.97,
+   "min": 0.1,
+   "max": 3,
+   "step": 0.05,
+   "derived": true
+  },
+  {
+   "id": "pure_t2v",
+   "type": "toggle",
+   "label": "Pure text-to-video",
+   "default": false,
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "prompt_enhancer",
+   "type": "toggle",
+   "label": "Enhance prompts with Qwen",
+   "default": false,
+   "derived": true
+  },
+  {
+   "id": "enhancer_model",
+   "type": "select",
+   "label": "Prompt model",
+   "default": "qwen3.8_27b_uncensored_heretic",
+   "hidden": true,
+   "derived": true,
+   "options": [
+    {
+     "value": "qwen3.8_27b_uncensored_heretic",
+     "label": "Qwen3.8 27B"
+    }
+   ]
+  },
+  {
+   "id": "production_id",
+   "type": "text",
+   "label": "Production",
+   "default": "",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "production_scene_id",
+   "type": "text",
+   "label": "Scene",
+   "default": "",
+   "hidden": true,
+   "derived": true
+  },
+  {
+   "id": "advanced_timeline_json",
+   "type": "textarea",
+   "label": "Advanced timeline",
+   "default": "",
+   "hidden": true,
+   "derived": true
+  }
+ ]
+}
