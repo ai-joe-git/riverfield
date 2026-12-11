@@ -328,6 +328,14 @@ export class History {
     this.save(entry);
   }
 
+  /** Mirror a batch's active window progress onto the entry the user follows. */
+  mirrorProgress(id: string, source: string): void {
+    const live = this.live.get(id), from = this.live.get(source);
+    if (!live || !from) return;
+    if (from.progress) live.progress = from.progress;
+    live.queue = from.queue;
+  }
+
   /** True when the user asked to stop this run; a batch checks it between windows. */
   canceled(id: string): boolean {
     return this.removed.has(id) || (this.live.get(id)?.cancelRequested ?? false);
@@ -623,8 +631,11 @@ export class History {
   }
 
   /** `owner` undefined: every run (local use, and the server's own count of active runs). */
-  list(app?: string, limit = 300, owner?: string) {
-    return this.entries(owner).filter((e) => (!app || e.app === app) && owns(e, owner)).slice(0, limit).map((e) => this.view(e));
+  list(app?: string, limit = 300, owner?: string, includeWindows = false) {
+    return this.entries(owner)
+      .filter((e) => (!app || e.app === app) && owns(e, owner)
+        && (includeWindows || !(e.lineage?.parentEntry)))
+      .slice(0, limit).map((e) => this.view(e));
   }
   findRequest(key: string, owner?: string) { return this.entries(owner).find((e) => e.requestKey === key && owns(e, owner)); }
 

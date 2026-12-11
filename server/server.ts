@@ -1160,7 +1160,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
             ...(Object.keys(files).length ? files : {}),
           };
           const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
-          const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner);
+          const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner,
+            { lineage: { parentEntry: entry.id, window: index + 1, part } });
           for (;;) {
             if (history.canceled(entry.id)) {
               runControllers.get(child.id)?.abort();
@@ -1169,6 +1170,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
               throw canceled;
             }
             const done = history.get(child.id);
+            history.mirrorProgress(entry.id, child.id);
             if (!done) throw new Error(`${label}: the render record disappeared`);
             if (DWD_TERMINAL.has(done.status)) {
               if (done.status !== "succeeded") throw new Error(`${label}: ${done.error?.message ?? done.status}`);
@@ -2763,7 +2765,7 @@ const server = createServer(async (req, res) => {
         }
       }
       if (area === "history") {
-        if (req.method === "GET" && !id) {const key=url.searchParams.get("request_id"),entry=key?history.findRequest(key, me):undefined;return send(res,200,{entries:key?(entry?[history.view(entry)]:[]):history.list(url.searchParams.get("app")||undefined, 300, me)});}
+        if (req.method === "GET" && !id) {const key=url.searchParams.get("request_id"),entry=key?history.findRequest(key, me):undefined;return send(res,200,{entries:key?(entry?[history.view(entry)]:[]):history.list(url.searchParams.get("app")||undefined, 300, me, url.searchParams.get("windows")==="1")});}
         if (req.method === "GET" && id && !sub) {
           const e = history.get(id, me);
           return e ? send(res, 200, { ...e, ...indexProductionRun(e, me) }) : send(res, 404, { error: "unknown run" });
