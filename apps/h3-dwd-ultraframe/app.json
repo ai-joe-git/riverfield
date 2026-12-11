@@ -345,40 +345,40 @@
    "default": "Portrait 2K (1440x2560 <- 768x1344)",
    "options": [
     {
-     "value": "Portrait 2K (1440x2560 <- 768x1344)",
-     "label": "Portrait 2K (1440x2560 <- 768x1344)"
-    },
-    {
-     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
-     "label": "Landscape 1080p (1920x1088 <- 1344x768)"
-    },
-    {
      "value": "Landscape 2K (2560x1440 <- 1344x768)",
-     "label": "Landscape 2K (2560x1440 <- 1344x768)"
+     "label": "2K (2560×1440 ← 1344×768)"
     },
     {
-     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
-     "label": "Portrait 1080p (1088x1920 <- 768x1344)"
+     "value": "Portrait 2K (1440x2560 <- 768x1344)",
+     "label": "2K Portrait (1440×2560 ← 768×1344)"
     },
     {
      "value": "Square 2K (1440x1440 <- 768x768)",
-     "label": "Square 2K (1440x1440 <- 768x768)"
+     "label": "2K Square (1440×1440 ← 768×768)"
     },
     {
-     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
-     "label": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)"
+     "value": "Landscape 1080p (1920x1088 <- 1344x768)",
+     "label": "1080p (1920×1088 ← 1344×768)"
+    },
+    {
+     "value": "Portrait 1080p (1088x1920 <- 768x1344)",
+     "label": "1080p Portrait (1088×1920 ← 768×1344)"
     },
     {
      "value": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)",
-     "label": "RTX 3090 / 24GB Landscape 1080p (1920x1088 <- 1024x576)"
+     "label": "1080p (1920×1088 ← 1024×576)"
+    },
+    {
+     "value": "RTX 3090 / 24GB Portrait 1080p (1088x1920 <- 576x1024)",
+     "label": "1080p Portrait (1088×1920 ← 576×1024)"
     },
     {
      "value": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
-     "label": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)"
+     "label": "720p (1280×704 ← 640×352)"
     },
     {
      "value": "Custom (use Low-Res & High-Res below)",
-     "label": "Custom (use Low-Res & High-Res below)"
+     "label": "Custom (Low/High below)"
     }
    ],
    "bind": [
