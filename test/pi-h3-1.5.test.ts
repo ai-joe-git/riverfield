@@ -30,7 +30,7 @@ test("pi-H3 1.5 is the only adapter release in every pi-H3 manifest and workflow
   assert.equal(PI_H3_VERSION, "1.5");
   for (const id of PIFLOW) {
     const app = byId(id);
-    assert.match(app.name, /^pi-H3 1\.5/, `${id}: display name`);
+    assert.match(app.name, /^(?:\[Parked\] )?pi-H3 1\.5/, `${id}: display name`);
     for (const name of Object.values(PI_H3_ADAPTERS))
       assert.ok(app.models.some((model) => model.file.endsWith(name)), `${id}: manifest must declare ${name}`);
     for (const old of OLD)

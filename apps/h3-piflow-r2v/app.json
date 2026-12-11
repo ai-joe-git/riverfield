@@ -1,7 +1,7 @@
 {
  "$schema": "../../schema/app.schema.json",
  "id": "h3-piflow-r2v",
- "name": "[Parked] H3 pi-H3 R2V",
+ "name": "[Parked] pi-H3 1.5 R2V",
  "section": "video",
  "pack": "video-h3-piflow",
  "status": "ready",
