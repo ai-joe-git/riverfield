@@ -1,7 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
-import { referencePlan } from "./studio-reference-plan.ts";
+import { referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { resolutionFor } from "../web/js/render-profile.js";
@@ -43,7 +43,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join, normalize } from "node:path";
+import { basename, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
@@ -698,6 +698,49 @@ const referenceBootstraps = new Map<string, { startedAt: string; total: number; 
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
  *  open while four images render. */
+const REFERENCE_QA_SYSTEM = `You are Riverfield's reference inspector. You inspect ONE generated reference image against the intended canonical description and the production style.
+Return ONLY one JSON object:
+{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"evidence":"visible evidence","reasons":["short reason", ...]}
+Judge only what is visible. Reject when the entity type is wrong (a robot rendered as a human, a plant as a person), when the described materials, colours or anatomy are missing, when the wrong subject is shown, when a style plate contains characters, or when a character sheet contains scenery or other characters. Be strict about type and identity; tolerate harmless framing differences.`;
+
+function referenceJson(text: string): Record<string, unknown> | null {
+  const body = String(text ?? "").replace(/```[\s\S]*?```/g, (match) => match.replace(/```(?:json)?/gi, "")).trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try { return JSON.parse(body.slice(start, end + 1)) as Record<string, unknown>; } catch { return null; }
+}
+
+async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string): Promise<{ accept: boolean; reasons: string[]; observed: string }> {
+  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "" };
+  const file = { bytes: new Uint8Array(readFileSync(assetPath)), name: basename(assetPath),
+    type: assetPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" };
+  const expectedType = job.kind === "STYLE" ? "environment or world" : job.kind === "SETTING" ? "empty environment" : job.entityKind ?? job.kind.toLowerCase();
+  const categoryRule = job.kind === "STYLE"
+    ? "The image must establish the production's visual style and world. It must contain no characters, creatures, people or story props."
+    : job.kind === "SETTING"
+      ? "The image must be an empty environment plate: architecture, ground, furniture and light only; no people, characters or creatures."
+      : job.kind === "PROP"
+        ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
+        : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
+  const prompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const { outputs } = await getRunner().runTexts(createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID)), {
+    system_prompt: REFERENCE_QA_SYSTEM, prompt, temperature: 0.1, max_output_tokens: 800, top_k: 0, top_p: 0.9, seed: 0, thinking: false, frame1: file,
+  });
+  const text = outputs[0]?.text ?? "";
+  const verdict = referenceJson(text);
+  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(text).slice(0, 200)}`], observed: "" };
+  const observedType = cleanText(verdict.observed_type);
+  const reasons = (Array.isArray(verdict.reasons) ? verdict.reasons : []).map((reason) => cleanText(reason)).filter(Boolean);
+  const typeMismatch = job.kind === "CHARACTER" && job.entityKind && observedType
+    && !observedType.toLowerCase().includes(String(job.entityKind).toLowerCase())
+    && !(job.entityKind === "robot" && /machine|android|mechanical/i.test(observedType))
+    && !(job.entityKind === "plant" && /botan|flower|tree|seedling/i.test(observedType));
+  const accept = verdict.accept === true && verdict.matches_description !== false && !typeMismatch;
+  if (typeMismatch) reasons.unshift(`expected a ${job.entityKind}, observed ${observedType}`);
+  return { accept, reasons: reasons.length ? reasons : ["not accepted"], observed: cleanText(verdict.observed_subject) };
+}
+
 function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
   const status = studio().status(studioId);
   const productionId = String(status.productionId ?? "");
@@ -710,15 +753,16 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const snapshot = productions.snapshot(productionId);
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
-  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style });
+  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design });
   if (!plan.length) return { started: false, total: 0, running: false };
-  const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string } =
-    { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label };
+  const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
+    audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[] }> } =
+    { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
     try {
       const styleBlock = Object.values(productions.snapshot(productionId).lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && cleanText(block.text));
-      let styleAsset: string | undefined = styleBlock?.source?.assetIds?.[0] || undefined;
+      const styleText = cleanText(styleBlock?.text) || cleanText(state.design?.style) || cleanText(state.options.style);
       for (const job of plan) {
         progress.current = job.label;
         const current = productions.snapshot(productionId);
@@ -727,32 +771,41 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         if (!options.force && block.source?.assetIds?.length) { progress.done += 1; continue; }
         const app = byId.get(job.app);
         if (!app) throw new Error(`The image app ${job.app} is not installed.`);
-        const values: Record<string, unknown> = { prompt: job.prompt, expand: false, resolution: 2, steps: 6,
-          aspect: job.kind === "CHARACTER" ? "1:1 (Square)" : "16:9 (Widescreen)" };
-        if (job.app === "h3-image-edit") {
-          const base = styleAsset ? current.assets[styleAsset] : undefined;
-          if (!base?.path || !existsSync(base.path)) throw new Error("The style plate is missing, so the other references cannot share its medium.");
-          values.image = { bytes: new Uint8Array(readFileSync(base.path)), name: base.path.split("/").pop() || "style.png",
-            type: base.path.endsWith(".jpg") || base.path.endsWith(".jpeg") ? "image/jpeg" : "image/png" };
+        let prompt = job.prompt;
+        let accepted = false;
+        let reasons: string[] = [];
+        let entryId: string | undefined;
+        let assetId: string | undefined;
+        for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
+          const values: Record<string, unknown> = { prompt, expand: false, resolution: 2, steps: 6,
+            aspect: job.kind === "CHARACTER" || job.kind === "PROP" ? "1:1 (Square)" : "16:9 (Widescreen)" };
+          const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}:${attempt}:${Date.now()}`, undefined,
+            { production: { productionId, asset: { productionId, label: job.label, category: job.category } } });
+          entryId = entry.id;
+          let finished = history.get(entry.id);
+          for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            finished = history.get(entry.id);
+          }
+          if (!finished || finished.status !== "succeeded") throw new Error(`${job.label}: ${finished?.error?.message ?? finished?.status ?? "the run was lost"}`);
+          const indexed = indexProductionRun(finished);
+          assetId = indexed.production_assets?.[0]?.id;
+          if (!assetId) throw new Error(`${job.label} rendered, but its file was not archived (${indexed.asset_registration_error ?? "no asset id"}).`);
+          const asset = productions.snapshot(productionId).assets[assetId];
+          const verdict = await inspectReference(job, asset?.path ?? "", styleText);
+          progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept, reasons: verdict.reasons });
+          if (verdict.accept) { accepted = true; break; }
+          reasons = verdict.reasons;
+          if (attempt === 0) prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the inspector: ${reasons.join("; ")}. Depict strictly the intended ${job.kind}${job.entityKind ? ` (${job.entityKind})` : ""} from the canonical description.`;
         }
-        // A failed attempt must be retryable: the key carries the attempt so startRun cannot
-        // hand back the previous failed entry.
-        const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}:${Date.now()}`, undefined,
-          { production: { productionId, asset: { productionId, label: job.label, category: job.category } } });
-        let finished = history.get(entry.id);
-        for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-          finished = history.get(entry.id);
-        }
-        if (!finished || finished.status !== "succeeded") throw new Error(`${job.label}: ${finished?.error?.message ?? finished?.status ?? "the run was lost"}`);
-        const indexed = indexProductionRun(finished);
-        const assetId = indexed.production_assets?.[0]?.id;
-        if (!assetId) throw new Error(`${job.label} rendered, but its file was not archived (${indexed.asset_registration_error ?? "no asset id"}).`);
-        if (job.kind === "STYLE") styleAsset = assetId;
+        if (!accepted) throw new Error(`${job.label}: reference QA rejected the generated image after 2 attempts: ${reasons.join("; ")}`);
+        const asset = productions.snapshot(productionId).assets[assetId!];
+        if (!asset) throw new Error(`${job.label}: the accepted asset disappeared.`);
         const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
         productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
-          source: { ...after.source, method: "text", assetIds: [assetId] } },
-          { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${assetId}`);
+          source: { ...after.source, method: "text", assetIds: [asset.id], ...(asset.hash ? { assetHashes: { [asset.id]: asset.hash } } : {}),
+            model: app.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16) } },
+          { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${asset.id}`);
         progress.done += 1;
       }
       await studio().control(studioId, productionId, "resume");
@@ -1535,11 +1588,24 @@ const server = createServer(async (req, res) => {
           const status = studio().status(id);
           const task = studioTextTasks.status(String(status.productionId ?? ""), id, status.next ?? []);
           const renderPermit = studioTextTasks.renderWaiting(id);
-          return send(res, 200, { ...status, ...task,
-            ...(referenceBootstraps.get(id) ? { references: referenceBootstraps.get(id) } : {}),
+          const refs = referenceBootstraps.get(id);
+          const refsActive = Boolean(refs && !refs.finishedAt);
+          const refsFailed = Boolean(refs?.error);
+          // Reference generation is active work, not a parked defect: report the real stage and
+          // progress, and keep the historical parked reason separate from the current blocker.
+          const referenceView = refsActive && refs ? {
+            status: "running" as const, stage: "references" as const,
+            progress: { ...status.progress, stage: "references" as const,
+              percent: refs.total ? Math.round(refs.done / refs.total * 100) : 0,
+              message: `references ${refs.done}/${refs.total}: ${refs.current}` },
+            next: ["Reference generation is running; poll studio_status."],
+          } : {};
+          return send(res, 200, { ...status, ...task, ...referenceView,
+            ...(refs ? { references: refs } : {}),
+            ...(refsFailed && refs?.error ? { last_error: refs.error, blocking: refs.error } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
-            gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(renderPermit || task.pending_text_task) } });
+            gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(refsActive || renderPermit || task.pending_text_task) } });
         }
         if (id && req.method === "POST" && sub === "text") {
           const body = await (await toRequest(req, 64)).json().catch(() => null) as { task_id?: unknown; text?: unknown } | null;
@@ -2658,7 +2724,41 @@ const server = createServer(async (req, res) => {
               directed = { ...directed, pure_t2v: true, flex_mode: "fl2va",
                 segment_windows: JSON.stringify({ ...spec, windows: (spec.windows ?? []).map((window: DwdWindow) => ({ ...window, images: [], audios: [] })) }) };
             }
-            return send(res, 202, startDwdBatch(app, directed, requestValues.requestKey, me));
+            // A prepared Workspace render owns its final prompts: enforce the same receipt the
+            // single-graph route enforces and link the batch to its audit record.
+            let preparedAudit: { preparationId: string; prompts: ReturnType<typeof workspacePromptHashes> } | undefined;
+            const preparationId = form.get("workspace_preparation_id");
+            if (typeof preparationId === "string" && preparationId) {
+              localAccess(req);
+              const record = workspaceProduction.appPreparation(preparationId, me);
+              if (!record || record.app !== app.id || record.requestKey !== requestValues.requestKey || record.expiresAt < Date.now() ||
+                  record.fingerprint !== workspaceFingerprint(app.id, directed, requestValues.preset, workspaceAssetIds(form)))
+                throw new InputError("The prepared prompt belongs to different render inputs or has expired.");
+              directed = { ...directed, ...record.values };
+              preparedAudit = { preparationId, prompts: workspacePromptHashes(directed, record.segments) };
+            } else {
+              const productionPreparationId = form.get("workspace_production_preparation");
+              if (typeof productionPreparationId === "string" && productionPreparationId) {
+                localAccess(req);
+                const record = workspaceProduction.productionPreparation(productionPreparationId);
+                const enhancerOff = directed.prompt_enhancer === false || directed.prompt_enhancer === "false";
+                if (!record || record.productionId !== directed.production_id || record.prepared.sceneId !== directed.production_scene_id ||
+                    !enhancerOff || !requestValues.requestKey?.startsWith(`run:${record.runId}:${record.prepared.sceneId}:render:`))
+                  throw new InputError("The prepared prompt does not belong to this production render.");
+                if (record.segments) {
+                  verifyWorkspaceReferences(directed, record.segments);
+                  preparedAudit = { preparationId: productionPreparationId, prompts: workspacePromptHashes(directed, record.segments) };
+                }
+              }
+            }
+            const workspaceManaged = form.get("workspace_managed") === "1";
+            const batchHandle = form.get("workspace_batch");
+            if (!preparedAudit && workspaceManaged && (batchHandle || directed.prompt_enhancer === true || directed.prompt_enhancer === "true"))
+              throw new InputError("This managed render requires native prompt preparation before GPU dispatch.");
+            const view = startDwdBatch(app, directed, requestValues.requestKey, me,
+              preparedAudit ? { render: { workspacePreparation: preparedAudit } } : undefined);
+            if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
+            return send(res, 202, view);
           }
           let { values } = requestValues;
           const { preset, requestKey } = requestValues;

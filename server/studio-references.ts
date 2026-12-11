@@ -41,7 +41,7 @@ export function matchingSettingBlock(snapshot: ProductionSnapshot, location: str
     .filter((block) => block.kind === "SETTING")
     .map((block) => ({
       block,
-      score: words(`${block.label} ${block.key}`).filter((word) => target.has(word)).length,
+      score: words(`${block.label} ${block.key} ${(block.zones ?? []).join(" ")}`).filter((word) => target.has(word)).length,
       plate: (block.source?.assetIds?.length ?? 0) > 0,
     }))
     .filter((row) => row.score >= 2);

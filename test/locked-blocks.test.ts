@@ -152,6 +152,11 @@ test("source assets and versions make a block stale, text blocks never do", () =
     const snap = fx.store.snapshot("p1");
     const eric = Object.values(snap.lockedBlocks).find((block) => block.key === "ERIC")!;
     assert.equal(blockStaleness(eric, snap.assets), null);
+    // An attach path that did not record a hash leaves unknown provenance, not a false stale.
+    const unknown = { ...eric, source: { ...eric.source, assetHashes: {} } };
+    assert.equal(blockStaleness(unknown, snap.assets), null);
+    const mismatched = { ...eric, source: { ...eric.source, assetHashes: { "a-eric": "deadbeef" } } };
+    assert.ok(blockStaleness(mismatched, snap.assets));
     const overlay = staleOverlay([eric], snap.assets, { "a-eric": "deadbeef" });
     assert.equal(overlay[0].status, "stale");
     assert.match(overlay[0].stale!.reason, /changed/);

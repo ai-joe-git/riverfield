@@ -5,13 +5,14 @@ import type { ActScaffold, ScaffoldScene } from "./studio-plan.ts";
 import { normalizeDialogue, normalizeShots, validateScreenplay, type ScriptValidation } from "./studio-plan.ts";
 import type { StudioIdentityCast } from "./studio-types.ts";
 import type { StudioDialogue, StudioScenePlan, StudioShot } from "./studio-types.ts";
+import { PRODUCTION_DESIGN_SYSTEM, designBrief, normalizeEntityKey, isPlaceholderIdentity, type StudioDesign } from "./studio-design.ts";
 
-export type StudioWriteMode = "outline" | "repair" | "revise";
+export type StudioWriteMode = "outline" | "outline_silent" | "repair" | "revise" | "design";
 
 /** Injected in production by Runner.generateText; a fake in tests. */
-export type StudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number }) => Promise<string>;
+export type StudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number; model?: string }) => Promise<string>;
 
-export const STUDIO_WRITER_MODES: StudioWriteMode[] = ["outline", "repair", "revise"];
+export const STUDIO_WRITER_MODES: StudioWriteMode[] = ["outline", "outline_silent", "repair", "revise", "design"];
 
 export const STUDIO_WRITER_SYSTEM: Record<StudioWriteMode, string> = {
   outline: `You are the showrunner and head writer of a professional film and television studio.
@@ -27,6 +28,21 @@ Rules:
 - Every scene has a concrete location, a physical action, and a consequence.
 - The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.
 - Language of all dialogue: the requested language.`,
+  outline_silent: `You are the showrunner and head writer of a professional film and television studio.
+You write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.
+
+This production has NO SPOKEN DIALOGUE. It is told through visible physical acting, reactions, framing and native sound design.
+
+Rules:
+- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.
+- No character speaks. Every beat has "speaker": null and no dialogue. Never write "N/A", "SILENCE", "SFX" or any placeholder as a character or speaker. Never put a sound name in "characters".
+- Describe only what a camera can see and a microphone can hear. Sound (servos, ventilation, electrical clicks, ambience, music) belongs in "soundscape" and "music", never in a speaker field.
+- Give the story real progression: setup, escalation, turn, payoff. Every scene changes something.
+- Use cinematic coverage: wide, medium, close, inserts and match cuts. Every beat carries one visible action; a beat may be long enough to read the action. Do not write dialogue lines.
+- Respect the supplied cast keys exactly for on-screen entities. Never invent a person or a speaker.
+- The number of scenes, the acts and the approximate seconds per scene are fixed inputs.
+- Write no narration and no text overlays.`,
+  design: PRODUCTION_DESIGN_SYSTEM,
   repair: `You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.
 Fix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as "TBD" or "Scene continues". Do not summarise. Preserve the cast keys.`,
   revise: `You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise.`,
@@ -57,6 +73,10 @@ export type OutlineContext = {
   shotContract?: boolean;
   /** Places with an approved environment plate; reusing one keeps the shot on a real reference. */
   locations?: string[];
+  /** The canonical production design: style, entities, environments, props and constraints. */
+  design?: StudioDesign;
+  /** The commission asks for no spoken dialogue. */
+  dialogueFree?: boolean;
 };
 
 const jsonShape = `{
@@ -97,6 +117,7 @@ export function buildOutlinePrompt(context: OutlineContext) {
     `TONE: ${context.tone || "the tone the commission implies"}`,
     `AUDIENCE: ${context.audience || "general"}`,
     `VISUAL STYLE: ${context.style || "derive it from the commission and the cast"}`,
+    ...(context.design ? [`PRODUCTION DESIGN (canonical, never contradict it):\n${designBrief(context.design)}`] : []),
     `ACT: ${context.actTitle} — ${context.actPurpose}`,
     `WRITE SCENES ${context.chunk.from}–${context.chunk.to} of the episode (exactly ${count} scenes).`,
     `APPROXIMATE LENGTH PER SCENE: ${context.secondsPerScene} seconds. Total for this act: ${Math.round(context.secondsPerScene * count)} seconds.`,
@@ -109,7 +130,9 @@ export function buildOutlinePrompt(context: OutlineContext) {
     "",
     "OUTPUT JSON SHAPE:",
     "Be compact: synopsis <= 25 words, action <= 40 words, 2-3 beats per scene, no repeated descriptions.",
-    context.shotContract ? jsonShape.replace(/"beats": \[[\s\S]*?\n      \]/, `"staging": {
+    context.dialogueFree ? jsonShape.replace(/"beats": \[[\s\S]*?\n      \]/, `"beats": [
+        { "description": "visible action", "camera": "shot size and movement", "speaker": null, "line": "" }
+      ]`) : context.shotContract ? jsonShape.replace(/"beats": \[[\s\S]*?\n      \]/, `"staging": {
         "size": "wide", "camera": "fixed eye-level wide lens", "maxHeadHeightPct": 22,
         "cast": [{ "id": "CAST_KEY", "position": "left", "depth": "midground" }]
       },
@@ -125,10 +148,12 @@ export function buildOutlinePrompt(context: OutlineContext) {
     "HARD CONSTRAINTS:",
     `- Exactly ${count} scenes, in chronological order, each carrying its realistic duration in "seconds" (around ${context.secondsPerScene}).`,
     "- 3 to 6 beats per scene. A beat is one camera shot with one action. Put dialogue in the beat that speaks it.",
-    context.shotContract
-      ? "- Change the visible action at least once per scene while maintaining the established composition."
-      : "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
-    "- Every spoken line must fit its scene: about 2.5 words per second of that scene, never more than 3.2.",
+    context.dialogueFree
+      ? "- This production has no spoken dialogue. speaker is null in every beat; dialogue is empty. Carry the story with visible action, reactions, framing and the sound design."
+      : context.shotContract
+        ? "- Change the visible action at least once per scene while maintaining the established composition."
+        : "- At least one beat per scene must be a reaction, an insert or a new angle: no scene is one static shot.",
+    context.dialogueFree ? "- Never write a speaker, a line, a voice label or a placeholder character. Sound goes only in soundscape/music." : "- Every spoken line must fit its scene: about 2.5 words per second of that scene, never more than 3.2.",
     "- Scene action must be physically playable with the declared cast and location; no crowd you did not cast.",
     "- The scene location is the one place where its beats physically happen. Never name an exterior or a parking lot while the beats play inside, and never move a scene between places.",
     "- No scene may be pure setup with no change. Cut it or give it a turn.",
@@ -168,34 +193,56 @@ export type ParsedChunk = {
   }>;
 };
 
-export function parseOutline(text: string, context: { castKeys: string[]; fallbackSeconds: number }): ParsedChunk {
+export function parseOutline(text: string, context: { castKeys: string[]; fallbackSeconds: number; dialogueFree?: boolean }): ParsedChunk {
   const raw = extractJson(text) as Record<string, unknown>;
   const rows = Array.isArray(raw?.scenes) ? raw.scenes : Array.isArray(raw) ? raw : [];
   const scenes = rows.slice(0, 12).map((item, index) => {
     const row = (item ?? {}) as Record<string, unknown>;
-    const rawCast = context.castKeys.map((key) => key.toUpperCase());
+    const normalizeKey = normalizeEntityKey;
+    const castKeys = context.castKeys.map((key) => key.toUpperCase());
+    const byNormalized = new Map(castKeys.map((key) => [normalizeKey(key), key]));
+    const resolveKey = (value: unknown): string => {
+      const raw = String(value ?? "").trim();
+      if (!raw || isPlaceholderIdentity(raw)) return "";
+      const normalized = normalizeKey(raw);
+      return byNormalized.get(normalized)
+        ?? castKeys.find((known) => normalizeKey(known) === normalized)
+        ?? castKeys.find((known) => normalized.startsWith(normalizeKey(known)) || normalizeKey(known).startsWith(normalized))
+        ?? normalized;
+    };
     const characters = (Array.isArray(row.characters) ? row.characters : [])
-      .map((key) => String(key).toUpperCase().replace(/[^A-Z0-9_]/g, "_"))
-      .map((key) => rawCast.find((known) => known === key) ?? rawCast.find((known) => known.startsWith(key) || key.startsWith(known.split("_")[0])) ?? key)
-      .filter(Boolean).slice(0, 8);
+      .map(resolveKey).filter(Boolean)
+      .filter((key, index, all) => all.indexOf(key) === index)
+      .slice(0, 8);
     const beats = Array.isArray(row.beats) ? row.beats : Array.isArray(row.shots) ? row.shots : [];
     const staging = typeof row.staging === "object" && row.staging !== null ? row.staging as Record<string, unknown> : null;
     const shots = normalizeShots(staging
       ? beats.map(beat => ({ ...staging, ...(beat && typeof beat === "object" ? beat as Record<string, unknown> : {}) }))
       : beats, index + 1);
-    const dialogue = normalizeDialogue(
-      Array.isArray(row.dialogue) ? row.dialogue : beats.map((beat) => (beat && typeof beat === "object"
-        ? { speaker: (beat as Record<string, unknown>).speaker, line: (beat as Record<string, unknown>).line } : null)).filter(Boolean),
-      context.castKeys);
+    for (const shot of shots) {
+      if (shot.speaker) shot.speaker = resolveKey(shot.speaker) || undefined;
+      if (Array.isArray(shot.cast)) shot.cast = shot.cast.map((member) => ({ ...member, id: resolveKey(member.id) })).filter((member) => member.id);
+    }
+    const dialogueRows = (Array.isArray(row.dialogue) ? row.dialogue : beats.map((beat) => (beat && typeof beat === "object"
+      ? { speaker: (beat as Record<string, unknown>).speaker, line: (beat as Record<string, unknown>).line } : null)))
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const speaker = resolveKey((item as Record<string, unknown>).speaker);
+        const line = String((item as Record<string, unknown>).line ?? "").trim();
+        return speaker && line ? { ...(item as Record<string, unknown>), speaker } : null;
+      })
+      .filter(Boolean) as Record<string, unknown>[];
+    const dialogue = context.dialogueFree ? [] : normalizeDialogue(dialogueRows, context.castKeys);
     const structured = shots.some(shot => shot.dialogue !== undefined);
-    const scriptedDialogue = structured ? shots.flatMap(shot => (shot.dialogue ?? []).map(line => ({
+    const scriptedDialogue = context.dialogueFree ? [] : structured ? shots.flatMap(shot => (shot.dialogue ?? []).map(line => ({
       line: line.line, speaker: shot.speaker ?? line.voice ?? "AMBIENT", ...(shot.speaker === null ? { offscreen: true } : {}),
     }))) : dialogue;
+    if (context.dialogueFree) for (const shot of shots) { delete shot.speaker; delete shot.dialogue; }
     const seconds = Number(row.seconds);
     return {
       title: asText(row.title, `Scene ${index + 1}`).slice(0, 120),
       location: asText(row.location, "the established location").slice(0, 160),
-      characters: characters.length ? characters : [...new Set(dialogue.map((line) => line.speaker))].filter((key) => key !== "AMBIENT"),
+      characters: context.dialogueFree ? characters : characters.length ? characters : [...new Set(dialogue.map((line) => line.speaker))].filter((key) => key && key !== "AMBIENT"),
       synopsis: asText(row.synopsis, "").slice(0, 600),
       action: asText(row.action, "").slice(0, 1800),
       seconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(150, Math.max(3, seconds)) : context.fallbackSeconds,
@@ -258,15 +305,16 @@ export class StudioWriter {
   private async attempt(context: OutlineContext, scenes: number, previousError?: string): Promise<{ parsed: ParsedChunk; text: string }> {
     const prompt = buildOutlinePrompt(context) + (previousError
       ? `\n\nYour previous answer was rejected: ${previousError}\nReturn a corrected JSON object with exactly ${scenes} scenes.` : "");
-    const text = await this.complete({ mode: "outline", prompt, maxTokens: 4096 });
-    return { parsed: parseOutline(text, { castKeys: context.cast.map((row) => row.key), fallbackSeconds: context.secondsPerScene }), text };
+    const text = await this.complete({ mode: context.dialogueFree ? "outline_silent" : "outline", prompt, maxTokens: 4096 });
+    return { parsed: parseOutline(text, { castKeys: context.cast.map((row) => row.key), fallbackSeconds: context.secondsPerScene, dialogueFree: context.dialogueFree }), text };
   }
 
   async writeEpisode(input: {
     brief: string; title: string; franchise?: string; cast: StudioIdentityCast[]; scaffold: ActScaffold;
     scaffoldScenes: ScaffoldScene[]; actInfo: (act: number) => { title: string; purpose: string };
     language: string; tone: string; audience: string; style: string; shotContract?: boolean;
-    locations?: string[]; onProgress?: (done: number, total: number, act: number) => void;
+    locations?: string[]; design?: StudioDesign; dialogueFree?: boolean;
+    onProgress?: (done: number, total: number, act: number) => void;
   }): Promise<WriterResult> {
     const all: StudioScenePlan[] = [];
     const actTitles: Record<number, string> = {};
@@ -284,6 +332,7 @@ export class StudioWriter {
         cast: input.cast, scaffold: input.scaffold, chunk, actTitle: actTitles[chunk.act] ?? act.title,
         actPurpose: act.purpose, language: input.language, tone: input.tone, audience: input.audience,
         style: input.style, previous: storySoFar.slice(-3000), secondsPerScene: input.scaffold.secondsPerScene, shotContract: input.shotContract,
+        ...(input.design ? { design: input.design } : {}), ...(input.dialogueFree ? { dialogueFree: true } : {}),
       };
       let parsed: ParsedChunk | undefined;
       let failure = "";

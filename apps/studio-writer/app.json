@@ -1,135 +1,142 @@
 {
-  "$schema": "../../schema/app.schema.json",
-  "id": "studio-writer",
-  "name": "Studio Writer",
-  "section": "utility",
-  "pack": "prompt-h3",
-  "status": "ready",
-  "summary": "The autonomous studio screenwriter: acts, scenes, shots and dialogue in strict JSON, on the local Qwen3.8.",
-  "inputs": [
+ "$schema": "../../schema/app.schema.json",
+ "id": "studio-writer",
+ "name": "Studio Writer",
+ "section": "utility",
+ "pack": "prompt-h3",
+ "status": "ready",
+ "summary": "The autonomous studio screenwriter: acts, scenes, shots and dialogue in strict JSON, on the local Qwen3.8.",
+ "inputs": [
+  {
+   "id": "mode",
+   "type": "select",
+   "label": "Writing pass",
+   "default": "outline",
+   "help": "Outline writes an act of scenes; repair fixes blocking defects; revise rewrites one scene from notes.",
+   "options": [
     {
-      "id": "mode",
-      "type": "select",
-      "label": "Writing pass",
-      "default": "outline",
-      "help": "Outline writes an act of scenes; repair fixes blocking defects; revise rewrites one scene from notes.",
-      "options": [
-        {
-          "value": "outline",
-          "label": "Outline",
-          "sets": [
-            {
-              "node": "sys",
-              "field": "value",
-              "value": "You are the showrunner and head writer of a professional film and television studio.\nYou write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.\n\nRules:\n- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.\n- Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no \"in this scene\".\n- Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).\n- Use cinematic coverage: reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves — but every beat carries exactly one spoken line. Never write a silent beat: the H3 model invents speech in a wordless window. Put a reaction or an insert inside a speaking beat.\n- Describe only what a camera can see or a microphone can hear. No internal thoughts.\n- Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in \"characters\" with its own key.\n- Every scene has a concrete location, a physical action, and a consequence.\n- The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.\n- Language of all dialogue: the requested language."
-            },
-            {
-              "node": "gen",
-              "field": "max_length",
-              "value": 3000
-            }
-          ]
-        },
-        {
-          "value": "repair",
-          "label": "Repair",
-          "sets": [
-            {
-              "node": "sys",
-              "field": "value",
-              "value": "You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.\nFix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as \"TBD\" or \"Scene continues\". Do not summarise. Preserve the cast keys."
-            },
-            {
-              "node": "gen",
-              "field": "max_length",
-              "value": 3000
-            }
-          ]
-        },
-        {
-          "value": "revise",
-          "label": "Revise",
-          "sets": [
-            {
-              "node": "sys",
-              "field": "value",
-              "value": "You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise."
-            },
-            {
-              "node": "gen",
-              "field": "max_length",
-              "value": 1400
-            }
-          ]
-        }
-      ]
+     "value": "outline",
+     "label": "Outline",
+     "sets": [
+      {
+       "node": "sys",
+       "field": "value",
+       "value": "You are the showrunner and head writer of a professional film and television studio.\nYou write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.\n\nRules:\n- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.\n- Write real drama and real comedy: setup, escalation, turn, payoff. Every scene changes something. No filler, no recaps, no trailers, no \"in this scene\".\n- Dialogue is spoken aloud and must sound like these specific people. Keep each line short enough to be said naturally in the time available (about 2.5 words per second, never more than 3.2).\n- Use cinematic coverage: reaction close-ups, inserts, shot/reverse-shot, purposeful camera moves — but every beat carries exactly one spoken line. Never write a silent beat: the H3 model invents speech in a wordless window. Put a reaction or an insert inside a speaking beat.\n- Describe only what a camera can see or a microphone can hear. No internal thoughts.\n- Respect the supplied cast keys exactly. Never invent a different character with a similar name. An original recurring character must be declared in \"characters\" with its own key.\n- Every scene has a concrete location, a physical action, and a consequence.\n- The number of scenes, the acts and the approximate seconds per scene are fixed inputs. Meet them.\n- Language of all dialogue: the requested language."
+      }
+     ]
     },
     {
-      "id": "model",
-      "type": "select",
-      "label": "Writer model",
-      "default": "qwen3.5_9b_uncensored_w4a8.safetensors",
-      "options": [
-        {
-          "value": "qwen3.5_9b_uncensored_w4a8.safetensors",
-          "label": "Qwen3.5 9B W4A8 — fast studio draft"
-        },
-        {
-          "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-          "label": "Qwen3.8 27B Heretic W4A8 — richer, slower"
-        }
-      ],
-      "help": "The studio tries these in order if one checkpoint is not installed. The 9B is the default draft writer.",
-      "bind": [
-        {
-          "node": "clip",
-          "field": "clip_name"
-        }
-      ]
+     "value": "outline_silent",
+     "label": "Outline · no spoken dialogue",
+     "sets": [
+      {
+       "node": "sys",
+       "field": "value",
+       "value": "You are the showrunner and head writer of a professional film and television studio.\nYou write a complete, shootable episode for a generative audiovisual pipeline. You are not a chatbot.\n\nThis production has NO SPOKEN DIALOGUE. It is told through visible physical acting, reactions, framing and native sound design.\n\nRules:\n- Return ONE JSON object and nothing else. No markdown, no commentary, no code fences.\n- No character speaks. Every beat has \"speaker\": null and no dialogue. Never write \"N/A\", \"SILENCE\", \"SFX\" or any placeholder as a character or speaker. Never put a sound name in \"characters\".\n- Describe only what a camera can see and a microphone can hear. Sound (servos, ventilation, electrical clicks, ambience, music) belongs in \"soundscape\" and \"music\", never in a speaker field.\n- Give the story real progression: setup, escalation, turn, payoff. Every scene changes something.\n- Use cinematic coverage: wide, medium, close, inserts and match cuts. Every beat carries one visible action; a beat may be long enough to read the action. Do not write dialogue lines.\n- Respect the supplied cast keys exactly for on-screen entities. Never invent a person or a speaker.\n- The number of scenes, the acts and the approximate seconds per scene are fixed inputs.\n- Write no narration and no text overlays."
+      }
+     ]
     },
     {
-      "id": "prompt",
-      "type": "textarea",
-      "label": "Writing request",
-      "required": true,
-      "default": "",
-      "help": "The studio supplies a bounded act or scene brief. The writer returns only JSON.",
-      "bind": [
-        {
-          "node": "prompt_source",
-          "field": "value"
-        }
-      ]
-    }
-  ],
-  "outputs": [
-    {
-      "node": "save",
-      "type": "text",
-      "label": "Screenplay JSON"
-    }
-  ],
-  "models": [
-    {
-      "repo": "local/Qwen3.5-9B",
-      "file": "text_encoders/qwen3.5_9b_uncensored_w4a8.safetensors",
-      "dir": "text_encoders",
-      "gb": 6,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true
+     "value": "design",
+     "label": "Production design (JSON)",
+     "sets": [
+      {
+       "node": "sys",
+       "field": "value",
+       "value": "You are Riverfield's production designer. You read one commission and return its canonical design as ONE JSON object. No markdown, no commentary.\n\nReturn exactly this shape:\n{\n  \"style\": \"70-120 words of concrete visible style: medium and rendering technique, edge and line treatment, surface texture, palette, saturation, lighting model, camera and lens language\",\n  \"entities\": [\n    { \"key\": \"ROBO_1\", \"label\": \"ROBO-1\", \"kind\": \"robot\", \"description\": \"complete physical description: shape, proportions, materials, colors, moving parts, face/eyes, hands, distinguishing marks, wear\", \"voice\": \"\" }\n  ],\n  \"settings\": [\n    { \"key\": \"ORBITAL_GREENHOUSE\", \"label\": \"Orbital Greenhouse\", \"description\": \"complete geography, architecture, materials, light sources, layout\", \"zones\": [\"Main Bay\", \"Main Bench\", \"Observation Window\"] }\n  ],\n  \"props\": [\n    { \"key\": \"PLANTER\", \"label\": \"Transparent cylindrical planter\", \"description\": \"materials, size, condition, distinguishing features\" }\n  ],\n  \"constraints\": [\"no spoken dialogue\", \"no text overlays\"]\n}\n\nRules:\n- Preserve EVERY explicit detail of the commission: names, entity types, materials, colors, proportions, wardrobe, props, location geography, lighting, palette, camera language, dialogue policy and prohibitions. Do not contradict or water them down.\n- Extract entities from the commission even when it does not label them: a robot is kind \"robot\", a plant or seedling is \"plant\", a person is \"human\", an animal is \"animal\", a creature is \"creature\", a prop is \"object\".\n- Never turn a robot, a plant, a machine or an animal into a human. Never add clothing, human anatomy or a human face to a non-human entity.\n- One environment is one SETTING with its areas as \"zones\". Do not split one physical place into separate locations just because the screenplay names different areas or camera positions inside it.\n- A prop that is not a character goes in \"props\", not \"entities\".\n- Put explicit prohibitions and dialogue policy in \"constraints\" (for example \"no spoken dialogue\", \"no narration\", \"no text overlays\").\n- Invent only details the commission leaves open. Keep the JSON compact."
+      }
+     ]
     },
     {
-      "repo": "local/Qwen3.8-27B",
-      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
-      "dir": "text_encoders",
-      "gb": 18,
-      "phase": "encode",
-      "license": "Apache-2.0",
-      "local": true,
-      "optional": true
+     "value": "repair",
+     "label": "Repair",
+     "sets": [
+      {
+       "node": "sys",
+       "field": "value",
+       "value": "You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.\nFix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as \"TBD\" or \"Scene continues\". Do not summarise. Preserve the cast keys."
+      }
+     ]
+    },
+    {
+     "value": "revise",
+     "label": "Revise one scene",
+     "sets": [
+      {
+       "node": "sys",
+       "field": "value",
+       "value": "You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise."
+      }
+     ]
     }
-  ],
-  "notes": "Used by the autonomous studio. It never writes the final H3 prompt: the H3 Prompt Generator does that. No previews: the output is JSON consumed server-side.",
-  "workflow": "workflow.api.json"
+   ]
+  },
+  {
+   "id": "model",
+   "type": "select",
+   "label": "Writer model",
+   "default": "qwen3.5_9b_uncensored_w4a8.safetensors",
+   "options": [
+    {
+     "value": "qwen3.5_9b_uncensored_w4a8.safetensors",
+     "label": "Qwen3.5 9B W4A8 — fast studio draft"
+    },
+    {
+     "value": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+     "label": "Qwen3.8 27B Heretic W4A8 — richer, slower"
+    }
+   ],
+   "help": "The studio tries these in order if one checkpoint is not installed. The 9B is the default draft writer.",
+   "bind": [
+    {
+     "node": "clip",
+     "field": "clip_name"
+    }
+   ]
+  },
+  {
+   "id": "prompt",
+   "type": "textarea",
+   "label": "Writing request",
+   "required": true,
+   "default": "",
+   "help": "The studio supplies a bounded act or scene brief. The writer returns only JSON.",
+   "bind": [
+    {
+     "node": "prompt_source",
+     "field": "value"
+    }
+   ]
+  }
+ ],
+ "outputs": [
+  {
+   "node": "save",
+   "type": "text",
+   "label": "Screenplay JSON"
+  }
+ ],
+ "models": [
+  {
+   "repo": "local/Qwen3.5-9B",
+   "file": "text_encoders/qwen3.5_9b_uncensored_w4a8.safetensors",
+   "dir": "text_encoders",
+   "gb": 6,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true
+  },
+  {
+   "repo": "local/Qwen3.8-27B",
+   "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "dir": "text_encoders",
+   "gb": 18,
+   "phase": "encode",
+   "license": "Apache-2.0",
+   "local": true,
+   "optional": true
+  }
+ ],
+ "notes": "Used by the autonomous studio. It never writes the final H3 prompt: the H3 Prompt Generator does that. No previews: the output is JSON consumed server-side.",
+ "workflow": "workflow.api.json"
 }

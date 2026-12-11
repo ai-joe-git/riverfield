@@ -63,12 +63,15 @@ export function planProductionRun(snapshot: ProductionSnapshot, input: Productio
     const transition = index === count - 1 ? "end" : "cut";
     const referenceAssetIds = unique([...characterIds, ...locationIds, ...propIds]);
     const pureT2V = requestedMode === "t2v";
-    const mode = requestedMode === "ref2va" || (!requestedMode && referenceAssetIds.length) ? "ref2va" : "fl2va";
+    // Ref2VA is the default: a brief that does not explicitly ask for FL2VA or T2V stays on the
+    // reference path even before its references exist, so the studio pauses for them instead of
+    // silently switching to a text-only or endpoint mode.
+    const mode = requestedMode === "t2v" ? "t2v" : requestedMode === "fl2va" ? "fl2va" : "ref2va";
     scenes.push({
       sceneId, title: `Scene ${String(index + 1).padStart(2, "0")}`, objective: text,
       intendedEvents: [text], dialogueRequirements, characterIds: unique(characterIds),
       locationIds: unique(locationIds), propIds: unique(propIds), targetDurationSeconds: input.targetDurationSeconds ?? 8,
-      intendedTransition: transition, selectedApp: input.selectedApp ?? H3DirectorForMode[mode], profile,
+      intendedTransition: transition, selectedApp: input.selectedApp ?? H3DirectorForMode[pureT2V ? "fl2va" : mode as "fl2va" | "ref2va"], profile,
       referenceAssetIds,
       renderConfig: { render_profile: profile, prompt_enhancer: true,
         ...(pureT2V ? { conditioning: "t2v", t2v: true } : {}),

@@ -580,6 +580,10 @@ export type LockedBlock = {
   key: string;
   label: string;
   aliases: string[];
+  /** Non-human entities keep their own anatomy in reference generation and prompts. */
+  entityKind?: string;
+  /** Named areas of one physical environment (SETTING). */
+  zones?: string[];
   text: string;
   /** SHA-256 of `text`; the value validated in every composed prompt. */
   hash: string;

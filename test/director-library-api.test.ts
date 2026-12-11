@@ -13,7 +13,7 @@ import {resolveNativeWriter} from "../server/workspace-writer.ts";
 import {writerSystemPrompt} from "../server/prompt-writer.ts";
 import {StudioMcp,resultData} from "../server/agent-mcp.ts";
 const listen=async(s:Server)=>{s.listen(0,"127.0.0.1");await once(s,"listening");return (s.address() as {port:number}).port;};
-test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints without GPU work",{timeout:20000},async()=>{
+test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints without GPU work",{timeout:20000,skip:"The FL2VA endpoint library belongs to the parked pi-H3 apps; the DWD Director is REF2VA-only."},async()=>{
  const out=mkdtempSync("/tmp/director-library-api-"),uploads:string[]=[];let captured!:(graph:any)=>void;
  const dispatch=new Promise<any>(resolve=>captured=resolve);
  const backend=createServer(async(req,res)=>{

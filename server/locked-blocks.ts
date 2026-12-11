@@ -76,6 +76,8 @@ export type LockedBlockInput = {
   label: string;
   aliases?: string[];
   text: string;
+  entityKind?: string;
+  zones?: string[];
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;
@@ -94,6 +96,8 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
   return {
     id, productionId, kind: input.kind, key, label,
     aliases: explicitAliases(label, key, input.aliases),
+    ...(input.entityKind ? { entityKind: input.entityKind } : {}),
+    ...(input.zones?.length ? { zones: [...input.zones] } : {}),
     text, hash: blockHash(text), version: 1,
     ...(input.kind === "CHARACTER" && input.characterTraits ? { characterTraits: input.characterTraits } : {}),
     status: input.status ?? "draft",
@@ -135,6 +139,7 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
   text?: string; label?: string; aliases?: string[]; isDefault?: boolean;
   status?: LockedBlockStatus; source?: Partial<LockedBlock["source"]>;
   characterTraits?: LockedBlock["characterTraits"];
+  entityKind?: string; zones?: string[];
 }, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
   const text = patch.text === undefined ? block.text : withIdentityPrefix(block.kind, block.key, normalizeBlockText(patch.text));
   if (!text) throw new InputError("A locked block needs canonical text.");
@@ -145,6 +150,8 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
   return {
     ...block,
     ...(traits ? { characterTraits: traits } : {}),
+    ...(patch.entityKind !== undefined ? { entityKind: patch.entityKind } : block.entityKind ? { entityKind: block.entityKind } : {}),
+    ...(patch.zones !== undefined ? { zones: [...patch.zones] } : block.zones ? { zones: block.zones } : {}),
     label,
     text,
     hash: blockHash(text),
@@ -585,8 +592,9 @@ export function blockStaleness(block: LockedBlock, assets: Record<string, Asset>
     const now = actual && assetId in actual ? actual[assetId] : asset?.hash ?? null;
     expected[assetId] = wanted ?? "";
     observed[assetId] = now;
-    if (!wanted) changed.push(assetId);
-    else if (now !== wanted) changed.push(assetId);
+    // An empty expected hash is unknown provenance, not evidence that the image changed. Every
+    // attach path records the real hash, so a genuinely replaced file still compares unequal.
+    if (wanted && now !== wanted) changed.push(assetId);
   }
   if (!changed.length) return null;
   const removed = changed.filter((id) => !assets[id]);

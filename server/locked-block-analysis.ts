@@ -180,7 +180,8 @@ export async function analyzeAssetsIntoStore(input: {
       const identity = existing ? { key: existing.key, label: existing.label } : blockIdentityFor(asset);
       const next = input.productions.recordLockedBlock(input.productionId, {
         ...(existing ? { id: existing.id } : {}), kind: targetKind, key: identity.key, label: identity.label, text: analysis.text,
-        source: { method: "asset-analysis", assetIds: [asset.id], assetHashes: { [asset.id]: analysis.assetHash ?? "" },
+        source: { method: "asset-analysis", assetIds: [asset.id],
+          ...(analysis.assetHash || asset.hash ? { assetHashes: { [asset.id]: analysis.assetHash || asset.hash! } } : {}),
           analysisVersion: LOCKED_BLOCK_ANALYSIS_VERSION, model: input.model, promptVersion: LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION },
       } as never, { kind: "system", id: "locked-blocks-analysis" }, `locked-analysis:${asset.id}:${analysis.assetHash ?? ""}`);
       const block = Object.values(next.lockedBlocks).find((item) => item.kind === targetKind && item.source.assetIds.includes(assetId));

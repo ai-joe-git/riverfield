@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 export type StudioTextTaskKind =
-  | "style_direction" | "screenplay_outline" | "screenplay_repair" | "screenplay_revise"
+  | "style_direction" | "production_design" | "screenplay_outline" | "screenplay_repair" | "screenplay_revise"
   | "h3_prompt" | "asset_analysis" | "qa_observation" | "asr";
 
 export type StudioTextTask = {

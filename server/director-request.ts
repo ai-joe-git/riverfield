@@ -74,9 +74,9 @@ export function directorRequestDefaults(app: DirectorApp, requested: Record<stri
     } else {
       // Build & Test is the default tier for the pi-H3 pipeline: 0.4 MP, 2 steps, no upscale.
       if (piH3) {
-        values.megapixels ??= PI_H3_PIPELINE.megapixels;
-        values.build_megapixels ??= PI_H3_PIPELINE.megapixels;
-        values.build_steps ??= PI_H3_PIPELINE.steps;
+        if (input("megapixels")) values.megapixels ??= PI_H3_PIPELINE.megapixels;
+        if (input("build_megapixels")) values.build_megapixels ??= PI_H3_PIPELINE.megapixels;
+        if (input("build_steps")) values.build_steps ??= PI_H3_PIPELINE.steps;
       }
       if (capability.buildAdjustable && values.megapixels !== undefined) values.build_megapixels ??= values.megapixels;
     }

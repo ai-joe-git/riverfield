@@ -26,8 +26,8 @@ test("live render adapter carries the full scene plan, references and Build sett
       sceneId: "live-scene-1", title: "Toast", objective: "Akari challenges Daichi to a toast.",
       intendedEvents: ["Akari sets two glasses on the bar.", "Daichi raises a glass."], dialogueRequirements: ["Akari: You call that a toast?"],
       characterIds: [], locationIds: [], propIds: [], targetDurationSeconds: 7.3, intendedTransition: "cut",
-      selectedApp: "h3-studio-director-flash", profile: "build", referenceAssetIds: ["asset-akari"],
-      renderConfig: { prompt_enhancer: true }, observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
+      selectedApp: "h3-dwd-director", profile: "build", referenceAssetIds: ["asset-akari"],
+      renderConfig: { prompt_enhancer: true, conditioning: "ref2va", segment_windows: JSON.stringify({ windows: [{ start: 0, end: 175, prompt: "Akari raises a glass." }], videos: [], audios: [] }), target_frames: 175 }, observationIds: [], continuityReviewIds: [], status: "planned", jobIds: [], attempts: 0, errors: [],
     };
     const run = { id: "live-run", productionId: "live-test", title: "Live Test", scenePlan: [scene], budget: {}, provisionalFacts: [] } as unknown as ProductionRun;
     const context: RunContext = { run, scene, sceneIndex: 0, requestKey: "request" };
@@ -37,7 +37,7 @@ test("live render adapter carries the full scene plan, references and Build sett
       const path = String(input);
       calls.push({ path, ...(init ? { init } : {}) });
       if (path.endsWith("/api/productions/live-test") && (!init || init.method === undefined)) return new Response(JSON.stringify(snapshot), { status: 200 });
-      if (path.endsWith("/api/apps/h3-studio-director-flash/run")) { form = init?.body as FormData; return new Response(JSON.stringify({ id: "history-live-1" }), { status: 202 }); }
+      if (path.endsWith("/api/apps/h3-dwd-director/run")) { form = init?.body as FormData; return new Response(JSON.stringify({ id: "history-live-1" }), { status: 202 }); }
       if (path.endsWith("/api/history/history-live-1")) return new Response(JSON.stringify({ id: "history-live-1", status: "succeeded" }), { status: 200 });
       if (path.endsWith("/api/productions/live-test/candidates")) return new Response(JSON.stringify({ candidates: { "run-live-run-live-scene-1": { id: "run-live-run-live-scene-1" } } }), { status: 201 });
       return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
@@ -50,14 +50,13 @@ test("live render adapter carries the full scene plan, references and Build sett
     assert.ok(form);
     assert.equal(form.get("render_profile"), "build");
     const settings = resolveValues(app, { render_profile: "build", global_prompt: String(form.get("global_prompt")) });
-    assert.equal(settings.megapixels, 0.1);
-    assert.equal(settings.upscale, "");
-    assert.equal(form.get("steps"), "8");
-    assert.equal(form.get("enhancer_model"), DIRECTOR_ENHANCER_MODEL);
+    assert.equal(settings.megapixels, 0.4);
+    assert.equal(form.get("flex_mode"), "ref2va");
+    assert.equal(form.get("resolution_preset"), null);
     assert.match(String(form.get("global_prompt")), /Intended events/);
     assert.match(String(form.get("global_prompt")), /Dialogue requirements/);
     assert.match(String(form.get("global_prompt")), /Transition requirement/);
     assert.ok(form.get("image1"));
-    assert.equal(calls.some((call) => call.path.endsWith("/api/apps/h3-studio-director-flash/run")), true);
+    assert.equal(calls.some((call) => call.path.endsWith("/api/apps/h3-dwd-director/run")), true);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

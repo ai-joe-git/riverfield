@@ -22,15 +22,21 @@ function graphFor(app: App, settings: Record<string, unknown>) {
   return graph;
 }
 
-test("all 25 generic MiniMax video DiT workflows default to the compatible INT8 ConvRot model", () => {
+test("all 32 generic MiniMax video DiT workflows default to the compatible INT8 ConvRot model", () => {
   const affected = apps.flatMap(app => Object.values(app.graph ?? {})
     .filter(node => node.class_type === "UNETLoader" &&
       [convrot("fl2va"),convrot("ref2va")].includes(String(node.inputs.unet_name))).map(node => ({app,node})));
-  assert.equal(affected.length,25);
+  assert.equal(affected.length,32);
   for (const {app,node} of affected) {
     assert.ok(app.models.some(m => m.file.endsWith(String(node.inputs.unet_name)) && !m.optional), app.id);
     const mode = String(node.inputs.unet_name).includes("fl2va") ? "fl2va" : "ref2va";
-    const selector = app.inputs.find(input => input.id === "checkpoint_family" || input.id === "unet_name")!;
+    const selector = app.inputs.find(input => input.id === "checkpoint_family" || input.id === "unet_name");
+    if (!selector) {
+      // The DWD UltraFrame apps pin the verified Ref2VA INT8 checkpoint in the graph itself;
+      // there is no checkpoint selector to assert, but the PLATO key must still be present.
+      assert.ok(Object.values(app.graph ?? {}).some((node) => node.class_type === "PlatosKeyPatchCLIP"), app.id);
+      continue;
+    }
     assert.equal(selector.default, selector.id === "checkpoint_family" ? "int8" : convrot(mode), app.id);
     const clip = app.inputs.find(field => field.id === "clip_name");
     assert.equal(clip?.default,H3_PLATOS_DONOR,app.id);

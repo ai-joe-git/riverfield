@@ -261,7 +261,7 @@ test("the default MCP surface exposes the studio tools, the reference image path
   const client = new StudioMcp(url);
   try {
     const names = (await client.tools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, ["comfyui", "gpu", "job", "locked_blocks", "production_scope", "review_run", "run_app", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text", "wait_job"]);
+    assert.deepEqual(names, ["comfyui", "dwd_batches", "gpu", "job", "locked_blocks", "production_scope", "review_run", "run_app", "studio_control", "studio_delivery", "studio_produce", "studio_revise", "studio_status", "studio_text", "wait_job"]);
     const status = resultData(await client.call("comfyui", { action: "status" }));
     assert.equal(status.state, "running");
     assert.equal(status.port, 8189);

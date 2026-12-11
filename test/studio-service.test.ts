@@ -156,7 +156,7 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.equal(run.scenePlan.length, 2);
     assert.ok(run.scenePlan.every((scene) => scene.status === "approved"));
     assert.ok(run.scenePlan.every((scene) => typeof scene.renderConfig.segment_windows === "string"));
-    assert.equal(calls.writer, 1);
+    assert.equal(calls.writer, 2); // canonical design + outline
     assert.equal(calls.enhancer, 4);
     assert.equal(state.renders, 2);
     assert.equal(snapshot.revision, 0, "an autonomous draft never changes canonical memory");
@@ -170,8 +170,10 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.equal(delivery.requestedDurationSeconds, 30);
     assert.equal(delivery.actualDurationSeconds, 30);
     assert.equal(delivery.profile, "build");
-    assert.equal(delivery.megapixels, 0.4);
+    assert.equal(delivery.megapixels, 0.86);
+    assert.equal(delivery.schedule, "2+1");
     assert.equal(delivery.steps, 2);
+    assert.equal(delivery.upscale_steps, 1);
     assert.equal(delivery.qa.status, "pass");
     assert.equal(delivery.qa.checksNotPerformed.length, 0);
     assert.equal(delivery.scenes, 2);

@@ -74,6 +74,8 @@ export type RecordLockedBlockInput = {
   label: string;
   aliases?: string[];
   text: string;
+  entityKind?: string;
+  zones?: string[];
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;

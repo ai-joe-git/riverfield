@@ -42,9 +42,9 @@ test("review plans are systematic when quick and complete when deep", () => {
   assert.equal(unknown.seconds, null);
 });
 
-test("automation routes both conditioning modes to the pi-H3 DWD Director", () => {
-  assert.equal(H3DirectorForMode.fl2va, "h3-piflow-director");
-  assert.equal(H3DirectorForMode.ref2va, "h3-piflow-director");
+test("automation routes both conditioning modes to the DWD Director", () => {
+  assert.equal(H3DirectorForMode.fl2va, "h3-dwd-director");
+  assert.equal(H3DirectorForMode.ref2va, "h3-dwd-director");
 });
 
 test("a plain batch run writes its own prompts unless the caller restates the enhancer", () => {

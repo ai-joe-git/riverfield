@@ -27,7 +27,7 @@ test("a pure T2V brief plans the Director with no reference conditioning", () =>
     const scene = plan.scenes[0];
     assert.equal(scene.renderConfig.t2v, true);
     assert.equal(scene.renderConfig.conditioning, "t2v");
-    assert.equal(scene.selectedApp, "h3-piflow-director");
+    assert.equal(scene.selectedApp, "h3-dwd-director");
     assert.ok(scene.referenceAssetIds.includes("a-eric"), "the named asset is still known for identity analysis");
     assert.ok(plan.unresolved.some((line) => /Pure T2V/.test(line)));
   } finally { fx.cleanup(); }

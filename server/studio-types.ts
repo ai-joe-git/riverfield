@@ -3,12 +3,13 @@
 // final delivery. They are persisted inside the Production Engine run so a studio production
 // survives reconnects and process restarts without a second store.
 //
-// This module deliberately has no imports: production-types.ts depends on it.
+// This module deliberately has no runtime imports: production-types.ts depends on it.
+import type { StudioDesign } from "./studio-design.ts";
 
 export const STUDIO_VERSION = 1 as const;
 
 export type StudioStage =
-  | "resolve" | "write" | "plan" | "compile" | "preflight" | "render"
+  | "resolve" | "design" | "write" | "plan" | "compile" | "preflight" | "render"
   | "observe" | "qa" | "repair" | "assemble" | "deliver"
   | "completed" | "needs_attention" | "canceled";
 
@@ -115,8 +116,8 @@ export type StudioSceneQa = {
 export	type StudioIdentityCast = {
   key: string;
   name: string;
-  /** Provenance: known-characters, production asset, writer-original. */
-  source: "character-library" | "production-asset" | "writer-original";
+  /** Provenance: character library, production asset, canonical design, or writer-original. */
+  source: "character-library" | "production-asset" | "design" | "writer-original";
   libraryId?: string;
   actor?: string;
   description: string;
@@ -144,7 +145,9 @@ export type StudioDelivery = {
   profile: StudioProfile;
   app: string;
   megapixels: number;
+  schedule?: string;
   steps: number;
+  upscale_steps?: number;
   seed: number;
   resolution?: { width: number; height: number };
   scenes: number;
@@ -192,6 +195,8 @@ export type StudioState = {
   /** The duration the plan and the compiled content actually target. */
   plannedDurationSeconds: number;
   options: StudioOptions;
+  /** Canonical production design: style, entities, environments, props and constraints. */
+  design?: StudioDesign;
   identity: StudioIdentityState;
   actCount: number;
   scenes: StudioScenePlan[];

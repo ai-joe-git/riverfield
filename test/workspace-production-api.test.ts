@@ -128,11 +128,11 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal(parkRequests, 0);
     assert.equal((await park({ "x-riverfield-workspace": "1" })).status, 200);
     assert.equal(parkRequests, 1);
-    const app = "h3-piflow-director";
-    // Automation now plans every conditioning mode on the pi-H3 DWD Director, so the batch
+    const app = "h3-dwd-director";
+    // Automation now plans every conditioning mode on the DWD Director, so the batch
     // fixture follows the plan rather than the standalone writer check above.
-    const batchApp = "h3-piflow-director";
-    const standalone = await tool("prepare_app_run", { app, writer, values: { prompt_enhancer: false, global_prompt: "A paper boat floats.", steps: 4 } });
+    const batchApp = "h3-dwd-director";
+    const standalone = await tool("prepare_app_run", { app, writer, values: { prompt_enhancer: false, global_prompt: "A paper boat floats." } });
     assert.equal(standalone.isError, false, JSON.stringify(standalone.data));
     assert.equal(standalone.data.values.global_prompt, rewritten);
     assert.equal(standalone.data.values.prompt_enhancer, false);
@@ -235,13 +235,13 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     assert.equal(planned.isError,false,JSON.stringify(planned.data));
     assert.deepEqual(planned.data.batches.map((batch: any) => [batch.frames,batch.refs,batch.mode]),[[367,9,"ref2va"],[209,2,"ref2va"],[226,0,"fl2va"]]);
     assert.equal(planned.data.frames,802);
-    assert.deepEqual(planned.data.batches.map((batch: any) => batch.app), ["h3-piflow-director", "h3-piflow-director", "h3-piflow-director"]);
+    assert.deepEqual(planned.data.batches.map((batch: any) => batch.app), ["h3-dwd-director", "h3-dwd-director", "h3-dwd-director"]);
     for (const mode of ["fl2va", "i2v", "t2v", "ref2va"]) {
       const route = await tool("plan_segments", {mode,prompts:["An empty room."]});
-      // Every automation mode now lands on the pi-H3 DWD Director, REF2VA included.
-      assert.equal(route.data.app, "h3-piflow-director");
+      // Every automation mode now lands on the DWD Director, REF2VA included.
+      assert.equal(route.data.app, "h3-dwd-director");
     }
-    const batch = { app: batchApp, director_batch:{planId:planned.data.planId,index:1}, values:{render_profile:"build",steps:4} };
+    const batch = { app: batchApp, director_batch:{planId:planned.data.planId,index:1}, values:{render_profile:"build"} };
     const invalid = await tool("run_app",{...batch,workspace_managed:true});
     assert.match(invalid.data.error,/requires native prompt preparation/);
     const unavailable = await tool("prepare_app_run",batch);
@@ -271,8 +271,8 @@ test("Workspace prepares, reviews and reconciles a production through HTTP and M
     const saved = await tool("prepare_app_run",batch);
     assert.equal(saved.data.preparationId,receipt.preparationId);
     assert.equal(writes,6,"restart reuses the saved receipt without a writer");
-    const tampered = await tool("run_app",{...batch,values:{...batch.values,steps:6},workspace_managed:true,workspace_preparation_id:receipt.preparationId});
-    assert.match(tampered.data.error,/different render inputs/);
+    const tampered = await tool("run_app",{...batch,values:{...batch.values,mode:"3+1 Cinema (4 steps — Max Quality)"},workspace_managed:true,workspace_preparation_id:receipt.preparationId});
+    assert.match(tampered.data.error,/different render inputs|Submit the saved director_batch/);
     const bypass = await tool("run_app",{...batch,values:{...batch.values,prompt_enhancer:false},workspace_managed:true,workspace_preparation_id:receipt.preparationId});
     assert.match(bypass.data.error,/supplies the timeline/);
     const direct = await tool("run_app",{...batch,values:{...batch.values,prompt_enhancer:true,production_id:productionId,flex_mode:"ref2va"},

@@ -18,6 +18,7 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
+import { PRODUCTION_DESIGN_SYSTEM, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -586,15 +587,27 @@ export class StudioService {
    *  both are declared as text-defined CHARACTER blocks before any shot binds to them. */
   private registerNovelCast(studio: StudioState, scenes: StudioScenePlan[]): StudioState {
     const known = new Set(studio.identity.cast.map((row) => row.key));
+    const designEntities = new Map((studio.design?.entities ?? []).map((entity) => [normalizeEntityKey(entity.label), entity]));
+    const aliases = new Map<string, string>();
+    for (const row of studio.identity.cast) {
+      aliases.set(normalizeEntityKey(row.key), row.key);
+      aliases.set(normalizeEntityKey(row.name), row.key);
+    }
+    const resolve = (value: string): string => {
+      if (!value || isPlaceholderIdentity(value) || isVoiceKey(value)) return "";
+      return aliases.get(normalizeEntityKey(value)) ?? value;
+    };
     const declared = scenes.flatMap((scene) => [
       ...scene.characters,
       ...(scene.shots ?? []).flatMap((shot) => [...(shot.cast ?? []).map((member) => member.id), shot.speaker ?? ""]),
-    ]).filter((key) => !!key && !known.has(key) && !isVoiceKey(key));
+    ]).map(resolve).filter((key) => !!key && !known.has(key));
     if (!declared.length) return studio;
     const descriptions = new Map<string, string>();
-    for (const scene of scenes) for (const key of new Set(scene.characters)) {
-      if (!known.has(key) && !descriptions.has(key))
-        descriptions.set(key, `${key.replace(/_/g, " ").toLowerCase()} — a new recurring character established in ${scene.location || "this episode"}.`);
+    for (const scene of scenes) for (const key of new Set(scene.characters.map(resolve))) {
+      if (!key || known.has(key) || descriptions.has(key)) continue;
+      const designed = designEntities.get(normalizeEntityKey(key)) ?? designEntities.get(normalizeEntityKey(key.replace(/_/g, " ")));
+      const sentence = clean(scene.action || scene.synopsis).split(/(?<=[.!?])\s+/)[0] ?? "";
+      descriptions.set(key, designed?.description || (sentence.length > 40 ? `${key.replace(/_/g, " ")} — ${sentence}` : `${key.replace(/_/g, " ")} — introduced in ${scene.location || "this episode"}.`));
     }
     let snapshot = this.deps.store.snapshot(studio.productionId);
     for (const key of noveltyFilter(declared)) {
@@ -641,6 +654,79 @@ export class StudioService {
     }
   }
 
+  /** The canonical design pass: style, entities (with kind), environments and zones, props and
+   *  constraints, read from the original commission before any scene or reference exists. */
+  private async productionDesign(studio: StudioState): Promise<StudioDesign> {
+    const prompt = designPrompt(studio.brief, studio.title, studio.requestedDurationSeconds);
+    try {
+      let text: string;
+      if (studio.options.textTasks) {
+        text = await studioTextTasks.request({
+          productionId: studio.productionId, studioId: studio.studioId, kind: "production_design" as "screenplay_outline",
+          system: PRODUCTION_DESIGN_SYSTEM, prompt, images: [], audio: [], videos: [], maxTokens: 2600, responseFormat: "json",
+        });
+      } else {
+        const app = this.deps.apps.get(this.deps.writerApp ?? "studio-writer");
+        const models = (app?.inputs.find((input) => input.id === "model")?.options ?? []).map((option) => String(option.value));
+        const model = models.find((value) => /27b|heretic/i.test(value));
+        text = await this.complete(studio)({ mode: "design", prompt, maxTokens: 2600, ...(model ? { model } : {}) });
+      }
+      return parseProductionDesign(text, studio.brief, studio.title);
+    } catch (error) {
+      // The design cannot block the commission: the deterministic fallback still lifts every
+      // explicit detail from the brief. It is reported as a limitation, not hidden.
+      this.log(`studio: design model failed (${(error as Error).message}); using the brief-derived design`);
+      return fallbackDesign(studio.brief, studio.title);
+    }
+  }
+
+  /** Create or update the canonical blocks from the design, before the screenplay is written. */
+  private applyDesign(studio: StudioState, design: StudioDesign): StudioState["identity"] & { style: string } {
+    const productionId = studio.productionId;
+    const snapshot = () => this.deps.store.snapshot(productionId);
+    const blocks = () => Object.values(snapshot().lockedBlocks ?? {});
+    const blockFor = (kind: string, key: string) => blocks().find((block) => block.kind === kind
+      && (block.key === key || block.aliases.some((alias) => alias.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === key)));
+    const write = (kind: "STYLE" | "CHARACTER" | "SETTING" | "PROP", key: string, label: string, text: string,
+      extra: { entityKind?: string; zones?: string[]; isDefault?: boolean } = {}) => {
+      const existing = blockFor(kind, key);
+      if (existing?.status === "approved" && existing.text?.trim()) {
+        // Canonical approved blocks are never silently rewritten; only fill missing kind metadata.
+        if (extra.entityKind && existing.entityKind !== extra.entityKind)
+          this.deps.store.recordLockedBlock(productionId, { id: existing.id, kind, key: existing.key, label: existing.label,
+            text: existing.text, entityKind: extra.entityKind, ...(existing.zones ? { zones: existing.zones } : {}),
+            source: { ...existing.source, method: "text" } }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${existing.key}:kind`);
+        return existing.id;
+      }
+      const textChanged = Boolean(existing && existing.text !== text && existing.status !== "approved");
+      const result = this.deps.store.recordLockedBlock(productionId, {
+        ...(existing ? { id: existing.id } : {}), kind, key, label, text,
+        ...(extra.entityKind ? { entityKind: extra.entityKind } : {}),
+        ...(extra.zones?.length ? { zones: extra.zones } : {}),
+        ...(extra.isDefault ? { isDefault: true } : {}),
+        // A rewritten canonical text invalidates its old reference: evidence stays in the asset
+        // library, but the block must be regenerated against the new description.
+        source: { method: "text", episodeId: studio.episodeId, ...(textChanged ? { assetIds: [], assetHashes: {} } : {}) },
+      }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${key}:${existing ? "update" : "create"}`);
+      return Object.values(result.lockedBlocks).find((block) => block.kind === kind && block.key === (existing?.key ?? key))!.id;
+    };
+    const styleId = write("STYLE", "STUDIO_STYLE", "production style", design.style, { isDefault: true });
+    const cast: StudioState["identity"]["cast"] = [];
+    for (const entity of design.entities) {
+      const blockId = write("CHARACTER", entity.key, entity.label, entity.description, { entityKind: entity.kind });
+      cast.push({ key: entity.key, name: entity.label, description: entity.description, blockId, recurring: true, source: "design" });
+    }
+    const settings: StudioState["identity"]["settings"] = [];
+    for (const setting of design.settings) {
+      const text = `${setting.label}. ${setting.description}${setting.zones.length ? ` Areas: ${setting.zones.join(", ")}.` : ""}`;
+      const blockId = write("SETTING", setting.key, setting.label, text, { zones: setting.zones, isDefault: settings.length === 0 });
+      settings.push({ key: setting.key, name: setting.label, description: text, blockId });
+    }
+    for (const prop of design.props)
+      write("PROP", prop.key, prop.label, prop.description, { entityKind: "object" });
+    return { style: design.style, cast, settings } as StudioState["identity"] & { style: string };
+  }
+
   /** A new production's art direction: the harness model writes the canonical STYLE block from
    *  the commission before the outline, so the screenplay, every H3 prompt and every generated
    *  reference share one medium. Existing productions reuse their canonical block instead. */
@@ -660,7 +746,7 @@ export class StudioService {
     if (studio.options.textTasks) {
       return async ({ mode, prompt, maxTokens }) => studioTextTasks.request({
         productionId: studio.productionId, studioId: studio.studioId,
-        kind: `screenplay_${mode}` as "screenplay_outline" | "screenplay_repair" | "screenplay_revise",
+        kind: `screenplay_${mode}` as "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "production_design",
         system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
         ...(maxTokens ? { maxTokens } : {}), responseFormat: "json",
       });
@@ -669,9 +755,10 @@ export class StudioService {
     const app = this.deps.apps.get(appId) ?? this.deps.apps.get("prompt-enhancer");
     if (!app) throw new Error(`The studio writer app ${appId} is not installed.`);
     const models = (app.inputs.find((input) => input.id === "model")?.options ?? []).map((option) => String(option.value));
-    return async ({ mode, prompt, maxTokens }) => {
+    return async ({ mode, prompt, maxTokens, model: preferred }) => {
       let lastError: unknown;
-      for (const model of models.length ? models : [""]) {
+      const ordered = preferred && models.includes(preferred) ? [preferred, ...models.filter((model) => model !== preferred)] : models.length ? models : [""];
+      for (const model of ordered) {
         try {
           const text = await this.deps.runner.generateText(app, {
             mode, ...(model ? { model } : {}), prompt, ...(maxTokens ? { max_tokens: maxTokens } : {}),
@@ -693,9 +780,17 @@ export class StudioService {
     const snapshot = this.deps.store.snapshot(studio.productionId);
     const existing = new Set(Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING").map((block) => block.key));
     const settings: StudioState["identity"]["settings"] = [...studio.identity.settings];
+    const normPlace = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "");
     for (const scene of studio.scenes) {
       const name = clean(scene.location);
       if (!name || settings.some((row) => clean(row.name).toLowerCase() === name.toLowerCase())) continue;
+      // A design environment owns its zones: a scene in the Main Bay, the Bench or by the Window
+      // stays inside the one greenhouse and must not spawn a parallel set.
+      const designed = studio.design?.settings.find((setting) => settingMatchesLocation(setting, name));
+      if (designed) {
+        const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === designed.key);
+        if (block) { settings.push({ key: block.key, name, description: block.text, blockId: block.id }); continue; }
+      }
       const key = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48) || "SETTING";
       // A place that already owns a drawn plate is reused even when the writer paraphrases its
       // label: the shot must keep the environment reference, not gain a text-only twin.
@@ -709,7 +804,8 @@ export class StudioService {
         settings.push({ key, name, description: block.text, blockId: block.id });
         continue;
       }
-      const description = `${name}. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
+      const detail = clean(scene.action || scene.synopsis).split(/(?<=[.!?])\s+/)[0] ?? "";
+      const description = `${name}.${detail && detail.length > 40 && normPlace(detail).includes(normPlace(name.split(" ").slice(-1)[0])) ? ` ${detail}` : ""} The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
       // Never make the first written location a production-wide default: a later scene in an
       // unregistered place must keep its own description instead of inheriting this room.
       const created = this.deps.store.recordLockedBlock(studio.productionId, {
@@ -728,20 +824,23 @@ export class StudioService {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
     if (studio.progress.stage === "write" || studio.progress.stage === "plan") {
-      if (!studio.options.style.trim()) {
+      if (!studio.design) {
+        // One canonical pass before any scene or reference: read the commission, preserve its
+        // explicit requirements, and write the blocks every later stage consumes.
         const canonical = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
           .find((block) => block.kind === "STYLE" && !!block.text?.trim());
-        const style = canonical?.text.trim() || await this.styleDirection(studio, studio.identity.franchise);
+        studio = this.patch(studio, runId, { progress: this.progress(studio, run, "design", "reading the commission for the canonical design") }, "design");
+        const design = await this.productionDesign(studio);
+        if (studio.options.style.trim()) design.style = studio.options.style.trim();
+        else if (canonical?.text.trim()) design.style = canonical.text.trim();
+        const identity = this.applyDesign(studio, design);
         studio = this.patch(studio, runId, {
-          options: { ...studio.options, style },
-          identity: { ...studio.identity, style },
-        }, "style");
-        if (!canonical) {
-          this.deps.store.recordLockedBlock(productionId, {
-            kind: "STYLE", key: "STUDIO_STYLE", label: "production style", text: style, isDefault: true,
-            source: { method: "text" },
-          }, { kind: "agent", id: "studio-identity" }, "studio:style:v1");
-        }
+          design,
+          options: { ...studio.options, style: design.style },
+          identity: { ...studio.identity, cast: identity.cast, settings: identity.settings, style: identity.style },
+          progress: this.progress(studio, run, "design", "canonical production design"),
+        }, "design");
+        this.log(`studio: design — ${design.entities.length} entities, ${design.settings.length} environments, ${design.props.length} props, dialogue-free=${design.dialogueFree}`);
       }
       studio = this.patch(studio, runId, { progress: this.progress(studio, run, "write", "writing the screenplay") }, "write");
       const scaffold = planActs(studio.requestedDurationSeconds);
@@ -757,6 +856,7 @@ export class StudioService {
         actInfo: (act) => scaffold.acts[act - 1] ?? { title: `Act ${act}`, purpose: "advance the story" },
         language: studio.options.language, tone: studio.options.tone, audience: studio.options.audience,
         style: studio.options.style, shotContract: !!studio.shotContract,
+        design: studio.design, dialogueFree: studio.design?.dialogueFree === true,
         locations: [...new Set(plates)].slice(0, 60),
         onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
       });
@@ -772,7 +872,7 @@ export class StudioService {
           for (const scene of scenes) {
             try { bindStudioShots(scene, studio.identity); }
             catch (error) { checked.issues.push({ scene: scene.number, code: "shot-contract", message: (error as Error).message, blocking: true }); }
-            if (!scene.shots.some((shot) => (shot.dialogue?.length ?? 0) > 0))
+            if (!studio.design?.dialogueFree && !scene.shots.some((shot) => (shot.dialogue?.length ?? 0) > 0))
               checked.issues.push({ scene: scene.number, code: "no-dialogue",
                 message: "H3 invents speech in every wordless window; this scene needs at least one spoken line.", blocking: true });
           }

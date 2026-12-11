@@ -485,7 +485,7 @@ test("the pi-H3 DWD apps expose 2/4 steps and decode without a video VAE", () =>
   ] as const;
   for (const [id, files, first] of modes) {
     const app = byId(id);
-    assert.match(app.name, /^pi-H3 1\.5 DWD /);
+    assert.match(app.name, /^(?:\[Parked\] )?pi-H3 1\.5 /);
     const steps = app.inputs.find((i) => i.id === "steps")!;
     assert.deepEqual(steps.options?.map((o) => o.value), [2, 4]);
     assert.deepEqual(steps.bind, [{ node: "39:36", field: "value" }]);
