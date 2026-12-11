@@ -772,36 +772,104 @@ and [H3 Flash INT8 checkpoints](https://huggingface.co/BennyDaBall/HyperFlow-H3-
 License). `moss-turbo-jib-mix` uses J1B's Jib Mix Moss Realistic V2 (Civitai model 3016339), a local file with its
 own Civitai terms; it is the only app here marked 18+.
 
-### Piloter Riverfield depuis BlackRiver Workspace
+### Driving Riverfield from BlackRiver Workspace
 
-Connectez le MCP HTTP local à `http://127.0.0.1:3010/mcp`. Work et Chat peuvent chercher `production_scope` pour retrouver les IDs de production, de saison, d'épisode et les références. `get_app` et `plan_segments` décrivent le workflow et ses fenêtres natives. `run_app` soumet une preview, `register_candidate` l'associe à la scène, `analyze_scene` produit ses preuves visuelles et ASR, puis `render_production` peut repartir de la preview vérifiée. Les décisions canoniques restent des actions explicites. Pour Flash H3 Studio Director, passez `app: "h3-studio-director-flash"` et la durée de segment voulue à `plan_segments`. Le profil Build & Test utilise 0,1 MP. Le paramètre `steps` du manifeste Flash offre 4, 6 et 8.
+Connect the local MCP HTTP server at `http://127.0.0.1:3010/mcp`. Work and Chat can look up
+`production_scope` for production, season, episode and reference IDs. `get_app` and `plan_segments`
+describe a workflow and its native windows. `run_app` submits a preview, `register_candidate` binds it
+to the scene, `analyze_scene` produces its visual and ASR evidence, and `render_production` can start
+from the verified preview. Canonical decisions remain explicit actions. For the H3 DWD Director, pass
+`app: "h3-dwd-director"` and the wanted segment duration to `plan_segments`; Build & Test is a direct
+two-step render at 0.4 MP with no upscale, Production is 2+1.
 
-Pour limiter le contexte envoyé au modèle, commencez par `production_scope` pour les IDs et références. Filtrez par `assetCategory` ou `assetQuery` pour obtenir les chemins correspondants. `get_production` renvoie un résumé par défaut. L'export complet reste accessible avec `includeSnapshot: true` ou via l'API HTTP de production. Utilisez `list_apps` avec `section`, `query` et `nextOffset` si nécessaire, puis `get_app` pour les réglages exacts d'un workflow.
+To keep the model context small, start with `production_scope` for IDs and references. Filter by
+`assetCategory` or `assetQuery` to get the matching paths. `get_production` returns a summary by
+default; the full export stays available with `includeSnapshot: true` or through the production HTTP
+API. Use `list_apps` with `section`, `query` and `nextOffset` when needed, then `get_app` for a
+workflow's exact settings.
 
-Avec un runtime local géré et compatible dans BlackRiver, `prepare_app_run` et `prepare_production_render` utilisent son URL OpenAI locale et l'identifiant du modèle chargé pour écrire les prompts. Riverfield choisit le texte système exact de son manifeste par mode, conserve la continuité et l'ordre des images, puis valide les prompts produits. Le GPU passe à ComfyUI après cette étape ; le rendu utilise les prompts déjà préparés. Une erreur de préparation est renvoyée avant le rendu. L'option explicite de désactiver l'enhancer est conservée. Le chemin local prend en charge le texte et PNG/JPEG/WebP avec un modèle vision. Les vidéos de référence restent à traiter par l'enhancer vidéo Riverfield.
+With a managed, compatible local runtime in BlackRiver, `prepare_app_run` and
+`prepare_production_render` use its local OpenAI URL and the loaded model ID to write the prompts.
+Riverfield picks the exact system text of its manifest per mode, keeps image continuity and order,
+then validates the produced prompts. The GPU moves to ComfyUI after this step; the render uses the
+prepared prompts. A preparation error is returned before the render. The explicit option to disable
+the enhancer is kept. The local path supports text and PNG/JPEG/WebP with a vision model. Reference
+videos still go through the Riverfield video enhancer.
 
-Le writer doit être sur la boucle locale, au chemin `/v1`. Les requêtes de préparation et le contrôle asynchrone adjoint sont réservés aux services locaux ; les déploiements hébergés conservent leur chemin existant. Un `start` ou `resume` du run de production s'arrête au point de décision prévu par le moteur. Une préparation reste utilisable 24 heures pour la révision et la scène enregistrées, y compris après redémarrage. `prepare_production_render` renvoie les prompts finaux, le modèle, la révision et `preparationId`. L'API locale `GET /api/productions/:id/runs/:runId?preparationId=…` permet de consulter le même enregistrement. Les fichiers d'audit restent dans `RIVERFIELD_OUT/workspace-preparations` et contiennent le texte final.
+The writer must be on the loopback interface, at `/v1`. Preparation requests and the adjacent
+asynchronous control are restricted to local services; hosted deployments keep their existing path.
+A `start` or `resume` of the production run stops at the engine's decision point. A preparation stays
+usable for 24 hours for the recorded revision and scene, including after a restart.
+`prepare_production_render` returns the final prompts, the model, the revision and `preparationId`.
+The local `GET /api/productions/:id/runs/:runId?preparationId=…` API serves the same record. Audit
+files stay under `RIVERFIELD_OUT/workspace-preparations` and contain the final text.
 
-Pour démarrer ou reprendre en arrière-plan une nouvelle scène dont l'enhancer est activé, passez `preparation_id` à `control_production_run`. Utilisez `use_riverfield_enhancer: true` pour choisir explicitement l'enhancer Riverfield. Une scène déjà soumise, réutilisée ou dont l'enhancer est désactivé peut avancer avec ses réglages existants. Une modification du plan demande de préparer la scène à nouveau.
+To start or resume a new scene with the enhancer enabled in the background, pass `preparation_id` to
+`control_production_run`. Use `use_riverfield_enhancer: true` to explicitly choose the Riverfield
+enhancer. A scene already submitted, reused, or with the enhancer disabled can advance with its
+existing settings. Changing the plan requires preparing the scene again.
 
-Les commandes en arrière-plan gardent un reçu par `request_id`. Après interruption du serveur, un reçu actif passe à `interrupted`. La reprise vérifie l'identifiant du job d'origine pour éviter de le soumettre une deuxième fois. L'attente d'un rendu ou d'une observation est limitée à 48 heures par défaut (`RIVERFIELD_PRODUCTION_JOB_TIMEOUT_MS`). La récupération des rendus de production utilise la même fenêtre après redémarrage. En cas de `timeout` ou de suivi `lost`, le run passe en pause et conserve l'identifiant du job. Vérifiez la file du backend avant de reprendre ou de libérer le GPU.
+Background commands keep one receipt per `request_id`. After a server interruption an active receipt
+becomes `interrupted`. Resume checks the original job ID so it is not submitted twice. Waiting for a
+render or an observation is capped at 48 hours by default (`RIVERFIELD_PRODUCTION_JOB_TIMEOUT_MS`).
+Production render recovery uses the same window after a restart. On `timeout` or a `lost` follow, the
+run pauses and keeps the job ID. Check the backend queue before resuming or releasing the GPU.
 
-Les agents H3 Director peuvent passer `asset_ids` par emplacement avec `values.production_id`. Riverfield vérifie le catalogue et les octets avant la préparation. Les images suivent l’ordre local du segment dans le Material Planner. Une liste vide reste vide et `<Picture 1>` désigne toujours la première image réellement fournie au segment. Les rédacteurs Workspace non vidéo refusent les vidéos en entrée avant rendu.
+H3 Director agents can pass per-slot `asset_ids` with `values.production_id`. Riverfield checks the
+catalog and the bytes before preparation. Images follow the segment's local order in the Material
+Planner. An empty list stays empty and `<Picture 1>` is always the first image actually supplied to
+the segment. Non-video Workspace writers refuse video inputs before rendering.
 
-Pour la préparation Workspace, le modèle local actif reçoit une requête indépendante à deux messages. Riverfield résout le prompt système et les réglages de TextGenerateV2 depuis le workflow autonome et son mode installé. Les champs reconnus par le moteur sont transmis et les écarts sont enregistrés. Les brouillons et répliques viennent du directeur conversationnel. Un reçu immuable lie chaque réponse validée et ses empreintes aux références puis au job de rendu. Les segments déjà enregistrés sont repris après interruption. La branche d’amélioration intégrée au graphe de rendu est désactivée sur le chemin préparé.
+For Workspace preparation, the active local model receives a separate two-message request. Riverfield
+resolves the system prompt and the TextGenerateV2 settings from the autonomous workflow and its
+installed mode. Fields the engine recognizes are forwarded and the differences are recorded. Drafts
+and dialogue come from the conversational director. An immutable receipt links each validated answer
+and its hashes to the references and then to the render job. Segments already recorded are resumed
+after an interruption. The enhancement branch embedded in the render graph is disabled on the
+prepared path.
 
-Pour une production Flash, `plan_director_batches` reçoit la durée en secondes, une description simple de ce qui se passe avec les répliques exactes et les IDs ordonnés des références de chaque segment. Riverfield aligne le nombre d’images. Le rédacteur reçoit ce brief et les images du segment dans l’ordre, avec les instructions installées du workflow autonome. Les reçus signalent les écarts repérables dans les répliques fournies séparément. La piste audio permet de vérifier ce qui a été réellement prononcé. Il enregistre un plan à coupes franches dont chaque lot respecte les emplacements de média de l’app. Soumettez chaque poignée `director_batch` à `run_app` avec les mêmes réglages techniques. Les lots possèdent une clé stable. Après leur succès, `assemble_director_batches` vérifie les reçus, les formats vidéo/audio et le nombre d’images attendu, puis assemble sans réencodage. Les reçus se trouvent sous `out/workspace-app-preparations`, `out/workspace-preparations` et `out/workspace-render-audit`.
+For a production batch, `plan_director_batches` takes the duration in seconds, a plain description of
+what happens with the exact dialogue and the ordered reference IDs of each segment. Riverfield aligns
+the frame count. The writer receives that brief and the segment images in order, with the installed
+instructions of the autonomous workflow. Receipts flag discrepancies in the separately supplied
+dialogue. The audio track verifies what was actually spoken. It records a hard-cut plan whose batches
+respect the app's media slots. Submit each `director_batch` handle to `run_app` with the same technical
+settings. Batches keep a stable key. After success, `assemble_director_batches` checks the receipts,
+the video/audio formats and the expected frame count, then assembles without re-encoding. Receipts
+live under `out/workspace-app-preparations`, `out/workspace-preparations` and
+`out/workspace-render-audit`.
 
-Pour une revue pilotée par BlackRiver, `analyze_scene` utilise son modèle de vision actif et le Qwen3-ASR activé dans Halogen NPU. Le champ `asrModel` précise le checkpoint voulu. BlackRiver revérifie les fichiers existants après un changement de version Halogen avant d’ouvrir le worker NPU à la demande. La revue conserve les résultats partiels et indique les étapes en échec. Sans plafond explicite, Riverfield adapte le budget au nombre de plans, jusqu’à 48 images extraites. Si les plans dépassent le nombre d’images par appel, Riverfield les répartit en lots successifs avec le même observateur natif. Chaque lot conserve son prompt et ses preuves. BlackRiver relance une seule fois une réponse coupée à 4 096 tokens, avec une limite de 8 192 tokens et le même prompt système. Un plafond explicite reste strict. Les lots complets restent dans le rapport, avec la couverture réelle et le statut de l’étape. La comparaison relit les segments enregistrés qui chevauchent la scène et applique les règles de comparaison Build quand le reçu indique ce profil. `get_observation_evidence` avec `view: "report"` lit la transcription, les observations visuelles ou les constats de comparaison par pages. `media` peut extraire une image d’une vidéo de plus de 120 secondes.
+For a BlackRiver-driven review, `analyze_scene` uses its active vision model and the Qwen3-ASR enabled
+in Halogen NPU. The `asrModel` field names the wanted checkpoint. BlackRiver re-checks existing files
+after a Halogen version change before opening the NPU worker on demand. The review keeps partial
+results and reports failed steps. Without an explicit cap, Riverfield sizes the budget to the shot
+count, up to 48 extracted frames. If the shots exceed the images per call, Riverfield splits them into
+successive batches with the same native observer. Each batch keeps its prompt and evidence. BlackRiver
+retries one response cut at 4,096 tokens, with an 8,192-token limit and the same system prompt. An
+explicit cap stays strict. Complete batches stay in the report with the real coverage and the step
+status. The comparison re-reads the recorded segments that overlap the scene and applies the Build
+comparison rules when the receipt names that profile. `get_observation_evidence` with
+`view: "report"` pages through the transcript, the visual observations or the comparison findings.
+`media` can extract a frame from a video longer than 120 seconds.
 
-Le writer local attend jusqu'à 10 minutes par prompt ou segment (`RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS`). Le contrôle de raisonnement est déterminé par le workflow et les capacités du moteur actif.
+The local writer waits up to 10 minutes per prompt or segment
+(`RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS`). The reasoning check is set by the workflow and the
+capabilities of the active engine.
 
-Avec le backend Linux démarré par `run-backend.sh`, Riverfield possède son processus ComfyUI. Après un handoff BlackRiver, le gateway attend que les deux files soient inactives, demande au worker de refuser de nouveaux prompts, puis confirme la sortie du processus avant de rendre le GPU au LLM. ComfyUI reste arrêté entre deux générations. Un lancement manuel avec `./start.sh` remet aussi ComfyUI en route et attend son URL directe (8189 par défaut). `./start.sh --on-demand` garde le démarrage à la demande. Le proxy, le serveur web, le MCP et les reçus restent disponibles. Les backends ComfyUI externes gardent leur cycle de vie et le mécanisme `/free`.
+With the Linux backend started by `run-backend.sh`, Riverfield owns its ComfyUI process. After a
+BlackRiver handoff, the gateway waits for both queues to be idle, asks the worker to refuse new
+prompts, then confirms the process exit before handing the GPU back to the LLM. ComfyUI stays stopped
+between generations. A manual launch with `./start.sh` also starts ComfyUI and waits for its direct
+URL (8189 by default). `./start.sh --on-demand` keeps start-up on demand. The proxy, web server, MCP
+and receipts stay available. External ComfyUI backends keep their lifecycle and the `/free` mechanism.
 
-`start.sh` retrouve les services déjà en écoute et `stop.sh` attend l’arrêt des processus de ce checkout, même si un ancien fichier PID est périmé. Les journaux de lancement et d’arrêt sont `start.log` et `stop.log` dans `/tmp/opencode/riverfield`. Le gateway consigne les refus de mise en veille du worker dans `backend.log` avec le code HTTP de ComfyUI.
+`start.sh` finds services already listening and `stop.sh` waits for this checkout's processes to
+stop, even with a stale PID file. Launch and stop logs are `start.log` and `stop.log` in
+`/tmp/opencode/riverfield`. The gateway records worker sleep refusals in `backend.log` with ComfyUI's
+HTTP code.
 
-Une fois les services inactifs, redémarrez le serveur web et le MCP pour charger les nouveaux outils puis reconnectez le plugin dans BlackRiver. Le backend ComfyUI et les dossiers de données existants sont réutilisés.
-
+Once the services are idle, restart the web server and the MCP to load the new tools, then reconnect
+the plugin in BlackRiver. The ComfyUI backend and the existing data folders are reused.
 
 ### Scene observation from BlackRiver Workspace
 
