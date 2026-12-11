@@ -1574,7 +1574,10 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
           if (media.length && !confirm(`Pure T2V removes ${media.length} reference file${media.length === 1 ? "" : "s"} from this run. The production identity blocks still describe the cast. Continue?`)) return;
           for (const key of media) { delete f.files[key]; forgetMedia(key); }
           for (const w of st.windows) { w.images = []; w.audios = []; delete w.first_frame; delete w.last_frame; }
-          f.values.flex_mode = "fl2va";
+          // Only switch the conditioning select when the app actually offers FL2VA; the DWD
+          // Director is REF2VA-only and pure T2V is carried by the pure_t2v flag itself.
+          if (app.inputs.find((input) => input.id === "flex_mode")?.options?.some((option) => option.value === "fl2va"))
+            f.values.flex_mode = "fl2va";
         }
         f.values.pure_t2v = !f.values.pure_t2v;
         persistState(app, f, st); changed();
