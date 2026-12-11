@@ -17,7 +17,7 @@ import {migrateH3Clip} from "./h3-text-encoder.js";
 // legal H3 value on release (or immediately with the H3 button in the segment editor).
 
 import { directorConditioningMode, libraryImageSlot } from "./director-mode.js";
-import { pacingStatus, framesForContent, detectLanguage, snapLength } from "./pacing.js";
+import { pacingStatus, framesForContent, fitWithoutStretch, detectLanguage, snapLength } from "./pacing.js";
 import { el, icon, toast, clamp, store, api } from "./util.js";
 import { modal } from "./agent-controls.js";
 import {
@@ -526,7 +526,9 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     const prompts = st.windows.map((window) => String(window.prompt || f.values.global_prompt || ""));
     const language = detectLanguage(prompts.join(" "));
     const before = totalFrames();
-    const contentFrames = prompts.map((prompt) => framesForContent(prompt, { min, max, language }));
+    // The visual time is kept when the line can carry it; a sparse shot is trimmed just below
+    // the severe threshold so the fit really clears the stretched-dialogue flags.
+    const contentFrames = prompts.map((prompt) => fitWithoutStretch(prompt, framesForContent(prompt, { min, max, language }), { min, max, language }));
     const contentTotal = contentFrames.reduce((sum, frames) => sum + frames, 0);
     const speechFrames = prompts.map((prompt) => framesForContent(prompt, { min, max, language, speechOnly: true }));
     const speechTotal = speechFrames.reduce((sum, frames) => sum + frames, 0);
@@ -564,7 +566,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     dialog.append(
       el("div", { class: "dir-fit-list" },
         choice(`Keep ${(keepTotal.reduce((a, b) => a + b, 0) / FPS).toFixed(1)}s`, "Redistributes the same duration by content: longer shots get more time, sparse ones less. Sparse-shot warnings remain.", keepTotal, "lime"),
-        choice(`Fit to content ≈${(contentTotal / FPS).toFixed(1)}s`, "Sizes each shot to its spoken line plus its visual staging. Some sparse flags can remain.", contentFrames),
+        choice(`Fit to content ≈${(contentTotal / FPS).toFixed(1)}s`, "Sizes each shot to its spoken line plus its visual staging, and trims any shot whose line is too short for that time, so no stretched-dialogue flag remains.", contentFrames),
         choice(`Match the lines ≈${(speechTotal / FPS).toFixed(1)}s`, "Sizes each shot to the spoken line only. Clears every stretched-dialogue flag, but the cut gets much shorter.", speechFrames)),
       el("div", { class: "ag-dialog-actions", style: { marginTop: "14px" } },
         el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel")));

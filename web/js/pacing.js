@@ -133,6 +133,17 @@ export function framesForContent(prompt, { language, scene, min = 5, max = 3592,
   return Math.min(max, Math.max(min, snapLength(Math.round(seconds * FPS))));
 }
 
+/** Largest legal length at or below `frames` whose spoken density is not severely under-filled.
+ *  Keeps the shot's visual time when the line can carry it, trims it just enough otherwise. */
+export function fitWithoutStretch(prompt, frames, { language, scene, min = 5, max = 3592 } = {}) {
+  let length = snapLength(Math.min(max, Math.max(min, frames)));
+  for (let guard = 0; guard < 64 && length > min; guard += 1) {
+    if (auditWindow(prompt, length, { language, scene }).level !== "stretched") break;
+    length = snapLength(Math.max(min, length - 17));
+  }
+  return Math.max(min, length);
+}
+
 /** Distribute a requested total across prompts by weighing what each prompt actually contains. */
 export function allocateWindows(prompts, { totalSeconds, overlapFrames = 0, language } = {}) {
   const wants = prompts.map((p) => framesForContent(p, { language }));

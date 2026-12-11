@@ -190,6 +190,16 @@ export type Allocation = {
   note?: string;
 };
 
+/** Largest legal length at or below `frames` whose spoken density is not severely under-filled. */
+export function fitWithoutStretch(prompt: string, frames: number, { language, scene, min = 5, max = 3592 }: { language?: string; scene?: string; min?: number; max?: number } = {}) {
+  let length = snapLength(Math.min(max, Math.max(min, frames)));
+  for (let guard = 0; guard < 64 && length > min; guard += 1) {
+    if (auditWindow(prompt, length, { language, scene }).level !== "stretched") break;
+    length = snapLength(Math.max(min, length - 17));
+  }
+  return Math.max(min, length);
+}
+
 /**
  * Distribute a requested total across prompts by weighing what each prompt actually contains.
  *
