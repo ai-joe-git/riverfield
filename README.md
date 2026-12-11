@@ -43,10 +43,6 @@ engines stay on disk as `[Parked]` and hidden, so only the curated catalog appea
 | `h3-image`, `h3-image-edit`, `h3-image-edit-minimax` | MiniMax **H3 Image** text-to-image at 4 MP default, 6 steps at CFG 1, sampler/scheduler, DiT/encoder/VAE pickers and Qwen3.8-27B prompt expansion; **p-H3 Image Edit** (PrunaAI's H3 FL2VA + LoRA) takes up to **9 pictures** and keeps its fixed 8-step ManualSigmas schedule; **MiniMax H3 Image Edit** keeps the original 16-picture edit graph with prompt expansion | H3 Image int8 / P-H3 | 481 s for 4.19 MP (t2i); edits not measured |
 | `h3-video-flash`, `h3-i2v-flash`, `h3-flf2v-flash`, `h3-r2v-flash` | MiniMax **H3 Flash**: 6 steps at CFG 1 with euler + the Flash sigma ladder on HyperFlow's H3 Flash INT8 checkpoints; text to video with sound, one picture to video, first-and-last-frame, or up to four reference pictures; up to 40 s; SLA 0.85, the usual H3 controls and optional **RelayVSR x2/x4** upscale | H3 Flash int8 | 53–67 min for 15 s, 1.0 MP |
 | `h3-dwd-director`, `h3-dwd-ultraframe`, `h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v` | **DWD UltraFrame**, the validated H3 video stack: the Director renders each timeline window through the Ref2VA int8 checkpoint + the DWD adapter + the PLATO vision key + ROCm SLA 0.8 + the LMS upscaler + the lynn VAE, then assembles the clips with their native audio. Build & Test is a direct **two-step** render at 0.4 MP **without upscale**; Production is **2+1** (two steps, LMS upscale, one finish step). The four single-shot apps cover references, text, one image and first/last frame. The node pack is upstream AGPL-3.0 with a pinned ROCm patch and a documented install: [`patches/README.md`](patches/README.md) | H3 int8 + DWD UltraFrame | 5.4 s assembled in 10.8 min (2 windows, 0.4 MP, 2 steps) |
-
-The pi-H3, Flash, Pika and old Studio families remain on disk as `[Parked]` and hidden. The DWD
-node pack is upstream AGPL-3.0 with a pinned ROCm fix (bf16 DiT, fp16 `norm_out` head): install,
-patch and the three extra model files are in [`patches/README.md`](patches/README.md).
 | `h3-studio-director-flash` | The **Material Planner** director on the Flash checkpoints: per-segment prompts and ordered references, `auto`/`ref2va`/`fl2va`, 4/6/8 steps (default 8), euler, Flash sigmas, video VAE picker, explicit **Build & Test** (0.1 MP, no upscale) and **Production** (0.3 MP default, optional **RelayVSR x2/x4**) profiles, preview-to-production promotion | H3 Flash int8 | 53 min for 15 s, 1.0 MP |
 | `reshoot-turbo` | Re-shoot with the 4-step Ref2V LoRA instead of the 8-step one | H3 + CrossView | — |
 | `music-turbo`, `music-turbo-hq` | MiniMax Music 3 with its 8-step turbo LoRA, at 8 and 12 steps | Music 3 | 111 s / 181 s for 20 s |
@@ -73,6 +69,10 @@ patch and the three extra model files are in [`patches/README.md`](patches/READM
 | `upscale-fast` | A photo through a local ESRGAN model: model picker, native factor or scaled back down, before/after card | ESRGAN (OpenModelDB) | ~5.5 s per 512² tile in fp32 on the iGPU |
 | `upscale-fast-video` | The same upscaler on a clip: **4 frames per batch**, chunks joined by stream copy, **audio kept** | ESRGAN + `RiverFieldUpscaleVideo` | very slow on the iGPU; chunked to keep memory flat |
 | `relayvsr-upscale` | Wan **RelayVSR** video upscale in one step: **x2 or x4**, the DIT and the Flash VAE are picked together (the factor is baked in the pair), only every 15th frame goes through the DIT and the Flash decoder restores the rest, detail slider | RelayVSR int8 (Wan) | 137 s for 7.29 s, 608×352 → 2432×1408 |
+
+The pi-H3, Flash, Pika and old Studio families remain on disk as `[Parked]` and hidden. The DWD
+node pack is upstream AGPL-3.0 with a pinned ROCm fix (bf16 DiT, fp16 `norm_out` head): install,
+patch and the three extra model files are in [`patches/README.md`](patches/README.md).
 
 **H3 duration:** every MiniMax H3 video app now exposes a duration up to 40 s. The frame count snaps to the H3 5+17n grid (40 s = 974 frames), so long clips cost proportionally more GPU time.
 
