@@ -1130,9 +1130,14 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   if (!windows.length) throw new InputError("The timeline has no windows to render");
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
   const entry = history.start(app, values, undefined, requestKey, owner, {});
-  history.begin(entry);
+  // The card says "In queue" until the first window is actually submitted, then mirrors that
+  // window's progress; between windows it returns to the queue instead of showing a stale bar.
+  history.setQueue(entry.id, 1);
   void (async () => {
     const clips: string[] = [];
+    const partsTotal = windows.reduce((sum, window) => sum
+      + Math.max(1, Math.ceil(Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window))) / DWD_MAX_FRAMES)), 0);
+    let partsDone = 0;
     try {
       const options = dwdRenderOptions(values);
       const baseSeed = Number(values.seed ?? 4015) || 4015;
@@ -1160,6 +1165,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
             ...(Object.keys(files).length ? files : {}),
           };
           const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
+          history.begin(entry);
           const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner,
             { lineage: { parentEntry: entry.id, window: index + 1, part } });
           for (;;) {
@@ -1178,6 +1184,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
               const path = video ? history.file(done.id, video.file) : undefined;
               if (!path) throw new Error(`${label}: no video output`);
               clips.push(path);
+              partsDone += 1;
+              if (partsDone < partsTotal) history.setQueue(entry.id, 1);
               break;
             }
             await new Promise((resolve) => setTimeout(resolve, 2000));

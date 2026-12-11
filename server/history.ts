@@ -325,6 +325,8 @@ export class History {
     if (TERMINAL.has(entry.status)) return;
     entry.status = "running";
     entry.started ??= new Date().toISOString();
+    const live = this.live.get(entry.id);
+    if (live) live.progress = null;
     this.save(entry);
   }
 
