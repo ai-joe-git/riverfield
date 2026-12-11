@@ -559,14 +559,15 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       dialog.close();
     };
     const dialog = modal("Fit lengths", `${st.windows.length} windows · ${(before / FPS).toFixed(1)}s. Length alone cannot add dialogue: keeping the duration leaves sparse shots flagged.`);
-    const choice = (title, detail, lengths, kind = "ghost") => el("button", { type: "button", class: `btn ${kind}`, style: { display: "block", width: "100%", textAlign: "left" },
-      onclick: () => apply(lengths, title) }, el("b", {}, title), el("div", { class: "help", style: { marginTop: "4px" } }, detail));
+    const choice = (title, detail, lengths, kind = "") => el("button", { type: "button", class: `dir-fit-option${kind ? ` ${kind}` : ""}`,
+      onclick: () => apply(lengths, title) }, el("b", {}, title), el("span", { class: "help" }, detail));
     dialog.append(
-      el("div", { style: { display: "grid", gap: "10px" } },
+      el("div", { class: "dir-fit-list" },
         choice(`Keep ${(keepTotal.reduce((a, b) => a + b, 0) / FPS).toFixed(1)}s`, "Redistributes the same duration by content: longer shots get more time, sparse ones less. Sparse-shot warnings remain.", keepTotal, "lime"),
         choice(`Fit to content ≈${(contentTotal / FPS).toFixed(1)}s`, "Sizes each shot to its spoken line plus its visual staging. Some sparse flags can remain.", contentFrames),
-        choice(`Match the lines ≈${(speechTotal / FPS).toFixed(1)}s`, "Sizes each shot to the spoken line only. Clears every stretched-dialogue flag, but the cut gets much shorter.", speechFrames),
-        el("div", { class: "ag-dialog-actions" }, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel"))));
+        choice(`Match the lines ≈${(speechTotal / FPS).toFixed(1)}s`, "Sizes each shot to the spoken line only. Clears every stretched-dialogue flag, but the cut gets much shorter.", speechFrames)),
+      el("div", { class: "ag-dialog-actions", style: { marginTop: "14px" } },
+        el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel")));
     dialog.showModal();
   }
 
