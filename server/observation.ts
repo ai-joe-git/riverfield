@@ -681,7 +681,9 @@ export class ObservationManager {
         controller.signal.throwIfAborted();
         // Whisper first, then Qwen visual + comparison consecutively. The visual pass
         // still receives neither the transcript nor the intended screenplay.
-        if (job.options.asr && asr && bundle.audio.length) {
+        // ASR verifies intended speech. A scene the screenplay declares wordless has nothing to
+        // transcribe: running Whisper on ambience/servo noise only invents sign-off phrases.
+        if (job.options.asr && asr && bundle.audio.length && intendedBrief.utterances.length) {
           this.stage(job, "asr", "running");
           try {
             const parts: ObservationDialogue[] = [];
@@ -718,7 +720,7 @@ export class ObservationManager {
             this.stage(job, "asr", controller.signal.aborted ? "canceled" : "failed", message);
           }
         } else {
-          this.stage(job, "asr", "skipped");
+          this.stage(job, "asr", "skipped", intendedBrief.utterances.length ? undefined : "the scene has no intended dialogue");
         }
 
         this.stage(job, "alignment", "running");

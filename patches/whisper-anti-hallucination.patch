@@ -1,19 +1,19 @@
 --- a/nodes.py
 +++ b/nodes.py
-@@ -154,7 +154,15 @@
+@@ -154,6 +154,16 @@
  ):
      pipe = _load_transformers_pipeline(model_name, compute_type)
  
--    generate_kwargs = {"task": task}
-+    generate_kwargs = {
-+        "task": task,
-+        # The transformers path does not apply the node's VAD option. On ROCm, ambience, music
-+        # and servo noise without these guards make Whisper loop one phrase for the whole clip.
-+        "condition_on_previous_text": False,
-+        "no_speech_threshold": 0.6,
-+        "logprob_threshold": -1.0,
-+        "compression_ratio_threshold": 2.4,
-+    }
++    # The transformers path does not apply the node's VAD option. On ROCm, ambience, music and
++    # servo noise make Whisper loop one phrase for the whole clip. Disable the previous-text
++    # conditioning on the loaded pipeline's generation config (generate kwargs are validated as
++    # model kwargs by this transformers version). Riverfield additionally skips ASR on wordless
++    # scenes and filters degenerate transcripts, so a short sign-off on a silent clip can never
++    # become dialogue.
++    generation = getattr(pipe.model, "generation_config", None)
++    if generation is not None and hasattr(generation, "condition_on_previous_text"):
++        generation.condition_on_previous_text = False
++
+     generate_kwargs = {"task": task}
      if language.strip():
          generate_kwargs["language"] = language.strip()
-     if int(beam_size) > 1:
