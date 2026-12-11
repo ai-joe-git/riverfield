@@ -523,7 +523,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     let position = 0;
     for (const window of st.windows) {
       const prompt = String(window.prompt || f.values.global_prompt || "");
-      const frames = framesForContent(prompt, { min: Math.max(MIN_LEN, 22), max, language: detectLanguage(prompt) });
+      const frames = framesForContent(prompt, { min: Math.max(MIN_LEN, 22), max, language: detectLanguage(prompt), speechOnly: true });
       const length = Math.min(max, Math.max(MIN_LEN, snapLength(frames)));
       window.start = position;
       window.end = position + length;

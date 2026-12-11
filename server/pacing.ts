@@ -161,7 +161,7 @@ export function auditWindow(prompt: string, frames: number, opts: { language?: s
  * A window with little or no dialogue is sized by its staged action instead: every sentence
  * of visual description costs real seconds, and a purely atmospheric insert still gets a floor.
  */
-export function framesForContent(prompt: string, { language, scene, min = 5, max = 3592 }: { language?: string; scene?: string; min?: number; max?: number } = {}) {
+export function framesForContent(prompt: string, { language, scene, min = 5, max = 3592, speechOnly = false }: { language?: string; scene?: string; min?: number; max?: number; speechOnly?: boolean } = {}) {
   const spoken = spokenText(prompt);
   const lang = language ?? detectLanguage(spoken || prompt);
   const rate = SPEECH_RATE[lang] ?? DEFAULT_RATE;
@@ -174,7 +174,9 @@ export function framesForContent(prompt: string, { language, scene, min = 5, max
   // Visual staging: 2.2 s to establish the shot, then 0.6 s per further described beat, capped.
   const beats = Math.max(1, (visualText(prompt).match(/[.!?。！？]+/g) ?? []).length + 1);
   const visual = Math.min(9, 2.2 + 0.6 * (beats - 1));
-  const seconds = Math.max(2.2, speech, visual);
+  // speechOnly: the Fit-lengths action sizes a spoken window to its line so the model never has
+  // to stretch the silence; a silent window still keeps its visual staging time.
+  const seconds = speechOnly && count && !marksSilence(prompt) ? Math.max(min / FPS, speech) : Math.max(2.2, speech, visual);
   return Math.min(max, Math.max(min, snapLength(Math.round(seconds * FPS))));
 }
 

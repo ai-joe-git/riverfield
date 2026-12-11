@@ -118,7 +118,7 @@ export function auditWindow(prompt, frames, opts = {}) {
 }
 
 /** Frames a piece of content needs, so a short line never fills a long window. */
-export function framesForContent(prompt, { language, scene, min = 5, max = 3592 } = {}) {
+export function framesForContent(prompt, { language, scene, min = 5, max = 3592, speechOnly = false } = {}) {
   const spoken = spokenText(prompt);
   const lang = language ?? detectLanguage(spoken || prompt);
   const rate = SPEECH_RATE[lang] ?? DEFAULT_RATE;
@@ -127,7 +127,9 @@ export function framesForContent(prompt, { language, scene, min = 5, max = 3592 
   const speech = count ? (count / Math.max(0.5, rate.mean * weight)) * 1.06 + 0.3 : 0;
   const beats = Math.max(1, (visualText(prompt).match(/[.!?。！？]+/g) ?? []).length + 1);
   const visual = Math.min(9, 2.2 + 0.6 * (beats - 1));
-  const seconds = Math.max(2.2, speech, visual);
+  // speechOnly: the Fit-lengths action sizes a spoken window to its line so the model never has
+  // to stretch the silence; a silent window still keeps its visual staging time.
+  const seconds = speechOnly && count && !marksSilence(prompt) ? Math.max(min / FPS, speech) : Math.max(2.2, speech, visual);
   return Math.min(max, Math.max(min, snapLength(Math.round(seconds * FPS))));
 }
 
