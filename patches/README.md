@@ -55,6 +55,21 @@ mv /tmp/plato/qwen3.8/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors \
    ComfyUI/models/clip_projections/
 ```
 
+## Whisper anti-hallucination patch
+
+`whisper-anti-hallucination.patch` applies to
+`ComfyUI/custom_nodes/comfyui-whisper-large-v3-repack/nodes.py` (MIT, endman100). The pack's ROCm
+transformers path ignores its own `vad_filter` option, so ambience, music and servo noise make
+Whisper loop one phrase for the whole clip. The patch passes `condition_on_previous_text=False`,
+`no_speech_threshold=0.6`, `logprob_threshold=-1.0` and `compression_ratio_threshold=2.4` to the
+transformers pipeline. Riverfield also filters the resulting transcript (`server/transcript-sanity.ts`)
+for every ASR provider, so a loop can never become dialogue even on an unpatched node.
+
+```bash
+cd ComfyUI/custom_nodes/comfyui-whisper-large-v3-repack
+patch -p1 < /path/to/riverfield/patches/whisper-anti-hallucination.patch
+```
+
 ## Restart
 
 Restart ComfyUI, then RiverField (`./start.sh`). The four video apps appear in Video:

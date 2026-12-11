@@ -32,6 +32,7 @@ import { assertTrustedReferences } from "./asset-audit.ts";
 import { analysisImageManifest, createAnalysisImages, type AnalysisImage } from "./evidence-images.ts";
 import { alignDialogue, dialogueAlignmentMarkdown, extractCandidateBrief, type DialogueAlignment, type IntendedBrief } from "./dialogue-alignment.ts";
 import { observerProfile, profileDefaults, isObserverProfileId, type ObserverProfileId } from "./observer-profiles.ts";
+import { assessTranscript } from "./transcript-sanity.ts";
 import {
   DEFAULT_OBSERVER_MODEL, DEFAULT_OBSERVER_MODEL_ID, ObserverModelError,
   assertObserverModalities, observerModel, type ObserverModel,
@@ -684,20 +685,33 @@ export class ObservationManager {
           this.stage(job, "asr", "running");
           try {
             const parts: ObservationDialogue[] = [];
+            const discarded: Array<{ clip: string; reason: string; text: string }> = [];
             for (const clip of bundle.audio) {
               if (controller.signal.aborted) throw new Error("Observation canceled");
               const boundary = bundle.nativeBoundaries.find((item) => item.bindingId === clip.bindingId);
-              parts.push(await asr.transcribe({
+              const part = await asr.transcribe({
                 audio: clip.path!, offsetSeconds: boundary?.startSeconds ?? 0,
                 fps: bundle.technical.fps,
                 bindingId: clip.bindingId ?? "", signal: controller.signal,
-              }));
+              });
+              const duration = (boundary?.endSeconds ?? bundle.technical.sceneEndSeconds)
+                - (clip.timestampSeconds ?? boundary?.startSeconds ?? bundle.technical.sceneStartSeconds);
+              const verdict = assessTranscript(part.text, duration);
+              if (!verdict.usable) {
+                discarded.push({ clip: clip.id, reason: verdict.reason ?? "unusable", text: String(part.rawTranscript ?? part.text).slice(0, 4000) });
+                continue;
+              }
+              parts.push(part);
             }
             dialogue = mergeDialogue(parts, bundle.audio.map((clip) => clip.id));
+            if (discarded.length) {
+              dialogue = { ...dialogue, limitations: [...(dialogue.limitations ?? []), ...discarded.map((row) => `ASR discarded on ${row.clip}: ${row.reason}`)] };
+              writeArtifact("asr-sanity.json", discarded);
+            }
             writeArtifact("asr-raw-transcript.txt", parts.map((part) => part.rawTranscript ?? part.text).join("\n\n"), true);
             writeArtifact("asr-raw-segments.json", parts.map((part) => ({ part: part.rawSegments ?? null, text: part.text })));
             writeArtifact("asr-parsed.json", dialogue);
-            this.stage(job, "asr", "succeeded");
+            this.stage(job, "asr", "succeeded", discarded.length ? `${discarded.length} hallucinated transcript(s) discarded` : undefined);
           } catch (error) {
             const message = (error as Error).message;
             stageErrors.push(`asr: ${message}`);
