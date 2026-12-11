@@ -1087,7 +1087,10 @@ function dwdRenderOptions(values: Values) {
   }
   // Production is 2+1: the same 0.4 MP base, then the upscale and its single refinement step.
   const low = dwdDimensions(Number(values.build_megapixels) > 0 ? Number(values.build_megapixels) : 0.4, aspect);
-  const highMegapixels = Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : 0.97;
+  // The Output megapixels field is the value in force; production_megapixels only remembers the
+  // preference for when the tier is switched back.
+  const highMegapixels = Number(values.megapixels) > 0 ? Number(values.megapixels)
+    : Number(values.production_megapixels) > 0 ? Number(values.production_megapixels) : 0.97;
   const high = dwdDimensions(highMegapixels, aspect);
   return { mode, profile, preset: named || DWD_CUSTOM_PRESET, low: named ? undefined : low,
     high: named ? undefined : high, dims: named ? undefined : low };

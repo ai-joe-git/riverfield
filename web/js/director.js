@@ -1388,6 +1388,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
     if (!renderEl) return;
     if (!profiles) { renderEl.replaceChildren(); renderEl.hidden = true; return; }
     renderEl.hidden = false;
+    const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
     const active = f.values.render_profile === "production" ? "production" : "build";
     const group = el("div", { class: "dir-profile-seg", role: "group", "aria-label": "Render profile" },
       ...["build", "production"].map((id) => el("button", {
@@ -1402,7 +1403,6 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       const kept = Number.isFinite(prefMp) && (prefFactor.linear > 1 || Math.abs(prefMp - profiles.production_default_megapixels) > 1e-6);
       const buildMp = Number(f.values.build_megapixels ?? profiles.build_megapixels);
       const buildValue = el("b", {}, fmtMp(buildMp));
-      const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
       const note = el("span", { class: "dir-render-note" },
         buildValue, dwdTier ? " · 2 steps, no upscale" : " · native, no upscale",
         kept ? el("small", {}, `Production kept: ${fmtMp(prefMp)} · ${prefFactor.label}`) : null);
@@ -1433,14 +1433,13 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
           draw();
         });
       }
-      const resolution = slider ? el("label", { class: "dir-render-note" }, "Resolution", slider) : null;
+      const resolution = slider ? el("label", { class: "dir-render-note" }, dwdTier ? "Working" : "Resolution", slider) : null;
       renderEl.replaceChildren(group, ...(resolution ? [resolution] : []), note, el("span", { class: "dir-render-res single" }, el("small", {}, "Preview"), previewValue));
       return;
     }
     const gen = profiles.generation;
     const currentMp = Number(f.values.production_megapixels ?? profiles.production_default_megapixels);
     const readout = el("span", { class: "dir-render-res" });
-    const dwdTier = app.inputs.some((input) => input.id === "low_res_width") && app.inputs.some((input) => input.id === "high_res_width");
     const updateReadout = () => {
       const next = renderMetadata(app, f.values);
       if (!next?.generation?.width || !next.output) { readout.replaceChildren(); return; }
@@ -1469,7 +1468,7 @@ export function directorView(app, f, { onSubmit, onDirty, onRestored }) {
       saveDirty();
       updateReadout();
     });
-    const resolution = el("label", { class: "dir-render-field" }, el("span", {}, "Resolution"), mp, mpValue);
+    const resolution = el("label", { class: "dir-render-field" }, el("span", {}, dwdTier ? "Output" : "Resolution"), mp, mpValue);
     let upscale = null;
     if (profiles.upscale) {
       const chosenRaw = String(f.values.production_upscale ?? "");

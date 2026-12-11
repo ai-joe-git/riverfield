@@ -510,39 +510,42 @@
     },
     {
      "value": "production",
-     "label": "Production — 0.97 MP, 2+1 (2 steps + 1 upscale)"
+     "label": "Production — 2+1, 0.4 → 0.97 MP (LMS)"
     }
    ]
   },
   {
    "id": "megapixels",
    "type": "number",
-   "label": "Megapixels",
+   "label": "Output megapixels",
    "default": 0.4,
    "min": 0.1,
    "max": 2,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "help": "Final delivered resolution. Production upscales the 0.4 MP base to this size with LMS, then does its last step."
   },
   {
    "id": "build_megapixels",
    "type": "number",
-   "label": "Build megapixels",
+   "label": "Working megapixels (base)",
    "default": 0.4,
    "min": 0.1,
    "max": 1,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "help": "The 0.4 MP working size both tiers render at: Build stops there, Production upscales from it."
   },
   {
    "id": "production_megapixels",
    "type": "number",
-   "label": "Production megapixels",
+   "label": "Production output megapixels",
    "default": 0.97,
    "min": 0.1,
    "max": 3,
    "step": 0.05,
-   "derived": true
+   "derived": true,
+   "help": "Remembered Production target; the Output megapixels field is the value in force."
   },
   {
    "id": "pure_t2v",
