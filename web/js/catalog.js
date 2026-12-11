@@ -5,6 +5,31 @@ import { lang } from "./i18n.js";
 
 export let apps = [];
 export const byId = new Map();
+/** Retired engines keep their History; Recreate opens the DWD replacement with the same payload. */
+export const RETIRED_APPS = Object.freeze({
+  "h3-piflow-director": "h3-dwd-director",
+  "h3-studio-director-flash": "h3-dwd-director",
+  "studio-director": "h3-dwd-director",
+  "h3-piflow-t2v": "h3-dwd-t2v",
+  "h3-piflow-i2v": "h3-dwd-i2v",
+  "h3-piflow-flf2v": "h3-dwd-flf2v",
+  "h3-piflow-r2v": "h3-dwd-ultraframe",
+  "h3-r2v": "h3-dwd-ultraframe",
+  "h3-r2v-flash": "h3-dwd-ultraframe",
+  "h3-r2v-flex": "h3-dwd-ultraframe",
+  "h3-video": "h3-dwd-ultraframe",
+  "h3-video-flash": "h3-dwd-ultraframe",
+  "h3-video-turbo": "h3-dwd-ultraframe",
+  "h3-long-shot": "h3-dwd-ultraframe",
+  "h3-photo": "h3-dwd-i2v",
+  "h3-photo-turbo": "h3-dwd-i2v",
+  "h3-i2v-flash": "h3-dwd-i2v",
+  "h3-flf2v-flash": "h3-dwd-flf2v",
+});
+/** The app a run should reopen in: itself, or the DWD replacement when its engine is parked. */
+export const resolveApp = (id) => byId.get(id) || byId.get(RETIRED_APPS[id]) || null;
+export const isRetiredApp = (id) => !byId.has(id) && Boolean(RETIRED_APPS[id]);
+
 export let draftsAllowed = false;
 export let hosted = false;   // the server runs as a hosted demo (passcode, run cap): lab marks are read-only
 

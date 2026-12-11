@@ -2,7 +2,7 @@
 // to do next (recreate, download, compare, delete). Arrow keys move through the list it came from.
 import { el, icon, fmtSeconds, toast } from "./util.js";
 import { t, ago } from "./i18n.js";
-import { byId, promptInput } from "./catalog.js";
+import { byId, promptInput, resolveApp, isRetiredApp } from "./catalog.js";
 import { fullMedia, thumb, downloadName, inputTile } from "./media.js";
 import { hooks, feed, deleteButton, renderProduction } from "./feed.js";
 import { flags, flagButton } from "./flags.js";
@@ -38,7 +38,9 @@ export function openViewer(items, startKey) {
 
   function draw() {
     const item = items[i];
-    const app = byId.get(item.app);
+    // A parked engine still reopens: Recreate loads its timeline and references into the DWD app.
+    const app = resolveApp(item.app);
+    const retired = isRetiredApp(item.app);
     const output = item.outputs[out] || { type: item.type, url: item.full };
     // Inline geometry on purpose: an older ".modal .close { left }" rule used to fight the
     // stylesheet and the control ended up invisible over the media.
@@ -86,10 +88,11 @@ export function openViewer(items, startKey) {
     ].filter(Boolean);
     const url = output.url;
     const lastFrame = item.outputs.find((o) => o.type === "image" && /last/i.test(o.name || ""));
-    const canPromote = Boolean(app?.renderProfile?.supported) && item.status === "succeeded" && (item.render?.profile ?? "legacy") !== "production" && item.outputs.some((o) => o.type === "video");
+    const canPromote = Boolean(byId.get(item.app)?.renderProfile?.supported) && item.status === "succeeded" && (item.render?.profile ?? "legacy") !== "production" && item.outputs.some((o) => o.type === "video");
     aside.replaceChildren(...[
       el("div", { class: "approw" }, app ? thumb({ ...item, kind: "example", card: app.example?.card || item.card, poster: app.example?.poster, type: app.example?.type || item.type }, { play: "none" }) : null,
-        el("div", {}, el("b", {}, app?.name ?? item.app), el("small", {}, item.kind === "example" ? t("view.example") : ago(item.created)))),
+        el("div", {}, el("b", {}, app?.name ?? item.app), el("small", {}, item.kind === "example" ? t("view.example") : ago(item.created)),
+          retired && app ? el("small", { class: "dim" }, ` · recreated with ${app.name}`) : null)),
       prompt ? el("div", { style: { display: "grid", gap: "6px" } },
         el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, el("small", { class: "dim" }, t("view.prompt")),
           el("button", { class: "btn small ghost", type: "button", onclick: () => navigator.clipboard?.writeText(prompt).then(() => toast(t("toast.copied"))) }, icon("copy"), t("act.copy"))),

@@ -7,9 +7,7 @@ import { el, icon, store, toast, popover, closePopover, fmtSeconds, fmtShort, is
 import { directorView } from "./director.js";
 import { sequentialDirectorView } from "./sequential.js";
 import { t } from "./i18n.js";
-import {
-  byId, layoutOf, familyOf, VIDEO_TABS, videoTabOf, tagline, iconOf, promptInput, estimate, fitOf, rememberApp, categoryOf, CATEGORIES, apps,
-} from "./catalog.js";
+import { byId, layoutOf, familyOf, VIDEO_TABS, videoTabOf, tagline, iconOf, promptInput, estimate, fitOf, rememberApp, categoryOf, CATEGORIES, apps, resolveApp } from "./catalog.js";
 import { exampleItem, thumb, hoverPlay, fullMedia, playWhenVisible, optionTile, optionThumb, inputTile } from "./media.js";
 import { flags, flagButton } from "./flags.js";
 import { feed, feedView, hooks } from "./feed.js";
@@ -265,7 +263,7 @@ export function pickOption(app, inputId, value) {
 
 /** Load a result's settings and input files into its app's form (and optionally run it again). */
 export async function recreate(item, { run = false } = {}) {
-  const app = byId.get(item.app);
+  const app = resolveApp(item.app);
   if (!app) return;
   const f = formFor(app);
   for (const inp of app.inputs) {
