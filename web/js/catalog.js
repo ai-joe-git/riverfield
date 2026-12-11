@@ -22,7 +22,7 @@ export async function loadCatalog() {
 
 /** Apps grouped like a store: a card can only sit in one row. */
 export const CATEGORIES = [
-  { id: "create", apps: ["create-image", "h3-image", "qwen-image-2-1", "cinema-studio", "cinema-video", "z-image", "moss-image", "moss-turbo", "moss-turbo-jib-mix", "moodboard", "styles", "video-t2v", "video", "ltx-sequential-director", "h3-video", "h3-video-turbo", "h3-long-shot", "h3-photo", "h3-photo-turbo", "music", "music-turbo", "music-turbo-hq", "music-yue2", "music-yue2-cover", "sfx", "tts-omni", "tts-omni-clone"] },
+  { id: "create", apps: ["create-image", "h3-image", "qwen-image-2-1", "cinema-studio", "cinema-video", "z-image", "moss-image", "moss-turbo", "moss-turbo-jib-mix", "moodboard", "styles", "video-t2v", "video", "ltx-sequential-director", "h3-dwd-ultraframe", "h3-dwd-t2v", "h3-dwd-i2v", "h3-dwd-flf2v", "music", "music-turbo", "music-turbo-hq", "music-yue2", "music-yue2-cover", "sfx", "tts-omni", "tts-omni-clone"] },
   { id: "identity", apps: ["character", "character-3", "character-angles", "speak", "talking", "recast", "motion-transfer", "genjutsu", "dub", "character-swap", "h3-image-character-swap", "face-swap"] },
   { id: "camera", apps: ["camera-moves", "camera-copy", "reshoot", "reshoot-turbo", "reframe", "extend-video", "extend-video-turbo", "transitions", "angles", "shots", "zooms", "whats-next", "bullet-time-scene", "bullet-time-white", "bullet-time-splash"] },
   { id: "style", apps: ["relight", "style-reference", "mixed-media", "upscale", "upscale-fast", "upscale-video", "upscale-fast-video", "relayvsr-upscale", "sdr-hdr", "smooth", "remove-bg", "video-remove-bg", "depth-map", "expand-image"] },
@@ -41,9 +41,8 @@ export function categoryOf(id) {
 
 /** The video studio's three tabs, like a camera crew: shoot, fix, move. */
 export const VIDEO_TABS = [
-  { id: "create", apps: ["video", "ltx-sequential-director", "ltx-director", "cinema-video", "h3-video", "h3-video-turbo", "h3-video-flash", "h3-r2v", "h3-r2v-flash", "h3-r2v-flex",
-    "h3-i2v-flash", "h3-flf2v-flash", "h3-studio-director-flash", "h3-piflow-t2v", "h3-piflow-i2v", "h3-piflow-r2v", "h3-piflow-flf2v", "h3-piflow-director",
-    "pika-video", "pika-text-to-video", "pika-studio-director", "studio-director", "lipsync", "h3-long-shot", "h3-photo", "h3-photo-turbo", "effects", "morph", "video-t2v", "genjutsu", "speak", "talking", "dub", "transitions", "camera-moves"] },
+  { id: "create", apps: ["h3-dwd-ultraframe", "h3-dwd-t2v", "h3-dwd-i2v", "h3-dwd-flf2v", "video", "ltx-sequential-director", "ltx-director", "cinema-video",
+    "pika-video", "pika-text-to-video", "pika-studio-director", "studio-director", "lipsync", "effects", "morph", "video-t2v", "genjutsu", "speak", "talking", "dub", "transitions", "camera-moves"] },
   { id: "edit", apps: ["recast", "mixed-media", "reframe", "extend-video", "extend-video-turbo", "vfx-clean-plate", "vfx-day-to-night", "vfx-water", "sdr-hdr", "upscale-video", "relayvsr-upscale", "smooth", "reshoot", "reshoot-turbo", "video-remove-bg"] },
   { id: "motion", apps: ["motion-transfer", "camera-copy"] },
   { id: "templates", apps: ["behind-the-scenes", "asmr-product", "asmr-whisper", "asmr-host", "chameleon", "magic-button", "truck-ad", "kick-ad", "volcano-ad",
@@ -52,7 +51,7 @@ export const VIDEO_TABS = [
 export const videoTabOf = (id) => VIDEO_TABS.find((tab) => tab.apps.includes(id))?.id ?? null;
 
 /** Shown in the top bar next to the studios, like a store's front window. */
-export const FEATURED = [{ id: "h3-piflow-flf2v", tag: "featured" }, { id: "h3-piflow-director", tag: "new" }, { id: "ltx-director", tag: null }];
+export const FEATURED = [{ id: "h3-dwd-flf2v", tag: "featured" }, { id: "h3-dwd-ultraframe", tag: "new" }, { id: "ltx-director", tag: null }];
 
 /** The open models behind the apps, for the top bar's menus. `file` is a piece of the model file's name: an app that
  *  downloads a matching file uses the model. `app` runs the model on its own. Order matters for modelOf(): an app is
@@ -60,7 +59,7 @@ export const FEATURED = [{ id: "h3-piflow-flf2v", tag: "featured" }, { id: "h3-p
  *  apps use only to prepare a frame. */
 export const MODELS = [
   { name: "LTX-2.5 22B", file: "ltx-2.5-22b", app: "video", note: ["Image to video, IC-LoRAs and VFX", "Imagen a video, IC-LoRAs y VFX"] },
-  { name: "MiniMax H3", file: "minimax_h3_", app: "h3-video", note: ["Video with sound, extend, reshoot", "Video con sonido, extender y re-shoot"] },
+  { name: "MiniMax H3", file: "minimax_h3_", app: "h3-dwd-ultraframe", note: ["DWD UltraFrame, refs, T2V/I2V/FLF2V", "DWD UltraFrame, referencias, T2V/I2V/FLF2V"] },
   { name: "Wan 2.1 I2V 14B", file: "wan2.1_i2v", app: "effects", note: ["24 effect LoRAs and Bullet Time", "24 LoRAs de efectos y Bullet Time"] },
   { name: "Wan 2.2 Fun Camera", file: "wan2.2_fun_camera", app: "camera-moves", note: ["Camera moves", "Movimientos de cámara"] },
   { name: "Wan Animate 2", file: "wan_animate", app: "motion-transfer", note: ["The motion of a driving clip", "El movimiento de otro clip"] },
@@ -113,9 +112,9 @@ export function menuGroups(studio) {
 
 /** Big cards on the Explore page, in this order when they have an example. */
 // the hosted demo opens with these, each loaded with its lab example: quick first, then the big video models
-export const START_HERE = ["h3-piflow-i2v", "h3-piflow-flf2v"];
+export const START_HERE = ["h3-dwd-i2v", "h3-dwd-flf2v"];
 export const HERO = [
-  "h3-piflow-flf2v", "h3-piflow-i2v", "h3-piflow-director", "ltx-director", "h3-image",
+  "h3-dwd-flf2v", "h3-dwd-ultraframe", "h3-dwd-i2v", "ltx-director", "h3-image",
 ];
 
 /** Every app uses the left control panel; only the Material Planner has its own
@@ -146,7 +145,7 @@ export function studioOf(app) {
   return "apps";
 }
 
-const DEFAULT_APP = { image: "h3-image", video: "h3-piflow-t2v", audio: "tts-omni", "3d": "image-to-3d" };
+const DEFAULT_APP = { image: "h3-image", video: "h3-dwd-t2v", audio: "tts-omni", "3d": "image-to-3d" };
 export function lastAppFor(studio) {
   const id = store.get(`last.${studio}`);
   if (id && byId.has(id)) return id;
