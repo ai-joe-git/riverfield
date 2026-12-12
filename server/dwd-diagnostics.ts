@@ -41,13 +41,23 @@ export type AttentionStageEvent = {
   line: string;
 };
 
-export type DiagnosticEvent = AttentionEvent | ModelLoadEvent | AttentionStageEvent;
+/** Reference/text conditioning diagnostic emitted by MiniMaxH3ReferenceToVideo. */
+export type ConditioningEvent = {
+  at: string;
+  kind: "cond";
+  stage?: string;
+  fields: Record<string, string>;
+  line: string;
+};
+
+export type DiagnosticEvent = AttentionEvent | ModelLoadEvent | AttentionStageEvent | ConditioningEvent;
 
 export type DwdDiagnostics = {
   lines: number;
   attention: AttentionEvent[];
   loads: ModelLoadEvent[];
   stages: AttentionStageEvent[];
+  conditioning: ConditioningEvent[];
 };
 
 const ANSI = /\x1b\[[0-9;]*m/g;
@@ -55,6 +65,11 @@ const ANSI = /\x1b\[[0-9;]*m/g;
 export function parseDiagnosticLine(raw: string, at = new Date().toISOString()): DiagnosticEvent | undefined {
   const line = raw.replace(ANSI, "").trim();
   if (!line) return undefined;
+  const conditioning = /\[H3Utils\]\[cond\]\s+(.*)$/i.exec(line);
+  if (conditioning) {
+    const fields = Object.fromEntries([...conditioning[1].matchAll(/([A-Za-z_]+)=([^\s]+)/g)].map((match) => [match[1], match[2]]));
+    return { at, kind: "cond", stage: fields.stage, fields, line };
+  }
   const stage = /\[H3Utils\]\[diag\]\s+(.*)$/i.exec(line);
   if (stage) {
     const fields = Object.fromEntries([...stage[1].matchAll(/([A-Za-z_]+)=([^\s]+)/g)].map((match) => [match[1], match[2]]));
@@ -120,15 +135,17 @@ export class BackendLogTap {
 }
 
 export function summarizeDiagnostics(events: DiagnosticEvent[]): DwdDiagnostics {
-  const attention = events.filter((event): event is AttentionEvent => "kind" in event && event.kind !== "stage");
+  const attention = events.filter((event): event is AttentionEvent => "kind" in event && event.kind !== "stage" && event.kind !== "cond");
   const stages = events.filter((event): event is AttentionStageEvent => "kind" in event && event.kind === "stage");
+  const conditioning = events.filter((event): event is ConditioningEvent => "kind" in event && event.kind === "cond");
   const loads = events.filter((event): event is ModelLoadEvent => !("kind" in event));
-  // Keep the durable record bounded: the last summary, the dense warning, the sparse path and one
-  // line per distinct dispatch stage are enough to explain a window; the full line history is not.
+  // Keep the durable record bounded: the last summary, the dense warning, the sparse path, one
+  // line per distinct dispatch stage and the conditioning lines are enough to explain a window.
   return { lines: events.length,
     attention: attention.slice(-8),
     loads: loads.filter((event) => event.model || event.loadedMb).slice(-12),
-    stages: stages.slice(-16) };
+    stages: stages.slice(-16),
+    conditioning: conditioning.slice(-32) };
 }
 
 /** A compact History/MCP summary: actual S, dispatch and loaded model names for one window. */
@@ -152,5 +169,6 @@ export function diagnosticsSummary(diagnostics: DwdDiagnostics | undefined) {
       denseLayers: stage.denseLayers ?? null, step: stage.step ?? null,
       converted: stage.converted ?? null, upcast: stage.upcast ?? null,
     })),
+    conditioning: diagnostics.conditioning.map((event) => ({ stage: event.stage ?? null, ...event.fields }) as Record<string, string | null>),
   };
 }

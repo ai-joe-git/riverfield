@@ -29,6 +29,27 @@ keeping the GPU busy while a desktop GPU job exceeded the amdgpu 10 s
 lockup timeout; the reset then killed both contexts. This is a hypothesis,
 not a proven root cause.
 
+## Reference conditioning cost at W3
+
+The four canonical references used by W3 are:
+
+| Reference | Input | `match` low-res effective | `max` high-res effective |
+|---|---:|---:|---:|
+| VELA-6 | 1440×1440 | 480×480 | 1440×1440 |
+| MOSS | 1440×1440 | 480×480 | 1440×1440 |
+| Water Capsule | 1440×1440 | 480×480 | 1440×1440 |
+| Desert Greenhouse | 1920×1088 | 640×352 | 1920×1088 |
+
+`ref_image_size=max` scales only down, with `REF_IMAGE_SHORT_EDGE=2048`.
+Every input short edge is below 2048, so the high-resolution node encodes the
+references at **full input resolution**, not at 2048. The four high-resolution
+references total ~8.31 MP versus ~0.92 MP for the low-resolution `match`
+stage: about **9.1× more reference pixels**. The node retains all four resized
+images in `ref_items` and all four VAE latents in `ref_blocks` until it
+returns; it does not release them one by one. The high-resolution
+`MiniMaxH3ReferenceToVideo` node (node 14) was the stage running when W3
+failed, before the high-resolution sampler.
+
 ## Configuration correction
 
 All seven DWD workflows now use the historically stable dense backend:

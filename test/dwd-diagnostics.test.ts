@@ -79,3 +79,19 @@ test("the opt-in dispatch line captures S, dtypes, backend, reason and dtype pol
   assert.equal(compact.dispatch[0].reason, "below_min_seq_len");
   assert.equal(compact.dispatch[0].backend, "attention_pytorch");
 });
+
+test("the conditioning line captures reference dimensions, dtype, encode time and retention", () => {
+  const event = parseDiagnosticLine("[INFO] [H3Utils][cond] stage=image index=1 in_size=1440x1440 ref_image_size=max resized=1440x1440 in_dtype=torch.float32 resized_dtype=torch.float32 device=cuda:0 vae_dtype=torch.float16 encode_ms=1234.5 sync_ms=12.3 mem_before_alloc=1024.0 mem_after_alloc=2048.0 latent=1x24x90x90 retained=1 items=1");
+  assert.equal(event && "kind" in event && event.kind, "cond");
+  assert.equal(event && "stage" in event && event.stage, "image");
+  assert.equal(event && "fields" in event && event.fields.in_size, "1440x1440");
+  assert.equal(event && "fields" in event && event.fields.ref_image_size, "max");
+  assert.equal(event && "fields" in event && event.fields.encode_ms, "1234.5");
+  assert.equal(event && "fields" in event && event.fields.retained, "1");
+  const summary = summarizeDiagnostics([event!]);
+  assert.equal(summary.conditioning.length, 1);
+  const compact = diagnosticsSummary(summary)!;
+  assert.equal(compact.conditioning[0].stage, "image");
+  assert.equal(compact.conditioning[0].latent, "1x24x90x90");
+  assert.equal(compact.conditioning[0].ref_image_size, "max");
+});
