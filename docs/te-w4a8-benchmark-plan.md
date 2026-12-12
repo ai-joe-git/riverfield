@@ -1,6 +1,7 @@
 # W4A8 gate-projection benchmark — corrected, plan only
 
-Prepared 2026-12-12. Not executed. No model load, no GPU work.
+Prepared 2026-12-12. **Executed** 2026-12-12 under the watchdog; see
+`docs/te-w4a8-benchmark-results.md` for the measurements.
 
 ## What was wrong and what changed
 

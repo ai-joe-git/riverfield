@@ -1,0 +1,12 @@
+model.language_model.layers.0.mlp.gate_proj  N=17408 K=5120  group=16 convrot=256  seed=20261212
+  M=1       0.0002 TFLOPs  GEMV
+  M=128     0.0228 TFLOPs  chunked GEMM
+  M=512     0.0913 TFLOPs  chunked GEMM
+  M=1643    0.2929 TFLOPs  chunked GEMM
+  schedule (4 paths, 3 blocks): A_fused B_eager C_dense_cached C_dense_percall C_dense_percall C_dense_cached B_eager A_fused
+{"M": 1, "selectedBackend": "hip", "workspace": {"chunkCols": 1024, "bytes": 5242880}, "paths": {"A_fused": {"ms": 0.4754, "min": 0.3757, "max": 0.5863, "n": 5, "peakAllocMB": 160.1, "peakReservedMB": 180.0}}, "validity": {"finite": true}, "ramFreeMB": 116132, "gttMB": 1054}
+{"M": 128, "selectedBackend": "hip", "workspace": {"chunkCols": 17408, "bytes": 89128960}, "paths": {"A_fused": {"ms": 1.7448, "min": 1.7312, "max": 2.0092, "n": 5, "peakAllocMB": 252.4, "peakReservedMB": 266.0}}, "validity": {"finite": true}, "ramFreeMB": 116043, "gttMB": 1141}
+{"M": 512, "selectedBackend": "hip", "workspace": {"chunkCols": 17408, "bytes": 89128960}, "paths": {"A_fused": {"ms": 3.9244, "min": 3.4946, "max": 4.0514, "n": 5, "peakAllocMB": 274.8, "peakReservedMB": 352.0}}, "validity": {"finite": true}, "ramFreeMB": 115958, "gttMB": 1227}
+{"M": 1643, "selectedBackend": "hip", "workspace": {"chunkCols": 17408, "bytes": 89128960}, "paths": {"A_fused": {"ms": 11.2647, "min": 11.1605, "max": 11.3953, "n": 5, "peakAllocMB": 341.6, "peakReservedMB": 438.0}}, "validity": {"finite": true}, "ramFreeMB": 115870, "gttMB": 1313}
+watchdog: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python /home/zardoz/freefield/local/bench-te-w4a8.py --execute --reps 5 --heartbeat /home/zardoz/freefield/out/bench/te-w4a8.heartbeat
+watchdog: child exited 0 after 16.0s

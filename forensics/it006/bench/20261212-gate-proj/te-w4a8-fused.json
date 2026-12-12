@@ -1,0 +1,479 @@
+{
+ "plan": {
+  "tensor": "model.language_model.layers.0.mlp.gate_proj",
+  "N": 17408,
+  "K": 5120,
+  "groupSize": 16,
+  "convrotGroupsize": 256,
+  "cases": [
+   {
+    "M": 1,
+    "tflops": 0.0002,
+    "gemv": true
+   },
+   {
+    "M": 128,
+    "tflops": 0.0228,
+    "gemv": false
+   },
+   {
+    "M": 512,
+    "tflops": 0.0913,
+    "gemv": false
+   },
+   {
+    "M": 1643,
+    "tflops": 0.2929,
+    "gemv": false
+   }
+  ],
+  "paths": [
+   "A_fused",
+   "B_eager",
+   "C_dense_cached",
+   "C_dense_percall"
+  ],
+  "reps": 5,
+  "seed": 20261212,
+  "comparisonM": 1643,
+  "note": "one encode at S=1643 calls this projection 64 times"
+ },
+ "repsRequested": 5,
+ "device": "AMD Radeon 8060S Graphics",
+ "dtype": "torch.float16",
+ "dispatch": {
+  "backends": {
+   "hip": {
+    "available": true,
+    "disabled": false,
+    "unavailable_reason": null,
+    "capabilities": [
+     "adaln",
+     "apply_rope",
+     "apply_rope1",
+     "apply_rope1_",
+     "apply_rope_",
+     "apply_rope_split_half",
+     "apply_rope_split_half1",
+     "apply_rope_split_half1_",
+     "apply_rope_split_half_",
+     "closest_hit_on_mesh",
+     "closest_point_on_mesh",
+     "connected_components",
+     "convrot_w4a4_linear",
+     "delaunay3d",
+     "dequantize_convrot_w4a4_weight",
+     "dequantize_int8_convrot_weight_dtype",
+     "dequantize_int8_simple_dtype",
+     "dequantize_per_tensor_fp8",
+     "dequantize_w4a8_int8_weight",
+     "edge_collapse_checks",
+     "fp16_conv3d",
+     "fp16_conv3d_out",
+     "fp16_linear",
+     "gemv_awq_w4a16",
+     "group_norm_silu_pad3d",
+     "group_norm_silu_pad3d_out",
+     "group_norm_stats3d",
+     "int8_linear",
+     "int8_linear_modulated",
+     "int8_linear_rms_modulated",
+     "int8_linear_tiled_weight",
+     "mesh_bvh",
+     "min_cut",
+     "na3d",
+     "quantize_and_rotate_rowwise",
+     "quantize_convrot_w4a4_weight",
+     "quantize_int8_convrot_weight",
+     "quantize_int8_rowwise",
+     "quantize_int8_tensorwise",
+     "quantize_per_tensor_fp8",
+     "quantize_svdquant_w4a4",
+     "quantize_w4a8_int8_weight",
+     "rms_adaln",
+     "rms_gated_residual",
+     "rms_rope",
+     "rms_rope1",
+     "rms_rope1_",
+     "rms_rope_",
+     "rms_rope_split_half",
+     "rms_rope_split_half1",
+     "rms_rope_split_half1_",
+     "rms_rope_split_half_",
+     "scaled_mm_svdquant_w4a4",
+     "sol_attn",
+     "stochastic_rounding_fp8",
+     "w4a8_int8_linear",
+     "window_attention"
+    ]
+   },
+   "triton": {
+    "available": true,
+    "disabled": false,
+    "unavailable_reason": null,
+    "capabilities": [
+     "adaln",
+     "apply_rope",
+     "apply_rope1",
+     "apply_rope1_",
+     "apply_rope_",
+     "apply_rope_split_half",
+     "apply_rope_split_half1",
+     "apply_rope_split_half1_",
+     "apply_rope_split_half_",
+     "dequantize_nvfp4",
+     "dequantize_per_tensor_fp8",
+     "int8_linear",
+     "na3d",
+     "quantize_and_rotate_rowwise",
+     "quantize_int8_rowwise",
+     "quantize_mxfp8",
+     "quantize_nvfp4",
+     "quantize_per_tensor_fp8",
+     "rms_adaln",
+     "rms_rope",
+     "rms_rope1",
+     "rms_rope1_",
+     "rms_rope_",
+     "rms_rope_split_half",
+     "rms_rope_split_half1",
+     "rms_rope_split_half1_",
+     "rms_rope_split_half_",
+     "w4a8_int8_linear"
+    ]
+   },
+   "cuda": {
+    "available": true,
+    "disabled": false,
+    "unavailable_reason": null,
+    "capabilities": [
+     "adaln",
+     "apply_rope",
+     "apply_rope1",
+     "apply_rope1_",
+     "apply_rope_",
+     "apply_rope_split_half",
+     "apply_rope_split_half1",
+     "apply_rope_split_half1_",
+     "apply_rope_split_half_",
+     "closest_hit_on_mesh",
+     "closest_point_on_mesh",
+     "connected_components",
+     "convrot_w4a4_linear",
+     "delaunay3d",
+     "dequantize_convrot_w4a4_weight",
+     "dequantize_int8_convrot_weight",
+     "dequantize_int8_convrot_weight_dtype",
+     "dequantize_int8_simple",
+     "dequantize_int8_simple_dtype",
+     "dequantize_nvfp4",
+     "dequantize_per_tensor_fp8",
+     "dequantize_w4a8_int8_weight",
+     "edge_collapse_checks",
+     "fp16_conv3d",
+     "fp16_conv3d_out",
+     "fp16_linear",
+     "gemv_awq_w4a16",
+     "group_norm_silu_pad3d",
+     "group_norm_silu_pad3d_out",
+     "group_norm_stats3d",
+     "mesh_bvh",
+     "min_cut",
+     "na3d",
+     "prepare_int4_weight_for_int8_linear",
+     "quantize_and_rotate_rowwise",
+     "quantize_convrot_w4a4_weight",
+     "quantize_int8_convrot_weight",
+     "quantize_int8_rowwise",
+     "quantize_int8_tensorwise",
+     "quantize_mxfp8",
+     "quantize_nvfp4",
+     "quantize_per_tensor_fp8",
+     "quantize_svdquant_w4a4",
+     "quantize_w4a8_int8_weight",
+     "rms_adaln",
+     "rms_rope",
+     "rms_rope1",
+     "rms_rope1_",
+     "rms_rope_",
+     "rms_rope_split_half",
+     "rms_rope_split_half1",
+     "rms_rope_split_half1_",
+     "rms_rope_split_half_",
+     "rotate_int8_convrot_weight",
+     "scaled_mm_svdquant_w4a4",
+     "sol_attn",
+     "stochastic_rounding_fp8",
+     "w4a8_int8_linear",
+     "w4a8_packed_linear",
+     "window_attention"
+    ]
+   },
+   "eager": {
+    "available": true,
+    "disabled": false,
+    "unavailable_reason": null,
+    "capabilities": [
+     "adaln",
+     "apply_rope",
+     "apply_rope1",
+     "apply_rope1_",
+     "apply_rope_",
+     "apply_rope_split_half",
+     "apply_rope_split_half1",
+     "apply_rope_split_half1_",
+     "apply_rope_split_half_",
+     "convrot_w4a4_linear",
+     "dequantize_convrot_w4a4_weight",
+     "dequantize_int8_convrot_weight",
+     "dequantize_int8_convrot_weight_dtype",
+     "dequantize_int8_embedding",
+     "dequantize_int8_simple",
+     "dequantize_int8_simple_dtype",
+     "dequantize_mxfp8",
+     "dequantize_nvfp4",
+     "dequantize_per_tensor_fp8",
+     "dequantize_w4a8_int8_weight",
+     "fp16_conv3d",
+     "fp16_conv3d_out",
+     "fp16_linear",
+     "gemv_awq_w4a16",
+     "group_norm_silu_pad3d",
+     "group_norm_silu_pad3d_out",
+     "group_norm_stats3d",
+     "int8_linear",
+     "int8_linear_modulated",
+     "int8_linear_rms_modulated",
+     "na3d",
+     "prepare_int4_weight_for_int8_linear",
+     "quantize_and_rotate_rowwise",
+     "quantize_convrot_w4a4_weight",
+     "quantize_int8_convrot_weight",
+     "quantize_int8_rowwise",
+     "quantize_int8_tensorwise",
+     "quantize_mxfp8",
+     "quantize_nvfp4",
+     "quantize_per_tensor_fp8",
+     "quantize_svdquant_w4a4",
+     "quantize_w4a8_int8_weight",
+     "rms_adaln",
+     "rms_gated_residual",
+     "rms_rope",
+     "rms_rope1",
+     "rms_rope1_",
+     "rms_rope_",
+     "rms_rope_split_half",
+     "rms_rope_split_half1",
+     "rms_rope_split_half1_",
+     "rms_rope_split_half_",
+     "rotate_int8_convrot_weight",
+     "scaled_mm_mxfp8",
+     "scaled_mm_nvfp4",
+     "scaled_mm_svdquant_w4a4",
+     "sol_attn",
+     "stochastic_rounding_fp8",
+     "w4a8_int8_linear",
+     "w4a8_packed_linear",
+     "window_attention"
+    ]
+   },
+   "ascend": {
+    "available": false,
+    "disabled": false,
+    "unavailable_reason": "torch-npu is not installed: No module named 'torch_npu'",
+    "capabilities": []
+   }
+  }
+ },
+ "contract": {
+  "codebook": {
+   "cosine": 0.997359,
+   "finite": true,
+   "codebookShape": [
+    16
+   ]
+  },
+  "uniform": {
+   "cosine": 0.996081,
+   "finite": true,
+   "codebookShape": null
+  },
+  "ok": true
+ },
+ "cases": [
+  {
+   "M": 1,
+   "selectedBackend": "hip",
+   "workspace": {
+    "chunkCols": 1024,
+    "bytes": 5242880
+   },
+   "paths": {
+    "A_fused": {
+     "ms": 0.4754,
+     "min": 0.3757,
+     "max": 0.5863,
+     "n": 5,
+     "peakAllocMB": 160.1,
+     "peakReservedMB": 180.0
+    }
+   },
+   "validity": {
+    "finite": true
+   },
+   "ramFreeMB": 116132,
+   "gttMB": 1054
+  },
+  {
+   "M": 128,
+   "selectedBackend": "hip",
+   "workspace": {
+    "chunkCols": 17408,
+    "bytes": 89128960
+   },
+   "paths": {
+    "A_fused": {
+     "ms": 1.7448,
+     "min": 1.7312,
+     "max": 2.0092,
+     "n": 5,
+     "peakAllocMB": 252.4,
+     "peakReservedMB": 266.0
+    }
+   },
+   "validity": {
+    "finite": true
+   },
+   "ramFreeMB": 116043,
+   "gttMB": 1141
+  },
+  {
+   "M": 512,
+   "selectedBackend": "hip",
+   "workspace": {
+    "chunkCols": 17408,
+    "bytes": 89128960
+   },
+   "paths": {
+    "A_fused": {
+     "ms": 3.9244,
+     "min": 3.4946,
+     "max": 4.0514,
+     "n": 5,
+     "peakAllocMB": 274.8,
+     "peakReservedMB": 352.0
+    }
+   },
+   "validity": {
+    "finite": true
+   },
+   "ramFreeMB": 115958,
+   "gttMB": 1227
+  },
+  {
+   "M": 1643,
+   "selectedBackend": "hip",
+   "workspace": {
+    "chunkCols": 17408,
+    "bytes": 89128960
+   },
+   "paths": {
+    "A_fused": {
+     "ms": 11.2647,
+     "min": 11.1605,
+     "max": 11.3953,
+     "n": 5,
+     "peakAllocMB": 341.6,
+     "peakReservedMB": 438.0
+    }
+   },
+   "validity": {
+    "finite": true
+   },
+   "ramFreeMB": 115870,
+   "gttMB": 1313
+  }
+ ],
+ "phase2": {
+  "M": 1643,
+  "order": [
+   "A_fused",
+   "B_eager",
+   "C_dense_cached",
+   "C_dense_percall",
+   "C_dense_percall",
+   "C_dense_cached",
+   "B_eager",
+   "A_fused",
+   "A_fused",
+   "B_eager",
+   "C_dense_cached",
+   "C_dense_percall",
+   "C_dense_percall",
+   "C_dense_cached",
+   "B_eager",
+   "A_fused",
+   "A_fused",
+   "B_eager",
+   "C_dense_cached",
+   "C_dense_percall",
+   "C_dense_percall",
+   "C_dense_cached",
+   "B_eager",
+   "A_fused"
+  ],
+  "validation": {
+   "finite": {
+    "A_fused": true,
+    "B_eager": true,
+    "C_dense_cached": true,
+    "C_dense_percall": true
+   },
+   "cosine": {
+    "A_vs_B": 0.999996,
+    "A_vs_C_cached": 0.999961,
+    "A_vs_C_percall": 0.999961
+   }
+  },
+  "paths": {
+   "A_fused": {
+    "ms": 11.3244,
+    "min": 10.0046,
+    "max": 11.6341,
+    "n": 30,
+    "tops": 25.863,
+    "peakAllocMB": 766.4,
+    "peakReservedMB": 2478.0
+   },
+   "B_eager": {
+    "ms": 162.7143,
+    "min": 160.7165,
+    "max": 163.8111,
+    "n": 30,
+    "tops": 1.8,
+    "peakAllocMB": 1978.8,
+    "peakReservedMB": 2478.0
+   },
+   "C_dense_cached": {
+    "ms": 11.3585,
+    "min": 9.9833,
+    "max": 11.7825,
+    "n": 30,
+    "tops": 25.785,
+    "peakAllocMB": 673.4,
+    "peakReservedMB": 2478.0
+   },
+   "C_dense_percall": {
+    "ms": 22.0102,
+    "min": 20.2515,
+    "max": 23.0313,
+    "n": 30,
+    "tops": 13.306,
+    "peakAllocMB": 1383.8,
+    "peakReservedMB": 2478.0
+   }
+  },
+  "denseConversionMs": 33.12
+ },
+ "leaseReleased": true
+}

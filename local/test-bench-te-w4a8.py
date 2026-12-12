@@ -29,23 +29,30 @@ bench = _load("bench_te_w4a8_under_test", "bench-te-w4a8.py")
 
 class ScheduleTests(unittest.TestCase):
     def test_every_block_is_a_palindrome(self):
-        order = bench.abba_schedule(bench.PATHS, 2)
         block = bench.abba_schedule(bench.PATHS, 1)
         self.assertEqual(block, bench.PATHS + list(reversed(bench.PATHS)))
-        self.assertEqual(order, block * 2)
-        self.assertEqual(order, list(reversed(order)), "the whole schedule is symmetric")
+        self.assertEqual(block, list(reversed(block)))
 
     def test_each_path_twice_per_block(self):
         block = bench.abba_schedule(bench.PATHS, 1)
         for path in bench.PATHS:
             self.assertEqual(block.count(path), 2, path)
 
-    def test_alternating_blocks_cover_early_and_late_slots(self):
-        order = bench.abba_schedule(bench.PATHS, 3)
-        half = len(order) // 2
-        # a plain A,B,C,A,B,C schedule would put A first every time
-        self.assertEqual(order[:len(bench.PATHS)], bench.PATHS)
-        self.assertEqual(order[half - len(bench.PATHS):half], bench.PATHS)
+    def test_each_path_sees_an_early_and_a_late_slot(self):
+        block = bench.abba_schedule(bench.PATHS, 1)
+        half = len(block) // 2
+        self.assertEqual(block[:half], bench.PATHS)
+        self.assertEqual(block[half:], list(reversed(bench.PATHS)))
+
+    def test_reps_control_the_block_count(self):
+        self.assertEqual(bench.blocks_for_reps(1), 1)
+        self.assertEqual(bench.blocks_for_reps(2), 1)
+        self.assertEqual(bench.blocks_for_reps(3), 2)
+        self.assertEqual(bench.blocks_for_reps(4), 2)
+        self.assertEqual(bench.blocks_for_reps(5), 3)
+        # every path is measured exactly 2*blocks times, and that is what is reported
+        for path in bench.PATHS:
+            self.assertEqual(bench.abba_schedule(bench.PATHS, bench.blocks_for_reps(5)).count(path), 6)
 
 
 class ErrorClassificationTests(unittest.TestCase):

@@ -1,0 +1,16 @@
+{
+ "cmd": [
+  "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python",
+  "/home/zardoz/freefield/local/bench-te-w4a8.py",
+  "--execute",
+  "--reps",
+  "5",
+  "--heartbeat",
+  "/home/zardoz/freefield/out/bench/te-w4a8.heartbeat"
+ ],
+ "pid": 538215,
+ "elapsed": 16.0,
+ "killed": false,
+ "reason": null,
+ "exit": 0
+}
