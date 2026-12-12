@@ -44,6 +44,28 @@ _cond_mem = getattr(native, "_h3_cond_mem", lambda: (None, None, None))
 _cond_sync = getattr(native, "_h3_cond_sync", lambda: None)
 
 
+def _resize_for_megapixels(img: torch.Tensor, megapixels: float) -> torch.Tensor:
+    """Aspect-preserving resize so the image area is at most `megapixels`, never upscaling.
+
+    Dimensions are rounded to the same multiple the canvas uses, each clamped to at least one
+    multiple, and the result never exceeds the source size. This is a per-reference budget: two
+    references with different aspect ratios each get their own area cap.
+    """
+    h, w = img.shape[1], img.shape[2]
+    if megapixels <= 0:
+        return img
+    target_area = float(megapixels) * 1_000_000.0
+    if float(w * h) <= target_area:
+        return img
+    scale = (target_area / float(w * h)) ** 0.5
+    multiple = native.CANVAS_MULTIPLE
+    tw = max(multiple, int(w * scale / multiple) * multiple)
+    th = max(multiple, int(h * scale / multiple) * multiple)
+    if tw > w or th > h:
+        return img
+    return native._resize(img[:1], tw, th, "disabled")
+
+
 def _resize_for_short_edge(img: torch.Tensor, short_edge: int) -> torch.Tensor:
     """Aspect-preserving downscale to `short_edge`, rounded to 32, never upscaling."""
     h, w = img.shape[1], img.shape[2]
@@ -71,6 +93,10 @@ class RiverFieldH3Ref2VAVlmBudget(io.ComfyNode):
                                tooltip="Reference VAE resolution, as the native node: the canvas area, or a 2048 short edge."),
                 io.Combo.Input("vlm_ref_size", options=VLM_SIZES, default="same",
                                tooltip="Short edge for the vision tokens Qwen and PLATO see. 'same' keeps the native behaviour."),
+                io.Float.Input("vlm_ref_megapixels", default=0.0, min=0.0, max=4.0, step=0.05,
+                               tooltip="Per-reference area budget for the vision tokens, in megapixels "
+                                       "(0 = disabled). Aspect ratio is preserved and the reference VAE "
+                                       "keeps its own resolution."),
                 io.Vae.Input("vae", optional=True, tooltip="Video VAE. Without it references only condition the text encoder."),
                 io.Vae.Input("audio_vae", optional=True),
                 io.Autogrow.Input("ref_images", optional=True,
@@ -85,7 +111,7 @@ class RiverFieldH3Ref2VAVlmBudget(io.ComfyNode):
 
     @classmethod
     def execute(cls, clip, prompt, width, height, length, ref_image_size="match", vlm_ref_size="same",
-                vae=None, audio_vae=None, ref_images=None, ref_audios=None):
+                vlm_ref_megapixels=0.0, vae=None, audio_vae=None, ref_images=None, ref_audios=None):
         latent, frame_count = native._empty_av_latent(width, height, length)
         ref_items, ref_blocks = [], []
 
@@ -101,7 +127,11 @@ class RiverFieldH3Ref2VAVlmBudget(io.ComfyNode):
             th = max(native.CANVAS_MULTIPLE, round(h * scale / native.CANVAS_MULTIPLE) * native.CANVAS_MULTIPLE)
             resized = native._resize(img[:1], tw, th, "disabled")
 
-            if vlm_ref_size == "same":
+            if vlm_ref_megapixels and float(vlm_ref_megapixels) > 0:
+                vlm_pixels = _resize_for_megapixels(img, float(vlm_ref_megapixels))
+                if vlm_pixels.shape[1] * vlm_pixels.shape[2] > resized.shape[1] * resized.shape[2]:
+                    vlm_pixels = resized
+            elif vlm_ref_size == "same":
                 vlm_pixels = resized
             else:
                 vlm_pixels = _resize_for_short_edge(img, int(vlm_ref_size))
@@ -119,6 +149,7 @@ class RiverFieldH3Ref2VAVlmBudget(io.ComfyNode):
                                  resized="%dx%d" % (tw, th),
                                  vlm_size="%dx%d" % (vlm_pixels.shape[2], vlm_pixels.shape[1]),
                                  vlm_ref_size=vlm_ref_size,
+                                 vlm_ref_megapixels=float(vlm_ref_megapixels or 0.0),
                                  latent=("%dx%d" % (th // 16, tw // 16)) if vae is not None else None)
 
         for audio in (ref_audios or {}).values():
