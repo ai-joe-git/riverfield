@@ -613,6 +613,9 @@ export type LockedBlock = {
 export type AssetLineage = {
   canonicalBlockId: string;
   canonicalKey: string;
+  /** The derivative block, when this image is a variant rather than the canonical root. */
+  variantBlockId?: string;
+  variantKey?: string;
   /** The canonical asset this image embodies; for a derived image, the parent's identity. */
   canonicalAssetId?: string;
   parentAssetIds: string[];

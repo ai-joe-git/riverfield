@@ -119,3 +119,27 @@ test("a required story prop that cannot fit the Picture slots is a blocking capa
   const refs = sceneReferences(snapshot, identity, scene({ characters: Array.from({ length: 9 }, (_, index) => `BOT_${index}`), synopsis: "They use the copper key." }) as any);
   assert.ok(refs.missing.some((item) => /reference capacity: required prop/.test(item)));
 });
+
+test("a common material does not select a prop; the distinctive head does", () => {
+  const { snapshot, identity } = fixture();
+  snapshot.lockedBlocks["lb-pipe"] = block("lb-pipe", "PROP", "COPPER_PIPE", "Copper Pipe", "A copper pipe.", ["asset-pipe"]);
+  snapshot.assets["asset-pipe"] = asset("asset-pipe", "Copper Pipe", "props");
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Pipe", synopsis: "RUST nudges the copper pipe.", action: "The pipe rolls across the floor.",
+    shots: [{ id: "sh1", description: "The copper pipe is on the bench.", camera: "insert", cast: [] }],
+  }) as any);
+  assert.ok(refs.pictures?.some((picture) => picture.label === "Copper Pipe"));
+  assert.ok(!refs.pictures?.some((picture) => picture.label === "Copper Winding Key"), "copper alone is not the key");
+});
+
+test("a multi-word identity is not assembled from words distributed across a sentence", () => {
+  const { snapshot, identity } = fixture();
+  snapshot.lockedBlocks["lb-nova"] = block("lb-nova", "CHARACTER", "NOVA_LANE", "Nova Lane", "A pilot.", ["asset-nova"]);
+  snapshot.assets["asset-nova"] = asset("asset-nova", "Nova Lane", "characters");
+  identity.cast.push({ key: "NOVA_LANE", name: "Nova Lane", description: "pilot", recurring: true, source: "design", blockId: "lb-nova" });
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Lane", synopsis: "A nova flares outside while TIK-7 waits in the lane.", action: "Light spills down the lane.",
+    shots: [{ id: "sh1", description: "The nova fades; the lane is empty.", camera: "wide", cast: [] }],
+  }) as any);
+  assert.ok(!refs.pictures?.some((picture) => picture.label === "Nova Lane"));
+});

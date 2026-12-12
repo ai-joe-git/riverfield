@@ -239,6 +239,9 @@ export type SettingBinding = {
   zone?: string;
   fixture?: string;
   score: number;
+  /** Two or more environments bind equally well; an explicit environmentKey is required. */
+  ambiguous?: boolean;
+  candidates?: Array<{ key: string; label: string; score: number }>;
 };
 
 /** Resolve a free-text location to one canonical environment and, when applicable, its zone or
@@ -255,6 +258,7 @@ export function bindSetting(settings: StudioDesignSetting[], location: string): 
     return { matched, ratio: matched / words.length, words };
   };
   let best: SettingBinding | undefined;
+  const matches: Array<{ setting: StudioDesignSetting; zone?: string; fixture?: string; score: number }> = [];
   for (const setting of settings) {
     let score = 0;
     let zone: string | undefined;
@@ -279,7 +283,17 @@ export function bindSetting(settings: StudioDesignSetting[], location: string): 
         if (value > score) { score = value; fixture = candidate; zone = zone ?? undefined; }
       }
     }
-    if (score >= 0.6 && (!best || score > best.score)) best = { setting, ...(zone ? { zone } : {}), ...(fixture ? { fixture } : {}), score };
+    if (score >= 0.6) matches.push({ setting, ...(zone ? { zone } : {}), ...(fixture ? { fixture } : {}), score });
+  }
+  if (!matches.length) return undefined;
+  const top = Math.max(...matches.map((row) => row.score));
+  const winners = matches.filter((row) => top - row.score <= 0.02);
+  best = { ...winners[0], score: top };
+  if (winners.length > 1) {
+    // Equal evidence is not a decision. The caller must use an explicit environmentKey or repair
+    // the design; silently choosing the first room is how zones became parallel sets.
+    best.ambiguous = true;
+    best.candidates = winners.map((row) => ({ key: row.setting.key, label: row.setting.label, score: row.score }));
   }
   return best;
 }

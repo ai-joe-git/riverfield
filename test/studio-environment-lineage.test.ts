@@ -96,7 +96,7 @@ test("the reference plan generates one master per canonical environment, not eve
   const snap = snapshot();
   snap.lockedBlocks["lb-room"].source.assetIds = [];
   snap.lockedBlocks["lb-engine"].source.assetIds = [];
-  const jobs = referencePlan(snap, identity, { design, style: design.style });
+  const jobs = referencePlan(snap, identity, { design, style: design.style, verifyFiles: false });
   const settings = jobs.filter((job) => job.kind === "SETTING");
   assert.deepEqual(settings.map((job) => job.key), ["LANTERN_ROOM", "ENGINE_ROOM"]);
   assert.ok(settings.every((job) => job.mode === "t2i" && job.app === "h3-image"));
@@ -111,7 +111,7 @@ test("a requested variant is an I2I job that depends on its canonical parent", (
   const withVariant: StudioDesign = { ...design, settings: [...design.settings,
     { key: "LANTERN_ROOM_REVERSE", label: "Lantern Room Reverse Angle", description: "Same room from behind the beacon.",
       zones: master.zones, fixtures: master.fixtures, variantOf: "LANTERN_ROOM", variation: "reverse camera angle across the same room" }] };
-  const job = referencePlan(snap, identity, { design: withVariant, style: design.style }).find((row) => row.key === "LANTERN_ROOM_REVERSE");
+  const job = referencePlan(snap, identity, { design: withVariant, style: design.style, verifyFiles: false }).find((row) => row.key === "LANTERN_ROOM_REVERSE");
   assert.ok(job);
   assert.equal(job!.mode, "i2i");
   assert.equal(job!.app, "h3-image-edit");
@@ -129,7 +129,7 @@ test("a variant whose canonical parent has no accepted asset is an actionable bl
   const withVariant: StudioDesign = { ...design, settings: [...design.settings,
     { key: "LANTERN_ROOM_REVERSE", label: "Lantern Room Reverse Angle", description: "Same room.",
       zones: [], fixtures: [], variantOf: "LANTERN_ROOM", variation: "reverse angle" }] };
-  const job = referencePlan(snap, identity, { design: withVariant, style: design.style }).find((row) => row.key === "LANTERN_ROOM_REVERSE");
+  const job = referencePlan(snap, identity, { design: withVariant, style: design.style, verifyFiles: false }).find((row) => row.key === "LANTERN_ROOM_REVERSE");
   assert.equal(job?.mode, "i2i");
   assert.match(job?.blockedReason ?? "", /no accepted canonical asset/);
   assert.notEqual(job?.app, "h3-image");
@@ -143,7 +143,7 @@ test("an accepted derivative is reused, not regenerated", () => {
   const withVariant: StudioDesign = { ...design, settings: [...design.settings,
     { key: "LANTERN_ROOM_REVERSE", label: "Lantern Room Reverse Angle", description: "Same room.",
       zones: [], fixtures: [], variantOf: "LANTERN_ROOM", variation: "reverse angle" }] };
-  const jobs = referencePlan(snap, identity, { design: withVariant, style: design.style });
+  const jobs = referencePlan(snap, identity, { design: withVariant, style: design.style, verifyFiles: false });
   assert.ok(!jobs.some((job) => job.key === "LANTERN_ROOM_REVERSE"));
 });
 
@@ -154,7 +154,7 @@ test("the plan is not silently truncated at twelve references", () => {
   }));
   const big: StudioDesign = { ...design, settings: [...design.settings, ...many] };
   for (const setting of many) snap.lockedBlocks[`lb-${setting.key}`] = block(`lb-${setting.key}`, "SETTING", setting.key, setting.label, setting.description);
-  const jobs = referencePlan(snap, identity, { design: big, style: design.style });
+  const jobs = referencePlan(snap, identity, { design: big, style: design.style, verifyFiles: false });
   assert.ok(jobs.length > 12, `expected more than 12 jobs, got ${jobs.length}`);
 });
 
@@ -215,4 +215,86 @@ test("derivative QA rejects geography drift and unverified parent comparison", a
     accept: true, matches_description: true, observed_type: "environment", reasons: [] } });
   assert.equal(unverified.accept, false);
   assert.ok(unverified.reasons.some((reason) => /comparison was not performed/i.test(reason)));
+});
+
+test("an orphan, self-parented, cyclic or incompatible variant is a blocker, never T2I", () => {
+  const withSetting = (key: string, extra: Record<string, unknown> = {}) => {
+    const snap = snapshot();
+    snap.lockedBlocks[`lb-${key.toLowerCase()}`] = block(`lb-${key.toLowerCase()}`, "SETTING", key, `Room ${key}`, "The same room.", [], extra);
+    return snap;
+  };
+  const designWith = (key: string, extra: Record<string, unknown> = {}) => ({ ...design, settings: [...design.settings,
+    { key, label: key, description: "Same room.", zones: [], fixtures: [], ...extra }] } as StudioDesign);
+
+  const orphan = withSetting("ORPHAN", { variantOf: "NOT_A_REAL_PARENT" });
+  const orphanJob = referencePlan(orphan, identity, { design: designWith("ORPHAN", { variantOf: "NOT_A_REAL_PARENT" }), style: design.style, verifyFiles: false })
+    .find((job) => job.key === "ORPHAN");
+  assert.equal(orphanJob?.mode, "i2i");
+  assert.match(orphanJob?.blockedReason ?? "", /does not exist/);
+  assert.notEqual(orphanJob?.app, "h3-image");
+
+  const self = withSetting("SELF", { variantOf: "lb-self" });
+  const selfJob = referencePlan(self, identity, { design: designWith("SELF", { variantOf: "SELF" }), style: design.style, verifyFiles: false })
+    .find((job) => job.key === "SELF");
+  assert.match(selfJob?.blockedReason ?? "", /own canonical parent|cyclic/);
+
+  const a = withSetting("A", { variantOf: "lb-b" });
+  a.lockedBlocks["lb-b"] = block("lb-b", "SETTING", "B", "Room B", "The same room.", [], { variantOf: "lb-a" });
+  const cycleJobs = referencePlan(a, identity, { design: designWith("A", { variantOf: "B" }), style: design.style, verifyFiles: false });
+  assert.ok(cycleJobs.some((job) => job.key === "A" && /cyclic/.test(job.blockedReason ?? "")));
+
+  const mixed = withSetting("MIXED", { variantOf: "lb-pip" });
+  const mixedJob = referencePlan(mixed, identity, { design: designWith("MIXED", { variantOf: "PIP_9" }), style: design.style, verifyFiles: false })
+    .find((job) => job.key === "MIXED");
+  assert.match(mixedJob?.blockedReason ?? "", /cannot be mixed|cannot mix/);
+});
+
+test("a derivative carries the canonical root identifiers, not its own", () => {
+  const snap = snapshot();
+  snap.lockedBlocks["lb-room-reverse"] = block("lb-room-reverse", "SETTING", "LANTERN_ROOM_REVERSE", "Lantern Room Reverse",
+    "The same room.", [], { variantOf: "lb-room" });
+  const withVariant: StudioDesign = { ...design, settings: [...design.settings,
+    { key: "LANTERN_ROOM_REVERSE", label: "Lantern Room Reverse", description: "Same room.", zones: [], fixtures: [],
+      variantOf: "LANTERN_ROOM", variation: "reverse angle" }] };
+  const job = referencePlan(snap, identity, { design: withVariant, style: design.style, verifyFiles: false }).find((row) => row.key === "LANTERN_ROOM_REVERSE")!;
+  assert.equal(job.canonicalBlockId, "lb-room");
+  assert.equal(job.canonicalKey, "LANTERN_ROOM");
+  assert.equal(job.variantBlockId, "lb-room-reverse");
+  assert.equal(job.variantKey, "LANTERN_ROOM_REVERSE");
+});
+
+test("rejected, stale, unverified and hash-mismatched generated assets are not eligible", async () => {
+  const { referenceEligibility } = await import("../server/studio-reference-plan.ts");
+  const make = (qa: string | undefined, extra: Record<string, unknown> = {}) => {
+    const snap = snapshot();
+    snap.lockedBlocks["lb-room"].source.assetIds = ["asset-room"];
+    snap.lockedBlocks["lb-room"].source.assetHashes = { "asset-room": "sha-asset-room" };
+    snap.assets["asset-room"] = { ...asset("asset-room", "room"), kind: "image", hash: "sha-asset-room",
+      ...(qa ? { lineage: { canonicalBlockId: "lb-room", canonicalKey: "LANTERN_ROOM", parentAssetIds: [], parentHashes: {},
+        derivation: "t2i", prompt: "", promptVersion: "v", qa: { status: qa } } } : {}), ...extra };
+    return snap;
+  };
+  assert.equal(referenceEligibility(make(undefined), make(undefined).lockedBlocks["lb-room"], { verifyFile: false }).accepted, true);
+  for (const qa of ["rejected", "stale", "unverified"])
+    assert.equal(referenceEligibility(make(qa), make(qa).lockedBlocks["lb-room"], { verifyFile: false }).accepted, false, qa);
+  const mismatch = make("accepted");
+  mismatch.lockedBlocks["lb-room"].source.assetHashes = { "asset-room": "other" };
+  assert.equal(referenceEligibility(mismatch, mismatch.lockedBlocks["lb-room"], { verifyFile: false }).accepted, false);
+  const stale = make("accepted");
+  stale.lockedBlocks["lb-room"].status = "stale";
+  assert.equal(referenceEligibility(stale, stale.lockedBlocks["lb-room"], { verifyFile: false }).accepted, false);
+});
+
+test("equally plausible environments are ambiguous, not iteration order", () => {
+  const twinA: StudioDesignSetting = { key: "ROOM_A", label: "Control Room A", description: "A room.", zones: ["Control Panel"], fixtures: ["Control Panel"] };
+  const twinB: StudioDesignSetting = { key: "ROOM_B", label: "Control Room B", description: "Another room.", zones: ["Control Panel"], fixtures: ["Control Panel"] };
+  const binding = bindSetting([twinA, twinB], "the control panel");
+  assert.equal(binding?.ambiguous, true);
+  assert.deepEqual(binding?.candidates?.map((candidate) => candidate.key).sort(), ["ROOM_A", "ROOM_B"]);
+  const snap = snapshot();
+  const ambiguousDesign: StudioDesign = { ...design, settings: [twinA, twinB] };
+  const scene = { id: "s1", location: "the control panel", characters: [], synopsis: "", action: "", dialogue: [], shots: [], targetSeconds: 10 } as any;
+  assert.equal(sceneSettingBlock(snap, scene, ambiguousDesign), undefined, "no silent room selection");
+  const explicit = { ...scene, environmentKey: "ROOM_B" };
+  assert.equal(sceneSettingBlock(snap, explicit, ambiguousDesign)?.key ?? "missing", "missing", "explicit key needs its own block; no fallback guess");
 });

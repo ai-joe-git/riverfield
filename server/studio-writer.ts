@@ -41,6 +41,7 @@ Rules:
 - Use cinematic coverage: wide, medium, close, inserts and match cuts. Every beat carries one visible action; a beat may be long enough to read the action. Do not write dialogue lines.
 - Respect the supplied cast keys exactly for on-screen entities. Never invent a person or a speaker.
 - Every scene names its canonical "environment" key from the production design and, when the action is staged in a named area or by a fixture, the exact "zone". A camera move, a window, a bench, a door or a control panel stays in the same environment.
+- Every scene lists in "props" the exact canonical PROP keys that are visible or used in that scene. Do not list a prop that is irrelevant, and never invent a prop key.
 - The number of scenes, the acts and the approximate seconds per scene are fixed inputs.
 - Write no narration and no text overlays.`,
   design: PRODUCTION_DESIGN_SYSTEM,
@@ -91,6 +92,7 @@ const jsonShape = `{
       "environment": "ENVIRONMENT_KEY from the production design",
       "zone": "one named area of that environment, or empty",
       "characters": ["CAST_KEY"],
+      "props": ["PROP_KEY"],
       "synopsis": "one sentence, spoiler included",
       "action": "what physically happens in this scene, in two or three sentences",
       "seconds": 15,
@@ -196,7 +198,7 @@ export type ParsedChunk = {
   }>;
 };
 
-export function parseOutline(text: string, context: { castKeys: string[]; fallbackSeconds: number; dialogueFree?: boolean }): ParsedChunk {
+export function parseOutline(text: string, context: { castKeys: string[]; propKeys?: string[]; fallbackSeconds: number; dialogueFree?: boolean }): ParsedChunk {
   const raw = extractJson(text) as Record<string, unknown>;
   const rows = Array.isArray(raw?.scenes) ? raw.scenes : Array.isArray(raw) ? raw : [];
   const scenes = rows.slice(0, 12).map((item, index) => {
@@ -215,6 +217,12 @@ export function parseOutline(text: string, context: { castKeys: string[]; fallba
     };
     const characters = (Array.isArray(row.characters) ? row.characters : [])
       .map(resolveKey).filter(Boolean)
+      .filter((key, index, all) => all.indexOf(key) === index)
+      .slice(0, 8);
+    const knownProps = new Set((context.propKeys ?? []).map((key) => key.toUpperCase().replace(/[^A-Z0-9]+/g, "_")));
+    const propIds = (Array.isArray(row.props) ? row.props : [])
+      .map((value) => String(value ?? "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_"))
+      .filter((key) => key && (!knownProps.size || knownProps.has(key)))
       .filter((key, index, all) => all.indexOf(key) === index)
       .slice(0, 8);
     const beats = Array.isArray(row.beats) ? row.beats : Array.isArray(row.shots) ? row.shots : [];
@@ -248,6 +256,7 @@ export function parseOutline(text: string, context: { castKeys: string[]; fallba
       ...(asText(row.environment, "") ? { environmentKey: normalizeEntityKey(asText(row.environment, "")) } : {}),
       ...(asText(row.zone, "") ? { environmentZone: asText(row.zone, "").slice(0, 120) } : {}),
       characters: context.dialogueFree ? characters : characters.length ? characters : [...new Set(dialogue.map((line) => line.speaker))].filter((key) => key && key !== "AMBIENT"),
+      ...(propIds.length ? { propIds } : {}),
       synopsis: asText(row.synopsis, "").slice(0, 600),
       action: asText(row.action, "").slice(0, 1800),
       seconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(150, Math.max(3, seconds)) : context.fallbackSeconds,
@@ -311,7 +320,7 @@ export class StudioWriter {
     const prompt = buildOutlinePrompt(context) + (previousError
       ? `\n\nYour previous answer was rejected: ${previousError}\nReturn a corrected JSON object with exactly ${scenes} scenes.` : "");
     const text = await this.complete({ mode: context.dialogueFree ? "outline_silent" : "outline", prompt, maxTokens: 4096 });
-    return { parsed: parseOutline(text, { castKeys: context.cast.map((row) => row.key), fallbackSeconds: context.secondsPerScene, dialogueFree: context.dialogueFree }), text };
+    return { parsed: parseOutline(text, { castKeys: context.cast.map((row) => row.key), propKeys: context.design?.props.map((prop) => prop.key), fallbackSeconds: context.secondsPerScene, dialogueFree: context.dialogueFree }), text };
   }
 
   async writeEpisode(input: {
@@ -357,7 +366,7 @@ export class StudioWriter {
         usedFallback = true;
         writerNotes.push(`Writer fallback used for scenes ${chunk.from}–${chunk.to}: ${failure}`);
         parsed = { scenes: fallbackScenes(input.brief, slots, input.cast, input.actInfo).map((scene) => ({
-          title: scene.title, location: scene.location, characters: scene.characters, synopsis: scene.synopsis,
+          title: scene.title, location: scene.location, characters: scene.characters, props: scene.propIds ?? [], synopsis: scene.synopsis,
           action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
           shots: scene.shots, dialogue: scene.dialogue,
         })) };

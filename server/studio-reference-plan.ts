@@ -7,7 +7,9 @@
 // damage) from the accepted canonical parent; it must never be used to seed an unrelated identity.
 // A previous version chained every sheet through the style plate: a wrong style plate contaminated
 // every character and environment. That blanket chain is deliberately not coming back.
-import type { ProductionSnapshot } from "./production-types.ts";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import type { Asset, LockedBlock, ProductionSnapshot } from "./production-types.ts";
 import type { StudioIdentityState } from "./studio-types.ts";
 import type { StudioDesign, StudioEntityKind } from "./studio-design.ts";
 import { entityKindFrom } from "./studio-design.ts";
@@ -37,9 +39,60 @@ export type ReferenceJob = {
   dependencies?: string[];
   /** What the variant changes; everything else must stay canonically consistent. */
   derivative?: { type: "angle" | "zone" | "state" | "variant" | "damage" | "outfit"; description: string };
+  /** The canonical root identity this image embodies (own block for T2I, root block for a variant). */
+  canonicalBlockId?: string;
+  canonicalKey?: string;
+  /** The variant block, when this job derives from a canonical root. */
+  variantBlockId?: string;
+  variantKey?: string;
   /** Set when the job cannot run until a parent exists; the bootstrap fails with this message. */
   blockedReason?: string;
 };
+
+export type ReferenceEligibility = { accepted: boolean; asset?: Asset; reason?: string };
+
+/** One authoritative eligibility rule for reference reuse and bootstrap skipping:
+ *  the block and asset must exist, be non-stale, carry matching source hashes, pass applicable
+ *  QA, and (for a derived asset) still have its recorded parents. Imported/human-approved legacy
+ *  assets without lineage remain eligible. */
+export function referenceEligibility(snapshot: ProductionSnapshot, block: LockedBlock | undefined,
+  options: { verifyFile?: boolean } = {}): ReferenceEligibility {
+  if (!block) return { accepted: false, reason: "the canonical block is missing" };
+  if (block.kind !== "CHARACTER" && block.kind !== "SETTING" && block.kind !== "PROP" && block.kind !== "STYLE") return { accepted: false, reason: `${block.key} is not a reference-bearing block` };
+  if (block.status === "stale") return { accepted: false, reason: `${block.label} is marked stale` };
+  if (block.status === "archived") return { accepted: false, reason: `${block.label} is archived` };
+  const assetIds = Array.isArray(block.source?.assetIds) ? block.source.assetIds.filter(Boolean) : [];
+  if (!assetIds.length) return { accepted: false, reason: `${block.label} has no accepted canonical asset` };
+  for (const assetId of assetIds) {
+    const asset = snapshot.assets[assetId];
+    if (!asset) continue;
+    if (asset.kind !== "image") continue;
+    if (block.source?.assetHashes?.[assetId] && asset.hash && block.source.assetHashes[assetId] !== asset.hash)
+      return { accepted: false, reason: `${block.label}'s recorded source hash no longer matches ${assetId}` };
+    const qa = asset.lineage?.qa?.status;
+    if (qa === "rejected") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} was rejected by reference QA` };
+    if (qa === "stale") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} was invalidated` };
+    if (qa === "unverified") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} has no completed reference QA` };
+    if (asset.lineage) {
+      for (const parentId of asset.lineage.parentAssetIds ?? []) {
+        const parent = snapshot.assets[parentId];
+        if (!parent) return { accepted: false, reason: `${block.label}'s parent asset ${parentId} is missing` };
+        const expected = asset.lineage.parentHashes?.[parentId];
+        if (expected && parent.hash && expected !== parent.hash)
+          return { accepted: false, reason: `${block.label}'s parent ${parentId} changed after derivation` };
+      }
+    }
+    if (options.verifyFile !== false) {
+      if (!asset.path || !existsSync(asset.path)) return { accepted: false, reason: `${block.label}'s accepted file is missing` };
+      if (asset.hash) {
+        const actual = createHash("sha256").update(readFileSync(asset.path)).digest("hex");
+        if (actual !== asset.hash) return { accepted: false, reason: `${block.label}'s accepted file hash does not match` };
+      }
+    }
+    return { accepted: true, asset };
+  }
+  return { accepted: false, reason: `${block.label}'s accepted asset record is missing` };
+}
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clip = (value: string, max = 720) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
@@ -129,70 +182,117 @@ function canonicalSettingKeys(snapshot: ProductionSnapshot, design?: StudioDesig
  * style. Variants depend on their accepted parent and never fall back to T2I.
  */
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
-  options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image"> } = {}): ReferenceJob[] {
+  options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean } = {}): ReferenceJob[] {
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
+  const allBlocks = Object.values(snapshot.lockedBlocks ?? {});
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
   const style = blocks.find((block) => block.kind === "STYLE" && clean(block.text));
   // A transcribed plate describes one image, not the production: the authored medium wins.
   const styleText = clean(options.style) || (style ? clean(style.text) : "") || clean(options.design?.style);
-  const stylePlate = !options.force && style?.source?.assetIds?.[0] && snapshot.assets[style.source.assetIds[0]] ? style.source.assetIds[0] : undefined;
+  const verifyFile = options.verifyFiles !== false;
+  const eligible = (block: LockedBlock | undefined) => referenceEligibility(snapshot, block, { verifyFile });
+  const stylePlate = !options.force && style ? eligible(style).asset : undefined;
   const canonicalSettings = canonicalSettingKeys(snapshot, options.design);
-  const byId = new Map(blocks.map((block) => [block.id, block]));
-  const byKey = new Map(blocks.map((block) => [block.key, block]));
+  const byId = new Map(allBlocks.map((block) => [block.id, block]));
+  const byKey = new Map(allBlocks.map((block) => [block.key, block]));
   const masterSetting = blocks.find((block) => block.kind === "SETTING" && clean(block.text) && !block.variantOf);
   const jobs: ReferenceJob[] = [];
-  const accepted = (block: typeof blocks[number]) => !options.force && block.source?.assetIds?.some((id) => snapshot.assets[id]);
+  const accepted = (block: LockedBlock) => !options.force && eligible(block).accepted;
 
   if (style && !stylePlate) {
     jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, mode: "t2i", app: "h3-image",
-      category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(styleText, masterSetting?.text) });
+      category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(styleText, masterSetting?.text),
+      canonicalBlockId: style.id, canonicalKey: style.key });
   }
 
-  const parentFor = (block: typeof blocks[number]) => block.variantOf ? byId.get(block.variantOf) ?? byKey.get(block.variantOf) : undefined;
+  const parentFor = (block: LockedBlock) => block.variantOf ? byId.get(block.variantOf) ?? byKey.get(block.variantOf) : undefined;
+  /** Resolve the canonical root and validate the whole parent chain (missing, archived,
+   *  incompatible kind, self-parent, cycle). */
+  const rootOf = (block: LockedBlock): { root?: LockedBlock; parent?: LockedBlock; error?: string } => {
+    if (!block.variantOf) return { root: block };
+    const first = parentFor(block);
+    if (!first) return { error: `${block.label} declares a variant of ${block.variantOf}, but that canonical parent does not exist.` };
+    if (first.id === block.id) return { error: `${block.label} declares itself as its own canonical parent.` };
+    if (first.status === "archived") return { error: `${block.label}'s canonical parent ${first.label} is archived.` };
+    if (first.kind !== block.kind) return { error: `${block.label} is a ${block.kind} variant of a ${first.kind}; entity kinds cannot be mixed.` };
+    const seen = new Set<string>([block.id]);
+    let current = first;
+    while (current.variantOf) {
+      if (seen.has(current.id)) return { error: `${block.label}'s variant chain is cyclic (${[...seen].join(" -> ")} -> ${current.id}).` };
+      seen.add(current.id);
+      const next = parentFor(current);
+      if (!next) return { error: `${block.label}'s variant chain reaches missing parent ${current.variantOf}.` };
+      if (next.status === "archived") return { error: `${block.label}'s variant chain reaches archived parent ${next.label}.` };
+      if (next.kind !== block.kind) return { error: `${block.label}'s variant chain mixes ${block.kind} with ${next.kind}.` };
+      current = next;
+    }
+    return { root: current, parent: first };
+  };
+  const depthOf = (block: LockedBlock): number => {
+    const seen = new Set<string>();
+    let current = block; let depth = 0;
+    while (current.variantOf && !seen.has(current.id)) {
+      seen.add(current.id); depth += 1;
+      const parent = parentFor(current);
+      if (!parent) break;
+      current = parent;
+    }
+    return depth;
+  };
   const editApp = options.editApp ?? "h3-image-edit";
-  const make = (block: typeof blocks[number]): ReferenceJob | undefined => {
+  const make = (block: LockedBlock): ReferenceJob | undefined => {
     if (accepted(block)) return undefined;
     if (block.kind !== "CHARACTER" && block.kind !== "PROP" && block.kind !== "SETTING") return undefined;
     const canonicalKind = block.kind;
-    const parent = parentFor(block);
     if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
     if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
-    const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", variation?: string) => {
-      if (kind === "SETTING") return variation ? derivativePrompt(parent?.label ?? "the canonical environment", block.label, block.text, styleText, variation, "SETTING") : settingPrompt(block.label, block.text, styleText);
-      if (kind === "PROP") return variation ? derivativePrompt(parent?.label ?? "the canonical prop", block.label, block.text, styleText, variation, "PROP") : propPrompt(block.label, block.text, styleText);
-      return variation ? derivativePrompt(parent?.label ?? "the canonical character", block.label, block.text, styleText, variation, "CHARACTER")
+    const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation
+      ?? options.design?.entities.find((entity) => entity.key === block.key)?.variation
+      ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
+    const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", parentLabel: string, withVariation: boolean) => {
+      if (kind === "SETTING") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "SETTING") : settingPrompt(block.label, block.text, styleText);
+      if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "PROP") : propPrompt(block.label, block.text, styleText);
+      return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "CHARACTER")
         : characterPrompt(block.label, block.text, styleText, kind);
     };
-    if (parent) {
-      const parentAssets = parent.source?.assetIds?.filter((id) => snapshot.assets[id]) ?? [];
-      const parentHashes = Object.fromEntries(parentAssets.map((id) => [id, snapshot.assets[id]?.hash ?? ""]));
-      const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation
-        ?? options.design?.entities.find((entity) => entity.key === block.key)?.variation
-        ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
+    if (block.variantOf) {
+      const chain = rootOf(block);
+      const root = chain.root ?? block;
+      const parent = chain.parent ?? parentFor(block);
+      const parentCheck = parent ? eligible(parent) : { accepted: false as const, reason: "the canonical parent is missing" };
+      const parentAssets = parentCheck.asset ? [parentCheck.asset] : [];
+      const parentHashes = Object.fromEntries(parentAssets.map((asset) => [asset.id, asset.hash ?? ""]));
       const kind = block.kind === "CHARACTER"
         ? (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text)
         : block.kind;
+      const blockedReason = chain.error
+        ?? (!parentCheck.accepted ? `${block.label} is a variant of ${parent?.label ?? block.variantOf}, but ${parent?.label ?? block.variantOf} has no eligible canonical asset (${parentCheck.reason ?? "unknown reason"}).` : undefined);
       return { blockId: block.id, kind: canonicalKind, key: block.key, label: block.label, mode: "i2i" as const, app: editApp,
         category: canonicalKind === "CHARACTER" ? "characters" : canonicalKind === "SETTING" ? "environments" : "props",
-        promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind as StudioEntityKind | "SETTING" | "PROP", variation),
-        parentBlockIds: [parent.id], parentAssetIds: parentAssets, parentHashes,
-        dependencies: [parent.key], derivative: { type: "variant", description: variation },
-        ...(parentAssets.length ? {} : { blockedReason: `${block.label} is a variant of ${parent.label}, but ${parent.label} has no accepted canonical asset yet.` }) };
+        promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind as StudioEntityKind | "SETTING" | "PROP", parent?.label ?? root.label, true),
+        ...(parent ? { parentBlockIds: [parent.id], dependencies: [parent.key] } : {}),
+        parentAssetIds: parentAssets.map((asset) => asset.id), parentHashes,
+        canonicalBlockId: root.id, canonicalKey: root.key, variantBlockId: block.id, variantKey: block.key,
+        derivative: { type: "variant", description: variation },
+        ...(blockedReason ? { blockedReason } : {}) };
     }
     if (block.kind === "CHARACTER") {
       const kind = (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text);
       return { blockId: block.id, kind: "CHARACTER", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-        category: "characters", entityKind: kind, promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind) };
+        category: "characters", entityKind: kind, promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind, block.label, false),
+        canonicalBlockId: block.id, canonicalKey: block.key };
     }
     if (block.kind === "PROP") return { blockId: block.id, kind: "PROP", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, styleText) };
+      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, styleText),
+      canonicalBlockId: block.id, canonicalKey: block.key };
     if (block.kind === "SETTING") return { blockId: block.id, kind: "SETTING", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText) };
+      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText),
+      canonicalBlockId: block.id, canonicalKey: block.key };
     return undefined;
   };
 
-  // Canonical masters first, then variants, so a variant's parent is already in the plan.
-  const ordered = [...blocks].sort((a, b) => Number(Boolean(a.variantOf)) - Number(Boolean(b.variantOf)));
+  // Topological order by variant depth: a canonical root always precedes its descendants.
+  const ordered = [...blocks].sort((a, b) => depthOf(a) - depthOf(b) || Number(Boolean(a.variantOf)) - Number(Boolean(b.variantOf)));
   for (const block of ordered) {
     const job = make(block);
     if (job) jobs.push(job);

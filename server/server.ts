@@ -1,7 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
-import { referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
+import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
@@ -788,16 +788,17 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         const current = productions.snapshot(productionId);
         const block = current.lockedBlocks[job.blockId];
         if (!block) throw new Error(`The block for ${job.label} disappeared.`);
-        if (!options.force && block.source?.assetIds?.length) { progress.done += 1; continue; }
+        if (!options.force && referenceEligibility(current, block).accepted) { progress.done += 1; continue; }
+        if (job.blockedReason) throw new Error(`REFERENCE_PARENT_INVALID: ${job.blockedReason}`);
         // Resolve the I2I parents from the live snapshot OR from a job already accepted in this
         // same bootstrap. Never silently fall back to T2I when a canonical parent is missing.
         const parentAssets: Array<{ id: string; path: string; label: string; hash?: string }> = [];
         if (job.mode === "i2i") {
           for (const parentId of job.parentBlockIds ?? []) {
             const parent = current.lockedBlocks[parentId] ?? Object.values(current.lockedBlocks).find((row) => row.key === parentId);
+            const eligibility = referenceEligibility(current, parent);
             const audited = progress.audit.filter((row) => row.blockId === parent?.id && row.accepted && row.assetId).at(-1)?.assetId;
-            const assetId = parent?.source?.assetIds?.find((id) => current.assets[id]) ?? audited;
-            const asset = assetId ? current.assets[assetId] : undefined;
+            const asset = eligibility.asset ?? (audited ? current.assets[audited] : undefined);
             if (!asset?.path || !existsSync(asset.path))
               throw new Error(job.blockedReason ?? `REFERENCE_PARENT_MISSING: ${job.label} needs an accepted canonical parent before it can be derived.`);
             parentAssets.push({ id: asset.id, path: asset.path, label: asset.label, ...(asset.hash ? { hash: asset.hash } : {}) });
@@ -819,7 +820,8 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
             : { prompt, expand: false, resolution: 2, steps: 6,
                 aspect: job.kind === "CHARACTER" || job.kind === "PROP" ? "1:1 (Square)" : "16:9 (Widescreen)" };
           const lineage = {
-            canonicalBlockId: job.blockId, canonicalKey: job.key,
+            canonicalBlockId: job.canonicalBlockId ?? job.blockId, canonicalKey: job.canonicalKey ?? job.key,
+            ...(job.variantBlockId ? { variantBlockId: job.variantBlockId, variantKey: job.variantKey } : {}),
             ...(parentAssets.length ? { canonicalAssetId: parentAssets[0].id } : {}),
             parentAssetIds: parentAssets.map((parent) => parent.id),
             parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])),
@@ -869,10 +871,19 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         // A changed canonical parent invalidates every descendant variant: they must be re-derived,
         // never silently kept as if the parent had not changed.
         if (previousAsset && previousAsset !== asset.id) {
-          for (const variant of Object.values(productions.snapshot(productionId).lockedBlocks).filter((row) => row.variantOf === after.id)) {
-            productions.recordLockedBlock(productionId, { id: variant.id, kind: variant.kind, key: variant.key, label: variant.label,
-              text: variant.text, status: "stale", source: { ...variant.source, assetIds: [], assetHashes: {} } },
-              { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${variant.id}:parent-changed:${asset.id}`);
+          // Every descendant, not only direct children: a chain A <- B <- C must invalidate B and C.
+          const all = Object.values(productions.snapshot(productionId).lockedBlocks);
+          const pending = [after.id, after.key];
+          const seen = new Set<string>();
+          while (pending.length) {
+            const parent = pending.shift()!;
+            for (const variant of all.filter((row) => row.variantOf === parent && !seen.has(row.id))) {
+              seen.add(variant.id);
+              productions.recordLockedBlock(productionId, { id: variant.id, kind: variant.kind, key: variant.key, label: variant.label,
+                text: variant.text, status: "stale", source: { ...variant.source, assetIds: [], assetHashes: {} } },
+                { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${variant.id}:parent-changed:${asset.id}`);
+              pending.push(variant.id, variant.key);
+            }
           }
         }
         progress.done += 1;
@@ -2333,6 +2344,90 @@ const server = createServer(async (req, res) => {
         if (id && req.method === "POST" && sub === "asset-builds") return send(res, 201, productions.createAssetBuild(id, await jsonBody() as CreateAssetBuildInput, actor));
         if (id && req.method === "PATCH" && !sub) {
           return send(res, 200, productions.updateProduction(id, await jsonBody() as { title?: string; logline?: string; description?: string; style?: string; status?: "draft" | "active" | "archived" }, actor));
+        }
+        if (id && req.method === "POST" && sub === "reference-derive") {
+          // Isolated, production-scoped visual derivation used to prove the lineage + Observer QA
+          // path without commissioning a film. It is the same app, input, QA and lineage schema
+          // the reference bootstrap uses.
+          localAccess(req);
+          const body = await jsonBody(64);
+          const productionId = id;
+          const snapshot = productions.snapshot(productionId);
+          const parentBlockId = typeof body.parentBlockId === "string" ? body.parentBlockId : "";
+          const parentBlock = snapshot.lockedBlocks[parentBlockId];
+          if (!parentBlock || !["SETTING", "CHARACTER", "PROP"].includes(parentBlock.kind))
+            throw new InputError("reference-derive needs a canonical SETTING, CHARACTER or PROP block");
+          const derivativeKind = parentBlock.kind as "SETTING" | "CHARACTER" | "PROP";
+          if (parentBlock.variantOf) throw new InputError("reference-derive derives from a canonical root, not another variant");
+          const parentEligibility = referenceEligibility(snapshot, parentBlock);
+          if (!parentEligibility.accepted || !parentEligibility.asset)
+            throw new InputError(`REFERENCE_PARENT_NOT_ELIGIBLE: ${parentEligibility.reason ?? parentBlock.label}`);
+          const parentAsset = parentEligibility.asset;
+          const variantKey = String(body.variantKey ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 64);
+          if (!variantKey) throw new InputError("variantKey is required");
+          const existing = Object.values(snapshot.lockedBlocks).find((row) => row.variantOf === parentBlock.id && row.key === variantKey);
+          if (existing && referenceEligibility(snapshot, existing).accepted) {
+            const asset = referenceEligibility(snapshot, existing).asset;
+            return send(res, 200, { reused: true, variantBlockId: existing.id, variantKey: existing.key,
+              assetId: asset?.id ?? null, lineage: asset?.lineage ?? null });
+          }
+          const variation = String(body.variation ?? "an alternate camera view of the same subject").trim().slice(0, 300);
+          const label = String(body.label ?? `${parentBlock.label} — ${variation}`).trim().slice(0, 160);
+          const variantBlock = existing ?? Object.values(productions.recordLockedBlock(productionId, {
+            kind: parentBlock.kind, key: variantKey, label, text: parentBlock.text, variantOf: parentBlock.id,
+            source: { method: "text", episodeId: typeof body.episodeId === "string" ? body.episodeId : undefined },
+          }, { kind: "agent", id: "reference-derive" }, `reference-derive:block:${variantKey}`).lockedBlocks)
+            .find((row) => row.kind === parentBlock.kind && row.key === variantKey)!;
+          const styleBlock = Object.values(snapshot.lockedBlocks).find((block) => block.kind === "STYLE" && cleanText(block.text));
+          const styleText = typeof body.style === "string" && body.style.trim() ? body.style.trim() : cleanText(styleBlock?.text);
+          const category = derivativeKind === "SETTING" ? "environments" : derivativeKind === "CHARACTER" ? "characters" : "props";
+          const prompt = typeof body.prompt === "string" && body.prompt.trim()
+            ? body.prompt.trim()
+            : `Derive the same ${parentBlock.kind.toLowerCase()} from the canonical parent image: ${variation}. Preserve the parent's geography, architecture, materials, fixtures, proportions, colours and object identity. Change only what the variation asks for. This is ${label}. No unrelated additions or removals.`;
+          const job: ReferenceJob = { blockId: variantBlock.id, kind: derivativeKind, key: variantBlock.key, label: variantBlock.label,
+            mode: "i2i", app: "h3-image-edit", category, prompt, promptVersion: "reference-v3",
+            ...(parentBlock.entityKind ? { entityKind: parentBlock.entityKind as any } : {}),
+            parentBlockIds: [parentBlock.id], parentAssetIds: [parentAsset.id], dependencies: [parentBlock.key],
+            parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" },
+            canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key, variantBlockId: variantBlock.id, variantKey: variantBlock.key,
+            derivative: { type: "angle", description: variation } };
+          const app = byId.get(job.app);
+          if (!app) throw new InputError("h3-image-edit is not installed");
+          const file = { bytes: new Uint8Array(readFileSync(parentAsset.path)), name: basename(parentAsset.path),
+            type: parentAsset.path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" };
+          const lineage = { canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key, variantBlockId: variantBlock.id,
+            variantKey: variantBlock.key, canonicalAssetId: parentAsset.id, parentAssetIds: [parentAsset.id],
+            parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" }, derivation: "angle" as const, editApp: "h3-image-edit",
+            prompt, promptVersion: job.promptVersion, qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
+            scope: { productionId }, derivedAt: new Date().toISOString() };
+          const entry = startRun(app, { prompt, expand: false, resize: false, image: file }, undefined,
+            `reference-derive:${productionId}:${variantBlock.id}:${Date.now()}`, undefined,
+            { production: { productionId, asset: { productionId, label: variantBlock.label, category }, lineage } });
+          let finished = history.get(entry.id);
+          for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 900; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            finished = history.get(entry.id);
+          }
+          if (!finished || finished.status !== "succeeded") throw new InputError(`reference-derive render ${finished?.status ?? "lost"}: ${finished?.error?.message ?? ""}`);
+          const indexed = indexProductionRun(finished);
+          const assetId = indexed.production_assets?.[0]?.id;
+          if (!assetId) throw new InputError(`reference-derive rendered but was not archived: ${indexed.asset_registration_error ?? "no asset id"}`);
+          const asset = productions.snapshot(productionId).assets[assetId];
+          const verdict = await inspectReference(job, asset?.path ?? "", styleText, [{ path: parentAsset.path, label: parentAsset.label }]);
+          productions.updateAsset(productionId, assetId, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
+            reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-derive" }, `reference-derive:qa:${assetId}`);
+          if (verdict.accept) {
+            productions.recordLockedBlock(productionId, { id: variantBlock.id, kind: variantBlock.kind, key: variantBlock.key,
+              label: variantBlock.label, text: variantBlock.text, variantOf: parentBlock.id,
+              source: { ...variantBlock.source, method: "text", assetIds: [assetId], assetHashes: { [assetId]: asset?.hash ?? "" },
+                parentAssetIds: [parentAsset.id], parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" }, derivation: "i2i",
+                model: "h3-image-edit", promptVersion: job.promptVersion } },
+              { kind: "system", id: "reference-derive" }, `reference-derive:attach:${variantBlock.id}:${assetId}`);
+          }
+          return send(res, 200, { jobId: entry.id, assetId, variantBlockId: variantBlock.id, variantKey: variantBlock.key,
+            parentAssetId: parentAsset.id, parentBlockId: parentBlock.id, canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key,
+            qa: { accept: verdict.accept, reasons: verdict.reasons, observed: verdict.observed }, lineage,
+            asset: productions.snapshot(productionId).assets[assetId] });
         }
         if (id && req.method === "POST" && sub === "assets") {
           const body = await jsonBody();

@@ -129,3 +129,12 @@ test("the installed studio-writer manifest carries the exact system prompts", ()
   const systems = Object.fromEntries(mode.options.map((option: { value: string; sets: Array<{ value: string }> }) => [option.value, option.sets[0].value]));
   assert.deepEqual(systems, STUDIO_WRITER_SYSTEM);
 });
+
+test("the writer emits structured canonical prop bindings and drops unknown keys", () => {
+  const text = JSON.stringify({ title: "T", scenes: [{ title: "S", location: "Room", environment: "LANTERN_ROOM",
+    characters: ["SHELDON"], props: ["FUSE_CARTRIDGE", "NOT_A_PROP"], synopsis: "x", action: "y", seconds: 10,
+    beats: [{ description: "The fuse is inserted.", camera: "insert" }] }] });
+  const parsed = parseOutline(text, { castKeys: ["SHELDON"], propKeys: ["FUSE_CARTRIDGE"], fallbackSeconds: 10 });
+  assert.deepEqual(parsed.scenes[0].propIds, ["FUSE_CARTRIDGE"]);
+  assert.equal(parsed.scenes[0].environmentKey, "LANTERN_ROOM");
+});

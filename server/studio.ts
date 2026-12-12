@@ -686,13 +686,15 @@ export class StudioService {
       const trimmed = text.trim();
       const sceneJson = JSON.parse(trimmed);
       const outline = Array.isArray(sceneJson.scenes) ? trimmed : JSON.stringify({ title: studio.title, scenes: [sceneJson] });
-      const parsed = parseOutline(outline, { castKeys: studio.identity.cast.map((row) => row.key), fallbackSeconds: scene.targetSeconds });
+      const parsed = parseOutline(outline, { castKeys: studio.identity.cast.map((row) => row.key),
+        propKeys: studio.design?.props.map((prop) => prop.key), fallbackSeconds: scene.targetSeconds });
       const row = parsed.scenes[0] as any;
       if (!row) return scene;
       return { ...scene, title: row.title || scene.title, location: row.location || scene.location, action: row.action || scene.action,
         ...(row.environmentKey ? { environmentKey: row.environmentKey } : scene.environmentKey ? { environmentKey: scene.environmentKey } : {}),
         ...(row.environmentZone ? { environmentZone: row.environmentZone } : scene.environmentZone ? { environmentZone: scene.environmentZone } : {}),
         synopsis: row.synopsis || scene.synopsis, characters: row.characters.length ? row.characters : scene.characters,
+        ...(row.propIds?.length ? { propIds: row.propIds } : scene.propIds ? { propIds: scene.propIds } : {}),
         dialogue: studio.shotContract || row.dialogue.length ? row.dialogue : scene.dialogue,
         targetSeconds: studio.shotContract ? row.seconds : scene.targetSeconds, shots: row.shots.length ? row.shots : scene.shots,
         status: "written", compiledAt: undefined, prompts: undefined, windowSeconds: undefined };
@@ -852,6 +854,8 @@ export class StudioService {
       // The Production Design is the authority. A zone, fixture or camera position inside a
       // designed environment binds to that one master; it never becomes a second SETTING.
       const designed = studio.design ? bindSetting(studio.design.settings, name) : undefined;
+      if (designed?.ambiguous)
+        throw new Error(`AMBIGUOUS_ENVIRONMENT: "${name}" matches ${designed.candidates?.map((candidate) => candidate.key).join(" and ")} equally well. Give the scene an explicit environmentKey or make the design zones distinct; Riverfield will not silently choose a room.`);
       if (designed) {
         const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === designed.setting.key);
         if (block) {

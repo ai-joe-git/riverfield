@@ -64,8 +64,13 @@ export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioSce
   }
   if (design) {
     const binding = bindSetting(design.settings, scene.environmentZone || scene.location);
-    const block = binding ? Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === binding.setting.key) : undefined;
-    if (block) return block;
+    // An equally plausible second environment is not a decision; an explicit environmentKey must
+    // win, otherwise the scene stays unresolved and the compile preflight blocks it.
+    if (binding?.ambiguous) return undefined;
+    if (binding) {
+      const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === binding.setting.key);
+      if (block) return block;
+    }
   }
   return matchingSettingBlock(snapshot, scene.location);
 }
@@ -109,9 +114,9 @@ function aliasMatches(text: string, value: string): boolean {
   if (!words.length) return false;
   if (words.length === 1) return !GENERIC_NAME_WORDS.has(words[0]) && hasWord(text, words[0]);
   const phrase = new RegExp(`(?:^|[^a-z0-9])${words.join("\\s+")}(?:$|[^a-z0-9])`);
-  if (phrase.test(text)) return true;
-  // A multi-word alias may be split by a sentence only when none of its words is generic.
-  return !words.some((word) => GENERIC_NAME_WORDS.has(word)) && words.every((word) => hasWord(text, word));
+  // Multi-word aliases must be contiguous. Words distributed across a sentence are prose, not
+  // an identity ("Mark ... Strong wind").
+  return phrase.test(text);
 }
 
 /** Build the scene's ordered reference set: explicit assets, canonical characters, the setting,
@@ -182,13 +187,29 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   // Props the scene names or describes. An explicit scene.propIds list wins; otherwise the
   // prop's own key words must appear in the scene's visible text.
   const propText = normalizeAlias([scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" "));
-  const propIds = new Set((scene as { propIds?: string[] }).propIds ?? []);
+  const propIds = new Set([...(scene.propIds ?? []), ...((scene as { propIds?: string[] }).propIds ?? [])]
+    .map((value) => String(value).toUpperCase().replace(/[^A-Z0-9]+/g, "_")));
   const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP");
+  const propWordOwners = new Map<string, number>();
+  for (const block of propBlocks) {
+    const words = new Set(normalizeAlias(`${block.label} ${block.key.replace(/_/g, " ")}`).split(/\s+/)
+      .filter((word) => word.length >= 4 && !GENERIC_NAME_WORDS.has(word)));
+    for (const word of words) propWordOwners.set(word, (propWordOwners.get(word) ?? 0) + 1);
+  }
   for (const prop of propBlocks) {
-    const words = normalizeAlias(`${prop.label} ${prop.key.replace(/_/g, " ")}`).split(/\s+/)
-      .filter((word) => word.length > 3 && !PROP_STOP.has(word.toUpperCase()));
-    const named = propIds.has(prop.id) || aliasMatches(propText, prop.label)
-      || words.some((word) => !GENERIC_NAME_WORDS.has(word) && hasWord(propText, word));
+    const labelWords = normalizeAlias(prop.label).split(/\s+/).filter((word) => word.length > 0 && !PROP_STOP.has(word.toUpperCase()));
+    const keyWords = normalizeAlias(prop.key.replace(/_/g, " ")).split(/\s+/).filter((word) => word.length > 0 && !PROP_STOP.has(word.toUpperCase()));
+    const words = [...new Set([...labelWords, ...keyWords])];
+    const head = keyWords.at(-1) ?? labelWords.at(-1) ?? "";
+    const present = words.filter((word) => !GENERIC_NAME_WORDS.has(word) && hasWord(propText, word));
+    const unambiguous = present.filter((word) => word.length >= 4 && propWordOwners.get(word) === 1);
+    // Explicit canonical binding wins. Otherwise: a contiguous label/key phrase, a distinctive
+    // head noun plus one more distinctive word, or a one-word prop's distinctive head. A common
+    // material/colour alone never selects a prop.
+    const named = propIds.has(prop.id) || propIds.has(prop.key)
+      || aliasMatches(propText, prop.label) || aliasMatches(propText, prop.key.replace(/_/g, " "))
+      || (head && hasWord(propText, head) && (words.length === 1 || present.length >= 2))
+      || unambiguous.length > 0;
     if (!named) continue;
     if (assets.length >= 9) {
       // A story-critical prop is mandatory; an optional contextual prop may be reported omitted.

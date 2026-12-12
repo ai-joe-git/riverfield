@@ -80,6 +80,8 @@ export type StudioScenePlan = {
   /** Named area inside that environment, when the scene is staged in a zone. */
   environmentZone?: string;
   characters: string[];
+  /** Canonical PROP keys the scene explicitly uses; a structured binding for reference planning. */
+  propIds?: string[];
   synopsis: string;
   action: string;
   dialogue: StudioDialogue[];
