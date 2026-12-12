@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--stall", type=int, default=30)
     parser.add_argument("--heartbeat", default=str(HEARTBEAT))
     parser.add_argument("--report", default=str(REPORT))
+    parser.add_argument("--bench", default=str(BENCH), help="benchmark script to supervise")
     parser.add_argument("--python", default=None,
                         help="interpreter for the benchmark (default: the ComfyUI venv)")
     args, bench_args = parser.parse_known_args()
@@ -60,7 +61,10 @@ def main() -> int:
         pass
 
     python = args.python or (_VENV if _VENV.is_file() else Path(sys.executable))
-    cmd = [str(python), str(BENCH), *bench_args]
+    bench = Path(args.bench)
+    if not bench.is_absolute():
+        bench = ROOT / bench
+    cmd = [str(python), str(bench), *bench_args]
     print("watchdog:", " ".join(cmd))
     started = time.time()
     proc = subprocess.Popen(cmd, start_new_session=True)     # its own process group

@@ -1,0 +1,9 @@
+/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/qwen35.py  heads=48 (key 16) dim=128 chunk=64 layers=48
+  S=128   chunks=2    padded=128   pad=0
+  S=512   chunks=8    padded=512   pad=0
+  S=1643  chunks=26   padded=1664  pad=21
+{"S": 128, "chunks": 2, "padded": 128, "copyIdentical": true, "validity": {"finite": true, "std": 0.006971}, "timing": {"wallMs": 5.732, "wallMin": 5.075, "wallMax": 9.412, "eventMs": 5.578, "eventMin": 4.984, "eventMax": 9.342, "n": 5, "peakAllocMB": 129.9, "peakReservedMB": 144.0}, "ramFreeMB": 116249, "gttMB": 997}
+{"S": 512, "chunks": 8, "padded": 512, "copyIdentical": true, "validity": {"finite": true, "std": 0.0068}, "timing": {"wallMs": 12.106, "wallMin": 9.987, "wallMax": 12.44, "eventMs": 12.019, "eventMin": 9.838, "eventMax": 12.337, "n": 5, "peakAllocMB": 230.2, "peakReservedMB": 244.0}, "ramFreeMB": 116146, "gttMB": 1099}
+{"S": 1643, "chunks": 26, "padded": 1664, "copyIdentical": true, "validity": {"finite": true, "std": 0.006642}, "timing": {"wallMs": 40.848, "wallMin": 40.748, "wallMax": 40.96, "eventMs": 40.758, "eventMin": 40.663, "eventMax": 40.824, "n": 5, "peakAllocMB": 564.0, "peakReservedMB": 620.0}, "ramFreeMB": 115777, "gttMB": 1475}
+watchdog: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python /home/zardoz/freefield/local/bench-te-deltanet.py --execute --reps 5 --heartbeat out/bench/te-deltanet.heartbeat
+watchdog: child exited 0 after 5.0s

@@ -1,0 +1,150 @@
+{
+ "plan": {
+  "source": "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/qwen35.py",
+  "heads": 48,
+  "keyHeads": 16,
+  "headDim": 128,
+  "chunkSize": 64,
+  "layers": 48,
+  "seqLens": [
+   {
+    "S": 128,
+    "padded": 128,
+    "chunks": 2,
+    "padsPerChunk": 0
+   },
+   {
+    "S": 512,
+    "padded": 512,
+    "chunks": 8,
+    "padsPerChunk": 0
+   },
+   {
+    "S": 1643,
+    "padded": 1664,
+    "chunks": 26,
+    "padsPerChunk": 21
+   }
+  ],
+  "reps": 5,
+  "seed": 20261212,
+  "note": "one encode runs 48 of these layers"
+ },
+ "device": "AMD Radeon 8060S Graphics",
+ "implementation": "comfy.text_encoders.qwen35.torch_chunk_gated_delta_rule",
+ "cases": [
+  {
+   "S": 128,
+   "chunks": 2,
+   "padded": 128,
+   "copyIdentical": true,
+   "validity": {
+    "finite": true,
+    "std": 0.006971
+   },
+   "timing": {
+    "wallMs": 5.732,
+    "wallMin": 5.075,
+    "wallMax": 9.412,
+    "eventMs": 5.578,
+    "eventMin": 4.984,
+    "eventMax": 9.342,
+    "n": 5,
+    "peakAllocMB": 129.9,
+    "peakReservedMB": 144.0
+   },
+   "ramFreeMB": 116249,
+   "gttMB": 997,
+   "layerWallMs": 5.732,
+   "layerEventMs": 5.578,
+   "fortyEightLayersWallS": 0.28,
+   "fortyEightLayersEventS": 0.27
+  },
+  {
+   "S": 512,
+   "chunks": 8,
+   "padded": 512,
+   "copyIdentical": true,
+   "validity": {
+    "finite": true,
+    "std": 0.0068
+   },
+   "timing": {
+    "wallMs": 12.106,
+    "wallMin": 9.987,
+    "wallMax": 12.44,
+    "eventMs": 12.019,
+    "eventMin": 9.838,
+    "eventMax": 12.337,
+    "n": 5,
+    "peakAllocMB": 230.2,
+    "peakReservedMB": 244.0
+   },
+   "ramFreeMB": 116146,
+   "gttMB": 1099,
+   "layerWallMs": 12.106,
+   "layerEventMs": 12.019,
+   "fortyEightLayersWallS": 0.58,
+   "fortyEightLayersEventS": 0.58
+  },
+  {
+   "S": 1643,
+   "chunks": 26,
+   "padded": 1664,
+   "copyIdentical": true,
+   "validity": {
+    "finite": true,
+    "std": 0.006642
+   },
+   "timing": {
+    "wallMs": 40.848,
+    "wallMin": 40.748,
+    "wallMax": 40.96,
+    "eventMs": 40.758,
+    "eventMin": 40.663,
+    "eventMax": 40.824,
+    "n": 5,
+    "peakAllocMB": 564.0,
+    "peakReservedMB": 620.0
+   },
+   "ramFreeMB": 115777,
+   "gttMB": 1475,
+   "layerWallMs": 40.848,
+   "layerEventMs": 40.758,
+   "fortyEightLayersWallS": 1.96,
+   "fortyEightLayersEventS": 1.96
+  }
+ ],
+ "phases": {
+  "128": {
+   "triangular": {
+    "ms": 4.206,
+    "n": 3
+   },
+   "recurrent": {
+    "ms": 1.206,
+    "n": 3
+   }
+  },
+  "512": {
+   "triangular": {
+    "ms": 6.159,
+    "n": 3
+   },
+   "recurrent": {
+    "ms": 3.469,
+    "n": 3
+   }
+  },
+  "1643": {
+   "triangular": {
+    "ms": 26.254,
+    "n": 3
+   },
+   "recurrent": {
+    "ms": 13.639,
+    "n": 3
+   }
+  }
+ }
+}

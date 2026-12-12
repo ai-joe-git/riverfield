@@ -141,3 +141,12 @@ are inside the kernel or its tiling for M = 1 643 with N up to 17 408 and K = 5 
 gated-delta-net layers whose dispatch count is large but whose arithmetic is
 negligible. Only a kernel-level profile separates them; that is step D, and it is
 not part of the baseline measurement.
+## 8. Update 2026-12-12 — DeltaNet measured and rejected
+
+`docs/te-deltanet-benchmark-results.md` measures the installed
+`torch_chunk_gated_delta_rule` on the real shapes: one layer at S=1 643 takes 41 ms
+(26 ms triangular inverse + 14 ms recurrent loop), so 48 layers are **≈ 2.0 s**, 1.9 %
+of the 103 s encode. The section above estimated "seconds" from launch counts; the
+measurement agrees with that bound and rules the layer out as the dominant term. The
+W4A8 projections are ≈ 3.1 s by extrapolation. About 98 s of the encode remains
+unaccounted and must be measured, not inferred.
