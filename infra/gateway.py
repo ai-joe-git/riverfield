@@ -32,7 +32,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from aiohttp import ClientError, ClientSession, ClientTimeout, web
+from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTimeout, web
 
 COMFYUI_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188")
 # Attach mode: a ComfyUI already listens on the fixed port (started earlier, or by the user).
@@ -90,6 +90,9 @@ async def queue_holds(session: ClientSession, prompt_id: str) -> bool | None:
         async with session.get(f"{COMFYUI_URL}/queue", timeout=ClientTimeout(total=3)) as r:
             r.raise_for_status()
             queue = await r.json()
+    except ClientConnectorError:
+        # nothing is listening: there is no queue and therefore no running job
+        return False
     except (ClientError, asyncio.TimeoutError, ValueError):
         return None
     entries = list(queue.get("queue_running") or []) + list(queue.get("queue_pending") or [])

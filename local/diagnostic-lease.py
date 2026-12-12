@@ -24,6 +24,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -32,6 +33,10 @@ LEASE = LOG_DIR / "diagnostics/lease.json"
 COMFY = "http://127.0.0.1:8189"
 VERIFY_TIMEOUT = 90.0
 POLL = 2.0
+
+
+class WorkerDown(Exception):
+    """ComfyUI is not listening: it has no queue, so it cannot be running a job."""
 
 
 def http_json(url: str, body: dict | None = None, timeout: float = 10.0):
@@ -149,11 +154,21 @@ def reconcile(lease: dict, deps: Deps, timeout: float = VERIFY_TIMEOUT, log=prin
 
 def _deps() -> Deps:
     def queue():
-        q = http_json(f"{COMFY}/queue")
+        try:
+            q = http_json(f"{COMFY}/queue")
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ConnectionRefusedError):
+                return [], []          # no listener: no queue, no job
+            raise
         return q.get("queue_running", []), q.get("queue_pending", [])
 
     def history(prompt_id):
-        return http_json(f"{COMFY}/history/{prompt_id}").get(prompt_id)
+        try:
+            return http_json(f"{COMFY}/history/{prompt_id}").get(prompt_id)
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ConnectionRefusedError):
+                return None            # no listener: no history, no job
+            raise
 
     def delete(prompt_id):
         http_json(f"{COMFY}/queue", body={"delete": [prompt_id]})

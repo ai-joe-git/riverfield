@@ -158,6 +158,15 @@ class ReconcileTests(unittest.TestCase):
         self.assertTrue(out["leaseKept"])
         self.assertIn("still running", out["reason"])
 
+    def test_a_worker_that_is_not_listening_has_no_queue(self):
+        # Connection refused is mapped to an empty queue by the transport layer: a
+        # worker that is not running cannot be running a job.
+        c, f = Clock(), Fake(state="absent")
+        out = lease.reconcile({"prompt_id": "p1"}, deps(f, c), timeout=5)
+        self.assertTrue(out["verified"])
+        self.assertFalse(out["leaseKept"])
+        self.assertEqual(out["where"], "absent")
+
     def test_no_prompt_id_means_nothing_to_protect(self):
         c, f = Clock(), Fake()
         out = lease.reconcile({"owner_pid": 999999}, deps(f, c), timeout=5)

@@ -77,10 +77,11 @@
       "id": "comfyui.h3-text-encoders",
       "kind": "git-any",
       "path": "${comfyui}/custom_nodes/comfyui-h3-text-encoders",
-      "note": "dcb5c502 is the base the running worker loaded; 97ee6a70 is the local riverfield/te-lora-cache branch carrying the conversion-reuse patch, which only takes effect after a restart. See docs/te-lora-conversion-audit.md.",
+      "note": "dcb5c502 is the base; 97ee6a70 adds the conversion-reuse cache; b454dda bounds the opt-in TE profiler to kernel activity. All three are local branch commits, not upstream.",
       "revs": [
         "dcb5c502418a74dfc3afddc2a5ca2249c072ebe2",
-        "97ee6a70a34790ac914662ba7cdf86866f440a27"
+        "97ee6a70a34790ac914662ba7cdf86866f440a27",
+        "b454ddac4c55b563c43778694eddeaa683b83463"
       ]
     },
     {
