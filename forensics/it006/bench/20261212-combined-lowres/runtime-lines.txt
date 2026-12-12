@@ -1,0 +1,4 @@
+[RiverField][te-prefill] {'modules': 497, 'cleared': 497, 'already': 0, 'with_v': 0, 'skipped_patched_weights': 0, 'skipped_full_precision': 0}
+[RiverField][kernel-probe] {"backends": {"ascend": false, "cuda": true, "eager": true, "hip": true, "triton": true}, "device": "AMD Radeon 8060S Graphics", "entry": "comfy_kitchen.tensor.w4a8_int8.w4a8_int8_linear", "group_size": 16, "hip": "7.16.26385", "input_dtype": "torch.float32", "k": 5120, "mma_packed": false, "operation": "w4a8_int8_linear", "qdata_dtype": "torch.int8", "rows": 1632, "selected_backend": "comfy_kitchen.backends.hip.w4a8_int8_linear"}
+[RiverField][cond-dump] /home/zardoz/freefield/out/bench/arms/cond-combined-lowres.pt entries=1 shapes=[(1, 1632, 5120)]
+[RiverField][te-prefill] {'modules': 497, 'cleared': 497, 'already': 0, 'with_v': 0, 'skipped_patched_weights': 0, 'skipped_full_precision': 0}

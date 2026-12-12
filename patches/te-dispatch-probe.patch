@@ -25,7 +25,7 @@ index 58f65612d..9bb3ff7c9 100644
  
  def cleanup_prefetched_modules(module, comfy_modules):
 diff --git a/comfy/ops.py b/comfy/ops.py
-index e385c8385..35d36cae3 100644
+index e385c8385..a7aef01fb 100644
 --- a/comfy/ops.py
 +++ b/comfy/ops.py
 @@ -1086,15 +1086,34 @@ def _fp16_linear_wanted(x):
@@ -302,6 +302,20 @@ index e385c8385..35d36cae3 100644
                          return self._forward(input, weight, bias)
  
                  with CastBiasWeightContext(
+@@ -1603,6 +1794,13 @@ def mixed_precision_ops(quant_config={}, compute_dtype=torch.bfloat16, full_prec
+                     want_requant=True,
+                 ) as (weight, bias):
+                     weight = weight.to(dtype=input.dtype)
++                    _rf_ev(self, "matmul",
++                           branch="weight_only_quantized",
++                           input_is_quantized=isinstance(input, QuantizedTensor),
++                           weight_is_quantized=isinstance(weight, QuantizedTensor),
++                           weight_dtype=str(getattr(weight, "dtype", None)),
++                           input_dtype=str(getattr(input, "dtype", None)),
++                           weight_only_quant=True)
+                     return self._forward(input, weight, bias)
+ 
+             def forward(self, input, *args, **kwargs):
 diff --git a/comfy/text_encoders/qwen35.py b/comfy/text_encoders/qwen35.py
 index 254461748..f988917e2 100644
 --- a/comfy/text_encoders/qwen35.py

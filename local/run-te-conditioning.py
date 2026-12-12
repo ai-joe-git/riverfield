@@ -406,6 +406,8 @@ def main() -> int:
     parser.add_argument("--request", default=str(DEFAULT_REQUEST), help="request graph + references")
     parser.add_argument("--label", default="IT#006 conditioning baseline", help="diagnostic lease label")
     parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--heartbeat", default=None,
+                        help="file written on every sample so an external watchdog can see life")
     args = parser.parse_args()
 
     request_path = Path(args.request)
@@ -462,6 +464,13 @@ def main() -> int:
         while time.time() - started < args.timeout:
             time.sleep(SAMPLE_SECONDS)
             row = run.sample()
+            if args.heartbeat:
+                try:
+                    Path(args.heartbeat).write_text(
+                        f"{time.time():.3f} ramFreeMB={row['ramFreeMB']} gttMB={row['gttMB']} "
+                        f"rssMB={row['rssMB']}\n")
+                except OSError:
+                    pass
             if cancel_requested["reason"]:
                 verdict.update({"requestedCancel": True, "reason": cancel_requested["reason"]})
                 break
