@@ -25,7 +25,7 @@ index 58f65612d..9bb3ff7c9 100644
  
  def cleanup_prefetched_modules(module, comfy_modules):
 diff --git a/comfy/ops.py b/comfy/ops.py
-index e385c8385..0a7f2380b 100644
+index e385c8385..35d36cae3 100644
 --- a/comfy/ops.py
 +++ b/comfy/ops.py
 @@ -1086,15 +1086,34 @@ def _fp16_linear_wanted(x):
@@ -289,14 +289,19 @@ index e385c8385..0a7f2380b 100644
  class MixedPrecisionOp(CastWeightBiasOp):
      quant_format = None
      # Prefer small-M execution; Kitchen owns the layout and preserves GEMM support.
-@@ -1581,6 +1766,7 @@ def mixed_precision_ops(quant_config={}, compute_dtype=torch.bfloat16, full_prec
-                 weight_only_quant=False,
-             ):
-                 if not weight_only_quant:
-+                    _rf_ev(self, "matmul", branch="cast_weights", weight_only_quant=False)
-                     with CastBiasWeightContext(
-                         self,
-                         input,
+@@ -1590,6 +1775,12 @@ def mixed_precision_ops(quant_config={}, compute_dtype=torch.bfloat16, full_prec
+                     ) as (weight, bias):
+                         if self._full_precision_mm and isinstance(weight, QuantizedTensor):
+                             weight = weight.dequantize()
++                        _rf_ev(self, "matmul",
++                               branch="quantized_weight" if isinstance(weight, QuantizedTensor) else "dense_weight",
++                               input_is_quantized=isinstance(input, QuantizedTensor),
++                               weight_dtype=str(getattr(weight, "dtype", None)),
++                               input_dtype=str(getattr(input, "dtype", None)),
++                               want_requant=bool(want_requant))
+                         return self._forward(input, weight, bias)
+ 
+                 with CastBiasWeightContext(
 diff --git a/comfy/text_encoders/qwen35.py b/comfy/text_encoders/qwen35.py
 index 254461748..f988917e2 100644
 --- a/comfy/text_encoders/qwen35.py

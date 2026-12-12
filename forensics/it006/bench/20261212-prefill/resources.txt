@@ -1,0 +1,2 @@
+before: RAM 8887/125766 MB used, GTT 680816640 bytes
+after:  RAM 10553/125766 MB used, GTT 1454645248 bytes

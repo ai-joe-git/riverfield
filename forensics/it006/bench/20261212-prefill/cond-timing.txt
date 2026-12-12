@@ -1,0 +1,2 @@
+[32m[INFO][0m [H3Utils][cond] stage=text sync=off timing=enqueue_only tokenize_ms=1001.4 encode_ms=29257.0 sync_ms=0.0 ref_items=4 ref_blocks=4 mem_before_alloc=19174.2 mem_after_alloc=19174.2 peak_alloc=23403.1
+[32m[INFO][0m [H3Utils][cond] stage=summary sync=off timing=enqueue_only refs=4 items=4 retained=all_until_return mem_alloc=19174.2 mem_reserved=24858.0 peak_alloc=23403.1

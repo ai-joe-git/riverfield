@@ -1,0 +1,2 @@
+[RiverField][te-policy] full_precision_mm=False, model=Qwen35_/qwen35_27b, activations=fp32
+[RiverField][te-prefill] {'modules': 497, 'cleared': 497, 'already': 0, 'with_v': 0, 'skipped_patched_weights': 0, 'skipped_full_precision': 0}

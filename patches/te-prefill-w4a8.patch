@@ -4,70 +4,73 @@
  
  class ClipTokenWeightEncoder:
      def encode_token_weights(self, token_weight_pairs):
-+        _rf_apply_prefill_policy(self.transformer)
++        _rf_apply_prefill_policy(self)
          to_encode = list()
          max_token_len = 0
          has_weights = False
-@@ -87,6 +88,8 @@
- # asym_w4a8_int8 per layer). Every other CLIP, and the default, keeps
- # full_precision_mm=True. Activations and the returned conditioning stay FP32.
- _RF_H3_TE_MODEL_TYPES = {"qwen35_27b"}
-+_RF_POLICY_STATE = {"applied": False, "model_type": ""}
-+_RF_PREFILL_DONE = [False]
- 
- 
- def _rf_policy_log_dir():
-@@ -136,6 +139,8 @@
-         reason = f"model_type {model_type or '?'} is not the H3 Qwen encoder"
-     else:
-         reason = "applied"
-+    _RF_POLICY_STATE["applied"] = applied
-+    _RF_POLICY_STATE["model_type"] = model_type
-     _rf_record_policy({
-         "model_class": name, "model_type": model_type,
-         "quantized_mm_requested": wanted,
-@@ -151,6 +156,46 @@
+@@ -151,6 +152,67 @@
      return not applied
  
  
-+def _rf_apply_prefill_policy(transformer):
-+    """Opt-in: let the H3 encoder's asym_w4a8 linears keep their quantized weight.
++def _rf_prefill_wanted():
++    import os
++    return bool(_rf_policy_file().get("prefill_w4a8")) or \
++        os.environ.get("RIVERFIELD_TE_W4A8_PREFILL", "0") == "1"
 +
-+    The CLIP patcher stamps ``comfy_force_cast_weights = True`` on every module when it
-+    sets the fp32 compute dtype, which makes ``_use_quantized`` false and the cast
-+    dequantize the bf16-layout weight to the fp32 activation dtype. Clearing the flag for
-+    the language stack only (never the vision tower) is the minimum needed for the native
-+    W4A8 path; ``_full_precision_mm`` and ``comfy_gemv_optimized`` are left untouched, so
-+    nothing is forced where a layout or a device declines. Validation must confirm the
-+    conditioning is unchanged before this is adopted.
++
++def _rf_apply_prefill_policy(clip_model):
++    """Re-assert the native-W4A8 gate on every encode, after ModelPatcher stamped the CLIP.
++
++    ``ModelPatcher.load()`` writes ``comfy_force_cast_weights`` onto every module that owns
++    a weight, after ``set_model_compute_dtype(torch.float32)``. That has to be undone after
++    the load and before the language-model forward, and it has to be undone again on every
++    encode: a reload, a CLIP clone or a patcher reapplication re-stamps the flag. There is
++    no process-global state and no one-shot guard, so a disabled policy or a foreign encoder
++    simply returns and consumes nothing.
++
++    Only the language stack of the Qwen35 27B encoder is touched, only ``asym_w4a8_int8``
++    modules whose own quantized policy is already active, and only when the module has no
++    weight or bias patch function. The vision tower, ``_full_precision_mm``,
++    ``comfy_gemv_optimized`` and every other flag are left as they are.
 +    """
 +    import os
-+    if _RF_PREFILL_DONE[0]:
++    if not _rf_prefill_wanted():
 +        return
-+    _RF_PREFILL_DONE[0] = True
-+    wanted = bool(_rf_policy_file().get("prefill_w4a8")) or \
-+        os.environ.get("RIVERFIELD_TE_W4A8_PREFILL", "0") == "1"
-+    if not wanted:
++    transformer = getattr(clip_model, "transformer", None)
++    language = getattr(transformer, "model", None)
++    config = getattr(language, "config", None)
++    if config is None:
 +        return
-+    if not _RF_POLICY_STATE["applied"]:
-+        print("[RiverField][te-prefill] skipped: the quantized matmul policy is not active")
++    if (getattr(config, "num_hidden_layers", None) != 64
++            or getattr(config, "hidden_size", None) != 5120
++            or getattr(config, "intermediate_size", None) != 17408):
++        print("[RiverField][te-prefill] skipped: not the Qwen35 27B language stack "
++              f"(layers={getattr(config, 'num_hidden_layers', None)} "
++              f"hidden={getattr(config, 'hidden_size', None)})")
 +        return
-+    language = getattr(transformer, "model", transformer)
-+    eligible = cleared = 0
++    report = {"modules": 0, "cleared": 0, "already": 0, "with_v": 0,
++              "skipped_patched_weights": 0, "skipped_full_precision": 0}
 +    for module in language.modules():
-+        if not isinstance(module, comfy.ops.MixedPrecisionOp):
-+            continue
 +        if getattr(module, "quant_format", None) != "asym_w4a8_int8":
 +            continue
-+        eligible += 1
++        if getattr(module, "layout_type", None) is None:
++            continue
++        if getattr(module, "weight_function", None) or getattr(module, "bias_function", None):
++            report["skipped_patched_weights"] += 1
++            continue
++        if getattr(module, "_full_precision_mm", True) is not False:
++            report["skipped_full_precision"] += 1
++            continue
++        report["modules"] += 1
++        if hasattr(module, "_v"):
++            report["with_v"] += 1
 +        if getattr(module, "comfy_force_cast_weights", False):
 +            module.comfy_force_cast_weights = False
-+            cleared += 1
-+    print(f"[RiverField][te-prefill] asym_w4a8 modules={eligible} "
-+          f"force_cast_cleared={cleared} model_type={_RF_POLICY_STATE['model_type']}")
-+    _rf_record_policy({"event": "prefill_w4a8", "modules": eligible,
-+                       "force_cast_cleared": cleared,
-+                       "model_type": _RF_POLICY_STATE["model_type"]})
++            report["cleared"] += 1
++        else:
++            report["already"] += 1
++    print("[RiverField][te-prefill] " + str(report))
++    _rf_record_policy({"event": "prefill_w4a8", **report})
 +
 +
  class SDClipModel(torch.nn.Module, ClipTokenWeightEncoder):
