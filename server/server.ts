@@ -805,7 +805,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
           const values: Record<string, unknown> = job.mode === "i2i"
             ? { prompt, expand: false, resize: false,
-                ...Object.fromEntries(parentAssets.slice(0, 16).map((parent, index) => [index === 0 ? "image" : `image_${index + 1}`,
+                ...Object.fromEntries(parentAssets.slice(0, Math.max(1, app.inputs.filter((input) => input.type === "image").length)).map((parent, index) => [index === 0 ? "image" : `image_${index + 1}`,
                   { bytes: new Uint8Array(readFileSync(parent.path)), name: basename(parent.path),
                     type: parent.path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }])) }
             : { prompt, expand: false, resolution: 2, steps: 6,
