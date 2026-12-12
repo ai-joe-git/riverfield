@@ -20,14 +20,19 @@ const words = (value: string) => norm(value).split(/\s+/).filter((word) => word.
 /** "Sheldon" must find "Sheldon Cooper" without treating a surname as a franchise token. */
 const mentions = (text: string, name: string) => words(name)
   .some((word) => new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
-/** A franchise needs the whole name: "a full SHORT episode" must never select Martin Short. */
+/** A full name must appear as one contiguous proper-name phrase. Separate ordinary words that
+ *  happen to be capitalised ("Mark … Strong wind") are not a person. A single-token name still
+ *  needs its proper capitalisation. */
 const mentionsName = (text: string, name: string, brief: string) => {
   const parts = nameTokens(name);
   if (!parts.length) return false;
-  if (!parts.every((word) => new RegExp(`\\b${escapeRe(word)}\\b`).test(text))) return false;
-  // A full name is a proper name: every word must be capitalised in the brief. Otherwise
-  // "a man in a black coat" would select Westworld's "The Man in Black" and its whole cast.
-  return parts.every((word) => mentionsCapitalized(brief, word));
+  const phrase = parts.map((word) => escapeRe(word)).join("[\\s.,'\u2019\\-]+");
+  if (parts.length === 1) {
+    const word = parts[0];
+    return [word[0].toUpperCase() + word.slice(1), word.toUpperCase()]
+      .some((form) => new RegExp(`(?<![\\w])${escapeRe(form)}(?![\\w])`).test(brief));
+  }
+  return new RegExp(`(?<![\\w])${phrase}(?![\\w])`, "i").test(clean(brief));
 };
 
 export function loadCharacterLibrary(outDir: string): CharacterLibrary {
@@ -77,15 +82,37 @@ const STOP_WORDS = new Set(["the", "and", "with", "from", "that", "this", "for",
   "its", "not", "but", "you", "are", "was", "were", "has", "had", "have", "she", "him", "they", "them",
   "then", "than", "into", "onto", "over", "under", "out", "all", "any", "can", "may", "who", "what",
   "when", "where", "why", "how", "one", "two", "man", "woman", "boy", "girl"]);
-/** A name only counts when it is capitalised in the brief: "Sheldon", not "short". */
-const mentionsCapitalized = (brief: string, name: string) => nameTokens(name)
-  .filter((word) => word.length >= 4 && !STOP_WORDS.has(word))
-  .some((word) => [word[0].toUpperCase() + word.slice(1), word.toUpperCase()]
-    .some((form) => new RegExp(`(?<![\\w])${escapeRe(form)}(?![\\w])`).test(brief)));
+/** A brief that declares itself original must not import a library cast from a stray word. */
+export function declaresOriginalProduction(brief: string): boolean {
+  return /\b(?:brand[- ]new|entirely|completely|wholly|all[- ]new)\s+(?:original\s+)?(?:story|film|short|production|screenplay|episode|series|show)\b/i.test(brief)
+    || /\b(?:brand[- ]new|entirely|completely|wholly|all[- ]new)\s+original\b/i.test(brief)
+    || /\bnot\s+(?:a\s+)?(?:sequel|adaptation|remake|spin[- ]off|reboot)\b/i.test(brief)
+    || /\bno\s+(?:existing|pre[- ]existing|known)\s+(?:characters?|franchise|ip|properties)\b/i.test(brief)
+    || /\bfictional\s+(?:\w+\s+){0,3}(?:robot|character|creature|animal)\b/i.test(brief);
+}
+
+/** Two properly capitalised first names joined as a list are an unambiguous cast request:
+ *  "Sheldon and Leonard", "Sheldon, Leonard and Penny". A single word is not. */
+function pairsCapitalizedNames(brief: string, characters: LibraryCharacter[]): boolean {
+  const formsFor = (name: string) => {
+    const first = nameTokens(name).find((word) => word.length >= 3 && !STOP_WORDS.has(word));
+    return first ? [first[0].toUpperCase() + first.slice(1), first.toUpperCase()] : [];
+  };
+  const forms = [...new Set(characters.flatMap((character) => formsFor(character.name).filter((form) =>
+    new RegExp(`(?<![\\w])${escapeRe(form)}(?![\\w])`).test(brief))))];
+  for (const a of forms) for (const b of forms) {
+    if (a === b) continue;
+    const joiner = "(?:\\band\\b|\\bwith\\b|&|,)";
+    const forward = new RegExp(`(?<![\\w])${escapeRe(a)}(?![\\w])[^.!?]{0,40}${joiner}[^.!?]{0,40}(?<![\\w])${escapeRe(b)}(?![\\w])`);
+    if (forward.test(brief)) return true;
+  }
+  return false;
+}
 
 /** Match an explicit franchise, or a brief naming several of its characters. No fuzzy guessing. */
 export function resolveFranchise(brief: string, library: CharacterLibrary, productions: Array<{ id: string; title: string; logline?: string }> = []): FranchiseResolution {
   const text = norm(brief);
+  const original = declaresOriginalProduction(brief);
   const byFranchise = new Map<string, LibraryCharacter[]>();
   for (const character of library.characters) {
     const rows = byFranchise.get(character.franchise) ?? [];
@@ -97,13 +124,21 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
     let score = 0;
     // A short franchise name must be a whole word: "ER" is inside "univer", and a substring hit
     // turns an original series into a library franchise with the wrong title and cast.
-    if (namesFranchise(brief, franchise)) score += 12;
+    const titled = namesFranchise(brief, franchise);
+    if (titled) score += 12;
+    let fullNames = 0;
     for (const character of characters) {
-      // A full name is a strong signal; a single shared word ("short") is weak on its own but
-      // still counts when the brief names several of the franchise's characters.
-      if (mentionsName(text, character.name, brief)) score += 5;
-      else if (mentionsCapitalized(brief, character.name)) score += 2;
+      // ONLY a complete, properly capitalised name is evidence. A single shared word — "Mark
+      // dialogue absence…", "winter light", "short film", "claws on wood" — is ordinary brief
+      // vocabulary, never a character request.
+      if (mentionsName(text, character.name, brief)) { score += 5; fullNames += 1; }
     }
+    // No full name, but two first names written as a cast list ("Sheldon and Leonard").
+    const paired = !fullNames && pairsCapitalizedNames(brief, characters);
+    if (paired) score += 5;
+    // An explicitly original production is not a franchise match on a passing word. It still
+    // accepts a clearly quoted title or a real cast request.
+    if (original && !titled && !fullNames && !paired) score = 0;
     if (score > best.score) best = { franchise, characters, score };
   }
   // An existing production whose title is named is a stronger signal than a library guess.

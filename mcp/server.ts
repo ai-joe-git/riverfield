@@ -259,7 +259,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
       ? fail(new InputError(`Unknown run ${runId}. Use the id run_app returned, pass the request_id you submitted with, or call history to list recent runs.`))
       : fail(e);
 
-  const server = new McpServer({ name: "riverfield", version: "1.0.0" });
+  const server = new McpServer({ name: "riverfield", version: "1.1.0" });
 
   registerTool("plan_segments", {
     title: "Plan Director windows with the selected app",
