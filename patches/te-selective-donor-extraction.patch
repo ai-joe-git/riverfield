@@ -110,7 +110,7 @@
 +                        _positions, _ordered = donor_sel[0]
 +                        _gathered = []
 +                        for _t, _m in cond:
-+                            if torch.is_tensor(_t) and _t.ndim == 4 and _t.shape[1] == len(_positions):
++                            if torch.is_tensor(_t) and _t.ndim == 4 and _t.shape[1] == len(_ordered):
 +                                _t = torch.cat([_t[:, _p] for _p in _positions], dim=-1)
 +                            _gathered.append([_t, _m])
 +                        cond = _gathered

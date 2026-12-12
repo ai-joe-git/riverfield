@@ -1,45 +1,85 @@
 --- a/comfy/sd1_clip.py
 +++ b/comfy/sd1_clip.py
-@@ -79,6 +79,38 @@
+@@ -79,6 +79,78 @@
              r = r + (extra,)
          return r
  
-+# ---- RiverField text-encoder compute policy (opt-in, H3 Qwen only) ----
-+# Diagnostic switch, read when the CLIP is built: /tmp/opencode/riverfield/te-policy.json
++# ---- RiverField text-encoder compute policy (opt-in, H3 Qwen 27B only) ----
++# Diagnostic switch, read when the CLIP is built: $RIVERFIELD_LOG/te-policy.json
 +# {"quantized_mm": true} or RIVERFIELD_TE_QUANTIZED_MM=1. Applied only to the H3 Qwen
-+# text encoder (MiniMaxH3ClipModel) when the checkpoint carries quantisation metadata;
-+# every other CLIP, and the default, keeps full_precision_mm=True. Activations and the
-+# final conditioning stay FP32.
-+def _rf_policy_file():
-+    import json, os
++# text encoder: the Qwen35_ class built by Qwen35ClipModel for model_type qwen35_27b,
++# which is what comfy.sd routes a w4a8 27B Qwen3.5 checkpoint to (64 layers, hidden 5120,
++# asym_w4a8_int8 per layer). Every other CLIP, and the default, keeps
++# full_precision_mm=True. Activations and the returned conditioning stay FP32.
++_RF_H3_TE_MODEL_TYPES = {"qwen35_27b"}
++
++
++def _rf_policy_log_dir():
++    import os
 +    from pathlib import Path
++    return Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield"))
++
++
++def _rf_policy_file():
++    import json
 +    try:
-+        return json.loads((Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield"))
-+                            / "te-policy.json").read_text())
++        return json.loads((_rf_policy_log_dir() / "te-policy.json").read_text())
 +    except (OSError, ValueError):
 +        return {}
 +
 +
++def _rf_record_policy(record):
++    """Append the effective decision so the evidence carries what actually ran."""
++    import json
++    import time
++    try:
++        path = _rf_policy_log_dir() / "te-policy-effective.jsonl"
++        path.parent.mkdir(parents=True, exist_ok=True)
++        with path.open("a") as handle:
++            handle.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), **record},
++                                    sort_keys=True) + "\n")
++    except OSError as exc:
++        print(f"[RiverField][te-policy] could not record the effective policy: {exc}")
++
++
 +def _rf_full_precision_mm(quant_config, model_class):
 +    import os
++    name = getattr(model_class, "__name__", "") or ""
++    model_type = getattr(model_class, "model_type", "") or ""
 +    wanted = bool(_rf_policy_file().get("quantized_mm")) or \
 +        os.environ.get("RIVERFIELD_TE_QUANTIZED_MM", "0") == "1"
++    override = os.environ.get("RIVERFIELD_TE_QUANTIZED_MM_CLASS", "")
++    allowed = model_type in _RF_H3_TE_MODEL_TYPES or (override and model_type == override)
++    applied = bool(wanted and quant_config and name.startswith("Qwen35") and allowed)
 +    if not wanted:
-+        return True
-+    name = getattr(model_class, "__name__", "")
-+    if name != "MiniMaxH3ClipModel" or not quant_config:
-+        print(f"[RiverField][te-policy] not applied, model={name or '?'} "
-+              f"quant={'yes' if quant_config else 'no'}")
-+        return True
-+    print(f"[RiverField][te-policy] full_precision_mm=False, model={name}, "
-+          f"layout=asym_w4a8_int8 per-layer metadata, activations=fp32")
-+    return False
++        reason = "policy off"
++    elif not quant_config:
++        reason = "no quantization metadata"
++    elif not name.startswith("Qwen35"):
++        reason = f"model {name or '?'} is not a Qwen35 text encoder"
++    elif not allowed:
++        reason = f"model_type {model_type or '?'} is not the H3 Qwen encoder"
++    else:
++        reason = "applied"
++    _rf_record_policy({
++        "model_class": name, "model_type": model_type,
++        "quantized_mm_requested": wanted,
++        "quantization_metadata": bool(quant_config),
++        "effective_full_precision_mm": not applied,
++        "reason": reason,
++    })
++    if applied:
++        print(f"[RiverField][te-policy] full_precision_mm=False, model={name}/{model_type}, "
++              "activations=fp32")
++    else:
++        print(f"[RiverField][te-policy] full_precision_mm=True ({reason})")
++    return not applied
 +
 +
  class SDClipModel(torch.nn.Module, ClipTokenWeightEncoder):
      LAYERS = [
          "last",
-@@ -112,7 +144,7 @@
+@@ -112,7 +184,7 @@
  
          if operations is None:
              if quant_config is not None:

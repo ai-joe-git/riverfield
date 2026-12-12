@@ -1,0 +1,162 @@
+--- a/comfy/ops.py
++++ b/comfy/ops.py
+@@ -1086,15 +1086,42 @@
+             and x.dtype == torch.float16 and x.is_cuda)
+ 
+ 
++def _rf_probe_decline(weight, x, reason):
++    import json
++    import os
++    if os.environ.get("RIVERFIELD_TE_DISPATCH_PROBE") != "1":
++        return
++    if _RF_PROBE_LINES[0] >= _RF_PROBE_LIMIT:
++        return
++    _RF_PROBE_LINES[0] += 1
++    layout = getattr(weight, "layout", None)
++    print("[RiverField][dispatch-probe] " + json.dumps({
++        "tag": "quantized_path_declined",
++        "reason": reason,
++        "weight_type": type(weight).__name__,
++        "layout": type(layout).__name__ if layout is not None else None,
++        "quant_format": getattr(weight, "quant_format", None),
++        "rows": int(x.shape[-2]) if hasattr(x, "shape") and x.ndim >= 2 else None,
++        "cols": int(x.shape[-1]) if hasattr(x, "shape") else None,
++        "input_dtype": str(x.dtype),
++        "device": str(x.device),
++    }))
++
++
+ def _try_quantized_linear_input_act(x, weight, bias, input_act, act_weight, act_eps,
+                                    residual, residual_scale):
+     if comfy.model_management.in_training or not isinstance(weight, QuantizedTensor):
++        _rf_probe_decline(weight, x, "weight is not a QuantizedTensor"
++                          if not comfy.model_management.in_training else "training")
+         return NotImplemented
+     with _input_act_weight(x, input_act, act_weight, act_eps) as (act_weight, act_eps):
+-        return weight.linear_input_act(
++        out = weight.linear_input_act(
+             x, bias, input_act=input_act, input_act_weight=act_weight, input_act_eps=act_eps,
+             residual=residual, residual_scale=residual_scale,
+         )
++        if out is NotImplemented:
++            _rf_probe_decline(weight, x, "layout returned NotImplemented")
++        return out
+ 
+ 
+ class CombinedLinear:
+@@ -1148,6 +1175,7 @@
+     def linear_input_act(self, x, input_act, act_weight=None, act_eps=0.0,
+                          residual=None, residual_scale=None):
+         run_every_op()
++        _rf_probe(self, x, "combined_linear_input_act")
+         if self._v_weight is None or (self._v is not None and not hasattr(self.linears[0], "_prefetch")):
+             return NotImplemented
+         if self._full_precision_mm:
+@@ -1163,6 +1191,7 @@
+     if isinstance(linear, CombinedLinear):
+         return linear.linear_input_act(x, input_act, act_weight, act_eps, residual, residual_scale)
+     run_every_op()
++    _rf_probe(linear, x, "linear_input_act")
+     weight = linear.weight
+     quantized = isinstance(weight, QuantizedTensor)
+     if (comfy.model_management.in_training or getattr(linear, "comfy_force_forward", False) or getattr(linear, "_full_precision_mm", False)
+@@ -1519,6 +1548,51 @@
+     return sd
+ 
+ 
++_RF_PROBE_LIMIT = 8
++_RF_PROBE_LINES = [0]
++
++
++def _rf_probe(module, tensors, tag):
++    """Bounded runtime record of the branch that actually runs. Attribute prints only."""
++    import json
++    import os
++    if os.environ.get("RIVERFIELD_TE_DISPATCH_PROBE") != "1":
++        return
++    if _RF_PROBE_LINES[0] >= _RF_PROBE_LIMIT:
++        return
++    _RF_PROBE_LINES[0] += 1
++    try:
++        from comfy.quant_ops import QuantizedTensor
++        weight = getattr(module, "weight", None)
++        v_weight = getattr(module, "_v_weight", None)
++        record = {
++            "tag": tag,
++            "class": type(module).__name__,
++            "module_id": hex(id(module)),
++            "out_features": getattr(module, "out_features", None),
++            "in_features": getattr(module, "in_features", None),
++            "full_precision_mm": bool(getattr(module, "_full_precision_mm", None)),
++            "full_precision_mm_config": bool(getattr(module, "_full_precision_mm_config", None)),
++            "comfy_force_cast_weights": bool(getattr(module, "comfy_force_cast_weights", False)),
++            "comfy_gemv_optimized": bool(getattr(module, "comfy_gemv_optimized", False)),
++            "v_relayout": bool(getattr(module, "_v_relayout", False)),
++            "combined_linear": getattr(module, "_combined_linear", None) is not None,
++            "layout_type": type(getattr(module, "layout_type", None)).__name__,
++            "quant_format": getattr(module, "quant_format", None),
++            "weight_type": type(weight).__name__ if weight is not None else None,
++            "v_weight_type": type(v_weight).__name__ if v_weight is not None else None,
++            "weight_is_quantized": isinstance(weight, QuantizedTensor),
++            "weight_functions": len(getattr(module, "weight_function", [])),
++            "input_dtype": str(tensors.dtype) if tensors is not None else None,
++            "device": str(tensors.device) if tensors is not None else None,
++            "can_use_quantized_matmul": bool(module.can_use_quantized_matmul(
++                getattr(module, "_disabled_formats", []))),
++        }
++        print("[RiverField][dispatch-probe] " + json.dumps(record))
++    except Exception as exc:  # noqa: BLE001
++        print(f"[RiverField][dispatch-probe] failed: {exc}")
++
++
+ class MixedPrecisionOp(CastWeightBiasOp):
+     quant_format = None
+     # Prefer small-M execution; Kitchen owns the layout and preserves GEMM support.
+@@ -1580,6 +1654,7 @@
+                 want_requant=False,
+                 weight_only_quant=False,
+             ):
++                _rf_probe(self, input, "forward_comfy_cast_weights")
+                 if not weight_only_quant:
+                     with CastBiasWeightContext(
+                         self,
+diff --git a/comfy/model_prefetch.py b/comfy/model_prefetch.py
+index 58f65612d..51bbdedb6 100644
+--- a/comfy/model_prefetch.py
++++ b/comfy/model_prefetch.py
+@@ -109,6 +109,27 @@ def cleanup_malloc_graph():
+         MALLOC_GRAPH_ROGUES += graph.rogue_count
+         del graph
+ 
++class _RFPrefetchReport:
++    """One aggregate line per process: how the relaid-out weights ended up."""
++
++    _done = False
++
++    def once(self, relayout):
++        import os
++        if self._done or os.environ.get("RIVERFIELD_TE_DISPATCH_PROBE") != "1":
++            return
++        self._done = True
++        total = len(relayout)
++        gemv = sum(bool(getattr(s, "comfy_gemv_optimized", False)) for s in relayout)
++        full = sum(bool(getattr(s, "_full_precision_mm", False)) for s in relayout)
++        quant = sum(isinstance(getattr(s, "_v_weight", None), QuantizedTensor) for s in relayout)
++        print(f"[RiverField][prefetch-report] relaid_out={total} gemv_optimized={gemv} "
++              f"full_precision_mm={full} v_weight_quantized={quant}")
++
++
++_RF_PREFETCH_REPORT = _RFPrefetchReport()
++
++
+ def pin_modules(comfy_modules, device, dtype=None):
+     registerable_size = 0
+     for s in comfy_modules:
+@@ -147,6 +168,7 @@ def pin_modules(comfy_modules, device, dtype=None):
+         # FIXME: Make this non_gemv_specific.
+         if isinstance(s, (comfy.ops.MixedPrecisionOp, comfy.ops.CombinedLinear)) and s.comfy_gemv_optimized and isinstance(s._v_weight, QuantizedTensor) and not s._full_precision_mm:
+             s._v_weight = s._v_weight.optimize_for_gemv(comfy_aimdo.torch.aimdo_to_tensor(s._v, device))
++    _RF_PREFETCH_REPORT.once(relayout)
+     return offload_stream, fully_faulted
+ 
+ def cleanup_prefetched_modules(module, comfy_modules):
