@@ -71,5 +71,10 @@ python3 local/patch-h3-conditioning-diagnostics.py "$COMFY" || echo "h3-conditio
 
 python3 local/sla-guard.py --check || echo "ATTENTION : l'attention creuse n'est pas sol_attn, un long run peut figer le GPU"
 
+# Compare l'installation au contrat runtime/gfx1151-baseline.json : révisions ComfyUI,
+# torch/ROCm, comfy-kitchen, nœuds, patches, flags de lancement et invariants de workflow.
+# Une mise à jour qui perd un correctif gfx1151 doit échouer ici, pas pendant un long run.
+python3 local/check-runtime-baseline.py || echo "ATTENTION : écart au baseline gfx1151 (voir docs/runtime-baseline-gfx1151.md)"
+
 echo
 echo "redémarrer le backend pour recharger les nœuds : ./stop.sh && ./start.sh"

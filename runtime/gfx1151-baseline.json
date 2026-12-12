@@ -1,0 +1,417 @@
+{
+  "schemaVersion": 1,
+  "id": "riverfield-gfx1151",
+  "baselineVersion": "1.1.0",
+  "captured": "2026-12-12",
+  "hardware": {
+    "apu": "AMD Ryzen AI MAX+ PRO 395",
+    "gpu": "Radeon 8060S (gfx1151, RDNA3.5)",
+    "memory": "128 GB unified",
+    "kernel": "7.0.0-44-generic"
+  },
+  "checks": [
+    {
+      "id": "comfyui.commit",
+      "kind": "git",
+      "path": "${comfyui}",
+      "rev": "58273d2439ecefee61d35f13da213f08113678e8",
+      "note": "v0.47.0 (v0.47.0-51-g58273d243). Known-good from 2026-12-11/12 DWD UltraFrame runs."
+    },
+    {
+      "id": "comfyui.version",
+      "kind": "python-attr",
+      "path": "${comfyui}/comfyui_version.py",
+      "attr": "__version__",
+      "value": "0.47.0"
+    },
+    {
+      "id": "venv",
+      "kind": "path-exists",
+      "path": "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python",
+      "note": "ROCm 10.1 venv. Do not silently fall back to .venv (7.13) or .venv-n102 (10.2 nightly)."
+    },
+    {
+      "id": "python",
+      "kind": "python-dist",
+      "python": "${venv}/bin/python",
+      "dist": "torch",
+      "version": "2.14.0+rocm10.1.0"
+    },
+    {
+      "id": "torch.hip",
+      "kind": "python-attr",
+      "path": "${venv}/lib/python3.13/site-packages/torch/version.py",
+      "attr": "hip",
+      "value": "7.16.26385"
+    },
+    {
+      "id": "comfy-kitchen",
+      "kind": "python-dist",
+      "python": "${venv}/bin/python",
+      "dist": "comfy-kitchen",
+      "version": "0.2.42",
+      "note": "Provides sol_attn (HIP), int8_linear/convrot_w4a4. The dense/sparse HIP path depends on this version."
+    },
+    {
+      "id": "comfy-api-proxy",
+      "kind": "python-dist",
+      "python": "${venv}/bin/python",
+      "dist": "comfy-api-proxy",
+      "version": "0.1.6"
+    },
+    {
+      "id": "comfyui.DWD-UltraFrame",
+      "kind": "git",
+      "path": "${comfyui}/custom_nodes/ComfyUI-DWD-UltraFrame",
+      "rev": "f3eab37914d54842536843c2c4f509633d6dffcd",
+      "note": "Requires the local ROCm decode dtype patch (dwd.sol_h3.dtype_boundary)."
+    },
+    {
+      "id": "patch.dwd.sol_h3.dtype_boundary",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/ComfyUI-DWD-UltraFrame/dwd_runtime/sol_h3.py",
+      "contains": "Cast at the boundary instead of failing on a dtype mismatch",
+      "note": "BF16 DiT features -> FP16 norm_out weights. Removing it reintroduces the dtype crash on decode."
+    },
+    {
+      "id": "comfyui.h3-text-encoders",
+      "kind": "git",
+      "path": "${comfyui}/custom_nodes/comfyui-h3-text-encoders",
+      "rev": "dcb5c502418a74dfc3afddc2a5ca2249c072ebe2",
+      "note": "PlatosKeyPatchCLIP + bundled TE LoRA hooks. The per-call .to() in _te_lora hooks is a known cost, see docs/runtime-baseline-gfx1151.md."
+    },
+    {
+      "id": "comfyui.piflow",
+      "kind": "git",
+      "path": "${comfyui}/custom_nodes/comfyui-piflow",
+      "rev": "f259c78"
+    },
+    {
+      "id": "comfyui.LTX-2.5-Director",
+      "kind": "git",
+      "path": "${comfyui}/custom_nodes/LTX-2.5-Director",
+      "rev": "17aa8bc3e6dcebb8ebcd7265a04f3750c12ee1d7",
+      "note": "Carries the local ltx_director_guide.py patch (patch-ltx-director-iclora.py)."
+    },
+    {
+      "id": "patch.ltx.director.iclora",
+      "kind": "file-exists",
+      "path": "${comfyui}/custom_nodes/LTX-2.5-Director/ltx_director_guide.py.orig-riverfield"
+    },
+    {
+      "id": "comfyui.riverfield-nodes",
+      "kind": "package-version",
+      "path": "${comfyui}/custom_nodes/riverfield-nodes/pyproject.toml",
+      "name": "riverfield-nodes",
+      "version": "1.0.0",
+      "note": "Includes nodes/gemma4_attn.py, which pins Gemma 4 (LTX-2.5 TE) to split attention. Verify the module is still imported by __init__.py."
+    },
+    {
+      "id": "patch.riverfield-nodes.gemma4_split",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/riverfield-nodes/__init__.py",
+      "contains": "gemma4_attn"
+    },
+    {
+      "id": "comfyui.riverfield-sla-attention",
+      "kind": "package-version",
+      "path": "${comfyui}/custom_nodes/riverfield-sla-attention/pyproject.toml",
+      "name": "riverfield-sla-attention",
+      "version": "1.0.0"
+    },
+    {
+      "id": "patch.sla.sol_attn",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/riverfield-sla-attention/sla/patch.py",
+      "contains": "native Sol-Attn",
+      "note": "Without this marker the Triton kernel is back and long sequences wedge the GPU."
+    },
+    {
+      "id": "sla.sparse_dtype",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/riverfield-sla-attention/sla/patch.py",
+      "contains": "_SPARSE_COMPUTE_DTYPE = torch.float16",
+      "severity": "info",
+      "note": "Installed 1.0.0 downcasts Q/K/V to FP16. The lab-validated variant keeps native BF16 (_SPARSE_COMPUTE_DTYPE = None). Tracked deviation, see baseline deviations."
+    },
+    {
+      "id": "sla.sol_attn.tail",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/riverfield-sla-attention/sla/patch.py",
+      "contains": "tail=True"
+    },
+    {
+      "id": "sla.sol_attn.token_aug",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/riverfield-sla-attention/sla/patch.py",
+      "contains": "token_aug=256",
+      "severity": "deviation",
+      "note": "KNOWN LOST OPTIMIZATION: pack 1.0.0 omits token_aug, so it runs 0. Lab-validated value is 256 (128 is the better canonical per the 1 MP kernel measurement)."
+    },
+    {
+      "id": "comfyui.riverfield-memory-bridge",
+      "kind": "file-exists",
+      "path": "${comfyui}/custom_nodes/riverfield-memory-bridge/__init__.py"
+    },
+    {
+      "id": "env.HSA_USE_SVM",
+      "kind": "worker-env",
+      "name": "HSA_USE_SVM",
+      "value": "0",
+      "note": "gfx1151 SVM livelock -> svm_range_restore_work hog -> ring timeout -> GPU reset -> desktop loss. Never unset."
+    },
+    {
+      "id": "env.HSA_ENABLE_SDMA",
+      "kind": "worker-env",
+      "name": "HSA_ENABLE_SDMA",
+      "value": "0"
+    },
+    {
+      "id": "env.PYTORCH_HIP_ALLOC_CONF",
+      "kind": "worker-env",
+      "name": "PYTORCH_HIP_ALLOC_CONF",
+      "value": "expandable_segments:True"
+    },
+    {
+      "id": "env.HSA_OVERRIDE_GFX_VERSION",
+      "kind": "worker-env-absent",
+      "name": "HSA_OVERRIDE_GFX_VERSION",
+      "note": "Must stay unset on gfx1151."
+    },
+    {
+      "id": "launch.dont-upcast-attention",
+      "kind": "worker-arg",
+      "arg": "--dont-upcast-attention"
+    },
+    {
+      "id": "launch.cache-none",
+      "kind": "worker-arg",
+      "arg": "--cache-none"
+    },
+    {
+      "id": "launch.disable-dynamic-vram",
+      "kind": "worker-arg",
+      "arg": "--disable-dynamic-vram",
+      "note": "DynamicVRAM/comfy-aimdo crashes silently on AMD ROCm (Comfy-Org/ComfyUI#16878, #15255) and worse on unified memory."
+    },
+    {
+      "id": "launch.disable-pinned-memory",
+      "kind": "worker-arg",
+      "arg": "--disable-pinned-memory",
+      "note": "Pinned memory is unswappable and useless on an iGPU."
+    },
+    {
+      "id": "launch.no-split-attention",
+      "kind": "worker-arg-absent",
+      "arg": "--use-split-cross-attention",
+      "note": "Global split attention is O(tokens^2) memory and kills H3 at 8 s. Gemma 4 is pinned per-model instead."
+    },
+    {
+      "id": "workflow.dwd.dense_backend",
+      "kind": "json-eq",
+      "path": "apps/h3-dwd-ultraframe/workflow.api.json",
+      "pointer": "/sla/inputs/dense_backend",
+      "value": "comfy_kitchen"
+    },
+    {
+      "id": "workflow.dwd.dense_steps",
+      "kind": "json-eq",
+      "path": "apps/h3-dwd-ultraframe/workflow.api.json",
+      "pointer": "/sla/inputs/dense_steps",
+      "value": ""
+    },
+    {
+      "id": "workflow.dwd.min_seq_len",
+      "kind": "json-eq",
+      "path": "apps/h3-dwd-ultraframe/workflow.api.json",
+      "pointer": "/sla/inputs/min_seq_len",
+      "value": 8192
+    },
+    {
+      "id": "workflow.dwd.sparsity",
+      "kind": "json-eq",
+      "path": "apps/h3-dwd-ultraframe/workflow.api.json",
+      "pointer": "/sla/inputs/sparsity_ratio",
+      "value": 0.8
+    },
+    {
+      "id": "workflow.r2v.sparsity",
+      "kind": "json-eq",
+      "path": "apps/h3-r2v/workflow.api.json",
+      "pointer": "/159/inputs/sparsity_ratio",
+      "value": 0.7
+    },
+    {
+      "id": "sla.vendored_source",
+      "kind": "file-exists",
+      "path": "packages/riverfield-sla-attention/sla/riverfield_config.py",
+      "severity": "info",
+      "note": "Configuration C source. Not installed; see PROVENANCE.md."
+    },
+    {
+      "id": "sla.vendored_version",
+      "kind": "package-version",
+      "path": "packages/riverfield-sla-attention/pyproject.toml",
+      "name": "riverfield-sla-attention",
+      "version": "1.0.1",
+      "severity": "info"
+    },
+    {
+      "id": "te.lora_device_cache",
+      "kind": "file-contains",
+      "path": "${comfyui}/custom_nodes/comfyui-h3-text-encoders/nodes.py",
+      "contains": "_lora_delta_hook",
+      "severity": "info",
+      "note": "Conversion reuse. Present in source; only active after a restart. RIVERFIELD_TE_LORA_CACHE=0 disables it."
+    }
+  ],
+  "knownPerformance": [
+    {
+      "workflow": "h3-dwd-ultraframe",
+      "config": "4 refs, 209 frames, 640x352 -> 1280x704, 3 steps, seed 4113",
+      "history": "20261212-143857756-5d6b",
+      "seconds": 1255.2,
+      "note": "Last fully successful 4-reference DWD UltraFrame before IT#006."
+    },
+    {
+      "workflow": "h3-dwd-ultraframe",
+      "config": "4 refs, 209 frames, 640x352 -> 1280x704, 3 steps, seed 4016",
+      "history": "20261212-000210406-2e30",
+      "seconds": 659.8
+    },
+    {
+      "workflow": "h3-r2v",
+      "config": "single stage, 1 ref, sparsity 0.7",
+      "history": "2026-11-13T19:51",
+      "seconds": 682
+    },
+    {
+      "workflow": "h3-studio-director-flash",
+      "config": "REF2VA 864x480, 55.7 s, 1337 frames, 8 steps, sparsity 0.80",
+      "history": "20261127-212503573-7ced",
+      "seconds": 4669.5,
+      "note": "3.49 s/frame at 0.4 MP, the canonical stock baseline."
+    },
+    {
+      "workflow": "h3-piflow-t2v",
+      "config": "FL2VA 864x480, 8 steps",
+      "history": "2026-12-02T13:51",
+      "seconds": 445.8
+    },
+    {
+      "workflow": "ltx-director",
+      "config": "LTX-2.5 22B int8 convrot, Gemma 4 12B TE, 2 refs",
+      "history": "2026-11-04T07:45",
+      "seconds": 2388.7
+    },
+    {
+      "workflow": "ltx-sequential-director",
+      "config": "LTX-2.5 22B int8 convrot, Gemma 4 12B TE, 1 ref",
+      "history": "2026-11-24T03:38",
+      "seconds": 1022.3
+    }
+  ],
+  "knownFailures": [
+    {
+      "signature": "ring gfx_0.0.0 timeout + 'MES might be in unrecoverable state' + 'GPU reset begin!. Source: 3' + 'device wedged'",
+      "cause": "gfx1151 GPU hang; the reset takes gnome-shell/Xwayland with it",
+      "seen": "2026-12-12 15:10:33 during high-resolution text/vision conditioning (job 20261212-145954180-6ffc)"
+    },
+    {
+      "signature": "torch.AcceleratorError: CUDA error: unspecified launch failure (hipErrorLaunchFailure)",
+      "cause": "async surface of a faulted kernel; in 6ffc it surfaced in the Qwen3.5 MLP of the text encoder",
+      "seen": "job 20261212-145954180-6ffc at node 14 MiniMaxH3ReferenceToVideo"
+    },
+    {
+      "signature": "'svm_range_restore_work [amdgpu] hogged CPU' then ring timeout",
+      "cause": "kernel SVM livelock on unified memory; fixed by HSA_USE_SVM=0",
+      "seen": "before 2026-11-03"
+    },
+    {
+      "signature": "history status 'lost', no traceback, machine frozen",
+      "cause": "DynamicVRAM/comfy-aimdo on AMD ROCm",
+      "seen": "before 2026-11-02"
+    },
+    {
+      "signature": "OOM with hundreds of GB requested in split attention",
+      "cause": "--use-split-cross-attention applied globally",
+      "seen": "before 2026-11-02"
+    },
+    {
+      "signature": "DWD decode dtype mismatch between BF16 DiT features and FP16 norm_out",
+      "cause": "missing ROCm boundary cast in dwd_runtime/sol_h3.py",
+      "seen": "DWD UltraFrame first integration"
+    }
+  ],
+  "deviationsFromLabValidated": [
+    {
+      "item": "sla.sparse_dtype",
+      "configB": "torch.float16",
+      "configC": "None (native)",
+      "labValidated": "None (native BF16)",
+      "effect": "~3.1 GB transient per attention dispatch at S=72338 plus FP16 range risk; no measured speed benefit",
+      "source": "lab/riverflash-h3/nodes/riverfield-sla-attention/sla/patch.py"
+    },
+    {
+      "item": "sla.sol_attn.token_aug",
+      "configB": "0 (argument omitted)",
+      "configC": "0 by default, opt-in 64..256",
+      "labValidated": "256 (128 is the better canonical per the 1 MP measurement)",
+      "effect": "256 measured ~9% slower at the same error; not enabled for parity",
+      "source": "lab/riverflash-h3/FINDINGS.md section 6"
+    },
+    {
+      "item": "workflow.h3-piflow-t2v.dense_backend",
+      "configB": "auto",
+      "configC": "auto (unchanged)",
+      "labValidated": "comfy_kitchen",
+      "effect": "backend resolution can pick a different dense path",
+      "source": "apps/h3-piflow-t2v/workflow.api.json"
+    }
+  ],
+  "configurations": {
+    "A": {
+      "name": "Historically validated laboratory configuration",
+      "status": "validated (GPU, 2026-11-27..30, isolated lab on :8195)",
+      "comfyui": "0.46.0",
+      "torch": "2.14.0+rocm10.1.0",
+      "comfyKitchen": "0.2.42",
+      "slaPackage": "lab copy of comfyui-h3-sla-attention-rocm (pre-1.0.0), native BF16",
+      "sparseDtype": "native (BF16)",
+      "tokenAug": 256,
+      "tail": true,
+      "launcher": "same eight flags and env vars as B",
+      "scope": "single-stage H3 graphs, 0.1/0.4/1 MP; no DWD two-stage run",
+      "evidence": "lab/riverflash-h3/FINDINGS.md, FINAL-REPORT.md, nodes/riverfield-sla-attention"
+    },
+    "B": {
+      "name": "Currently installed production configuration",
+      "status": "in production; one complete DWD run, then a GPU reset",
+      "comfyui": "58273d2439ecefee61d35f13da213f08113678e8 (0.47.0)",
+      "torch": "2.14.0+rocm10.1.0",
+      "comfyKitchen": "0.2.42",
+      "slaPackage": "riverfield-sla-attention 1.0.0 (registry)",
+      "sparseDtype": "float16 (forced downcast)",
+      "tokenAug": 0,
+      "tail": true,
+      "launcher": "the eight validated flags and env vars",
+      "scope": "h3-dwd-ultraframe, 4 refs, 209 frames",
+      "evidence": "history 20261212-143857756-5d6b (1255.2 s) and 20261212-145954180-6ffc (GPU reset)",
+      "caveat": "starting successfully is not validation: 6ffc reached high-res conditioning and reset the GPU, and no run has completed since the 17:52 workflow change"
+    },
+    "C": {
+      "name": "Proposed optimized configuration",
+      "status": "source complete and CPU-tested; NOT installed, NOT activated, NOT GPU-validated",
+      "comfyui": "unchanged (B)",
+      "torch": "unchanged (B)",
+      "comfyKitchen": "unchanged (B)",
+      "slaPackage": "riverfield-sla-attention 1.0.1 (packages/riverfield-sla-attention)",
+      "sparseDtype": "native (BF16) by default; RIVERFIELD_SLA_SPARSE_DTYPE=fp16 restores B",
+      "tokenAug": 0,
+      "tail": true,
+      "teLora": "device cache in comfyui-h3-text-encoders (source only; requires restart to load)",
+      "scope": "to be validated in six independent steps, see docs/validation-plan-gfx1151.md",
+      "evidence": "local tests only; no GPU run"
+    }
+  }
+}

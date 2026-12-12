@@ -71,3 +71,34 @@ unless `--execute` is passed. `token_aug=256` is a separate run
 (`--token-aug 256`), not combined with the dtype comparison. The DWD decoder
 boundary cast (BF16 DiT features → FP16 `norm_out` weights) is independent
 and stays.
+
+## Reconciliation — 2026-12-12
+
+The history above is correct but incomplete: the "native bf16 / `token_aug`
+256" implementation **did exist**, in the RiverFlash laboratory copy of the
+node, and was never carried into the published package. That copy is now
+preserved at `lab/riverflash-h3/nodes/riverfield-sla-attention/sla/patch.py`
+and the canonical source is `packages/riverfield-sla-attention/` (1.0.1).
+
+Where the two differ:
+
+| Setting | 1.0.0 installed (B) | lab copy / 1.0.1 (A/C) |
+|---|---|---|
+| sparse compute dtype | `torch.float16` | native (model dtype, BF16) |
+| `token_aug` | argument omitted → 0 | 256 in the lab; **0 by default** in 1.0.1 |
+| `tail` | `True` | `True` |
+
+`token_aug` is deliberately **not** enabled for historical parity. The lab's
+own 1 MP kernel measurement shows `token_aug=256` is ~9 % slower than 0 with the
+same max error and cosine (0.0798 / 0.6868 vs 0.0797 / 0.6847), and 128 is the
+better point if it is enabled at all. It is an independent, opt-in knob
+(`RIVERFIELD_SLA_TOKEN_AUG`), so a dtype comparison cannot silently change it.
+
+The forced FP16 path is preserved as the control arm
+(`RIVERFIELD_SLA_SPARSE_DTYPE=fp16`), because every production DWD run so far —
+including the 1255 s success and the GPU reset — used it.
+
+`RIVERFIELD-PATCH.md` in `packages/riverfield-sla-attention/` is now the single
+source of truth for these settings; this document is the history behind them.
+Nothing here changes the decision above: 1.0.1 is **not installed** and the
+dtype comparison is not authorised until the text-encoder work is understood.
