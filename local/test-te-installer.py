@@ -140,17 +140,56 @@ class InstallerTests(unittest.TestCase):
         edited = digest(target)
         result = self.run_installer("--revert")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("REFUS", result.stdout)
+        self.assertIn("MODIFIED", result.stdout + result.stderr)
         self.assertEqual(digest(target), edited)
         self.assertTrue(backup.is_file(), "the backup must survive a refused revert")
 
-    def test_revert_restores_pristine_and_removes_state(self):
+    def test_revert_refuses_without_provenance(self):
+        self.run_installer()
+        (self.root / STATE).unlink()
+        result = self.run_installer("--revert")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("provenance", result.stdout)
+        for rel in PRISTINE:
+            self.assertNotEqual((self.root / rel).read_bytes(), PRISTINE[rel].read_bytes())
+
+    def test_revert_refuses_a_tampered_backup(self):
+        self.run_installer()
+        backup = self.target("comfy/sd1_clip.py").with_name("sd1_clip.py.orig-riverfield-te")
+        backup.write_bytes(backup.read_bytes() + b"\n# tampered\n")
+        result = self.run_installer("--revert")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("empreinte", result.stdout)
+        self.assertIn("_rf_te", self.target("comfy/sd1_clip.py").read_text())
+
+    def test_rollback_preserves_a_pre_existing_state(self):
+        self.run_installer()
+        prior = (self.root / STATE).read_bytes()
+        module = load_installer()
+        pre = {rel: (self.root / rel).read_bytes() for rel in PRISTINE}
+        survey = [{"target": self.root / rel, "rel": rel} for rel in PRISTINE]
+        for rel in PRISTINE:
+            (self.root / rel).write_text("half applied\n")
+        module.rollback(self.root, survey, pre, [], "injected", prior)
+        self.assertEqual((self.root / STATE).read_bytes(), prior)
+
+    def test_check_reports_a_modified_patched_file(self):
+        self.run_installer()
+        target = self.target("comfy/sd1_clip.py")
+        target.write_text(target.read_text() + "\n# edited after install\n")
+        result = self.run_installer("--check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MODIFIED", result.stdout)
+
+    def test_revert_restores_pristine_and_archives_state(self):
         self.run_installer()
         result = self.run_installer("--revert")
         self.assertEqual(result.returncode, 0, result.stdout)
         for rel in PRISTINE:
             self.assertEqual((self.root / rel).read_bytes(), PRISTINE[rel].read_bytes())
         self.assertFalse((self.root / STATE).exists())
+        self.assertTrue(list(self.root.glob(STATE + ".reverted-*")),
+                        "provenance must be archived, not discarded")
 
     def test_stale_backup_never_overwrites_a_newer_upstream(self):
         self.run_installer()

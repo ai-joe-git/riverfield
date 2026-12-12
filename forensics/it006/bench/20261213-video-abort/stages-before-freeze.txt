@@ -1,0 +1,6 @@
+[INFO] [H3Utils][cond] stage=start sync=off timing=enqueue_only ref_image_size=match width=640 height=352 length=56 images=4 videos=0 audios=0 device=cuda vae_device=cpu mem_alloc=17069.7 mem_reserved=18796.0
+[INFO] [H3Utils][cond] stage=text sync=off timing=enqueue_only tokenize_ms=2.1 encode_ms=71509.9 sync_ms=0.0 ref_items=4 ref_blocks=4 mem_before_alloc=19174.2 mem_after_alloc=19174.5 peak_alloc=21571.5
+[INFO] [H3Utils][cond] stage=summary sync=off timing=enqueue_only refs=4 items=4 retained=all_until_return mem_alloc=19174.5 mem_reserved=23038.0 peak_alloc=21571.5
+[RiverField][stage] sampler_high 45352.3 ms
+[RiverField][stage] latent_upscale 7211.4 ms
+[INFO] [H3Utils][cond] stage=start sync=off timing=enqueue_only ref_image_size=max width=1280 height=704 length=56 images=4 videos=0 audios=0 device=cuda vae_device=cuda:0 mem_alloc=40294.5 mem_reserved=44198.0

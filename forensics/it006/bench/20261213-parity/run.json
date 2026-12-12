@@ -1,0 +1,60 @@
+{
+ "request": "forensics/it006/vlm-budget/request-vlm-native-max.json",
+ "owner": "ff1d851d-3d50-4dfd-abca-126ff3eb9722",
+ "promptId": "78d1d9c2-f65b-421f-b090-65ca7dc2833e",
+ "preflight": {
+  "gateway_admission": {
+   "admitted": true
+  },
+  "worker_pid": "577251",
+  "queue_running": 0,
+  "queue_pending": 0,
+  "references": [
+   {
+    "slot": 1,
+    "source": "out/history/20261212-180800456-1221/input-image1.png",
+    "sha256": "615aafe06d9460be088bca2db2652042aff8ce1ad4c0d5c5dcefb336c9100889",
+    "uploadAs": "te-baseline/ref1.png",
+    "resolved": "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/input/te-baseline/ref1.png",
+    "sha256Actual": "615aafe06d9460be088bca2db2652042aff8ce1ad4c0d5c5dcefb336c9100889"
+   },
+   {
+    "slot": 2,
+    "source": "out/history/20261212-180800456-1221/input-image2.png",
+    "sha256": "17ff60f334d8c65dcbe0d465415d71e852b14267490eec349f4cf26295bd9abc",
+    "uploadAs": "te-baseline/ref2.png",
+    "resolved": "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/input/te-baseline/ref2.png",
+    "sha256Actual": "17ff60f334d8c65dcbe0d465415d71e852b14267490eec349f4cf26295bd9abc"
+   },
+   {
+    "slot": 3,
+    "source": "out/history/20261212-180800456-1221/input-image3.png",
+    "sha256": "d2e4ac841565a8d7bce36d8bd235ce7eb63b27bc1509f39e2ed95cc12b92127f",
+    "uploadAs": "te-baseline/ref3.png",
+    "resolved": "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/input/te-baseline/ref3.png",
+    "sha256Actual": "d2e4ac841565a8d7bce36d8bd235ce7eb63b27bc1509f39e2ed95cc12b92127f"
+   },
+   {
+    "slot": 4,
+    "source": "out/history/20261212-180800456-1221/input-image4.png",
+    "sha256": "fb497926afc37a8fce317e6676c729de0685af37ec340950af2b22a8c0ceaa70",
+    "uploadAs": "te-baseline/ref4.png",
+    "resolved": "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/input/te-baseline/ref4.png",
+    "sha256Actual": "fb497926afc37a8fce317e6676c729de0685af37ec340950af2b22a8c0ceaa70"
+   }
+  ]
+ },
+ "verdict": {
+  "requestedCancel": false,
+  "terminalConfirmed": true,
+  "status": "success",
+  "completed": true,
+  "cancel": null,
+  "wallSeconds": 276.5,
+  "outputs": 1
+ },
+ "condLines": [],
+ "samples": 138,
+ "minRamFreeMB": 86227,
+ "maxGttMB": 26470
+}

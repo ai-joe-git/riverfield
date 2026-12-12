@@ -1,0 +1,61 @@
+{
+ "reference": "out/bench/arms/cond-highres.pt",
+ "candidate": "out/bench/vlm/cond-A2-native-max-20261213.pt",
+ "entries": 1,
+ "shapeMatch": [
+  true
+ ],
+ "stats": [
+  {
+   "index": 0,
+   "shape": [
+    1,
+    8852,
+    5120
+   ],
+   "dtype": [
+    "torch.float32",
+    "torch.float32"
+   ],
+   "finite": [
+    true,
+    true
+   ],
+   "cosine": 0.9999999999996588,
+   "relativeL2": 0.0,
+   "maxAbs": 0.0,
+   "meanAbs": 0.0,
+   "reference_mean_abs": 1.124354033458716,
+   "tokens": {
+    "count": 8852,
+    "min": 0.999999999999995,
+    "p1": 0.999999999999996,
+    "median": 0.9999999999999983,
+    "mean": 0.9999999999999983,
+    "max": 1.000000000000003,
+    "below_0.999": 0
+   },
+   "token0": {
+    "cosine": 1.0,
+    "maxAbs": 0.0
+   }
+  }
+ ],
+ "metadata": {
+  "reference": [
+   {
+    "pooled_output": null,
+    "attention_mask": "Tensor",
+    "minimax_token_tags": "Tensor"
+   }
+  ],
+  "candidate": [
+   {
+    "pooled_output": null,
+    "attention_mask": "Tensor",
+    "minimax_token_tags": "Tensor"
+   }
+  ],
+  "equal": true
+ }
+}

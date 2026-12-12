@@ -151,13 +151,25 @@ def main() -> int:
             return 1
         current = target.read_bytes()
         entry = recorded.get(rel, {})
+        state = marker_state(current.decode("utf-8", "replace"), markers)
+        current_sha = sha(current)
+        if state == "patched" and entry.get("patchedSha256") and current_sha != entry["patchedSha256"]:
+            state = "modified"
         survey.append({
             "patch": patch, "patch_name": patch_name, "target": target, "rel": rel,
-            "markers": markers, "state": marker_state(current.decode("utf-8", "replace"), markers),
-            "current_sha": sha(current), "recorded": entry,
+            "markers": markers, "state": state,
+            "current_sha": current_sha, "recorded": entry,
         })
 
     states = {item["state"] for item in survey}
+    if "modified" in states:
+        print("MODIFIED: un fichier porte les marqueurs mais ne correspond plus au patch enregistré.")
+        for item in survey:
+            if item["state"] == "modified":
+                print(f"  {item['rel']} -> {item['current_sha'][:16]} != "
+                      f"{item['recorded'].get('patchedSha256', '?')[:16]}")
+        print("Comparer avec la sauvegarde avant toute action; l'installeur ne remplace rien.")
+        return 1
     if "damaged" in states:
         print("DAMAGED: un fichier contient une partie seulement des marqueurs.")
         for item in survey:
@@ -184,9 +196,20 @@ def revert(comfy: Path, survey: list[dict]) -> int:
             failures += 1
             continue
         expected = item["recorded"].get("patchedSha256")
-        if expected and item["current_sha"] != expected:
+        expected_backup = item["recorded"].get("backupSha256")
+        if not expected or not expected_backup:
+            print(f"REFUS: {item['rel']} n'a pas de provenance enregistrée "
+                  f"({STATE_NAME}); aucune restauration sans preuve")
+            failures += 1
+            continue
+        if item["current_sha"] != expected:
             print(f"REFUS: {item['rel']} ne correspond pas au patch enregistré "
                   f"({item['current_sha'][:12]} != {expected[:12]}); sauvegarde conservée")
+            failures += 1
+            continue
+        if sha(backup.read_bytes()) != expected_backup:
+            print(f"REFUS: la sauvegarde de {item['rel']} ne correspond pas à l'empreinte "
+                  f"enregistrée; restauration annulée")
             failures += 1
             continue
         plan.append((item, backup))
@@ -201,7 +224,9 @@ def revert(comfy: Path, survey: list[dict]) -> int:
         print(f"revert: {item['rel']}")
     state_path = comfy / STATE_NAME
     if state_path.is_file():
-        state_path.unlink()
+        archive = state_path.with_name(state_path.name + ".reverted-" + time.strftime("%Y%m%d-%H%M%S"))
+        state_path.rename(archive)
+        print(f"state: provenance conservée dans {archive.name}")
     return 0
 
 
@@ -216,6 +241,8 @@ def install(comfy: Path, survey: list[dict], check: bool) -> int:
         return 0
 
     pre_images = {item["rel"]: item["target"].read_bytes() for item in survey}
+    state_path = comfy / STATE_NAME
+    prior_state = state_path.read_bytes() if state_path.is_file() else None
 
     # ---- preflight: every pending patch must apply to the real tree ---------------
     for item in todo:
@@ -262,11 +289,11 @@ def install(comfy: Path, survey: list[dict], check: bool) -> int:
         ok, output = apply_real(item["patch"], comfy)
         if not ok:
             return rollback(comfy, survey, pre_images, created,
-                            f"{item['patch_name']} : {output}")
+                            f"{item['patch_name']} : {output}", prior_state)
         text = item["target"].read_text()
         if marker_state(text, item["markers"]) != "patched" or not compiles(item["target"]):
             return rollback(comfy, survey, pre_images, created,
-                            f"{item['rel']} patché mais invalide")
+                            f"{item['rel']} patché mais invalide", prior_state)
         print(f"patch: {item['rel']} <- {item['patch_name']}")
 
     write_state(comfy, survey, adopted=False)
@@ -278,7 +305,7 @@ def install(comfy: Path, survey: list[dict], check: bool) -> int:
 
 
 def rollback(comfy: Path, survey: list[dict], pre_images: dict[str, bytes],
-             created: list[Path], reason: str) -> int:
+             created: list[Path], reason: str, prior_state: bytes | None = None) -> int:
     print(f"FAIL : {reason}\n       restauration des deux fichiers")
     for item in survey:
         item["target"].write_bytes(pre_images[item["rel"]])
@@ -289,8 +316,11 @@ def rollback(comfy: Path, survey: list[dict], pre_images: dict[str, bytes],
         if sidecar.is_file():
             sidecar.unlink()
     state_path = comfy / STATE_NAME
-    if state_path.is_file():
-        state_path.unlink()
+    if prior_state is None:
+        if state_path.is_file():
+            state_path.unlink()
+    else:
+        state_path.write_bytes(prior_state)
     return 1
 
 
