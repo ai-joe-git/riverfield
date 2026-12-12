@@ -1,59 +1,90 @@
 # Short H3 Ref2VA comparison: original vs optimized vs VLM budgets
 
-Prepared 2026-12-12. **Not executed.** This is the design for a small, controlled
-video-quality comparison; no clip has been rendered.
+Prepared 2026-12-12, corrected against `apps/h3-dwd-ultraframe/workflow.api.json`. **Not
+executed.** No clip has been rendered.
 
-## 1. Arms
+## 1. The pipeline that must be preserved
 
-| arm | text-encoder policy | conditioning |
+The app is the **2+1 DWD UltraFrame** graph, not a single-pass sampler:
+
+| node | role |
+|---|---|
+| 8 | `DWDUltraFrameConfig` — preset, mode, frames, both sigma schedules |
+| 13 | low-resolution `MiniMaxH3ReferenceToVideo`, `ref_image_size=match` |
+| 18 | low-resolution `SamplerCustomAdvanced` |
+| 19 | `MiniMaxH3LatentUpscaleWithModel` — **required stage, kept in every arm** |
+| 14 | high-resolution `MiniMaxH3ReferenceToVideo`, `ref_image_size=max` |
+| 22 | high-resolution `SamplerCustomAdvanced` |
+| 23 | `DWDUltraFrameDecode` — direct-pixel decode |
+| 24 | `VAEDecodeAudio` |
+| 25 / 26 | `CreateVideo` (24 fps, no re-encode) / `SaveVideo` (h264) |
+
+An earlier revision of this document said there was no upscaler. That was wrong: node 19 is
+part of the validated pipeline and stays.
+
+## 2. Frozen settings
+
+- **Preset:** the landscape preset, not the workflow's portrait default —
+  `Landscape 1080p (1920x1088 <- 1344x768)`, i.e. stage 1 at 1344×768, stage 2 at 1920×1088.
+- **Mode:** `2+1 Fast (3 steps — Recommended)`; sigmas come from node 8's two schedules.
+- **Frames:** 22, the shortest point on the H3 grid the DWD config snaps to
+  (`22, 39, 56, 73, 124, 192, 243, 362`), with `snap_valid_frames=true`.
+- **Seeds:** fixed and frozen — 4015 (stage 1) and 4016 (stage 2).
+- **Sampler:** `euler` (node 15) for both stages, via `BasicGuider` (17, 21).
+- **Adapter:** `DWD_Ultraframe.safetensors`, strength 1.0, `shift_video=12`, `shift_audio=6`,
+  `dense_blocks="0, 1"`, `sparse_tau=1.0`, sparse attention disabled in the loader.
+- **SLA:** `H3SLAAttentionROCM`, sparsity 0.8, block size 64, `min_seq_len=8192`,
+  `protect_audio=true`, `enabled=true`, `dense_backend=comfy_kitchen`,
+  `disable_fp16_accum=true`, motion stabilisation off.
+- **Models:** `minimax_h3_ref2va_pruned_int8_convrot.safetensors`,
+  `qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors`, PLATO key
+  `minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors` (strength 1.0, token-0 sink on),
+  `minimax_h3_lynnreal_light_vae_int8_convrot.safetensors`,
+  `minimax_h3_audio_vae_fp32.safetensors`, `h3_upscaler_lms_v0.1.safetensors`,
+  `DWD_Ultraframe.safetensors`.
+- **References, prompt, canvas aspect:** the four SHA-verified W3 references and the W3
+  prompt, unchanged.
+
+## 3. Arms
+
+| arm | text-encoder policy | high-res conditioning node 14 |
 |---|---|---|
-| A | original (both gates closed) | native, `ref_image_size=max`, `vlm_ref_size=same` |
-| B | `RIVERFIELD_TE_QUANTIZED_MM=1` + `RIVERFIELD_TE_W4A8_PREFILL=1` + `RIVERFIELD_TE_SELECTIVE_DONOR=1` | native, `ref_image_size=max`, `vlm_ref_size=same` |
-| C | same as B | `ref_image_size=max`, `vlm_ref_size=768` |
-| D | same as B | `ref_image_size=max`, `vlm_ref_size=512` |
+| A | original (all switches off) | native `ref_image_size=max` |
+| B | `RIVERFIELD_TE_QUANTIZED_MM=1`, `RIVERFIELD_TE_W4A8_PREFILL=1`, `RIVERFIELD_TE_SELECTIVE_DONOR=1` | native `ref_image_size=max` |
+| C | same as B | `RiverFieldH3Ref2VAVlmBudget`, `ref_image_size=max`, `vlm_ref_size=768` |
+| D | same as B | `RiverFieldH3Ref2VAVlmBudget`, `ref_image_size=max`, `vlm_ref_size=512` |
 
-A is the reference for both speed and quality. B differs from A only in the two compute
-gates (conditioning distance already measured: cosine 0.9999919 at low resolution, no
-high-resolution baseline tensor exists). C and D change the conditioning by construction.
+Only node 14 changes between B/C/D. Node 13, the low-resolution sampler, the upscaler (19),
+both sigma schedules, the seeds, the decoders and the encoder settings are byte-identical
+across arms.
 
-## 2. Fixed inputs
+Measured conditioning cost behind the arms (from `docs/vlm-budget-results.md`): high-res
+conditioning 278.6 s at native max, 114.9 s at 768, 72.4 s at 512.
 
-- App: the existing `h3-dwd-ultraframe` DWD UltraFrame pipeline, node 14 replaced by
-  `RiverFieldH3Ref2VAVlmBudget` only for arms C and D.
-- The original W3 prompt; the same four references with their recorded SHA-256.
-- Canvas 1280 × 704. Length: the shortest representative clip the pipeline supports — the
-  H3 frame step is 17, so 39 frames is the shortest clip with more than one latent block;
-  confirm against the app's own default at authorization and record the value used.
-- One fixed seed for all arms, one sampler configuration taken verbatim from the app and
-  recorded, no upscaler, no re-encode.
-- Reference latents preserved at native `ref_image_size=max` in every arm.
-- Audio: the reference audio path unchanged, so audio integrity can be compared.
+## 4. Metrics
 
-## 3. Metrics
+Identity fidelity (subject vs references), object detail, spatial consistency, motion,
+temporal stability, audio integrity. A–B isolates the compute policy; B–C–D isolates the
+vision budget. Every judgement is comparative at identical settings, not an absolute score.
 
-Identity fidelity (does the subject match the references), object detail, spatial
-consistency, motion, temporal stability, audio integrity. Each is a comparative judgement
-between arms at identical settings, not an absolute score; the same prompt, seed and
-references make A–B a controlled test of the compute policy and B–C–D a controlled test of
-the vision budget.
+## 5. Cost and safety
 
-## 4. Cost and safety
+Four short generations at 1920×1088, 22 frames, sequential, with the diagnostic lease, the
+2 s resource sampler, the pressure cancel and the stall watchdog. Stop on pressure or a fatal
+HIP error and keep the partial output. DiT loading and sampling are exactly what this
+comparison needs.
 
-Four short generations at 1280 × 704, 39 frames, sequential. Each runs with the diagnostic
-lease, the resource sampler and the stall watchdog already used for conditioning, plus the
-standard orphan reconciliation. Stop on pressure or a fatal HIP error; keep partial output.
-DiT loading and sampling are exactly what this comparison needs, and nothing else.
+## 6. Boundaries
 
-## 5. Boundaries
-
-- **Not IT#006.** A fresh, minimal comparison; no resumption, no reuse of its state.
+- **Not IT#006.** A fresh minimal comparison; no resumption, no reuse of its state.
 - No quality claim before the clips exist.
-- If A and B are indistinguishable and C/D are acceptable, the policy can be proposed for
-  adoption; if C or D degrade identity or motion, the vision budget stays experimental.
+- If A and B are indistinguishable and C/D hold identity and motion, the policy can be
+  proposed for adoption; otherwise the vision budget stays experimental.
 
-## 6. What is ready today
+## 7. Readiness
 
-The three conditioning configurations of `docs/h3-vlm-budget-plan.md`, the consolidated
-patches (`patches/production/`), and the measured conditioning evidence. The generation
-requests themselves are deliberately not prepared as runnable files until this plan is
-authorized, because they depend on the app's frame-count and sampler defaults.
+The consolidated patches are installed and inert (`patches/production/`,
+`local/patch-te-quantized-prefill.py`). The VLM-budget node exists in the repository pack and
+must be linked with `./local/restore-comfy.sh --dev` for arms C and D; the installed registry
+pack 1.0.0 does not contain it. The generation requests stay unbuilt until this plan is
+authorized, because they depend on the app's node graph, not only on numbers.

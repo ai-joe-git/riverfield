@@ -1,0 +1,206 @@
+--- a/custom_nodes/comfyui-h3-text-encoders/nodes.py
++++ b/custom_nodes/comfyui-h3-text-encoders/nodes.py
+@@ -217,6 +217,76 @@
+     return pairs, scale
+ 
+ 
++class _RfCondTimer:
++    """CPU marks and one event pair for a single conditioning request. Nothing else."""
++
++    def __init__(self):
++        self.mark("entry")
++        self.ev0 = None
++        self.ev1 = None
++        self.dims = {}
++
++    def mark(self, name):
++        if not hasattr(self, "marks"):
++            self.marks = []
++        self.marks.append((name, time.perf_counter()))
++
++    def ev_start(self):
++        import torch
++        self.ev0 = torch.cuda.Event(True)
++        self.ev0.record()
++
++    def ev_end(self):
++        import torch
++        self.ev1 = torch.cuda.Event(True)
++        self.ev1.record()
++
++
++def _rf_print_cond(timer, mapped, cond):
++    """One final synchronise, then one JSON line. Called after the whole transformation."""
++    import json
++    import torch
++    from comfy.text_encoders import qwen35 as q35
++    torch.cuda.synchronize()
++    marks = timer.marks
++    spans = []
++    for i in range(1, len(marks)):
++        spans.append([marks[i][0], round((marks[i][1] - marks[i - 1][1]) * 1000, 2)])
++    state = getattr(q35, "_RF_STATE", {})
++    recs = state.get("records") or []
++    ev = lambda r: (r["ev0"].elapsed_time(r["ev1"]) if r.get("ev1") is not None else None)
++    layers = [r for r in recs if r.get("kind") == "layer"]
++    lms = [r for r in recs if r.get("kind") == "lm"]
++    vision = [r for r in recs if r.get("kind") == "vision"]
++    per_layer = {}
++    for r in layers:
++        per_layer.setdefault(r["index"], []).append(ev(r))
++    stats = {i: [round(sum(v), 2), len(v)] for i, v in per_layer.items() if all(x is not None for x in v)}
++    total_layer = sum(v[0] for v in stats.values())
++    out = {
++        "kind": "cond_timing",
++        "request": state.get("request"),
++        "cpuTotalMs": round((marks[-1][1] - marks[0][1]) * 1000, 2),
++        "encodeEventMs": round(timer.ev0.elapsed_time(timer.ev1), 2) if timer.ev0 and timer.ev1 else None,
++        "spans": spans,
++        "dims": timer.dims,
++        "lmForwards": state.get("forwards"),
++        "lmEventMs": [round(x, 2) for x in (ev(r) for r in lms) if x is not None],
++        "layers": {"executions": len(layers), "distinct": len(stats),
++                   "layerEventSumMs": round(total_layer, 2),
++                   "perLayerMs": {str(i): stats[i] for i in sorted(stats)},
++                   "shapes": sorted({str(r.get("shape")) for r in layers}),
++                   "dtypes": sorted({str(r.get("dtype")) for r in layers}),
++                   "devices": sorted({str(r.get("device")) for r in layers})},
++        "vision": {"calls": len(vision), "ms": [round(x, 2) for x in (ev(r) for r in vision) if x is not None],
++                   "shapes": [r.get("image") for r in vision]},
++        "overflow": state.get("overflow"),
++        "condEntries": len(mapped) if hasattr(mapped, "__len__") else None,
++        "finalShapes": [tuple(t.shape) if hasattr(t, "shape") else None for t, _ in mapped] if mapped else None,
++    }
++    print("[RiverField][cond-timing] " + json.dumps(out, separators=(",", ":")))
++
++
+ def _profile_encode(fn):
+     """One bounded torch.profiler pass around a single conditioning encode.
+ 
+@@ -259,6 +329,12 @@
+     return os.environ.get("RIVERFIELD_TE_SELECTIVE_DONOR") == "1"
+ 
+ 
++def _rf_cond_dump_path():
++    """Diagnostic only: file to receive the conditioning, when RIVERFIELD_COND_DUMP is set."""
++    import os
++    return os.environ.get("RIVERFIELD_COND_DUMP")
++
++
+ def _donor_selection(raw_layers, entries):
+     """(positions in metadata order, sorted layer list) for a stack of `entries` states.
+ 
+@@ -1229,11 +1305,25 @@
+                 if in_proj[0]:
+                     return orig_sched(*args, **kwargs)
+                 in_proj[0] = True
++                _rf = None
++                if os.environ.get("RIVERFIELD_TE_LAYER_TIMING") == "1":
++                    _rf = _RfCondTimer()
++                    try:
++                        from comfy.text_encoders import qwen35 as _rf_q
++                        _rf_q._rf_reset()
++                    except Exception:  # noqa: BLE001
++                        pass
+                 try:
+                     csm = getattr(patched, "cond_stage_model", None)
+                     vl_pairs = vis_lora_pairs if last_vision_active[0] else {}
+                     with _override_extraction(), _apply_te_lora_hooks(csm, te_lora_pairs, te_lora_scale), _apply_vis_lora_hooks(csm, vl_pairs, vis_lora_scale), _capture_vision_embeds_info(csm):
++                        if _rf is not None:
++                            _rf.mark("encode_begin")
++                            _rf.ev_start()
+                         cond = _profile_encode(lambda: orig_sched(*args, **kwargs))
++                        if _rf is not None:
++                            _rf.ev_end()
++                            _rf.mark("encode_done")
+                     cond = _strip_bos_cond(cond)
+                     if donor_sel[0] is not None:
+                         # Concatenate the requested donor states once, in metadata order, so
+@@ -1246,13 +1336,19 @@
+                                 _t = torch.cat([_t[:, _p] for _p in _positions], dim=-1)
+                             _gathered.append([_t, _m])
+                         cond = _gathered
++                    if _rf is not None:
++                        _rf.mark("vision_proj_begin")
+                     if last_vision_active[0] and vision_proj is not None and captured_embeds_info[0]:
+                         v_R, v_dm, v_tm = vision_proj
+                         mapped = []
+                         for cond_tensor, cond_dict in cond:
+                             new_dict = dict(cond_dict) if isinstance(cond_dict, dict) else {}
+                             # Project text tokens with W_text (`apply_platos_key`)
++                            if _rf is not None:
++                                _rf.mark("apply_platos_key_begin")
+                             txt_mapped = apply_platos_key(cond_tensor, key, strength=s_val)
++                            if _rf is not None:
++                                _rf.mark("apply_platos_key_end")
+                             seq_len = txt_mapped.shape[1]
+                             tags = torch.ones(seq_len, dtype=torch.long)
+                             bos_offset = 1 if prepended_bos[0] else 0
+@@ -1271,6 +1367,10 @@
+                                     h_flat = torch.cat([h_raw[:, li] for li in l_idx], dim=-1)
+                                 else:
+                                     h_flat = h_raw
++                                if _rf is not None:
++                                    _rf.dims.update({"h_raw": tuple(h_raw.shape), "h_flat": tuple(h_flat.shape),
++                                                     "v_R": tuple(v_R.shape), "v_dm": tuple(v_dm.shape),
++                                                     "v_tm": tuple(v_tm.shape)})
+                                 if h_flat.shape[-1] == v_R.shape[0]:
+                                     hv = h_flat[:, vis_mask, :].float()
+                                     v_dm_d = v_dm.to(device=hv.device, dtype=torch.float32)
+@@ -1347,14 +1447,55 @@
+                             new_dict["minimax_token_tags"] = tags.unsqueeze(0)
+                             mapped.append([txt_mapped, new_dict])
+                     else:
++                        if _rf is not None:
++                            _rf.mark("vision_proj_end")
++                            _rf.mark("transform_begin")
+                         mapped = _transform_conditioning(cond, key=key, strength=s_val, apply_to_pooled=p_val)
+                         if use_forced_seg and last_forced_q_last[0]:
+                             mapped = _select_forced_seg_cond(mapped)
+                         elif use_char_overlap and last_char_ctx[0] and last_char_ctx[1]:
+                             mapped = _resample_char_overlap_cond(mapped, last_char_ctx[0], last_char_ctx[1])
++                    if _rf is not None:
++                        _rf.mark("transform_done")
+                     if sink_val:
+                         mapped = _inject_h3_token0_sink(mapped, key.d_target, strength=s_val)
+-                    return _ensure_h3_meta(mapped)
++                    _dump_path = _rf_cond_dump_path()
++                    if _dump_path:
++                        try:
++                            import hashlib as _hashlib
++                            import json as _json
++                            import torch as _dt
++                            _dt.save({"tensors": [c[0].detach().cpu() for c in mapped],
++                                      "meta": [c[1] for c in mapped]},
++                                     _dump_path)
++                            _refs = []
++                            _ref_meta = mapped[0][1].get("minimax_refs") if mapped else None
++                            for _i, _blk in enumerate(_ref_meta or []):
++                                _entry = {"index": _i,
++                                          "kind": _blk.get("kind") if isinstance(_blk, dict) else None,
++                                          "latent_h": _blk.get("latent_h") if isinstance(_blk, dict) else None,
++                                          "latent_w": _blk.get("latent_w") if isinstance(_blk, dict) else None}
++                                _lat = _blk.get("latent") if isinstance(_blk, dict) else None
++                                if _dt.is_tensor(_lat):
++                                    _host = _lat.detach().cpu().contiguous()
++                                    _entry.update({"shape": list(_host.shape),
++                                                   "dtype": str(_host.dtype),
++                                                   "sha256": _hashlib.sha256(_host.numpy().tobytes()).hexdigest()})
++                                _refs.append(_entry)
++                            with open(_dump_path + ".refs.json", "w") as _fh:
++                                _json.dump({"refs": _refs}, _fh, indent=1)
++                            print("[RiverField][cond-dump] " + _dump_path +
++                                  f" entries={len(mapped)} refs={len(_refs)} "
++                                  f"shapes={[tuple(c[0].shape) for c in mapped]}")
++                        except Exception as _dump_exc:  # noqa: BLE001
++                            print(f"[RiverField][cond-dump] failed: {_dump_exc}")
++                    if _rf is not None:
++                        _rf.mark("sink_done")
++                    _rf_final = _ensure_h3_meta(mapped)
++                    if _rf is not None:
++                        _rf.mark("meta_done")
++                        _rf_print_cond(_rf, mapped, cond)
++                    return _rf_final
+                 finally:
+                     in_proj[0] = False
+             patched.encode_from_tokens_scheduled = _wrapped_sched

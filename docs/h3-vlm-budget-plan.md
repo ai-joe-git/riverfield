@@ -1,6 +1,6 @@
 # H3 VLM-budget conditioning: three prepared configurations
 
-Prepared 2026-12-12. CPU validation only; no GPU run, nothing submitted.
+Prepared 2026-12-12, then executed: see `docs/vlm-budget-results.md` for the three measured configurations.
 
 ## 1. What varies and what does not
 
@@ -35,7 +35,7 @@ and the existing `RIVERFIELD_H3_CONDITION_DIAG=1` lines):
 
 | check | how |
 |---|---|
-| reference latent equality | compare `minimax_refs` latents across the three configurations; they must be bitwise equal because the node resizes with the native helper before `vae.encode` |
+| reference latent equality | measured for 768 vs 512: byte-identical sha256 on all four latents. Not captured for native max (probe added after that run) — see the results document. |
 | reference ordering | the four `stage=image` lines must carry `index=1..4` in the same order as the request graph |
 | actual visual token count | `minimax_token_tags == 0` count in the conditioning metadata |
 | language-model sequence length | the timing `dims.h_raw` / the conditioning shape |
