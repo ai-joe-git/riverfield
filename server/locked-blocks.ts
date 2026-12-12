@@ -146,6 +146,7 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
   status?: LockedBlockStatus; source?: Partial<LockedBlock["source"]>;
   characterTraits?: LockedBlock["characterTraits"];
   entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; optional?: boolean;
+  stale?: LockedBlock["stale"] | null;
 }, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
   const text = patch.text === undefined ? block.text : withIdentityPrefix(block.kind, block.key, normalizeBlockText(patch.text));
   if (!text) throw new InputError("A locked block needs canonical text.");
@@ -161,6 +162,7 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
     ...(patch.fixtures !== undefined ? { fixtures: [...patch.fixtures] } : block.fixtures ? { fixtures: block.fixtures } : {}),
     ...(patch.critical !== undefined ? { critical: patch.critical } : block.critical ? { critical: true } : {}),
     ...(patch.optional !== undefined ? { optional: patch.optional } : block.optional ? { optional: true } : {}),
+    ...(patch.stale === null ? { stale: undefined } : patch.stale ? { stale: patch.stale } : {}),
     label,
     text,
     hash: blockHash(text),

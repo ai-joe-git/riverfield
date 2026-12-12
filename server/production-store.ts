@@ -79,6 +79,7 @@ export type RecordLockedBlockInput = {
   fixtures?: string[];
   critical?: boolean;
   optional?: boolean;
+  stale?: import("./production-types.ts").LockedBlock["stale"] | null;
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;

@@ -201,18 +201,18 @@ test("derivative QA rejects geography drift and unverified parent comparison", a
   const { referenceQaAcceptance } = await import("../server/reference-qa.ts");
   const job = { kind: "SETTING" as const, mode: "i2i" as const };
   assert.equal(referenceQaAcceptance({ job, derived: true, verdict: {
-    accept: true, matches_description: true, parent_match: true, observed_type: "environment", reasons: [] } }).accept, true);
+    accept: true, matches_description: true, parent_match: true, observed_type: "environment", extra_subjects: [], unauthorized_additions: [], defects: [], reasons: [] } }).accept, true);
   // Different angle / lighting is permitted, so the parent match stays true.
   assert.equal(referenceQaAcceptance({ job, derived: true, verdict: {
-    accept: true, matches_description: true, parent_match: true, observed_type: "environment", reasons: ["reverse angle"] } }).accept, true);
+    accept: true, matches_description: true, parent_match: true, observed_type: "environment", extra_subjects: [], unauthorized_additions: [], defects: [], reasons: ["reverse angle"] } }).accept, true);
   // A different room must be rejected even when the standalone description matches.
   const drifted = referenceQaAcceptance({ job, derived: true, verdict: {
-    accept: true, matches_description: true, parent_match: false, observed_type: "environment", reasons: ["different room"] } });
+    accept: true, matches_description: true, parent_match: false, observed_type: "environment", extra_subjects: [], unauthorized_additions: [], defects: [], reasons: ["different room"] } });
   assert.equal(drifted.accept, false);
   assert.ok(drifted.reasons.some((reason) => /geography|parent/i.test(reason)));
   // A missing parent comparison is unverified, not a pass.
   const unverified = referenceQaAcceptance({ job, derived: true, verdict: {
-    accept: true, matches_description: true, observed_type: "environment", reasons: [] } });
+    accept: true, matches_description: true, observed_type: "environment", extra_subjects: [], unauthorized_additions: [], defects: [], reasons: [] } });
   assert.equal(unverified.accept, false);
   assert.ok(unverified.reasons.some((reason) => /comparison was not performed/i.test(reason)));
 });

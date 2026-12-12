@@ -1,7 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
-import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
+import { referenceEligibility, referencePlan, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
@@ -730,27 +730,28 @@ function referenceJson(text: string): Record<string, unknown> | null {
 }
 
 async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string,
-  parents: Array<{ path: string; label: string }> = []): Promise<{ accept: boolean; reasons: string[]; observed: string;
-    defects: unknown[]; contradictory: boolean; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
-  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
+  parents: Array<{ path: string; label: string }> = [], design?: import("./studio-design.ts").StudioDesign): Promise<{ accept: boolean; reasons: string[]; observed: string;
+    defects: unknown[]; contradictory: boolean; incomplete: boolean; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
+  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, incomplete: false, extraSubjects: [], unauthorizedAdditions: [] };
   const file = (path: string) => ({ bytes: new Uint8Array(readFileSync(path)), name: basename(path),
     type: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" });
   const derived = job.mode === "i2i" && parents.length > 0;
   const parentFiles = parents.filter((parent) => parent.path && existsSync(parent.path)).slice(0, 8).map((parent) => file(parent.path));
-  const expectedType = job.kind === "STYLE" ? "environment or world" : job.kind === "SETTING" ? "empty environment" : job.entityKind ?? job.kind.toLowerCase();
+  const isolatedStyle = styleProfile(styleText, design).text;
+  const expectedType = job.kind === "STYLE" ? "style study" : job.kind === "SETTING" ? "empty environment" : job.entityKind ?? job.kind.toLowerCase();
   const categoryRule = job.kind === "STYLE"
-    ? "The image must establish the production's visual style and world. It must contain no characters, creatures, people or story props."
+    ? "The image must be a non-narrative visual style study demonstrating only transferable medium, palette, lighting, surface and camera language. It must contain no environment geometry, architecture, furniture, characters, creatures, robots, props or wheels."
     : job.kind === "SETTING"
       ? "The image must be an empty environment plate: architecture, ground, furniture and light only; no people, characters or creatures."
       : job.kind === "PROP"
         ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
         : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
   if (derived && parentFiles.length !== parents.length)
-    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
+    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, incomplete: false, extraSubjects: [], unauthorizedAdditions: [] };
   const derivativeRule = derived
     ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
     : "";
-  const basePrompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const basePrompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nISOLATED TRANSFERABLE STYLE:\n${cleanText(isolatedStyle)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
   const images: Record<string, unknown> = {};
   parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
   images[`frame${parentFiles.length + 1}`] = file(assetPath);
@@ -764,21 +765,22 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   };
   const first = await runInspection(basePrompt);
   let verdict = first.verdict;
-  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(first.text).slice(0, 200)}`], observed: "", defects: [], contradictory: true, extraSubjects: [], unauthorizedAdditions: [] };
+  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(first.text).slice(0, 200)}`], observed: "", defects: [], contradictory: false, incomplete: true, extraSubjects: [], unauthorizedAdditions: [] };
   let check = referenceQaAcceptance({ job, verdict, derived });
-  if (check.contradictory) {
-    // A rejection with only positive reasons is not usable evidence. Reinspect once with an
-    // explicit defect audit; accept if the image is clean, reject only on a concrete defect.
-    const audit = `${basePrompt}\n\nREJECTION AUDIT: the previous inspection rejected this image but gave only positive reasons and no concrete defect. Inspect it again. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report it with region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
+  if (check.contradictory || check.incomplete) {
+    // A rejection with only positive reasons is not usable evidence; an incomplete verdict is
+    // unverified. Reinspect once with an explicit completeness/defect audit.
+    const audit = `${basePrompt}\n\nINSPECTION AUDIT: the previous verdict was ${check.incomplete ? "incomplete (missing mandatory fields)" : "a rejection with only positive reasons and no concrete defect"}. Return EVERY mandatory field: accept, observed_type, matches_description, background_isolated, turnaround_consistent (CHARACTER), extra_subjects, unauthorized_additions, defects, and parent_match for derivatives. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
     const second = await runInspection(audit);
     if (second.verdict) {
       verdict = second.verdict;
       check = referenceQaAcceptance({ job, verdict, derived });
       if (check.contradictory) check = { ...check, reasons: [...check.reasons, "reinspection also returned a rejection without a concrete defect"] };
+      if (check.incomplete) check = { ...check, reasons: [...check.reasons, "reinspection also returned an incomplete mandatory QA verdict"] };
     }
   }
   return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject),
-    defects: check.defects, contradictory: check.contradictory, backgroundIsolated: check.backgroundIsolated,
+    defects: check.defects, contradictory: check.contradictory, incomplete: check.incomplete, backgroundIsolated: check.backgroundIsolated,
     extraSubjects: check.extraSubjects, unauthorizedAdditions: check.unauthorizedAdditions };
 }
 
@@ -806,13 +808,14 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
     audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
-      defects?: unknown[]; contradictory?: boolean; skipped?: boolean }> } =
+      defects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
     try {
       const styleBlock = Object.values(productions.snapshot(productionId).lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && cleanText(block.text));
       const styleText = cleanText(styleBlock?.text) || cleanText(state.design?.style) || cleanText(state.options.style);
+      const isolatedStyle = styleProfile(styleText, state.design).text;
       for (const job of plan) {
         progress.current = job.label;
         const current = productions.snapshot(productionId);
@@ -883,10 +886,10 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           assetId = indexed.production_assets?.[0]?.id;
           if (!assetId) throw new Error(`${job.label} rendered, but its file was not archived (${indexed.asset_registration_error ?? "no asset id"}).`);
           const asset = productions.snapshot(productionId).assets[assetId];
-          const verdict = await inspectReference(job, asset?.path ?? "", styleText,
-            parentAssets.map((parent) => ({ path: parent.path, label: parent.label })));
+          const verdict = await inspectReference(job, asset?.path ?? "", isolatedStyle,
+            parentAssets.map((parent) => ({ path: parent.path, label: parent.label })), state.design);
           progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept,
-            reasons: verdict.reasons, defects: verdict.defects, contradictory: verdict.contradictory });
+            reasons: verdict.reasons, defects: verdict.defects, contradictory: verdict.contradictory, incomplete: verdict.incomplete });
           saveReferenceProgress(productionId, studioId, progress);
           if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
             status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
@@ -917,6 +920,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
         const previousAsset = after.source?.assetIds?.[0];
         productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
+          status: "draft", stale: null,
           source: { ...after.source, method: "text", assetIds: [asset.id], ...(asset.hash ? { assetHashes: { [asset.id]: asset.hash } } : {}),
             model: usedApp.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16),
             ...(parentAssets.length ? { parentAssetIds: parentAssets.map((parent) => parent.id),
@@ -2481,6 +2485,7 @@ const server = createServer(async (req, res) => {
           const snapshot = productions.snapshot(productionId);
           const styleBlock = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && cleanText(block.text));
           const styleText = cleanText(styleBlock?.text);
+          const design = Object.values(snapshot.productionRuns ?? {}).find((run) => run.studio)?.studio?.design;
           const blockIds = Array.isArray(body.blockIds) ? body.blockIds.map(String) : [];
           const assetIds = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
           const results: Array<Record<string, unknown>> = [];
@@ -2496,7 +2501,7 @@ const server = createServer(async (req, res) => {
                 mode: "t2i", app: "h3-image", category: block.kind === "CHARACTER" ? "characters" : block.kind === "SETTING" ? "environments" : "props",
                 prompt: asset.lineage?.prompt ?? block.text, promptVersion: asset.lineage?.promptVersion ?? "reference-v3",
                 ...(block.entityKind ? { entityKind: block.entityKind as any } : {}) };
-              const verdict = await inspectReference(job, asset.path, styleText);
+              const verdict = await inspectReference(job, asset.path, styleText, [], design);
               productions.updateAsset(productionId, asset.id, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
                 reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-revalidate" }, `reference-revalidate:${block.id}:${asset.id}`);
               if (!verdict.accept) {
@@ -2583,6 +2588,7 @@ const server = createServer(async (req, res) => {
             .find((row) => row.kind === parentBlock.kind && row.key === variantKey)!;
           const styleBlock = Object.values(snapshot.lockedBlocks).find((block) => block.kind === "STYLE" && cleanText(block.text));
           const styleText = typeof body.style === "string" && body.style.trim() ? body.style.trim() : cleanText(styleBlock?.text);
+          const design = Object.values(snapshot.productionRuns ?? {}).find((run) => run.studio)?.studio?.design;
           const category = derivativeKind === "SETTING" ? "environments" : derivativeKind === "CHARACTER" ? "characters" : "props";
           const initialPrompt = typeof body.prompt === "string" && body.prompt.trim()
             ? body.prompt.trim()
@@ -2628,7 +2634,7 @@ const server = createServer(async (req, res) => {
             assetId = indexed.production_assets?.[0]?.id;
             if (!assetId) throw new InputError(`reference-derive rendered but was not archived: ${indexed.asset_registration_error ?? "no asset id"}`);
             const asset = productions.snapshot(productionId).assets[assetId];
-            const verdict = await inspectReference(job, asset?.path ?? "", styleText, [{ path: parentAsset.path, label: parentAsset.label }]);
+            const verdict = await inspectReference(job, asset?.path ?? "", styleText, [{ path: parentAsset.path, label: parentAsset.label }], design);
             productions.updateAsset(productionId, assetId, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
               reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-derive" }, `reference-derive:qa:${assetId}:${attempt}`);
             if (verdict.accept) { accepted = true; break; }

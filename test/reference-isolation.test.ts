@@ -62,31 +62,31 @@ test("structured reference QA rejects cross-entity contamination and accepted co
   const mossJob = { kind: "CHARACTER" as const, entityKind: "animal" as const, mode: "t2i" as const };
   const contaminated = referenceQaAcceptance({ job: mossJob, derived: false, verdict: {
     accept: true, matches_description: true, observed_type: "animal", background_isolated: false,
-    extra_subjects: ["greenhouse environment panel"], unauthorized_additions: ["mechanical wheels on hind limbs"],
+    extra_subjects: ["greenhouse environment panel"], unauthorized_additions: ["mechanical wheels on hind limbs"], defects: [],
     reasons: ["Correct animal anatomy", "Four angles", "Plain pale background"],
   } });
   assert.equal(contaminated.accept, false);
   assert.equal(contaminated.contradictory, false);
   const positiveOnly = referenceQaAcceptance({ job: mossJob, derived: false, verdict: {
     accept: false, matches_description: true, observed_type: "animal", background_isolated: true,
-    extra_subjects: [], unauthorized_additions: [], reasons: ["Correct animal anatomy", "Four consistent angles"],
+    turnaround_consistent: true, extra_subjects: [], unauthorized_additions: [], defects: [], reasons: ["Correct animal anatomy", "Four consistent angles"],
   } });
   assert.equal(positiveOnly.accept, false);
   assert.equal(positiveOnly.contradictory, true);
   const clean = referenceQaAcceptance({ job: mossJob, derived: false, verdict: {
     accept: true, matches_description: true, observed_type: "animal", background_isolated: true,
-    turnaround_consistent: true, extra_subjects: [], unauthorized_additions: [], reasons: ["Correct"],
+    turnaround_consistent: true, extra_subjects: [], unauthorized_additions: [], defects: [], reasons: ["Correct"],
   } });
   assert.equal(clean.accept, true);
   const styleJob = { kind: "STYLE" as const, mode: "t2i" as const };
   assert.equal(referenceQaAcceptance({ job: styleJob, derived: false, verdict: {
     accept: true, matches_description: true, observed_type: "environment", background_isolated: false,
-    unauthorized_additions: ["four black wheels under the workbench"], reasons: ["Good style"],
+    extra_subjects: [], unauthorized_additions: ["four black wheels under the workbench"], defects: [], reasons: ["Good style"],
   } }).accept, false);
   const velaJob = { kind: "CHARACTER" as const, entityKind: "robot" as const, mode: "t2i" as const };
   assert.equal(referenceQaAcceptance({ job: velaJob, derived: false, verdict: {
     accept: true, matches_description: true, observed_type: "robot", background_isolated: false,
-    extra_subjects: ["greenhouse environment panel"], reasons: ["Correct robot"],
+    extra_subjects: ["greenhouse environment panel"], unauthorized_additions: [], defects: [], reasons: ["Correct robot"],
   } }).accept, false);
 });
 
@@ -94,4 +94,41 @@ test("canonical T2I gets bounded repair attempts; I2I keeps its own strategy", (
   assert.deepEqual(referenceAttemptPlan("h3-image", undefined, 2), ["h3-image", "h3-image"]);
   assert.deepEqual(referenceAttemptPlan("h3-image-edit", "h3-image-edit-minimax", 2),
     ["h3-image-edit", "h3-image-edit", "h3-image-edit-minimax"]);
+});
+
+test("an incomplete or empty QA verdict is unverified, never accepted", () => {
+  const job = { kind: "CHARACTER" as const, entityKind: "animal" as const, mode: "t2i" as const };
+  const empty = referenceQaAcceptance({ job, derived: false, verdict: {} });
+  assert.equal(empty.accept, false);
+  assert.equal(empty.incomplete, true);
+  const partial = referenceQaAcceptance({ job, derived: false, verdict: {
+    accept: true, observed_type: "animal", matches_description: true, background_isolated: true,
+  } });
+  assert.equal(partial.accept, false);
+  assert.equal(partial.incomplete, true);
+  const complete = referenceQaAcceptance({ job, derived: false, verdict: {
+    accept: true, observed_type: "animal", matches_description: true, background_isolated: true,
+    turnaround_consistent: true, extra_subjects: [], unauthorized_additions: [], defects: [],
+  } });
+  assert.equal(complete.accept, true);
+  assert.equal(complete.incomplete, false);
+});
+
+test("an accepted replacement transitions a stale block back to draft and becomes eligible", async () => {
+  const { makeLockedBlock, reviseLockedBlock } = await import("../server/locked-blocks.ts");
+  const { referenceEligibility } = await import("../server/studio-reference-plan.ts");
+  const stale = makeLockedBlock("p", { kind: "CHARACTER", key: "MOSS", label: "MOSS", text: "A green tree frog.",
+    status: "stale", fixtures: [], source: { method: "text", assetIds: [] } });
+  const replaced = reviseLockedBlock(stale, { status: "draft", stale: null,
+    source: { method: "text", assetIds: ["asset-new"], assetHashes: { "asset-new": "sha-new" } } },
+    { kind: "system", id: "test" });
+  assert.equal(replaced.status, "draft");
+  assert.equal(replaced.stale, undefined);
+  assert.equal(replaced.text, stale.text);
+  const snapshot = { production: { id: "p" }, lockedBlocks: { [replaced.id]: replaced },
+    assets: { "asset-new": { id: "asset-new", productionId: "p", kind: "image", label: "MOSS", path: "/tmp/moss.png", hash: "sha-new", category: "characters", tags: [], createdAt: "", createdBy: "test" } } } as any;
+  assert.equal(referenceEligibility(snapshot, replaced, { verifyFile: false }).accepted, true);
+  const staleAgain = reviseLockedBlock(replaced, { status: "stale", source: { assetIds: [], assetHashes: {} } }, { kind: "system", id: "test" });
+  snapshot.lockedBlocks[replaced.id] = staleAgain;
+  assert.equal(referenceEligibility(snapshot, staleAgain, { verifyFile: false }).accepted, false);
 });

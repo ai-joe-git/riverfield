@@ -8,6 +8,8 @@ export type ReferenceQaCheck = {
   defects: ReferenceDefect[];
   /** A rejection with no concrete defect and only positive reasons is not usable evidence. */
   contradictory: boolean;
+  /** The verdict omitted mandatory category checks; it is unverified, never accepted. */
+  incomplete: boolean;
   backgroundIsolated?: boolean;
   extraSubjects: string[];
   unauthorizedAdditions: string[];
@@ -25,7 +27,7 @@ export function referenceQaAcceptance(input: {
   verdict: Record<string, unknown> | null;
   derived: boolean;
 }): ReferenceQaCheck {
-  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"], defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
+  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"], defects: [], contradictory: false, incomplete: true, extraSubjects: [], unauthorizedAdditions: [] };
   const observedType = String(input.verdict.observed_type ?? "").trim();
   const reasons = strings(input.verdict.reasons);
   const defects = (Array.isArray(input.verdict.defects) ? input.verdict.defects : [])
@@ -46,15 +48,27 @@ export function referenceQaAcceptance(input: {
   const compared = !input.derived || typeof input.verdict.parent_match === "boolean";
   if (input.derived && !compared) reasons.push("the parent comparison was not performed");
   const blockingDefects = defects.filter((defect) => defect.severity === "blocking");
+  const missing: string[] = [];
+  if (!observedType) missing.push("observed_type");
+  if (input.verdict.matches_description !== true && input.verdict.matches_description !== false) missing.push("matches_description");
+  if (!Array.isArray(input.verdict.defects)) missing.push("defects");
+  if (!Array.isArray(input.verdict.extra_subjects)) missing.push("extra_subjects");
+  if (!Array.isArray(input.verdict.unauthorized_additions)) missing.push("unauthorized_additions");
+  if (["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && typeof input.verdict.background_isolated !== "boolean") missing.push("background_isolated");
+  if (input.job.kind === "CHARACTER" && typeof input.verdict.turnaround_consistent !== "boolean") missing.push("turnaround_consistent");
+  if (input.derived && typeof input.verdict.parent_match !== "boolean") missing.push("parent_match");
+  const incomplete = missing.length > 0;
+  if (incomplete) reasons.unshift(`incomplete QA verdict: missing ${missing.join(", ")}`);
   // Background isolation is mandatory for character, prop and style references. A setting is the
   // environment; its isolation is enforced by extra subjects instead.
   const backgroundViolation = ["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && backgroundIsolated === false;
-  const reject = input.verdict.accept === false || input.verdict.matches_description === false || typeMismatch
+  const reject = input.verdict.accept !== true || input.verdict.matches_description !== true || typeMismatch
     || parentMismatch || !compared || blockingDefects.length > 0 || extraSubjects.length > 0 || unauthorizedAdditions.length > 0
     || backgroundViolation || turnaroundConsistent === false;
-  const contradictory = reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length
+  const contradictory = !incomplete && reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length
     && !backgroundViolation && !typeMismatch && !parentMismatch && positiveOnly(reasons);
-  return { accept: !reject && !contradictory, reasons: reasons.length ? reasons : [reject ? "the isolated reference contract was not met" : "accepted"],
-    defects, contradictory, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
+  const accept = !incomplete && !reject && !contradictory;
+  return { accept, reasons: reasons.length ? reasons : [accept ? "accepted" : reject ? "the isolated reference contract was not met" : "unverified"],
+    defects, contradictory, incomplete, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
     extraSubjects, unauthorizedAdditions };
 }
