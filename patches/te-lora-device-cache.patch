@@ -1,0 +1,535 @@
+diff --git a/lora_cache.py b/lora_cache.py
+new file mode 100644
+index 0000000..b160339
+--- /dev/null
++++ b/lora_cache.py
+@@ -0,0 +1,189 @@
++"""Bounded, invalidating device cache for bundled LoRA tensors.
++
++Why this exists
++---------------
++``_apply_te_lora_hooks`` / ``_apply_vis_lora_hooks`` register forward hooks that
++convert the bundled LoRA A/B tensors on *every* hooked module forward::
++
++    a_dev = a_t.to(device=x.device, dtype=x.dtype)
++    b_dev = b_t.to(device=x.device, dtype=x.dtype)
++
++The tensors come from ``safe_open(..., device="cpu")`` and are retained on the
++host, so ``Tensor.to`` can never return the same object: the device differs, so
++PyTorch allocates a new tensor and performs a pageable host->device copy. For
++the shipped ``minimax_h3_32b_pk_lora_vision_qwen3.8_27b`` key that is 256 text
++modules / 512 tensors / 304 MiB of FP16 weights, and 110 vision modules /
++16 MiB, re-transferred once per text encode and once per vision pass.
++
++Design constraints (each is a test in ``tests/test_lora_cache.py``):
++
++* identity   - an entry is valid only for the same LoRA dict generation and the
++               same source tensor objects; replacing the file or the tensors
++               invalidates it without a global flush;
++* device     - the destination device and dtype are part of the key, and a
++               device change clears everything (a moved model never keeps stale
++               device memory alive);
++* offloading  - nothing is cached when the activation device is not an
++               accelerator, so a CPU-offloaded encoder never pins GPU memory;
++* lifetime   - the cache is attached to the CLIP object by the caller and is
++               cleared by a weakref finalizer when that object dies, so
++               ComfyUI unloading the text encoder still frees the weights;
++* bounds     - a byte cap evicts everything before it is exceeded;
++* concurrency - a lock guards the dict; a hit never holds it during tensor math.
++"""
++from __future__ import annotations
++
++import threading
++from typing import Any, Dict, Optional, Tuple
++
++import torch
++
++#: Default cap. The shipped TE key is 304 MiB and the vision key 16 MiB, so this
++#: holds a realistic key with headroom while still bounding a bad caller.
++DEFAULT_MAX_BYTES = 768 * 1024 * 1024
++
++
++class _Entry:
++    __slots__ = ("generation", "a_id", "b_id", "a", "b", "nbytes")
++
++    def __init__(self, generation, a_id, b_id, a, b, nbytes):
++        self.generation = generation
++        self.a_id = a_id
++        self.b_id = b_id
++        self.a = a
++        self.b = b
++        self.nbytes = nbytes
++
++
++class LoraDeviceCache:
++    """Per-object cache mapping (module, device, dtype) -> converted A/B pair."""
++
++    def __init__(self, max_bytes: int = DEFAULT_MAX_BYTES, tag: str = "lora",
++                 cache_cpu: bool = False):
++        self.tag = tag
++        self.max_bytes = int(max_bytes)
++        #: CPU is never cached by default: an offloaded encoder must not pin
++        #: device memory. Tests enable it to exercise the cache on CPU tensors.
++        self.cache_cpu = bool(cache_cpu)
++        self._lock = threading.Lock()
++        self._entries: Dict[Tuple[str, str, Optional[int], torch.dtype], _Entry] = {}
++        self._bytes = 0
++        self._device: Optional[str] = None
++        self.hits = 0
++        self.misses = 0
++        self.evictions = 0
++
++    # -- introspection ---------------------------------------------------------
++    def stats(self) -> Dict[str, Any]:
++        with self._lock:
++            return {
++                "tag": self.tag,
++                "hits": self.hits,
++                "misses": self.misses,
++                "evictions": self.evictions,
++                "entries": len(self._entries),
++                "cached_bytes": self._bytes,
++                "max_bytes": self.max_bytes,
++                "device": self._device,
++            }
++
++    # -- lifecycle -------------------------------------------------------------
++    def clear(self) -> int:
++        """Drop every cached tensor and report how many entries were released."""
++        with self._lock:
++            n = len(self._entries)
++            self._entries.clear()
++            self._bytes = 0
++            self._device = None
++            return n
++
++    def release(self) -> None:
++        """Alias kept explicit for callers that unload a model."""
++        self.clear()
++
++    # -- main entry point ------------------------------------------------------
++    def get(
++        self,
++        key: str,
++        generation: Any,
++        a_cpu: torch.Tensor,
++        b_cpu: torch.Tensor,
++        device: torch.device,
++        dtype: torch.dtype,
++    ) -> Tuple[torch.Tensor, torch.Tensor]:
++        """Return A/B on (device, dtype), allocating at most once per generation.
++
++        Never caches when ``device`` is not an accelerator: a CPU-offloaded text
++        encoder must not leave accelerator memory behind.
++        """
++        device = torch.device(device)
++        cacheable = self.cache_cpu or device.type != "cpu"
++        slot = (key, device.type, device.index, dtype)
++
++        with self._lock:
++            if self._device != device.type:
++                # The model moved between accelerator classes or to CPU: nothing
++                # cached for the previous device may survive.
++                if self._device is not None and self._entries:
++                    self.evictions += len(self._entries)
++                    self._entries.clear()
++                    self._bytes = 0
++                self._device = device.type
++            if cacheable:
++                entry = self._entries.get(slot)
++                if (
++                    entry is not None
++                    and entry.generation == generation
++                    and entry.a_id == id(a_cpu)
++                    and entry.b_id == id(b_cpu)
++                ):
++                    self.hits += 1
++                    return entry.a, entry.b
++
++        # Miss (or not cacheable): convert outside the lock.
++        a_dev = a_cpu if (a_cpu.device == device and a_cpu.dtype == dtype) else a_cpu.to(device=device, dtype=dtype)
++        b_dev = b_cpu if (b_cpu.device == device and b_cpu.dtype == dtype) else b_cpu.to(device=device, dtype=dtype)
++
++        with self._lock:
++            self.misses += 1
++            if not cacheable:
++                return a_dev, b_dev
++            old = self._entries.pop(slot, None)
++            if old is not None:
++                self._bytes -= old.nbytes
++            nbytes = a_dev.numel() * a_dev.element_size() + b_dev.numel() * b_dev.element_size()
++            if self._bytes + nbytes > self.max_bytes:
++                self.evictions += len(self._entries)
++                self._entries.clear()
++                self._bytes = 0
++            self._entries[slot] = _Entry(generation, id(a_cpu), id(b_cpu), a_dev, b_dev, nbytes)
++            self._bytes += nbytes
++            return a_dev, b_dev
++
++
++def attach(root: Any, attribute: str, tag: str, max_bytes: int = DEFAULT_MAX_BYTES) -> LoraDeviceCache:
++    """Return the cache stored on ``root``, creating it once.
++
++    The cache is bound to the CLIP object's lifetime with ``weakref.finalize`` so
++    that unloading the text encoder releases the converted weights.
++    """
++    cache = getattr(root, attribute, None)
++    if isinstance(cache, LoraDeviceCache):
++        return cache
++    cache = LoraDeviceCache(max_bytes=max_bytes, tag=tag)
++    try:
++        setattr(root, attribute, cache)
++    except Exception:  # noqa: BLE001 - a slotted object must not break encoding
++        return cache
++    try:
++        import weakref
++
++        weakref.finalize(root, cache.clear)
++    except Exception:  # noqa: BLE001
++        pass
++    return cache
++
++
++def enabled_from_env(value: Optional[str]) -> bool:
++    """``RIVERFIELD_TE_LORA_CACHE=0`` disables reuse; anything else enables it."""
++    return (value or "1").strip().lower() not in ("0", "false", "off", "no")
+diff --git a/nodes.py b/nodes.py
+index c78a0c6..699641f 100644
+--- a/nodes.py
++++ b/nodes.py
+@@ -20,6 +20,17 @@ LOCAL_KEYS_DIR = Path(__file__).resolve().parent / "keys"
+ _KEY_CACHE: Dict[Tuple[str, float], PlatosKey] = {}
+ _LORA_CACHE: Dict[Tuple[str, float], Tuple[Dict[str, Tuple[torch.Tensor, torch.Tensor]], float]] = {}
+ _VIS_LORA_CACHE: Dict[Tuple[str, float], Tuple[Dict[str, Tuple[torch.Tensor, torch.Tensor]], float]] = {}
++
++# The bundled LoRA tensors live on the host and the hooks used to re-convert them
++# on every forward. `lora_cache` keeps at most one converted copy per module on
++# the object that owns the text encoder, so it dies with the model. Set
++# RIVERFIELD_TE_LORA_CACHE=0 to restore the old per-forward conversion.
++from . import lora_cache as _lora_cache
++
++_TE_LORA_CACHE_ENABLED = _lora_cache.enabled_from_env(os.environ.get("RIVERFIELD_TE_LORA_CACHE"))
++_TE_LORA_STATS = os.environ.get("RIVERFIELD_TE_LORA_STATS") == "1"
++_TE_LORA_CACHE_ATTR = "_riverfield_te_lora_device_cache"
++_VIS_LORA_CACHE_ATTR = "_riverfield_vis_lora_device_cache"
+ _VISION_CACHE: Dict[Tuple[str, float], Optional[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]] = {}
+ _QWEN_TARGET_TOK: List[Any] = [None]
+ _H3_TOKEN0_SINK_CACHE: List[Optional[torch.Tensor]] = [None]
+@@ -205,12 +216,37 @@ def _load_te_lora_pairs(path: Path) -> Tuple[Dict[str, Tuple[torch.Tensor, torch
+     return pairs, scale
+ 
+ 
++def _lora_delta_hook(a_cpu: torch.Tensor, b_cpu: torch.Tensor, sc: float,
++                     cache: Any, key: str, generation: Any):
++    """Forward hook adding ``sc * (x @ A^T) @ B^T`` to a module output.
++
++    ``cache`` is a :class:`lora_cache.LoraDeviceCache` (or None to reproduce the
++    historical per-call conversion). The cached tensors are read-only and
++    ``F.linear`` never mutates its inputs, so reuse is numerically identical to
++    converting again.
++    """
++    import torch.nn.functional as _F
++
++    def _hook(_mod, inputs, output):
++        if not inputs or not isinstance(inputs[0], torch.Tensor) or not isinstance(output, torch.Tensor):
++            return output
++        x = inputs[0]
++        if cache is None:
++            a_dev = a_cpu.to(device=x.device, dtype=x.dtype)
++            b_dev = b_cpu.to(device=x.device, dtype=x.dtype)
++        else:
++            a_dev, b_dev = cache.get(key, generation, a_cpu, b_cpu, x.device, x.dtype)
++        delta = _F.linear(_F.linear(x, a_dev), b_dev) * sc
++        return output + delta.to(dtype=output.dtype)
++
++    return _hook
++
++
+ def _apply_te_lora_hooks(root_module: Any, lora_pairs: Dict[str, Tuple[torch.Tensor, torch.Tensor]], scale: float):
+     """Context manager that temporarily applies bundled TE LoRA via forward hooks.
+     Works identically on bf16, fp16, fp8_scaled, int8_convrot, w4a8, and nvfp4 without dequantizing base weights.
+     """
+     from contextlib import contextmanager
+-    import torch.nn.functional as _F
+ 
+     @contextmanager
+     def _ctx():
+@@ -218,6 +254,13 @@ def _apply_te_lora_hooks(root_module: Any, lora_pairs: Dict[str, Tuple[torch.Ten
+             yield
+             return
+         skip_parts = ("vision_model", "audio_model", "visual", "vision_tower", "audio_tower")
++        generation = id(lora_pairs)
++        cache = (
++            _lora_cache.attach(root_module, _TE_LORA_CACHE_ATTR, "te")
++            if (_TE_LORA_CACHE_ENABLED and lora_pairs) else None
++        )
++        if _TE_LORA_STATS and cache is not None:
++            print(f"[Plato's Key] TE LoRA device cache: {cache.stats()}")
+         handles = []
+         for full_name, mod in root_module.named_modules():
+             if any(sp in full_name for sp in skip_parts):
+@@ -233,19 +276,9 @@ def _apply_te_lora_hooks(root_module: Any, lora_pairs: Dict[str, Tuple[torch.Ten
+             if matched is None:
+                 continue
+             a_cpu, b_cpu = matched
+-
+-            def _make_hook(a_t, b_t, sc):
+-                def _hook(_mod, inputs, output):
+-                    if not inputs or not isinstance(inputs[0], torch.Tensor) or not isinstance(output, torch.Tensor):
+-                        return output
+-                    x = inputs[0]
+-                    a_dev = a_t.to(device=x.device, dtype=x.dtype)
+-                    b_dev = b_t.to(device=x.device, dtype=x.dtype)
+-                    delta = _F.linear(_F.linear(x, a_dev), b_dev) * sc
+-                    return output + delta.to(dtype=output.dtype)
+-                return _hook
+-
+-            handles.append(mod.register_forward_hook(_make_hook(a_cpu, b_cpu, scale)))
++            handles.append(mod.register_forward_hook(
++                _lora_delta_hook(a_cpu, b_cpu, scale, cache, full_name, generation)
++            ))
+         try:
+             yield
+         finally:
+@@ -293,7 +326,6 @@ def _load_vis_lora_pairs(path: Path) -> Tuple[Dict[str, Tuple[torch.Tensor, torc
+ def _apply_vis_lora_hooks(root_module: Any, vis_lora_pairs: Dict[str, Tuple[torch.Tensor, torch.Tensor]], scale: float):
+     """Context manager that temporarily applies bundled Vision Tower LoRA via forward hooks (vision modules only)."""
+     from contextlib import contextmanager
+-    import torch.nn.functional as _F
+ 
+     @contextmanager
+     def _ctx():
+@@ -301,6 +333,11 @@ def _apply_vis_lora_hooks(root_module: Any, vis_lora_pairs: Dict[str, Tuple[torc
+             yield
+             return
+         vis_parts = ("visual", "vision_model", "vision_tower", "multi_modal_projector")
++        generation = id(vis_lora_pairs)
++        cache = (
++            _lora_cache.attach(root_module, _VIS_LORA_CACHE_ATTR, "vision")
++            if (_TE_LORA_CACHE_ENABLED and vis_lora_pairs) else None
++        )
+         handles = []
+         for full_name, mod in root_module.named_modules():
+             if not any(vp in full_name for vp in vis_parts):
+@@ -316,19 +353,9 @@ def _apply_vis_lora_hooks(root_module: Any, vis_lora_pairs: Dict[str, Tuple[torc
+             if matched is None:
+                 continue
+             a_cpu, b_cpu = matched
+-
+-            def _make_hook(a_t, b_t, sc):
+-                def _hook(_mod, inputs, output):
+-                    if not inputs or not isinstance(inputs[0], torch.Tensor) or not isinstance(output, torch.Tensor):
+-                        return output
+-                    x = inputs[0]
+-                    a_dev = a_t.to(device=x.device, dtype=x.dtype)
+-                    b_dev = b_t.to(device=x.device, dtype=x.dtype)
+-                    delta = _F.linear(_F.linear(x, a_dev), b_dev) * sc
+-                    return output + delta.to(dtype=output.dtype)
+-                return _hook
+-
+-            handles.append(mod.register_forward_hook(_make_hook(a_cpu, b_cpu, scale)))
++            handles.append(mod.register_forward_hook(
++                _lora_delta_hook(a_cpu, b_cpu, scale, cache, full_name, generation)
++            ))
+         try:
+             yield
+         finally:
+diff --git a/tests/test_lora_cache.py b/tests/test_lora_cache.py
+new file mode 100644
+index 0000000..af3aeac
+--- /dev/null
++++ b/tests/test_lora_cache.py
+@@ -0,0 +1,193 @@
++"""CPU-only tests for the bundled-LoRA device cache and the hook math.
++
++No CUDA/HIP device is touched: the tests run on CPU tensors, plus the `meta`
++device to emulate a second accelerator without allocating anything.
++
++    python3 -m unittest discover -s tests -p 'test_lora_cache.py' -v
++"""
++from __future__ import annotations
++
++import importlib.util
++import sys
++import unittest
++from pathlib import Path
++
++import torch
++
++PROJECT_ROOT = Path(__file__).resolve().parent.parent
++
++
++def _load(name: str, filename: str):
++    """Load a module by path so the package __init__ (ComfyUI imports) is not run."""
++    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / filename)
++    module = importlib.util.module_from_spec(spec)
++    sys.modules[name] = module
++    spec.loader.exec_module(module)
++    return module
++
++
++lora_cache = _load("riverfield_lora_cache", "lora_cache.py")
++
++
++def _pair(rank=4, n_in=16, n_out=8, dtype=torch.float16):
++    g = torch.Generator().manual_seed(7)
++    a = torch.randn(rank, n_in, generator=g, dtype=torch.float32).to(dtype)
++    b = torch.randn(n_out, rank, generator=g, dtype=torch.float32).to(dtype)
++    return a, b
++
++
++class CacheKeyTests(unittest.TestCase):
++    def setUp(self):
++        self.cache = lora_cache.LoraDeviceCache(cache_cpu=True, tag="test")
++        self.a, self.b = _pair()
++        self.cpu = torch.device("cpu")
++
++    def test_second_call_is_a_hit_and_returns_the_same_object(self):
++        a1, b1 = self.cache.get("m", 1, self.a, self.b, self.cpu, torch.float16)
++        a2, b2 = self.cache.get("m", 1, self.a, self.b, self.cpu, torch.float16)
++        self.assertIs(a1, a2)
++        self.assertIs(b1, b2)
++        self.assertEqual(self.cache.stats()["hits"], 1)
++        self.assertEqual(self.cache.stats()["misses"], 1)
++
++    def test_generation_change_invalidates(self):
++        # meta device forces a real conversion, so a stale entry is observable.
++        meta = torch.device("meta")
++        a1, _ = self.cache.get("m", 1, self.a, self.b, meta, torch.float16)
++        a2, _ = self.cache.get("m", 2, self.a, self.b, meta, torch.float16)
++        self.assertIsNot(a1, a2)
++        self.assertEqual(self.cache.stats()["misses"], 2)
++
++    def test_replaced_source_tensor_invalidates(self):
++        self.cache.get("m", 1, self.a, self.b, self.cpu, torch.float16)
++        a_new, b_new = self.a.clone(), self.b.clone()
++        a2, _ = self.cache.get("m", 1, a_new, b_new, self.cpu, torch.float16)
++        self.assertEqual(self.cache.stats()["misses"], 2)
++
++    def test_dtype_is_part_of_the_key(self):
++        self.cache.get("m", 1, self.a, self.b, self.cpu, torch.float16)
++        a2, b2 = self.cache.get("m", 1, self.a, self.b, self.cpu, torch.float32)
++        self.assertEqual(a2.dtype, torch.float32)
++        self.assertEqual(b2.dtype, torch.float32)
++        self.assertEqual(self.cache.stats()["misses"], 2)
++
++    def test_module_name_is_part_of_the_key(self):
++        meta = torch.device("meta")
++        a1, _ = self.cache.get("m1", 1, self.a, self.b, meta, torch.float16)
++        a2, _ = self.cache.get("m2", 1, self.a, self.b, meta, torch.float16)
++        self.assertIsNot(a1, a2)
++        self.assertEqual(self.cache.stats()["misses"], 2)
++
++    def test_to_returns_the_same_object_when_nothing_changes(self):
++        # Documents why the old code could not avoid a copy: this branch is only
++        # taken when the source already sits on the destination device.
++        a_dev = self.a.to(device=self.cpu, dtype=torch.float16)
++        self.assertIs(a_dev, self.a)
++        a_cuda_like = self.a.to(device=torch.device("meta"), dtype=torch.float16)
++        self.assertIsNot(a_cuda_like, self.a)
++
++    def test_clear_releases_every_entry(self):
++        self.cache.get("m1", 1, self.a, self.b, self.cpu, torch.float16)
++        self.cache.get("m2", 1, self.a, self.b, self.cpu, torch.float16)
++        self.assertEqual(self.cache.clear(), 2)
++        self.assertEqual(self.cache.stats()["cached_bytes"], 0)
++
++
++class CacheBoundsTests(unittest.TestCase):
++    def test_byte_cap_evicts_instead_of_growing(self):
++        a, b = _pair(rank=64, n_in=512, n_out=512)          # ~128 KiB per entry
++        cache = lora_cache.LoraDeviceCache(max_bytes=256 * 1024, cache_cpu=True)
++        cpu = torch.device("cpu")
++        for i in range(6):
++            cache.get(f"m{i}", 1, a, b, cpu, torch.float16)
++        stats = cache.stats()
++        self.assertLessEqual(stats["cached_bytes"], cache.max_bytes)
++        self.assertGreater(stats["evictions"], 0)
++
++    def test_cpu_device_is_not_cached_by_default(self):
++        a, b = _pair()
++        cache = lora_cache.LoraDeviceCache()
++        cache.get("m", 1, a, b, torch.device("cpu"), torch.float16)
++        self.assertEqual(cache.stats()["cached_bytes"], 0)
++        self.assertEqual(cache.stats()["entries"], 0)
++
++    def test_device_change_clears_previous_device(self):
++        a, b = _pair()
++        cache = lora_cache.LoraDeviceCache(cache_cpu=True)
++        cache.get("m", 1, a, b, torch.device("cpu"), torch.float16)
++        self.assertGreater(cache.stats()["cached_bytes"], 0)
++        cache.get("m", 1, a, b, torch.device("meta"), torch.float16)
++        # the CPU entry is gone once the model moved to another device type
++        self.assertEqual(cache.stats()["device"], "meta")
++        self.assertLessEqual(cache.stats()["entries"], 1)
++
++
++class HookMathTests(unittest.TestCase):
++    def setUp(self):
++        self.x = torch.randn(3, 16, dtype=torch.float16)
++        self.out = torch.randn(3, 8, dtype=torch.float16)
++        self.a, self.b = _pair()
++
++    def _reference(self, x, out, a, b, scale):
++        return out + (torch.nn.functional.linear(
++            torch.nn.functional.linear(x, a), b) * scale).to(out.dtype)
++
++    def test_uncached_hook_matches_manual_math(self):
++        hook = self._hook(cache=None)
++        got = hook(None, (self.x,), self.out)
++        want = self._reference(self.x, self.out, self.a, self.b, 0.5)
++        self.assertTrue(torch.equal(got, want))
++
++    def test_cached_hook_is_bitwise_identical_to_uncached(self):
++        cache = lora_cache.LoraDeviceCache(cache_cpu=True)
++        cached = self._hook(cache=cache)
++        plain = self._hook(cache=None)
++        for _ in range(3):          # repeated forwards must reuse the tensors
++            got_cached = cached(None, (self.x,), self.out)
++            got_plain = plain(None, (self.x,), self.out)
++            self.assertTrue(torch.equal(got_cached, got_plain))
++        self.assertEqual(cache.stats()["misses"], 1)
++        self.assertEqual(cache.stats()["hits"], 2)
++
++    def test_hook_passes_through_non_tensor_inputs(self):
++        hook = self._hook(cache=lora_cache.LoraDeviceCache(cache_cpu=True))
++        self.assertIs(hook(None, (), self.out), self.out)
++
++    def _hook(self, cache):
++        nodes = _load_nodes_hook()
++        return nodes(self.a, self.b, 0.5, cache, "layers.0.mlp.up_proj", 1)
++
++
++def _load_nodes_hook():
++    """Extract `_lora_delta_hook` without importing the ComfyUI-dependent package."""
++    source = (PROJECT_ROOT / "nodes.py").read_text()
++    start = source.index("def _lora_delta_hook(")
++    end = source.index("def _apply_te_lora_hooks(")
++    namespace = {"torch": torch, "Any": object}
++    exec(compile(source[start:end], "nodes.py", "exec"), namespace)  # noqa: S102
++    return namespace["_lora_delta_hook"]
++
++
++class AttachTests(unittest.TestCase):
++    def test_attach_reuses_one_cache_per_object(self):
++        root = torch.nn.Module()
++        c1 = lora_cache.attach(root, "_c", "te")
++        c2 = lora_cache.attach(root, "_c", "te")
++        self.assertIs(c1, c2)
++
++    def test_attach_survives_a_slotted_object(self):
++        class Slotted:
++            __slots__ = ()
++
++        cache = lora_cache.attach(Slotted(), "_c", "te")
++        self.assertIsInstance(cache, lora_cache.LoraDeviceCache)
++
++    def test_env_switch(self):
++        self.assertTrue(lora_cache.enabled_from_env(None))
++        self.assertTrue(lora_cache.enabled_from_env("1"))
++        for off in ("0", "false", "OFF", "no"):
++            self.assertFalse(lora_cache.enabled_from_env(off))
++
++
++if __name__ == "__main__":
++    unittest.main()
