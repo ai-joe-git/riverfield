@@ -299,8 +299,9 @@ def build_paths(torch, ck, operands, dtype):
         conv_seconds["dense"] = time.perf_counter() - t0
         dense_weight["cached"] = w
 
-    return {"A_fused": fused, "B_eager": eager,
-            "C_dense_cached": dense_cached, "C_dense_percall": dense_percall}, convert_once, conv_seconds
+    return ({"A_fused": fused, "B_eager": eager,
+             "C_dense_cached": dense_cached, "C_dense_percall": dense_percall},
+            convert_once, conv_seconds, kw)
 
 
 def cosine(a, b) -> float:
@@ -389,7 +390,7 @@ def main() -> int:
             _w4a8_chunk_cols = None
 
         operands = load_operands(torch, safe_open, device)
-        paths, convert_once, conv_seconds = build_paths(torch, ck, operands, dtype)
+        paths, convert_once, conv_seconds, kw = build_paths(torch, ck, operands, dtype)
 
         for m in MS:
             if watch.breach:
@@ -399,6 +400,12 @@ def main() -> int:
             x = torch.randn(m, K, dtype=dtype, device=device)
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
+
+            # which backend the registry actually selects for this call, shape included
+            try:
+                selected = ck.registry.get_capable_backend("w4a8_int8_linear", {**kw, "x": x})
+            except Exception as exc:  # noqa: BLE001
+                selected = f"{type(exc).__name__}: {exc}"
 
             # equivalence before timing: A against the fp16 dense reference
             try:
@@ -416,7 +423,7 @@ def main() -> int:
                     break
                 continue
 
-            case = {"M": m, "equivalence": {"cosineA_vs_dense": round(cos, 6), "finite": finite,
+            case = {"M": m, "selectedBackend": selected, "equivalence": {"cosineA_vs_dense": round(cos, 6), "finite": finite,
                                             "denseConversionMs": round((conv_seconds["dense"] or 0) * 1000, 2)}}
             if not finite or cos < COSINE_MIN:
                 case["timing"] = "skipped: numerical equivalence failed"
