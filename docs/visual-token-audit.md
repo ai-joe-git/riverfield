@@ -224,7 +224,7 @@ Attribution by candidate, with that evidence:
 | ConvRot quantization | no: quant kernels appear as GPU work, not syncs |
 | comfy-kitchen kernels | no |
 | PyTorch operations | yes, but only 0.28 ms total (after `aten::detach`) |
-| LoRA hooks | no (the lab key used in that run had no TE LoRA hooks in this path) |
+| LoRA hooks | no: their conversions are memcpy/allocation, not device synchronizations; the 474 small syncs follow `aten::detach` |
 | profiling instrumentation | **yes: the 49.7 s boundary sync of `torch.profiler`** |
 
 Nothing should be "optimised" on the basis of that number. Any future profiling
