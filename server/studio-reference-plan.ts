@@ -1,5 +1,6 @@
-// The reference set a new production must own before its first render: one style plate, one
-// sheet per cast entity, one empty master plate per physical environment and one sheet per prop.
+// The visual reference set a new production must own before its first render: one sheet per cast
+// entity, one empty master plate per physical environment and one sheet per prop. The STYLE block
+// is text-only by default; a visual style image is generated only when explicitly requested.
 // The studio builds this plan from its own locked blocks so a harness never has to invent the
 // images (or their prompts) in the chat.
 //
@@ -254,7 +255,8 @@ function canonicalSettingKeys(snapshot: ProductionSnapshot, design?: StudioDesig
  * style. Variants depend on their accepted parent and never fall back to T2I.
  */
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
-  options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean } = {}): ReferenceJob[] {
+  options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean;
+    brief?: string; styleReference?: boolean; references?: string[] } = {}): ReferenceJob[] {
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
   const allBlocks = Object.values(snapshot.lockedBlocks ?? {});
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
@@ -272,7 +274,15 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
   const jobs: ReferenceJob[] = [];
   const accepted = (block: LockedBlock) => !options.force && eligible(block).accepted;
 
-  if (style && !stylePlate) {
+  // A text-only STYLE block is the normal case: it carries the canonical artistic direction and
+  // feeds the isolated StyleProfile. An image is generated only when a visual style reference was
+  // explicitly requested. A supplied style asset is reused, never regenerated unnecessarily.
+  const suppliedStyle = (options.references ?? []).map((assetId) => snapshot.assets[assetId]).find((asset) =>
+    asset && (/style/i.test(asset.label) || (asset.category === "references" && /style/i.test(asset.label))));
+  const explicitStyle = options.styleReference === true
+    || /(?:style\s+(?:plate|image|reference|board|sheet)|visual\s+style\s+reference|reference\s+image\s+for\s+(?:the\s+)?style)/i.test(options.brief ?? "")
+    || Boolean(suppliedStyle);
+  if (style && !stylePlate && explicitStyle && !suppliedStyle) {
     jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, mode: "t2i", app: "h3-image",
       category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(profile),
       canonicalBlockId: style.id, canonicalKey: style.key });

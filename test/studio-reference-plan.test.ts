@@ -12,7 +12,7 @@ function snapshot(blocks: any[], assets: Record<string, any> = {}) {
   return { production: { id: "off" }, lockedBlocks: Object.fromEntries(blocks.map((b) => [b.id, b])), assets } as any;
 }
 
-test("a new production plans one style plate, then sheets and empty plates from it", () => {
+test("a new production plans character, environment and prop references; STYLE stays text-only", () => {
   const snap = snapshot([
     block("lb-style", "STYLE", "STUDIO_STYLE", "Flat painted 1980s illustration, lavender sky, orange sun."),
     block("lb-kei", "CHARACTER", "KEI", "A young man in a dark school jacket."),
@@ -21,16 +21,26 @@ test("a new production plans one style plate, then sheets and empty plates from 
     block("lb-extra", "CHARACTER", "EXTRA", "Someone not in the cast."),
   ]);
   const plan = referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }, { key: "RADIO", blockId: "lb-radio" }] } as any, { verifyFiles: false });
-  assert.equal(plan[0].kind, "STYLE");
-  assert.equal(plan[0].app, "h3-image");
-  assert.deepEqual(plan.slice(1).map((job) => job.key), ["KEI", "RADIO", "CAR"]);
-  assert.ok(plan.slice(1).every((job) => job.app === "h3-image"));
+  assert.deepEqual(plan.map((job) => job.key), ["KEI", "RADIO", "CAR"], "text-only STYLE is not a mandatory image job");
+  assert.ok(plan.every((job) => job.kind !== "STYLE"));
+  assert.ok(plan.every((job) => job.app === "h3-image"));
   assert.equal(plan.find((job) => job.key === "KEI")!.category, "characters");
   assert.match(plan.find((job) => job.key === "KEI")!.prompt, /four views|front/i);
   const setting = plan.find((job) => job.key === "CAR")!;
   assert.equal(setting.category, "environments");
   assert.match(setting.prompt, /^Empty environment plate/);
   assert.match(setting.prompt, /No people/i);
+});
+
+test("an explicitly requested visual style reference still generates a STYLE job", () => {
+  const snap = snapshot([
+    block("lb-style", "STYLE", "STUDIO_STYLE", "Flat painted 1980s illustration, lavender sky, orange sun."),
+    block("lb-kei", "CHARACTER", "KEI", "A young man in a dark school jacket."),
+  ]);
+  const plan = referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }] } as any, { styleReference: true, verifyFiles: false });
+  assert.equal(plan[0].kind, "STYLE");
+  assert.equal(plan[0].app, "h3-image");
+  assert.match(plan[0].prompt, /non-narrative visual style reference/i);
 });
 
 test("an existing style plate is not an edit base: references are text-to-image", () => {
@@ -57,7 +67,7 @@ test("force regenerates a reference that already exists", () => {
     block("lb-style", "STYLE", "STUDIO_STYLE", "Style.", ["asset-style"]),
     block("lb-kei", "CHARACTER", "KEI", "A young man.", ["asset-kei"]),
   ], { "asset-style": { id: "asset-style", kind: "image", path: "/tmp/style.png" }, "asset-kei": { id: "asset-kei", kind: "image", path: "/tmp/kei.png" } });
-  const plan = referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }] } as any, { force: true, verifyFiles: false });
+  const plan = referencePlan(snap, { cast: [{ key: "KEI", blockId: "lb-kei" }] } as any, { force: true, verifyFiles: false, styleReference: true });
   assert.deepEqual(plan.map((job) => job.key), ["STUDIO_STYLE", "KEI"]);
   assert.equal(plan[0].app, "h3-image");
   assert.equal(plan[1].app, "h3-image");
@@ -65,7 +75,7 @@ test("force regenerates a reference that already exists", () => {
 
 test("the authored medium wins over a transcribed plate", () => {
   const snap = snapshot([block("lb-style", "STYLE", "STUDIO_STYLE", "A road, a sun, a blue rectangle.")]);
-  const plan = referencePlan(snap, { cast: [] } as any, { style: "Flat painted 1980s illustration, lavender sky.", verifyFiles: false });
+  const plan = referencePlan(snap, { cast: [] } as any, { style: "Flat painted 1980s illustration, lavender sky.", verifyFiles: false, styleReference: true });
   assert.match(plan[0].prompt, /Flat painted 1980s illustration/);
   assert.doesNotMatch(plan[0].prompt, /blue rectangle/);
 });
@@ -97,7 +107,7 @@ test("non-human entities keep their own anatomy in the sheet prompt", () => {
 
 test("no painted-illustration tail is appended to a live-action style", () => {
   const snap = snapshot([block("lb-style", "STYLE", "STUDIO_STYLE", "Photorealistic near-future orbital greenhouse, warm amber against cold blue, subtle grain.")]);
-  const plan = referencePlan(snap, { cast: [] } as any, { verifyFiles: false });
+  const plan = referencePlan(snap, { cast: [] } as any, { verifyFiles: false, styleReference: true });
   assert.doesNotMatch(plan[0].prompt, /Painted illustration/i);
   assert.match(plan[0].prompt, /Photorealistic/);
 });

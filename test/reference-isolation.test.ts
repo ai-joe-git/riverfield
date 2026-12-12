@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { referencePlan } from "../server/studio-reference-plan.ts";
+import { sceneReferences } from "../server/studio-references.ts";
 import { referenceQaAcceptance } from "../server/reference-qa.ts";
 import { referenceAttemptPlan } from "../server/reference-execution.ts";
 import type { StudioDesign } from "../server/studio-design.ts";
@@ -34,7 +35,7 @@ const identity = {
 } as any;
 
 test("IT#006 style isolation keeps subject and environment attributes out of unrelated references", () => {
-  const jobs = referencePlan(snapshot(), identity, { design, force: true, verifyFiles: false });
+  const jobs = referencePlan(snapshot(), identity, { design, force: true, verifyFiles: false, styleReference: true });
   const prompt = (key: string) => jobs.find((job) => job.key === key)?.prompt ?? "";
   const moss = prompt("MOSS");
   const vela = prompt("VELA_6");
@@ -131,4 +132,43 @@ test("an accepted replacement transitions a stale block back to draft and become
   const staleAgain = reviseLockedBlock(replaced, { status: "stale", source: { assetIds: [], assetHashes: {} } }, { kind: "system", id: "test" });
   snapshot.lockedBlocks[replaced.id] = staleAgain;
   assert.equal(referenceEligibility(snapshot, staleAgain, { verifyFile: false }).accepted, false);
+});
+
+test("an accidental observed object cannot become a grounded repair requirement", () => {
+  const styleJob = { kind: "STYLE" as const, mode: "t2i" as const, prompt: "A non-narrative visual style study. Transferable medium, palette, lighting, surface and camera only. Plain neutral background." };
+  const check = referenceQaAcceptance({ job: styleJob, derived: false, verdict: {
+    accept: false, matches_description: false, observed_type: "environment", background_isolated: true,
+    turnaround_consistent: null, extra_subjects: [], unauthorized_additions: ["glass tube"],
+    defects: [{ region: "center", expected: "glass tube", observed: "glass tube", severity: "blocking" }],
+    reasons: ["The glass tube is present"],
+  } });
+  assert.equal(check.accept, false);
+  assert.equal(check.unsupportedDefects.length, 1);
+  assert.equal(check.unsupportedDefects[0].expected, "glass tube");
+  const grounded = referenceQaAcceptance({ job: styleJob, derived: false, verdict: {
+    accept: false, matches_description: false, observed_type: "environment", background_isolated: false,
+    turnaround_consistent: null, extra_subjects: [], unauthorized_additions: ["workbench"],
+    defects: [{ region: "background", expected: "plain neutral background", observed: "workbench and wheels", severity: "blocking" }],
+    reasons: ["Background not isolated"],
+  } });
+  assert.equal(grounded.unsupportedDefects.length, 0);
+});
+
+test("a text-only STYLE block is not a missing scene reference and does not block compilation", () => {
+  const snap = snapshot();
+  for (const block of Object.values(snap.lockedBlocks) as any[]) {
+    if (block.kind === "CHARACTER" || block.kind === "SETTING" || block.kind === "PROP") {
+      const assetId = `asset-${block.key}`;
+      block.source = { method: "text", assetIds: [assetId], assetHashes: { [assetId]: "hash" } };
+      snap.assets[assetId] = { id: assetId, productionId: "p", kind: "image", label: block.label, path: `/tmp/${assetId}.png`, hash: "hash", category: "references", tags: [], createdAt: "", createdBy: "test" };
+    }
+  }
+  const scene = { id: "s1", number: 1, act: 1, title: "The Drop", location: "GREENHOUSE",
+    characters: ["VELA_6", "MOSS"], synopsis: "VELA-6 and MOSS use the capsule.", action: "They carry the capsule to the planter.",
+    dialogue: [], shots: [], targetSeconds: 20, status: "written" } as any;
+  const refs = sceneReferences(snap, identity, scene, [], design);
+  assert.ok(!refs.missing.some((item) => /STYLE/i.test(item)));
+  assert.deepEqual(refs.pictures?.map((picture) => picture.label), ["VELA-6", "MOSS", "Desert Greenhouse", "Water Capsule"]);
+  const plan = referencePlan(snap, identity, { design, verifyFiles: false });
+  assert.ok(plan.every((job) => job.kind !== "STYLE"));
 });

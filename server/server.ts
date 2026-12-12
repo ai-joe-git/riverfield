@@ -700,7 +700,7 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
 const REFERENCE_STATUS_DONE = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
 const referenceBootstraps = new Map<string, { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
   audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
-    defects?: unknown[]; contradictory?: boolean; skipped?: boolean }> }>();
+    defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> }>();
 
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
@@ -731,8 +731,8 @@ function referenceJson(text: string): Record<string, unknown> | null {
 
 async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string,
   parents: Array<{ path: string; label: string }> = [], design?: import("./studio-design.ts").StudioDesign): Promise<{ accept: boolean; reasons: string[]; observed: string;
-    defects: unknown[]; contradictory: boolean; incomplete: boolean; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
-  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, incomplete: false, extraSubjects: [], unauthorizedAdditions: [] };
+    defects: unknown[]; contradictory: boolean; incomplete: boolean; unsupportedDefects: unknown[]; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
+  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, incomplete: false, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   const file = (path: string) => ({ bytes: new Uint8Array(readFileSync(path)), name: basename(path),
     type: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" });
   const derived = job.mode === "i2i" && parents.length > 0;
@@ -747,7 +747,7 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
         ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
         : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
   if (derived && parentFiles.length !== parents.length)
-    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, incomplete: false, extraSubjects: [], unauthorizedAdditions: [] };
+    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, incomplete: false, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   const derivativeRule = derived
     ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
     : "";
@@ -765,9 +765,9 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   };
   const first = await runInspection(basePrompt);
   let verdict = first.verdict;
-  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(first.text).slice(0, 200)}`], observed: "", defects: [], contradictory: false, incomplete: true, extraSubjects: [], unauthorizedAdditions: [] };
+  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(first.text).slice(0, 200)}`], observed: "", defects: [], contradictory: false, incomplete: true, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   let check = referenceQaAcceptance({ job, verdict, derived });
-  if (check.contradictory || check.incomplete) {
+  if (check.contradictory || check.incomplete || check.unsupportedDefects.length) {
     // A rejection with only positive reasons is not usable evidence; an incomplete verdict is
     // unverified. Reinspect once with an explicit completeness/defect audit.
     const audit = `${basePrompt}\n\nINSPECTION AUDIT: the previous verdict was ${check.incomplete ? "incomplete (missing mandatory fields)" : "a rejection with only positive reasons and no concrete defect"}. Return EVERY mandatory field: accept, observed_type, matches_description, background_isolated, turnaround_consistent (CHARACTER), extra_subjects, unauthorized_additions, defects, and parent_match for derivatives. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
@@ -780,8 +780,8 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
     }
   }
   return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject),
-    defects: check.defects, contradictory: check.contradictory, incomplete: check.incomplete, backgroundIsolated: check.backgroundIsolated,
-    extraSubjects: check.extraSubjects, unauthorizedAdditions: check.unauthorizedAdditions };
+    defects: check.defects, contradictory: check.contradictory, incomplete: check.incomplete, unsupportedDefects: check.unsupportedDefects,
+    backgroundIsolated: check.backgroundIsolated, extraSubjects: check.extraSubjects, unauthorizedAdditions: check.unauthorizedAdditions };
 }
 
 function referenceProgressPath(productionId: string, studioId: string) {
@@ -804,11 +804,11 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const snapshot = productions.snapshot(productionId);
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
-  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design });
+  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references });
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
     audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
-      defects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> } =
+      defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
@@ -889,19 +889,21 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           const verdict = await inspectReference(job, asset?.path ?? "", isolatedStyle,
             parentAssets.map((parent) => ({ path: parent.path, label: parent.label })), state.design);
           progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept,
-            reasons: verdict.reasons, defects: verdict.defects, contradictory: verdict.contradictory, incomplete: verdict.incomplete });
+            reasons: verdict.reasons, defects: verdict.defects, unsupportedDefects: verdict.unsupportedDefects,
+            contradictory: verdict.contradictory, incomplete: verdict.incomplete });
           saveReferenceProgress(productionId, studioId, progress);
           if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
             status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
           } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
           if (verdict.accept) { accepted = true; break; }
           reasons = verdict.reasons;
-          const defects = (verdict.defects ?? []).map((defect: any) =>
-            `${defect.region || "image"}: expected ${defect.expected || "the contract"}, observed ${defect.observed || "a deviation"}`);
+          const groundedDefects = (verdict.defects ?? []).filter((defect: any) => defect.grounded !== false);
+          const defects = groundedDefects.map((defect: any) =>
+            `${defect.region || "image"}: observed ${defect.observed || "a deviation"}${defect.expected ? `; contract requires ${defect.expected}` : ""}`);
           const correction = defects.length
             ? defects.join("; ")
-            : verdict.contradictory
-              ? "the previous rejection had no concrete defect. Regenerate strictly as an isolated reference: exactly one intended subject, plain neutral background, no environment panel, no unrelated objects or anatomy."
+            : verdict.contradictory || (verdict.unsupportedDefects ?? []).length
+              ? "the previous rejection had no grounded concrete defect. Regenerate strictly from the canonical reference contract: exactly the intended subject or style study, plain neutral background, no environment panel, no unrelated objects, anatomy or invented requirements."
               : reasons.join("; ");
           prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected: ${correction}. ${job.mode === "i2i" ? "Keep the original canonical parent exactly; change only the requested variation, and do not add, duplicate or move any fixture." : "Keep only the intended subject and its own required attributes; remove every unrelated object, environment panel and cross-entity attribute."}`;
         }
@@ -1812,9 +1814,21 @@ const server = createServer(async (req, res) => {
           const refsActive = Boolean(refs && !refs.finishedAt);
           const refsFailed = Boolean(refs?.error);
           const latestFailure = refs?.audit?.filter((row) => !row.accepted).at(-1);
+          let referencePlanPreview: { total: number; jobs: Array<Record<string, unknown>> } | undefined;
+          try {
+            const planSnapshot = productions.snapshot(String(status.productionId ?? ""));
+            const planState = planSnapshot.productionRuns?.[String(status.runId ?? "")]?.studio;
+            if (planState) {
+              const plan = referencePlan(planSnapshot, planState.identity, { force: false, style: planState.options.style,
+                design: planState.design, brief: planState.brief, references: planState.options.references });
+              referencePlanPreview = { total: plan.length, jobs: plan.map((job) => ({ kind: job.kind, key: job.key, label: job.label,
+                mode: job.mode, app: job.app, ...(job.optional ? { optional: true } : {}), ...(job.parentBlockIds ? { parentBlockIds: job.parentBlockIds } : {}),
+                ...(job.blockedReason ? { blockedReason: job.blockedReason } : {}) })) };
+            }
+          } catch { /* plan preview is best effort */ }
           const referenceBlocker = refs?.error ?? (latestFailure
-            ? `Reference QA rejected ${latestFailure.label}${latestFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(latestFailure.defects) && latestFailure.defects.length
-              ? latestFailure.defects.map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
+            ? `Reference QA ${latestFailure.incomplete || (Array.isArray(latestFailure.unsupportedDefects) && latestFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${latestFailure.label}${latestFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(latestFailure.defects) && latestFailure.defects.some((defect: any) => defect.grounded !== false)
+              ? latestFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
               : (latestFailure.reasons ?? []).join("; "))}`
             : undefined);
           // Reference generation is active work, not a parked defect: report the real stage and
@@ -1829,6 +1843,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, { ...status, ...task, ...referenceView,
             ...(referenceBlocker ? { activeBlockers: [referenceBlocker], blocking: referenceBlocker, last_error: referenceBlocker } : {}),
             ...(refs ? { references: refs } : {}),
+            ...(referencePlanPreview ? { reference_plan: referencePlanPreview } : {}),
             ...(refsFailed && refs?.error ? { last_error: refs.error, blocking: refs.error } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
@@ -2537,7 +2552,9 @@ const server = createServer(async (req, res) => {
               if (!result.blockId || result.error) continue;
               const row = { label: String(result.label ?? result.blockId), blockId: String(result.blockId), ...(result.assetId ? { assetId: String(result.assetId) } : {}),
                 accepted: result.accepted === true, reasons: (result.reasons as string[] | undefined) ?? [],
-                defects: Array.isArray(result.defects) ? result.defects : undefined, contradictory: result.contradictory === true };
+                defects: Array.isArray(result.defects) ? result.defects : undefined,
+                unsupportedDefects: Array.isArray(result.unsupportedDefects) ? result.unsupportedDefects : undefined,
+                contradictory: result.contradictory === true, incomplete: result.incomplete === true };
               const index = progress.audit.findIndex((entry) => entry.blockId === row.blockId || (row.assetId && entry.assetId === row.assetId));
               if (index >= 0) progress.audit[index] = { ...progress.audit[index], ...row };
               else progress.audit.push(row);

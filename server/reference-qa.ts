@@ -1,6 +1,6 @@
 import type { ReferenceJob } from "./studio-reference-plan.ts";
 
-export type ReferenceDefect = { region?: string; expected?: string; observed?: string; severity?: "blocking" | "warning" };
+export type ReferenceDefect = { region?: string; expected?: string; observed?: string; severity?: "blocking" | "warning"; grounded?: boolean };
 
 export type ReferenceQaCheck = {
   accept: boolean;
@@ -10,6 +10,8 @@ export type ReferenceQaCheck = {
   contradictory: boolean;
   /** The verdict omitted mandatory category checks; it is unverified, never accepted. */
   incomplete: boolean;
+  /** Blocking defects whose "expected" value is not grounded in the canonical reference prompt. */
+  unsupportedDefects: ReferenceDefect[];
   backgroundIsolated?: boolean;
   extraSubjects: string[];
   unauthorizedAdditions: string[];
@@ -27,10 +29,10 @@ export function referenceQaAcceptance(input: {
   verdict: Record<string, unknown> | null;
   derived: boolean;
 }): ReferenceQaCheck {
-  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"], defects: [], contradictory: false, incomplete: true, extraSubjects: [], unauthorizedAdditions: [] };
+  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"], defects: [], contradictory: false, incomplete: true, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   const observedType = String(input.verdict.observed_type ?? "").trim();
   const reasons = strings(input.verdict.reasons);
-  const defects = (Array.isArray(input.verdict.defects) ? input.verdict.defects : [])
+  const defects: ReferenceDefect[] = (Array.isArray(input.verdict.defects) ? input.verdict.defects : [])
     .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
     .map((row) => ({ region: String(row.region ?? ""), expected: String(row.expected ?? ""), observed: String(row.observed ?? ""),
       severity: row.severity === "warning" ? "warning" as const : "blocking" as const }));
@@ -47,7 +49,23 @@ export function referenceQaAcceptance(input: {
   if (parentMismatch) reasons.unshift("the derivative does not preserve the canonical parent's geography or identity");
   const compared = !input.derived || typeof input.verdict.parent_match === "boolean";
   if (input.derived && !compared) reasons.push("the parent comparison was not performed");
+  const kindContract: Record<string, string> = {
+    STYLE: "transferable medium palette lighting surface camera plain neutral background no objects no environment geometry architecture furniture wheels characters creatures props",
+    CHARACTER: "single subject four consistent turnaround views plain neutral background no environment panel no scenery no extra subjects own anatomy only",
+    PROP: "single object consistent views plain neutral background no scenery no characters creatures anatomy",
+    SETTING: "canonical environment required fixtures no characters creatures robot parts unrelated anatomy",
+  };
+  const contract = `${String((input.job as { prompt?: string }).prompt ?? "")} ${kindContract[input.job.kind] ?? ""}`;
+  const contractTokens = new Set(contract.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter((word) => word.length >= 4));
+  const defectGrounded = (defect: ReferenceDefect) => {
+    const expected = String(defect.expected ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter((word) => word.length >= 4);
+    if (!expected.length) return true;
+    const matched = expected.filter((word) => contractTokens.has(word)).length;
+    return matched / expected.length >= 0.5;
+  };
+  for (const defect of defects) defect.grounded = defectGrounded(defect);
   const blockingDefects = defects.filter((defect) => defect.severity === "blocking");
+  const unsupportedDefects = blockingDefects.filter((defect) => defect.grounded === false);
   const missing: string[] = [];
   if (!observedType) missing.push("observed_type");
   if (input.verdict.matches_description !== true && input.verdict.matches_description !== false) missing.push("matches_description");
@@ -67,8 +85,9 @@ export function referenceQaAcceptance(input: {
     || backgroundViolation || turnaroundConsistent === false;
   const contradictory = !incomplete && reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length
     && !backgroundViolation && !typeMismatch && !parentMismatch && positiveOnly(reasons);
-  const accept = !incomplete && !reject && !contradictory;
+  const unsupported = unsupportedDefects.length > 0 && unsupportedDefects.length === blockingDefects.length;
+  const accept = !incomplete && !reject && !contradictory && !unsupported;
   return { accept, reasons: reasons.length ? reasons : [accept ? "accepted" : reject ? "the isolated reference contract was not met" : "unverified"],
-    defects, contradictory, incomplete, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
+    defects, contradictory, incomplete, unsupportedDefects, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
     extraSubjects, unauthorizedAdditions };
 }
