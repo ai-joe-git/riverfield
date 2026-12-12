@@ -107,20 +107,17 @@ projections have to account for nearly all of it — but *how* the fused kernel 
 its time (unpack, quantise, GEMM, workspace traffic) is exactly what the trace would
 have shown and did not.
 
-## Next profiling attempt, bounded
+## Full-model profiling is withdrawn
 
-Prepared, not run:
+No further full-model profiling execution is attempted, and the timer-based
+`profiler.stop()` idea put forward earlier is withdrawn: it would still trace the
+whole forward, and stopping the profiler from another thread is not something this
+implementation is known to support. The 74 GB of host RAM it took is not a cost worth
+paying twice.
 
-1. kernel-activity-only profiler (`b454dda` default), which records kernel name,
-   duration, grid/block and stream per launch, not per operator;
-2. a **time-boxed window**: start profiling and stop it after ~10 s from a timer
-   thread, so the trace covers ~10 % of the encode (≈ 6 layers) — enough for
-   attribution and call-count scaling, bounded in size regardless;
-3. expected size: tens of MB, against the ~74 GB of RAM the CPU records took;
-4. same lease, guard and reconciler; the graph and references unchanged.
-
-If a time-boxed stop cannot be made reliable, the fallback is the standalone
-benchmark below, which never runs the model.
+If a kernel trace is ever needed it is scoped to a **single GEMM invocation** in the
+standalone benchmark below, never the model, and it starts and stops in the same
+thread.
 
 ## Prepared benchmark
 
