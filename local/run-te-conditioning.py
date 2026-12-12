@@ -192,6 +192,15 @@ def lease_clear() -> None:
 
 # ---------------------------------------------------------------- preflight
 
+def resolve_ref(ref: dict) -> Path:
+    """Recorded path, or the byte-identical upload the runner made to ComfyUI/input."""
+    recorded = ROOT / ref["source"]
+    if recorded.is_file():
+        return recorded
+    uploaded = COMFY_DIR / "input" / ref.get("uploadAs", "")
+    return uploaded if uploaded.is_file() else recorded
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -248,12 +257,12 @@ def preflight(spec: dict) -> tuple[list[str], dict]:
     # 3. references: real content check, not just presence
     hashes = []
     for ref in spec["references"]:
-        path = ROOT / ref["source"]
+        path = resolve_ref(ref)
         if not path.is_file():
             problems.append(f"missing reference {path}")
             continue
         digest = sha256(path)
-        hashes.append({**ref, "sha256Actual": digest})
+        hashes.append({**ref, "resolved": str(path), "sha256Actual": digest})
         if digest != ref["sha256"]:
             problems.append(f"{ref['source']} is not the recorded reference (sha256 differs)")
     info["references"] = hashes
@@ -308,7 +317,7 @@ def submit(spec: dict) -> str:
     for ref in spec["references"]:
         dst = COMFY_DIR / "input" / ref["uploadAs"]
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes((ROOT / ref["source"]).read_bytes())
+        dst.write_bytes(resolve_ref(ref).read_bytes())
         if sha256(dst) != ref["sha256"]:
             raise SystemExit(f"uploaded reference {dst} does not match its hash")
     res = http_json(f"{COMFY}/prompt", body={"prompt": spec["graph"], "client_id": "te-baseline"})

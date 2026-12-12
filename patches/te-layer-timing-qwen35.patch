@@ -1,18 +1,62 @@
 --- a/comfy/text_encoders/qwen35.py
 +++ b/comfy/text_encoders/qwen35.py
-@@ -15,6 +15,11 @@
+@@ -15,6 +15,55 @@
  from comfy_kitchen.int8_decode import is_available as int8_decode_is_available
  from comfy.quant_ops import QuantizedTensor
  from comfy.ldm.modules.attention import AttentionTensorContainer, ComfyAttention, optimized_attention_for_device
 +
-+# ---- RiverField layer-boundary timing (opt-in, bounded: 64 + 2 events) ----
++# ---- RiverField conditioning timing: invocation-aware, bounded, opt-in ----
 +import os as _rf_os
++import time as _rf_time
 +_RF_TIMING = _rf_os.environ.get("RIVERFIELD_TE_LAYER_TIMING") == "1"
-+_RF_EVENTS = {"layer": {}, "vision": [], "merge": []}
++_RF_MAX_RECORDS = 4096
++_RF_STATE = {"request": None, "forwards": 0, "records": [], "overflow": 0, "vision": [],
++             "lm": [], "started": None, "exec": {}}
++
++
++def _rf_reset(request=None):
++    _RF_STATE.update({"request": request or _rf_time.strftime("%H%M%S"), "forwards": 0,
++                      "records": [], "overflow": 0, "vision": [], "lm": [], "exec": {},
++                      "started": _rf_time.perf_counter()})
++
++
++def _rf_record(kind, **fields):
++    if len(_RF_STATE["records"]) >= _RF_MAX_RECORDS:
++        _RF_STATE["overflow"] += 1
++        return None
++    rec = {"kind": kind}
++    rec.update(fields)
++    _RF_STATE["records"].append(rec)
++    return rec
++
++
++def _rf_begin(kind, **fields):
++    if not _RF_TIMING:
++        return None
++    fields["cpu0"] = _rf_time.perf_counter()
++    fields["ev0"] = torch.cuda.Event(True)
++    fields["ev0"].record()
++    rec = _rf_record(kind, **fields)
++    if rec is not None:
++        _RF_STATE.setdefault("open", []).append(rec)
++        return rec
++    return None
++
++
++def _rf_end(rec):
++    if rec is None:
++        return
++    rec["ev1"] = torch.cuda.Event(True)
++    rec["ev1"].record()
++    rec["cpu1"] = _rf_time.perf_counter()
++    if rec["kind"] == "vision":
++        _RF_STATE["vision"].append(rec)
++    elif rec["kind"] == "lm":
++        _RF_STATE["lm"].append(rec)
  from comfy import sd1_clip
  import comfy.text_encoders.qwen_vl
  
-@@ -563,6 +568,7 @@
+@@ -563,6 +612,7 @@
      def __init__(self, config, index, device=None, dtype=None, ops=None):
          super().__init__()
          self.layer_type = config.layer_types[index]
@@ -20,46 +64,71 @@
          if self.layer_type == "linear_attention":
              self.linear_attn = GatedDeltaNet(config, device=device, dtype=dtype, ops=ops)
          else:
-@@ -572,6 +578,9 @@
+@@ -572,6 +622,16 @@
          self.post_attention_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps, add=config.rms_norm_add, device=device, dtype=dtype)
  
      def forward(self, x, attention_mask=None, freqs_cis=None, optimized_attention=None, past_key_value=None):
++        _rf_rec = None
 +        if _RF_TIMING:
-+            _e = torch.cuda.Event(True); _e.record()
-+            _RF_EVENTS["layer"].setdefault(self.rf_index, {})["start"] = _e
++            _rf_rec = _rf_record("layer", index=self.rf_index, layer_type=self.layer_type,
++                                 forward=_RF_STATE["forwards"], shape=tuple(x.shape),
++                                 dtype=str(x.dtype), device=str(x.device))
++            if _rf_rec is not None:
++                _rf_rec["cpu0"] = _rf_time.perf_counter()
++                _rf_rec["ev0"] = torch.cuda.Event(True)
++                _rf_rec["ev0"].record()
++                _RF_STATE["exec"][self.rf_index] = _RF_STATE["exec"].get(self.rf_index, 0) + 1
          output = x
          if self.layer_type == "linear_attention":
              h, present_key_value = self.linear_attn(self.input_layernorm(x), attention_mask=attention_mask, past_key_value=past_key_value)
-@@ -581,6 +590,9 @@
+@@ -581,6 +641,10 @@
          # in-place into the input buffer so CUDA-graph replays land in the static x
          x = torch.add(x, h, out=output)
          x = torch.add(x, self.mlp(x, norm=self.post_attention_layernorm), out=output)
-+        if _RF_TIMING:
-+            _e = torch.cuda.Event(True); _e.record()
-+            _RF_EVENTS["layer"][self.rf_index]["end"] = _e
++        if _rf_rec is not None:
++            _rf_rec["ev1"] = torch.cuda.Event(True)
++            _rf_rec["ev1"].record()
++            _rf_rec["cpu1"] = _rf_time.perf_counter()
          return x, present_key_value
  
  
-@@ -909,10 +921,22 @@
+@@ -909,15 +973,39 @@
          if embed["type"] == "image":
              # Qwen3.5 normalizes to [-1, 1] (mean/std 0.5), same as Qwen3-VL.
              image, grid = comfy.text_encoders.qwen_vl.process_qwen2vl_images(embed["data"], patch_size=16, image_mean=[0.5, 0.5, 0.5], image_std=[0.5, 0.5, 0.5])
 +            if _RF_TIMING:
-+                _s, _e = torch.cuda.Event(True), torch.cuda.Event(True); _s.record()
-+                _out = self.visual(image.to(device, dtype=torch.float32), grid)
-+                _e.record()
-+                _RF_EVENTS["vision"].append((_s, _e))
++                _rec = _rf_begin("vision", image=tuple(embed["data"].shape) if hasattr(embed["data"], "shape") else None,
++                                 grid=grid.tolist())
++                try:
++                    _out = self.visual(image.to(device, dtype=torch.float32), grid)
++                finally:
++                    _rf_end(_rec)
 +                return _out, grid
              return self.visual(image.to(device, dtype=torch.float32), grid), grid
          if embed["type"] == "video":
              height, width = embed["size"]
              video, grid = comfy.text_encoders.qwen_vl.process_qwen2vl_video(embed["data"], height, width, patch_size=16, image_mean=[0.5, 0.5, 0.5], image_std=[0.5, 0.5, 0.5])
 +            if _RF_TIMING:
-+                _s, _e = torch.cuda.Event(True), torch.cuda.Event(True); _s.record()
-+                _out = self.visual(video.to(device, dtype=torch.float32), grid)
-+                _e.record()
-+                _RF_EVENTS["vision"].append((_s, _e))
++                _rec = _rf_begin("vision", image=tuple(embed["data"].shape) if hasattr(embed["data"], "shape") else None,
++                                 grid=grid.tolist())
++                try:
++                    _out = self.visual(video.to(device, dtype=torch.float32), grid)
++                finally:
++                    _rf_end(_rec)
 +                return _out, grid
              return self.visual(video.to(device, dtype=torch.float32), grid), grid
          return None, None
  
+     def forward(self, x, attention_mask=None, embeds=None, num_tokens=None, intermediate_output=None, final_layer_norm_intermediate=True, dtype=None, embeds_info=[], past_key_values=None):
+         position_ids = comfy.text_encoders.qwen_vl.qwen2vl_mrope_position_ids(embeds_info, embeds.shape[1], embeds.device)
++        if _RF_TIMING:
++            _RF_STATE["forwards"] += 1
++            _rec = _rf_begin("lm", forward=_RF_STATE["forwards"], shape=tuple(embeds.shape),
++                             dtype=str(embeds.dtype), device=str(embeds.device))
++            try:
++                return super().forward(x, attention_mask=attention_mask, embeds=embeds, num_tokens=num_tokens, intermediate_output=intermediate_output, final_layer_norm_intermediate=final_layer_norm_intermediate, dtype=dtype, position_ids=position_ids, past_key_values=past_key_values)
++            finally:
++                _rf_end(_rec)
+         return super().forward(x, attention_mask=attention_mask, embeds=embeds, num_tokens=num_tokens, intermediate_output=intermediate_output, final_layer_norm_intermediate=final_layer_norm_intermediate, dtype=dtype, position_ids=position_ids, past_key_values=past_key_values)
+ 
+     def prefill(self, embeds, past_key_values, position_ids=None, **kwargs):
