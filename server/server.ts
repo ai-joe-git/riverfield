@@ -41,7 +41,7 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
@@ -58,7 +58,7 @@ import { StudioMcp } from "./agent-mcp.ts";
 import { discoverModels } from "./model-discovery.ts";
 import { build as studioMcpServer } from "../mcp/server.ts";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {MediaTools, imageThumb, probe, videoPoster} from "./media.ts";
+import {MediaTools, command, imageThumb, probe, videoPoster} from "./media.ts";
 import {NativeRuntime} from "./native-runtime.ts";
 import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
@@ -1282,7 +1282,10 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
           const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
           history.begin(entry);
           const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner,
-            { lineage: { parentEntry: entry.id, window: index + 1, part } });
+            { lineage: { parentEntry: entry.id, requestKey: requestKey ?? entry.id, window: index + 1, part },
+              // Every window carries the same authoritative manifest so its History record and
+              // inspector show the exact ordered pictures that conditioning used.
+              ...(meta?.render ? { render: { ...meta.render, window: index + 1, part } } : {}) });
           for (;;) {
             if (history.canceled(entry.id)) {
               runControllers.get(child.id)?.abort();
@@ -1640,6 +1643,53 @@ const server = createServer(async (req, res) => {
         }
         throw new InputError("Unknown studio route");
       }
+      if (area === "library" && id === "media" && sub && (req.method === "GET" || req.method === "HEAD")) {
+        lanAccess(req);
+        // Resolve any production asset / candidate / studio id to its owning production, so an
+        // external agent holding only an assembly UUID can find the real media.
+        for (const production of productions.list()) {
+          const snapshot = productions.snapshot(production.id);
+          const asset = snapshot.assets[sub];
+          if (asset) {
+            const delivery = Object.values(snapshot.productionRuns ?? {})
+              .map((run) => run.studio?.delivery).find((row) => row?.video?.assetId === sub);
+            return send(res, 200, { found: true, kind: "asset", productionId: production.id, productionTitle: production.title,
+              asset, ...(delivery ? { delivery } : {}) });
+          }
+          const candidate = snapshot.candidates[sub];
+          if (candidate) return send(res, 200, { found: true, kind: "candidate", productionId: production.id, productionTitle: production.title, candidate });
+          const run = Object.values(snapshot.productionRuns ?? {}).find((row) => row.studio?.studioId === sub);
+          if (run?.studio) return send(res, 200, { found: true, kind: "studio", productionId: production.id, productionTitle: production.title,
+            studio: { studioId: run.studio.studioId, title: run.studio.title, status: run.status, delivery: run.studio.delivery ?? null } });
+        }
+        return send(res, 404, { error: "not found" });
+      }
+
+      if (area === "library" && id === "episodes" && (req.method === "GET" || req.method === "HEAD")) {
+        lanAccess(req);
+        // Final episodes are first-class library artifacts: one playable/downloadable row per
+        // delivered studio, with the same verification verdict the delivery receipt carries.
+        const episodes: Array<Record<string, unknown>> = [];
+        for (const production of productions.list()) {
+          const snapshot = productions.snapshot(production.id);
+          for (const run of Object.values(snapshot.productionRuns ?? {})) {
+            const delivery = run.studio?.delivery;
+            if (!delivery?.video?.url) continue;
+            episodes.push({
+              studioId: run.studio!.studioId, productionId: production.id, productionTitle: production.title,
+              title: run.studio!.title, episodeId: delivery.episodeId,
+              url: delivery.video.url, ...(delivery.video.assetId ? { assetId: delivery.video.assetId } : {}),
+              duration: delivery.actualDurationSeconds, requestedDurationSeconds: delivery.requestedDurationSeconds,
+              profile: delivery.profile, verification: delivery.verification ?? "unverified",
+              verdict: delivery.verdict ?? "completed_unverified", qa: delivery.qa?.status,
+              deliveredAt: delivery.deliveredAt,
+              exists: Boolean(delivery.video.path && existsSync(delivery.video.path)),
+            });
+          }
+        }
+        episodes.sort((a, b) => String(b.deliveredAt ?? "").localeCompare(String(a.deliveredAt ?? "")));
+        return send(res, 200, { episodes });
+      }
       if (area === "productions") {
         // Production Engine is a human-controlled boundary. Browsing a production's assets is
         // allowed from the same private network; every mutation stays local to this machine.
@@ -1664,6 +1714,59 @@ const server = createServer(async (req, res) => {
         }
         if (id && req.method === "GET" && !sub) return send(res, 200, productions.snapshot(id));
         if (id && req.method === "GET" && sub === "events") return send(res, 200, { events: productions.events(id) });
+        if (id && req.method === "GET" && sub === "media-metadata") {
+          const assetId = url.searchParams.get("assetId");
+          const candidateId = url.searchParams.get("candidateId");
+          const snap = productions.snapshot(id);
+          const path = candidateId ? snap.candidates[candidateId]?.outputs[Number(url.searchParams.get("index") || 0)]?.path : assetId ? snap.assets[assetId]?.path : undefined;
+          if (!path) return send(res, 404, { error: "not found" });
+          let resolved: string;
+          try { resolved = resolveMediaPath(path, productionMediaRoots(outDir)); }
+          catch { return send(res, 404, { error: "media unavailable" }); }
+          const measured = await probe(resolved).catch(() => null);
+          return send(res, 200, { productionId: id, ...(assetId ? { assetId } : {}), ...(candidateId ? { candidateId } : {}),
+            path: resolved, bytes: statSync(resolved).size, ...(measured ?? {}) });
+        }
+        if (id && req.method === "GET" && (sub === "frame" || sub === "contact-sheet")) {
+          // Production-scoped visual evidence for external agents: resolve an asset (or a
+          // candidate output) inside this production only, then extract bounded stills.
+          const assetId = url.searchParams.get("assetId");
+          const candidateId = url.searchParams.get("candidateId");
+          const snap = productions.snapshot(id);
+          let path: string | undefined;
+          if (candidateId) path = snap.candidates[candidateId]?.outputs[Number(url.searchParams.get("index") || 0)]?.path;
+          else if (assetId) path = snap.assets[assetId]?.path;
+          if (!path) return send(res, 404, { error: "not found" });
+          let resolved: string;
+          try { resolved = resolveMediaPath(path, productionMediaRoots(outDir)); }
+          catch { return send(res, 404, { error: "media unavailable" }); }
+          const measured = await probe(resolved).catch(() => null);
+          if (!measured?.width) return send(res, 415, { error: "This asset has no visual track to inspect." });
+          const cacheDir = join(outDir, "media", ".inspect");
+          mkdirSync(cacheDir, { recursive: true });
+          const key = createHash("sha256").update(`${resolved}:${measured.duration}`).digest("hex").slice(0, 16);
+          if (sub === "frame") {
+            const seconds = Math.max(0, Math.min(Math.max(0, measured.duration - 0.001), Number(url.searchParams.get("t")) || 0));
+            const file = join(cacheDir, `${key}-${seconds.toFixed(3)}.jpg`);
+            if (!existsSync(file)) await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-ss", seconds.toFixed(3), "-i", resolved,
+              "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", file]);
+            return sendFile(req, res, file, "private, max-age=86400");
+          }
+          const count = Math.max(2, Math.min(12, Number(url.searchParams.get("frames")) || 6));
+          if (!(measured.duration > 0)) {
+            // A still has no timeline to sample: return the still itself instead of failing.
+            return sendFile(req, res, await imageThumb(resolved, 1024, cacheDir), "private, max-age=86400");
+          }
+          const columns = Math.min(4, count);
+          const rows = Math.ceil(count / columns);
+          const file = join(cacheDir, `${key}-sheet-${count}.jpg`);
+          if (!existsSync(file)) {
+            const duration = measured.duration > 0 ? measured.duration : count;
+            await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-i", resolved,
+              "-vf", `fps=${(count / duration).toFixed(6)},scale=480:-2,tile=${columns}x${rows}`, "-frames:v", "1", "-q:v", "3", file]);
+          }
+          return sendFile(req, res, file, "private, max-age=86400");
+        }
         if (id && req.method === "GET" && sub === "media") {
           const candidateId = url.searchParams.get("candidateId");
           const assetId = url.searchParams.get("assetId");
@@ -2755,8 +2858,25 @@ const server = createServer(async (req, res) => {
             const batchHandle = form.get("workspace_batch");
             if (!preparedAudit && workspaceManaged && (batchHandle || directed.prompt_enhancer === true || directed.prompt_enhancer === "true"))
               throw new InputError("This managed render requires native prompt preparation before GPU dispatch.");
+            const jsonField = (name: string) => {
+              const raw = form.get(name);
+              if (typeof raw !== "string" || !raw.trim()) return undefined;
+              try { return JSON.parse(raw) as unknown; } catch { return undefined; }
+            };
+            const referenceManifest = jsonField("reference_manifest");
+            const identityManifest = jsonField("identity_manifest");
+            const lockedReport = jsonField("locked_report");
+            const sceneId = typeof directed.production_scene_id === "string" ? directed.production_scene_id : "";
+            const productionId = typeof directed.production_id === "string" ? directed.production_id : "";
+            const lineage = sceneId ? { relation: "studio-scene", ...(productionId ? { production: productionId } : {}), scene: sceneId } : undefined;
+            const renderMeta = {
+              ...(referenceManifest ? { referenceManifest } : {}),
+              ...(identityManifest ? { identityManifest } : {}),
+              ...(lockedReport ? { lockedBlocks: lockedReport } : {}),
+              ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}),
+            };
             const view = startDwdBatch(app, directed, requestValues.requestKey, me,
-              preparedAudit ? { render: { workspacePreparation: preparedAudit } } : undefined);
+              Object.keys(renderMeta).length || lineage ? { ...(Object.keys(renderMeta).length ? { render: renderMeta } : {}), ...(lineage ? { lineage } : {}) } : undefined);
             if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
             return send(res, 202, view);
           }

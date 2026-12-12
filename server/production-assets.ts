@@ -7,7 +7,7 @@ export const productionAssetInput = z.object({
   episodeId: z.string().min(1).max(160).optional(),
   sceneId: z.string().min(1).max(160).optional(),
   label: z.string().trim().min(1).max(160),
-  category: z.enum(["characters", "environments", "props", "scene-frames", "renders", "references"]),
+  category: z.enum(["characters", "environments", "props", "scene-frames", "renders", "episodes", "references"]),
   frameRole: z.enum(["first", "last"]).optional(),
 });
 

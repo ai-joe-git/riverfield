@@ -79,6 +79,7 @@ export interface SceneComparator {
     dialogueAlignment?: DialogueAlignment;
     intendedBrief?: IntendedBrief;
     continuityConstraints?: string;
+    canonical?: { style?: { text: string }; entities?: Array<{ label: string; kind?: string; text?: string }> };
     allowCanonicalProposals?: boolean;
     onRawResponse?: (meta: { rawText: string; jobId?: string; systemPrompt: string; inputPrompt: string }) => void;
     signal?: AbortSignal;
@@ -466,6 +467,7 @@ export class QwenVisualObserver implements VisualObserver, SceneComparator {
     dialogueAlignment?: DialogueAlignment;
     intendedBrief?: IntendedBrief;
     continuityConstraints?: string;
+    canonical?: { style?: { text: string }; entities?: Array<{ label: string; kind?: string; text?: string }> };
     allowCanonicalProposals?: boolean;
     onRawResponse?: (meta: { rawText: string; jobId?: string; systemPrompt: string; inputPrompt: string }) => void;
     signal?: AbortSignal;
@@ -476,6 +478,7 @@ export class QwenVisualObserver implements VisualObserver, SceneComparator {
       ...input, observationJson: input.observation,
       dialogueAlignment: input.dialogueAlignment, intendedBrief: input.intendedBrief,
       continuityConstraints: input.continuityConstraints,
+      canonical: input.canonical,
       allowCanonicalProposals,
     });
     const { text: rawText, jobId, maxOutputTokens } = await this.complete({

@@ -6,7 +6,7 @@ import { modal } from "./agent-controls.js";
 import { apps, layoutOf } from "./catalog.js";
 
 const LAST = "production.last";
-const ASSET_FOLDERS = [["characters", "Characters"], ["environments", "Environments"], ["props", "Props"], ["scene-frames", "Scene frames"], ["renders", "Renders"], ["tests", "Tests"], ["references", "References"]];
+const ASSET_FOLDERS = [["characters", "Characters"], ["environments", "Environments"], ["props", "Props"], ["scene-frames", "Scene frames"], ["renders", "Renders"], ["episodes", "Episodes"], ["tests", "Tests"], ["references", "References"]];
 const ASSET_FOLDER_LABEL = Object.fromEntries(ASSET_FOLDERS);
 const DIRECTOR_APPS = () => apps.filter((app) => layoutOf(app) === "director" && app.id !== "ltx-sequential-director");
 const statusLabel = (state) => state === "canon" ? "Canonical" : state === "alternate" ? "Alternate" : state === "rejected" ? "Rejected" : state === "proposed" ? "Proposed" : state === "observed" ? "Observed" : "Draft";
@@ -1022,7 +1022,7 @@ export function productionView(productionId) {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const initialTab = params.get("tab");
   const state = {
-    snapshot: null, tab: ["bible", "history", "assets", "blocks"].includes(initialTab) ? initialTab : "episodes",
+    snapshot: null, tab: ["bible", "history", "assets", "blocks", "studio", "runs", "continuity"].includes(initialTab) ? initialTab : "episodes",
     seasonId: params.get("season") || "", episodeId: params.get("episode") || "", sceneId: params.get("scene") || "",
     history: null, historyOpen: false, error: "", subject: "", assetFilter: "all", assetQuery: "",
   };

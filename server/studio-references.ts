@@ -58,6 +58,16 @@ export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioSce
   return matchingSettingBlock(snapshot, scene.location);
 }
 
+export type ScenePicture = {
+  assetId: string;
+  /** Native Picture slot, 1-based; the H3 prompt must cite this exact number. */
+  picture: number;
+  label: string;
+  kind: "character" | "setting" | "prop" | "explicit";
+  key?: string;
+  blockId?: string;
+};
+
 export type SceneReferences = {
   /** Ordered asset IDs; the H3 Picture slots are image1..imageN in this order. */
   assets: string[];
@@ -65,48 +75,101 @@ export type SceneReferences = {
   settingIndex?: number;
   /** Blocks/objects the production cannot reference yet: the harness must create them. */
   missing: string[];
+  /** The exact ordered mapping persisted with the scene and shown in the inspector. */
+  pictures?: ScenePicture[];
+  /** Optional props that did not fit the nine native Picture slots. */
+  omitted?: string[];
 };
 
-/**
- * Build the scene's reference set from approved images plus the caller's explicit assets.
- * The per-shot slots are selected from `byBlock`, so a two-shot only sees its two characters
- * and the setting, while a scanner insert only sees the prop.
- */
+const keyOf = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+const PROP_STOP = new Set(["THE", "AND", "WITH", "ROOM", "SMALL", "LARGE", "INTO", "FROM", "THAT", "THIS", "ONE", "TWO", "ITS", "FOR", "UNDER", "OVER"]);
+
+/** Build the scene's ordered reference set: explicit assets, canonical characters, the setting,
+ *  then the props this scene actually uses. Every required character must resolve or the scene is
+ *  blocked before the GPU; optional props past the nine native slots are reported, never silently
+ *  dropped. */
 export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioIdentityState, scene: StudioScenePlan, explicit: string[] = []): SceneReferences {
   const cast = castReferenceAssets(snapshot, identity);
   const assets: string[] = [];
   const byBlock = new Map<string, number>();
-  const add = (assetId: string | undefined) => {
+  const pictures: ScenePicture[] = [];
+  const missing: string[] = [];
+  const omitted: string[] = [];
+  const add = (assetId: string | undefined, meta: Omit<ScenePicture, "assetId" | "picture">): number => {
     if (!assetId || !snapshot.assets[assetId]) return -1;
     const existing = assets.indexOf(assetId);
-    if (existing >= 0) return existing;
+    if (existing >= 0) { byBlock.set(meta.key ?? "", existing); if (meta.blockId) byBlock.set(meta.blockId, existing); return existing; }
     assets.push(assetId);
+    pictures.push({ assetId, picture: assets.length, ...meta });
     return assets.length - 1;
   };
-  for (const assetId of explicit) add(assetId);
-  for (const shot of scene.shots) {
-    for (const member of shot.cast ?? []) {
-      const ref = cast.get(member.id);
-      if (!ref) continue;
-      const index = add(ref.assetId);
-      if (index >= 0) byBlock.set(member.id, index);
-    }
+  for (const assetId of explicit) add(assetId, { label: snapshot.assets[assetId]?.label ?? assetId, kind: "explicit" });
+  const rowByKey = new Map<string, StudioIdentityState["cast"][number]>();
+  for (const row of identity.cast) {
+    const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
+    for (const alias of [row.key, row.name, block?.label, ...(block?.aliases ?? [])].filter(Boolean)) rowByKey.set(keyOf(String(alias)), row);
+  }
+  const addCast = (value: string): boolean => {
+    const row = rowByKey.get(keyOf(value)) ?? identity.cast.find((item) => item.blockId === value || keyOf(item.key) === keyOf(value));
+    if (!row) { missing.push(`character reference: ${value}`); return false; }
+    const ref = row.blockId ? cast.get(row.blockId) : undefined;
+    if (!ref) { missing.push(`character reference: ${row.name || row.key}`); return false; }
+    const index = add(ref.assetId, { label: row.name || row.key, kind: "character", key: row.key, ...(row.blockId ? { blockId: row.blockId } : {}) });
+    if (index < 0) { missing.push(`character reference: ${row.name || row.key}`); return false; }
+    byBlock.set(row.key, index);
+    if (row.blockId) byBlock.set(row.blockId, index);
+    return true;
+  };
+  const seenCharacters = new Set<string>();
+  for (const character of scene.characters ?? []) {
+    const normalized = keyOf(character);
+    if (!normalized || seenCharacters.has(normalized)) continue;
+    seenCharacters.add(normalized);
+    addCast(character);
+  }
+  for (const shot of scene.shots ?? []) for (const member of shot.cast ?? []) {
+    if (!member?.id || seenCharacters.has(keyOf(member.id))) continue;
+    seenCharacters.add(keyOf(member.id));
+    addCast(member.id);
+  }
+  // A character the scene or a shot names is on screen even when the structured cast forgot it.
+  // Match the canonical label/key/alias tokens only, never a generic role like "robot", so this
+  // adds relevant identities instead of injecting the whole production into every shot.
+  const sceneText = [scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)]
+    .join(" ").toLowerCase();
+  for (const row of identity.cast) {
+    if (seenCharacters.has(keyOf(row.key))) continue;
+    const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
+    const tokens = [row.key, row.name, block?.label, ...(block?.aliases ?? [])]
+      .flatMap((value) => String(value ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2));
+    if (!tokens.some((token) => sceneText.includes(token))) continue;
+    seenCharacters.add(keyOf(row.key));
+    addCast(row.key);
   }
   const setting = sceneSettingBlock(snapshot, scene);
-  const settingIndex = setting?.source?.assetIds?.[0] ? add(setting.source.assetIds[0]) : -1;
-  const missing: string[] = [];
-  // A cast member with no approved image cannot be referenced; rendering it would make H3
-  // invent (and often duplicate) the character. The caller must create the reference first.
-  const missingCast = new Set<string>();
-  for (const shot of scene.shots) for (const member of shot.cast ?? []) {
-    if (cast.has(member.id)) continue;
-    const name = identity.cast.find((row) => row.blockId === member.id)?.name ?? member.id;
-    missingCast.add(`character reference: ${name}`);
-  }
-  missing.push(...missingCast);
+  const settingIndex = setting?.source?.assetIds?.[0]
+    ? add(setting.source.assetIds[0], { label: setting.label, kind: "setting", key: setting.key, blockId: setting.id }) : -1;
   if (!setting) missing.push(`SETTING: ${scene.location || "the scene place"}`);
   else if (settingIndex < 0) missing.push(`environment plate: ${setting.label}`);
-  return { assets, byBlock, ...(settingIndex >= 0 ? { settingIndex } : {}), missing };
+  // Props the scene names or describes. An explicit scene.propIds list wins; otherwise the
+  // prop's own key words must appear in the scene's visible text.
+  const propText = [scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" ").toLowerCase();
+  const propIds = new Set((scene as { propIds?: string[] }).propIds ?? []);
+  const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP");
+  for (const prop of propBlocks) {
+    const words = [prop.label, prop.key.replace(/_/g, " ")].join(" ").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((word) => word.length > 3 && !PROP_STOP.has(word));
+    const named = propIds.has(prop.id) || (words.length > 0 && words.some((word) => propText.includes(word.toLowerCase())));
+    if (!named) continue;
+    if (assets.length >= 9) { omitted.push(prop.label); continue; }
+    const assetId = prop.source?.assetIds?.[0];
+    if (!assetId || !snapshot.assets[assetId]) { missing.push(`prop reference: ${prop.label}`); continue; }
+    add(assetId, { label: prop.label, kind: "prop", key: prop.key, blockId: prop.id });
+  }
+  if (assets.length > 9) {
+    // Characters and the setting are mandatory; a scene that cannot fit them is not renderable.
+    missing.push(`reference capacity: ${assets.length} mandatory references exceed the nine Picture slots`);
+  }
+  return { assets, byBlock, ...(settingIndex >= 0 ? { settingIndex } : {}), missing, pictures, omitted };
 }
 
 /** The Picture slots for one shot: its cast, the scene setting and the explicit reference assets. */

@@ -165,6 +165,8 @@ export async function compileScene(input: {
   tone: string;
   pureT2V: boolean;
   shotContract?: boolean;
+  /** The commission declares no spoken dialogue: silence is intentional, not sparse pacing. */
+  dialogueFree?: boolean;
   refs?: SceneReferences;
   explicitCount?: number;
   signal?: AbortSignal;
@@ -182,10 +184,17 @@ export async function compileScene(input: {
     let prompt = "";
     if (!input.shotContract && input.enhancer && input.runner) {
       const candidates = [...new Set([...(input.models ?? []), ...(input.model ? [input.model] : []), ""])];
-      const brief = windowBrief(input.scene, windowShots, {
-        identity: input.identity, style: input.style, tone: input.tone, language: input.language,
-        seconds: windowShots.targetSeconds, index, count: windows.length, ref2va: !input.pureT2V,
-      });
+      const ref2va = !input.pureT2V && !!input.refs && input.refs.assets.length > 0;
+      // The Ref2VA writer must receive the ordered Picture inventory: without it, the model
+      // invents subject numbers and the native conditioning images are not associated.
+      const brief = ref2va
+        ? ref2vaWindowBrief({ scene: input.scene, windowShots, identity: input.identity, refs: input.refs!,
+            snapshot: input.snapshot, style: input.style, language: input.language,
+            seconds: windowShots.targetSeconds, index, count: windows.length })
+        : windowBrief(input.scene, windowShots, {
+            identity: input.identity, style: input.style, tone: input.tone, language: input.language,
+            seconds: windowShots.targetSeconds, index, count: windows.length, ref2va: false,
+          });
       if (input.textTask) {
         try {
           const system = resolveNativeWriter(input.enhancer, input.pureT2V ? "t2va" : "ref2va").system;
@@ -212,6 +221,10 @@ export async function compileScene(input: {
       prompt = deterministicH3Prompt(input.scene, windowShots, { style: input.style, language: input.language, seconds: windowShots.targetSeconds });
       fallbackWindows += 1;
     }
+    // A Ref2VA writer often writes `<Picture N> is ...`; normalize it to a named Subject bound to
+    // that exact Picture so the conditioning image and the prompt cannot drift apart.
+    if (!input.pureT2V && input.refs && input.refs.assets.length > 0)
+      prompt = normalizeRef2vaPrompt(prompt, undefined);
     if (input.shotContract) {
       const shot = windowShots.shots[0];
       const cast = shot.cast!.map(member => ({ ...member, name: input.identity.cast.find(row => row.blockId === member.id)?.name ?? member.id }));
@@ -326,10 +339,12 @@ export async function compileScene(input: {
     const detail = (blockingIssues.length ? blockingIssues : promptValidation.issues).map((issue) => issue.message).join(" ");
     throw new Error(`Prompt preflight rejected ${input.scene.title}: ${detail || promptValidation.reason || "the composed prompt is not renderable"}`);
   }
-  const pacingWarnings = promptValidation.issues.filter((issue) => issue.code === "pacing").map((issue) => issue.message);
+  const pacingWarnings = input.dialogueFree ? [] : promptValidation.issues.filter((issue) => issue.code === "pacing").map((issue) => issue.message);
   if (pacingWarnings.length) warnings.push(`${input.scene.title}: pacing remains sparse; the cut is content-sized and is not padded. ${pacingWarnings.join(" ")}`);
   return { prompts: composed, seconds: plan.seconds, frames: plan.frames, segmentWindows,
     fallbackWindows,
-    warnings: [...new Set([...warnings, ...promptValidation.issues.map((issue) => issue.message)])],
+    warnings: [...new Set([...warnings, ...promptValidation.issues
+      .filter((issue) => !(input.dialogueFree && issue.code === "pacing"))
+      .map((issue) => issue.message)])],
     issues: issueRows, promptValidation };
 }

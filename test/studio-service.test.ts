@@ -133,6 +133,28 @@ function fixture() {
   return { out, store };
 }
 
+/** The studio pauses for real references before Ref2VA. Give every canonical block a real
+ *  asset so these pipeline tests exercise compile → render without a GPU reference pass. */
+function seedReferences(store: ProductionStore, productionId: string, out: string) {
+  const snapshot = store.snapshot(productionId);
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const dir = join(out, "productions", productionId, "generated-assets");
+  mkdirSync(dir, { recursive: true });
+  for (const block of Object.values(snapshot.lockedBlocks ?? {})) {
+    if (block.kind === "STYLE" || (block.source?.assetIds?.length ?? 0)) continue;
+    const assetId = `testref-${block.id}`;
+    const path = join(dir, `${assetId}.png`);
+    writeFileSync(path, bytes);
+    store.indexAsset(productionId, { id: assetId, kind: "image", label: block.label, category: "references", path }, actor, `testref:${assetId}`);
+    store.recordLockedBlock(productionId, {
+      id: block.id, kind: block.kind, key: block.key, label: block.label, aliases: block.aliases, text: block.text,
+      ...(block.entityKind ? { entityKind: block.entityKind } : {}), ...(block.zones ? { zones: block.zones } : {}),
+      source: { method: "asset-analysis", assetIds: [assetId], assetHashes: { [assetId]: "test" } },
+    }, actor, `testref:block:${block.id}`);
+  }
+}
+
+
 test("one commission writes, compiles, renders, QA-checks, assembles and delivers an episode", async () => {
   const { out, store } = fixture();
   try {
@@ -143,6 +165,7 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     });
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
     state.productionId = receipt.productionId;
+    seedReferences(store, receipt.productionId, out);
     assert.equal(receipt.status, "queued");
     assert.equal(receipt.stage, "write");
     assert.equal(receipt.requestedDurationSeconds, 30);
@@ -194,6 +217,7 @@ test("the QA gate regenerates one scene with a confirmed defect and keeps the ea
     const { service } = serviceFor(out, store, state);
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
     state.productionId = receipt.productionId;
+    seedReferences(store, receipt.productionId, out);
     await service.drive(receipt.productionId, receipt.runId);
     const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
     assert.equal(run.status, "completed", JSON.stringify(run.errors));
@@ -218,6 +242,7 @@ test("a stopped QA defect leaves a resumable run and never delivers bad media", 
     (service as any).deps.concatMany = async () => { throw new Error("must not assemble a failed draft"); };
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30, options: { maxRendersPerScene: 1 } });
     state.productionId = receipt.productionId;
+    seedReferences(store, receipt.productionId, out);
     await service.drive(receipt.productionId, receipt.runId);
     const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
     assert.equal(run.status, "paused");

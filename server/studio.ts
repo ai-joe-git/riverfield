@@ -348,7 +348,9 @@ export class StudioService {
       requestedDurationSeconds: studio.requestedDurationSeconds,
       ...(studio.plannedDurationSeconds ? { plannedDurationSeconds: studio.plannedDurationSeconds } : {}),
       progress: { completedScenes: studio.progress.completedScenes, scenesTotal: studio.progress.scenesTotal, percent: studio.progress.percent },
-      ...(studio.delivery ? { delivery: { video: studio.delivery.video, actualDurationSeconds: studio.delivery.actualDurationSeconds, qa: studio.delivery.qa } } : {}),
+      ...(studio.delivery ? { delivery: { video: studio.delivery.video, actualDurationSeconds: studio.delivery.actualDurationSeconds, qa: studio.delivery.qa,
+        verification: studio.delivery.verification ?? (studio.delivery.qa?.status === "pass" ? "verified" as const : "unverified" as const),
+        verdict: studio.delivery.verdict ?? (studio.delivery.qa?.status === "pass" ? "completed_verified" as const : "completed_unverified" as const) } } : {}),
       next: status === "completed" || status === "canceled" ? [] : status === "needs_attention" || status === "paused"
         ? ["Read studio_status, fix the recorded defect or call studio_control resume"]
         : ["Poll studio_status for render progress or the next harness text task"],
@@ -374,6 +376,10 @@ export class StudioService {
       qa: studio.qa,
       limitations: studio.limitations,
       unresolvedDefects: studio.unresolvedDefects,
+      // A completed delivery has no active blocker. Historical errors stay visible as resolved
+      // evidence instead of being mistaken for a current failure.
+      activeBlockers: run.status === "completed" ? [] : (run.studio?.progress.stage === "needs_attention" && run.errors.length ? [run.errors.at(-1)!] : []),
+      resolvedErrors: run.status === "completed" ? [...new Set(run.errors)] : [],
       blockingFindings: studio.scenes.flatMap(scene => scene.qa?.blockingFindings ?? []),
       identity: { approval: studio.identity.approval, cast: studio.identity.cast.map((row) => ({ key: row.key, name: row.name, source: row.source })) },
       scriptReview: studio.scriptReview,
@@ -396,7 +402,12 @@ export class StudioService {
   delivery(studioId: string, productionId?: string) {
     const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
     if (!run.studio?.delivery) throw new Error(`Studio ${studioId} has not delivered a video yet (status ${run.status}).`);
-    return run.studio.delivery;
+    const delivery = run.studio.delivery;
+    // Older receipts predate the explicit verdict; derive it from the recorded QA instead of
+    // reporting a completed-but-unlabelled cut.
+    const verified = delivery.qa?.status === "pass";
+    return { ...delivery, verification: delivery.verification ?? (verified ? "verified" as const : "unverified" as const),
+      verdict: delivery.verdict ?? (verified ? "completed_verified" as const : "completed_unverified" as const) };
   }
 
   list(): StudioReceipt[] {
@@ -559,6 +570,7 @@ export class StudioService {
       ],
       language: studio.options.language, style: studio.options.style, tone: studio.options.tone,
       pureT2V: studio.options.pureT2V,
+      dialogueFree: studio.design?.dialogueFree === true,
       ...(studio.options.textTasks ? { textTask: (request: { system: string; prompt: string; maxTokens?: number; images?: string[] }) => studioTextTasks.request({
         productionId: studio.productionId, studioId: studio.studioId, kind: "h3_prompt",
         system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
@@ -933,8 +945,32 @@ export class StudioService {
         const refs = refsByScene.get(scene.id)!;
         const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
         const built = buildSegmentWindows(scene, lengths, studio.identity, productionId, refs.assets, refs, explicitCount);
+        const spec = JSON.parse(built.segment_windows) as { windows: unknown[] };
+        const styleText = studio.design?.style || studio.options.style || "";
+        const characters = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "character").map((picture) => picture.label))];
+        const props = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "prop").map((picture) => picture.label))];
+        const snapshot = this.deps.store.snapshot(productionId);
+        const identityManifest = {
+          style: Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "STYLE" && block.text?.trim())
+            .map((block) => ({ key: block.key, hash: block.hash, assetId: block.source?.assetIds?.[0], text: block.text }))[0],
+          entities: (refs.pictures ?? []).filter((picture) => picture.blockId).map((picture) => {
+            const block = picture.blockId ? snapshot.lockedBlocks[picture.blockId] : undefined;
+            return { key: block?.key, label: picture.label, hash: block?.hash, assetId: picture.assetId,
+              entityKind: block?.entityKind, picture: picture.picture, kind: block?.kind };
+          }),
+        };
         runScenes[index].referenceAssetIds = refs.assets;
-        runScenes[index].renderConfig = { ...runScenes[index].renderConfig, ...built };
+        runScenes[index].renderConfig = { ...runScenes[index].renderConfig, ...built,
+          reference_manifest: refs.pictures ?? [],
+          reference_asset_ids: refs.assets,
+          ...((refs.omitted ?? []).length ? { reference_omitted: refs.omitted } : {}),
+          identity_manifest: identityManifest,
+          // The native video observer needs the same identity and style expectations as the
+          // compiler; this is the authoritative locked-block execution report.
+          locked_report: { mode: "ref2va", dialogueFree: studio.design?.dialogueFree === true,
+            segments: spec.windows.map((_, window) => ({ index: window, identities: { characters, speakers: [], props } })),
+            style: { medium: styleText ? { style: [styleText] } : {} } },
+        };
         runScenes[index].targetDurationSeconds = built.target_frames / 24;
       }
       const compiledSeconds = runScenes.reduce((sum, scene) => sum + scene.targetDurationSeconds, 0);
@@ -994,7 +1030,12 @@ export class StudioService {
     const candidate = scene.candidateId ? snapshot.candidates[scene.candidateId] : undefined;
     const historyId = candidate?.sourceRunId;
     const entry = historyId ? this.deps.historyEntry?.(historyId) : undefined;
-    const expectations = entry ? buildRunQaExpectations(entry.values ?? {}, entry.render) : undefined;
+    // A scene renders through one Director batch whose windows are child History entries. The
+    // child records one window; the parent owns the full segment_windows, the ordered picture
+    // manifest and the locked-block report QA must judge against.
+    const parent = entry?.lineage?.parentEntry ? this.deps.historyEntry?.(String(entry.lineage.parentEntry)) : undefined;
+    const evidenceEntry = parent ?? entry;
+    const expectations = evidenceEntry ? buildRunQaExpectations(evidenceEntry.values ?? {}, evidenceEntry.render) : undefined;
     const result: RunQaResult = evaluateObservationReport(observation?.report, expectations ?? {
       characters: [], speakers: [], props: [], dialogue: [], segments: [], missing: ["The History entry for this render is unavailable; QA expectations cannot be derived."],
     });
@@ -1015,6 +1056,7 @@ export class StudioService {
     const findings = [...strictFindings, ...(dialogue?.warnings ?? []), ...(review?.warnings ?? []), ...result.findings.map((finding) => `${finding.category}: ${finding.message}`)];
     const qa = {
       status: qaStatus,
+      verification: qaStatus === "pass" ? "verified" as const : "unverified" as const,
       ...(studio.shotContract ? { blockingFindings: strictFindings.filter((finding) => !/^coverage:\s/i.test(finding)), matchedLines: dialogue?.matched, intendedLines: dialogue?.intended,
         maxHeadHeightPct: review?.maxHeadHeightPct, endingVerified: strictFindings.length === 0 } : {}),
       performed: result.performed,
@@ -1056,10 +1098,27 @@ export class StudioService {
     }
     if (result.status === "fail") {
       if (sceneRenderCount(context.run, scene.sceneId) >= studio.options.maxRendersPerScene) return { action: "stop", reason: `${reason} The scene has used its ${studio.options.maxRendersPerScene}-render budget.` };
-      return { action: "regenerate", reason };
+      // Identity/style drift is repairable without rewriting the story: re-render only this
+      // scene and bind every subject to its canonical Picture again in the prompt.
+      const repair = this.repairGuidance(context, blocking);
+      return { action: "regenerate", reason, ...(repair ? { repair } : {}) };
     }
     if (result.status === "incomplete" && !accepted) return { action: "stop", reason };
     return { action: "accept", reason };
+  }
+
+  /** A bounded repair clause built from the failing drift findings and the ordered pictures. */
+  private repairGuidance(context: RunContext, blocking: RunQaResult["findings"]): string | undefined {
+    const relevant = blocking.filter((finding) => ["character", "prop", "style"].includes(finding.category));
+    if (!relevant.length) return undefined;
+    const plan = context.run.scenePlan.find((item) => item.sceneId === context.scene.sceneId);
+    const manifest = (plan?.renderConfig as { reference_manifest?: Array<{ picture: number; kind: string; label: string }> } | undefined)?.reference_manifest ?? [];
+    const binding = manifest.filter((picture) => picture.kind !== "setting")
+      .map((picture) => `${picture.label} is <Picture ${picture.picture}>`).join("; ");
+    return [
+      binding ? `Keep every subject exactly on its canonical reference image: ${binding}. Do not redesign, recolour or substitute them.` : "",
+      `Correct the observed drift: ${[...new Set(relevant.map((finding) => finding.message))].slice(0, 4).join(" | ")}`,
+    ].filter(Boolean).join(" ");
   }
 
   private aggregateQa(scenes: StudioScenePlan[], total: number): StudioState["qa"] {
@@ -1252,6 +1311,10 @@ export class StudioService {
     const deliveredAt = now();
     const asset = this.deps.archive?.(this.deps.store, this.deps.outDir, {
       productionId: run.productionId, episodeId: studio.episodeId,
+      // The final episode is a first-class production artifact: it is labelled as the episode
+      // and grouped with the other delivered episodes, never buried among scene renders.
+      asset: { productionId: run.productionId, episodeId: studio.episodeId,
+        label: `Episode — ${studio.title}`, category: "episodes" },
     }, output.id, "studio-assembly", [video]);
     const qa = this.aggregateQa(studio.scenes, studio.scenes.length);
     const limitations = [...new Set([...studio.limitations,
@@ -1265,6 +1328,9 @@ export class StudioService {
         ...(asset?.[0] ? { assetId: asset[0].id, url: `/api/productions/${run.productionId}/media?assetId=${asset[0].id}` } : {}) },
       requestedDurationSeconds: requested, actualDurationSeconds: actual || Math.round(studio.scenes.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100,
       profile: studio.options.profile, app: studio.options.app,
+      verification: qa.status === "pass" ? "verified" as const : "unverified" as const,
+      // Delivery always distinguishes a verified episode from a playable but unverified draft.
+      verdict: qa.status === "pass" ? "completed_verified" as const : "completed_unverified" as const,
       resolution: { width: tier.width, height: tier.height }, megapixels: tier.megapixels,
       schedule: tier.schedule, steps: tier.steps, upscale_steps: tier.upscale_steps,
       seed: studio.options.seed, scenes: studio.scenes.length,

@@ -91,6 +91,14 @@ export const DEFAULT_OBSERVATION_OPTIONS: ObservationOptions = {
   topK: 64, topP: 0.9, seed: 0, thinking: false, profile: "custom", buildMode: false,
 };
 
+/** Canonical production design the QA pass must judge against: the approved STYLE text and the
+ *  exact locked identity/prop descriptions behind each supplied reference image. */
+export type ObservationCanonical = {
+  style?: { key?: string; text: string };
+  entities: Array<{ assetId: string; label: string; kind?: string; key?: string; text?: string }>;
+  expectedAction?: string;
+};
+
 export type ObservationJob = {
   id: string;
   productionId: string;
@@ -108,6 +116,8 @@ export type ObservationJob = {
   artifactDir?: string;
   studioId?: string;
   options: ObservationOptions;
+  /** The canonical design behind the supplied references; recorded so QA cannot invent it. */
+  canonical?: ObservationCanonical;
   modelBindings?: { visual: ObserverModel; comparison: ObserverModel };
   sourceObservationId?: string;
   /** Set when auto routing fell back from an unusable BlackRiver observer to the native one. */
@@ -468,9 +478,24 @@ export class ObservationManager {
     const prior = this.list(productionId, scene.id).find((job) => job.requestKey && job.requestKey === input.requestKey);
     if (input.requestKey && prior) return prior;
     const id = `obs-${this.now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 17)}-${randomUUID().slice(0, 8)}`;
+    // The reference images prove what the model was given; the locked blocks prove what those
+    // images are supposed to depict. QA needs both to tell an intentional angle change from an
+    // identity drift (a pink moth where the canonical sheet says turquoise).
+    const blockForAsset = (assetId: string) => Object.values(snap.lockedBlocks ?? {})
+      .find((block) => block.source?.assetIds?.includes(assetId));
+    const styleBlock = Object.values(snap.lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && block.text?.trim());
+    const canonical: ObservationCanonical = {
+      ...(styleBlock ? { style: { key: styleBlock.key, text: styleBlock.text } } : {}),
+      entities: referenceAssetIds.map((assetId) => {
+        const block = blockForAsset(assetId);
+        return { assetId, label: block?.label || snap.assets[assetId]?.label || assetId,
+          ...(block ? { kind: block.kind, key: block.key, text: block.text } : {}) };
+      }),
+      ...(scene.summary ? { expectedAction: scene.summary } : {}),
+    };
     const job: ObservationJob = {
       id, productionId, sceneId: scene.id, candidateId: candidate.id, bindingIds: bindings.map((binding) => binding.id),
-      status: "queued", createdAt: this.now().toISOString(), options, ...(!input.workspace ? { modelBindings } : {}), stages: stageList(),
+      status: "queued", createdAt: this.now().toISOString(), options, canonical, ...(!input.workspace ? { modelBindings } : {}), stages: stageList(),
       ...(sourceObservationId ? { sourceObservationId } : {}),
       ...(input.observerFallback ? { observerFallback: input.observerFallback } : {}),
       ...(input.studioId ? { studioId: input.studioId } : {}),
@@ -815,6 +840,7 @@ export class ObservationManager {
               canonicalOpening: buildContinuityConstraints(snap, scene.id),
               continuityConstraints: buildContinuityConstraints(snap, scene.id),
               intendedBrief, dialogueAlignment,
+              canonical: job.canonical,
               observation: {
                 visual: visual?.visual, audiovisual: visual?.audiovisual, nativeEvidence, dialogue,
                 technical: bundle.technical, shots: bundle.shots, evidence: [...bundle.frames, ...bundle.audio],

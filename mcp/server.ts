@@ -128,8 +128,8 @@ const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control
   // A new production bootstraps its own reference set: the harness must inspect and transcribe
   // the locked blocks it is pausing for, not just render.
   "locked_blocks", "production_scope",
-  // Multi-window DWD renders: the director path for the UltraFrame stack.
-  "dwd_batches"]);
+  // Multi-window DWD renders and the actual visual evidence behind a QA verdict.
+  "dwd_batches", "media_inspect"]);
 
 /** `studio` (default) exposes the five high-level tools; `full` exposes the whole engineering surface. */
 export type McpSurface = "studio" | "full";
@@ -587,6 +587,77 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/delivery`), true); } catch (e) { return fail(e); }
   });
 
+  const imageEvidence = async (path: string) => {
+    const res = await fetch(base + path);
+    if (!res.ok) throw new StudioHttpError(res.status, await res.text().catch(() => null), `${res.status} media evidence is unavailable`);
+    const type = res.headers.get("content-type") || "image/jpeg";
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length > 6 * 1024 * 1024) throw new InputError("The visual evidence exceeds 6 MB; request a smaller frame or a contact sheet instead.");
+    return { content: [{ type: "image" as const, data: bytes.toString("base64"), mimeType: type }] };
+  };
+
+  registerTool("media_inspect", {
+    title: "Inspect production media",
+    description: "Read the actual visual evidence instead of trusting a text report: a reference image, one sampled video frame at an exact timestamp, a contact sheet of evenly sampled frames, media metadata, or the delivered episode's poster frame. Everything is resolved inside one production or studio and returned as MCP image content (bounded: <=6 MB). No filesystem paths are accepted. Use kind=episode with studio_id to inspect the assembled final cut, and kind=frame with candidate_id (or asset_id) to inspect a scene render.",
+    inputSchema: {
+      studio_id: z.string().max(160).optional().describe("Studio id; resolves its delivered episode."),
+      production_id: z.string().max(160).optional().describe("Production id that owns the asset or candidate."),
+      asset_id: z.string().max(160).optional().describe("A production asset id (reference sheet, setting plate, prop, scene render or episode)."),
+      candidate_id: z.string().max(160).optional().describe("A registered scene-render candidate id."),
+      index: z.number().int().min(0).max(16).optional().describe("Candidate output index; defaults to 0."),
+      kind: z.enum(["reference", "frame", "contact_sheet", "episode", "metadata"]).default("metadata"),
+      timestamp: z.number().min(0).max(36000).optional().describe("Frame timestamp in seconds (kind=frame or episode)."),
+      frames: z.number().int().min(2).max(12).optional().describe("Samples in a contact sheet; default 6."),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ studio_id, production_id, asset_id, candidate_id, index, kind, timestamp, frames }) => {
+    try {
+      let production = production_id;
+      let asset = asset_id;
+      let delivery: Any | undefined;
+      if (studio_id) {
+        const fetched: Any = await call(`/api/studio/${encodeURIComponent(studio_id)}/delivery`);
+        delivery = fetched;
+        production = production ?? String(fetched.productionId ?? "");
+        if (!asset && fetched.video?.assetId) asset = String(fetched.video.assetId);
+      }
+      if (!production) throw new InputError("Pass production_id, or studio_id for a delivered episode.");
+      const selector = `candidateId=${encodeURIComponent(candidate_id ?? "")}&index=${encodeURIComponent(String(index ?? 0))}`;
+      const assetQuery = asset ? `&assetId=${encodeURIComponent(asset)}` : "";
+      if (kind === "metadata") {
+        if (!asset && !candidate_id) throw new InputError("Pass asset_id or candidate_id for metadata.");
+        const meta = await call(`/api/productions/${encodeURIComponent(production)}/media-metadata?${selector}${assetQuery}`);
+        return text({ productionId: production, studioId: studio_id ?? null, assetId: asset ?? null,
+          candidateId: candidate_id ?? null, ...(delivery ? { delivery: { duration: delivery.actualDurationSeconds, verdict: delivery.verdict ?? null,
+            verification: delivery.verification ?? null, qa: delivery.qa?.status ?? null } } : {}), media: meta }, true);
+      }
+      if (kind === "episode") {
+        if (!delivery?.video?.url) throw new InputError("This studio has no delivered episode yet.");
+        const poster = `/api/productions/${encodeURIComponent(production)}/frame?assetId=${encodeURIComponent(String(delivery.video.assetId))}&t=${encodeURIComponent(String(timestamp ?? 1))}`;
+        const evidence = await imageEvidence(poster);
+        return { content: [...evidence.content, { type: "text" as const, text: JSON.stringify({
+          productionId: production, studioId: studio_id, episodeId: delivery.episodeId, title: delivery.title ?? null,
+          url: delivery.video.url, download: delivery.video.url, duration: delivery.actualDurationSeconds,
+          requestedDurationSeconds: delivery.requestedDurationSeconds, profile: delivery.profile,
+          verification: delivery.verification ?? "unverified", verdict: delivery.verdict ?? null, qa: delivery.qa?.status ?? null }, null, 2) }] };
+      }
+      if (!asset && !candidate_id) throw new InputError("Pass asset_id or candidate_id.");
+      if (kind === "reference") {
+        if (!asset) throw new InputError("reference needs asset_id.");
+        const evidence = await imageEvidence(`/api/productions/${encodeURIComponent(production)}/media?assetId=${encodeURIComponent(asset)}&w=1024`);
+        return { content: [...evidence.content, { type: "text" as const, text: JSON.stringify({ productionId: production, assetId: asset, kind: "reference" }) }] };
+      }
+      if (kind === "frame") {
+        const evidence = await imageEvidence(`/api/productions/${encodeURIComponent(production)}/frame?${selector}${assetQuery}&t=${encodeURIComponent(String(timestamp ?? 0))}`);
+        return { content: [...evidence.content, { type: "text" as const, text: JSON.stringify({ productionId: production, assetId: asset ?? null,
+          candidateId: candidate_id ?? null, timestampSeconds: timestamp ?? 0 }) }] };
+      }
+      const evidence = await imageEvidence(`/api/productions/${encodeURIComponent(production)}/contact-sheet?${selector}${assetQuery}&frames=${encodeURIComponent(String(frames ?? 6))}`);
+      return { content: [...evidence.content, { type: "text" as const, text: JSON.stringify({ productionId: production, assetId: asset ?? null,
+        candidateId: candidate_id ?? null, samples: frames ?? 6 }) }] };
+    } catch (e) { return fail(e); }
+  });
+
   registerTool("run_app", {
     title: "Run a studio app",
     description: "Start a generation and return its History job. Use get_app for exact inputs or director_batch for a saved long Director plan. For Directors, supply scene descriptions with dialogue and ordered references. Riverfield’s native ComfyUI enhancer writes final prompts. Pure T2V: pass t2v:true with no files, asset_ids or endpoints; Riverfield rejects every conditioning slot and keeps fl2va. With values.production_id, Riverfield injects the production's canonical locked identity blocks after the enhancer and before submission, and automatically initializes missing blocks from the named assets (cached analysis, drafts under the default auto policy; locked_blocks_policy=require_approved refuses drafts, off is the explicit opt-out). Call locked_blocks to inspect, approve or force analysis, and write only the variable action, dialogue and sound. Execute a validated plan_segments handle with plan_id and render settings only: the plan owns its windows, prompts and scope, so never retransmit the timeline. Use the app returned by the Director plan. For a single shot use h3-dwd-flf2v, h3-dwd-i2v or h3-dwd-t2v for first/last-frame, image-to-video or text-to-video respectively. For MiniMax H3 video use the DWD UltraFrame apps: h3-dwd-ultraframe (Ref2VA, 1-9 references), h3-dwd-t2v, h3-dwd-i2v and h3-dwd-flf2v (first and last frame). They run the Ref2VA int8 checkpoint with the DWD UltraFrame adapter, the PLATO vision key on Qwen3.8 27B, ROCm SLA 0.8, the LMS latent upscaler and the lynn VAE. The h3-piflow-* director apps are parked. Ref2VA is the default conditioning mode: the studio resolves the cast sheets, setting plates and props and asks for missing assets, so do not pass pure_t2v or FL2VA unless the user explicitly asks. It runs at 0.4 MP with 2 steps and no upscale in Build & Test, or 0.97 MP with 2+1 (2 steps + 1 upscale) in Production; the 3+1 four-step schedule is never implicit and only runs when explicitly requested. The inline prompt enhancer is off unless prompt_enhancer is set true. If the user explicitly says to disable the ComfyUI prompt enhancer, pass prompt_enhancer:false and write the prompts yourself; Riverfield honors it and still applies the canonical identity composer and pacing. A saved director_batch accepts only render settings (resolution, steps, seed, aspect, checkpoints); it already carries the timeline, prompts, media and conditioning mode. Flash H3 Director uses its mode-specific HyperFlow Flash checkpoint and defaults to 0.1 MP and 8 steps in Build & Test. Select render_profile production for Production. For a needed production asset, use h3-image for original characters, props or empty environments. Use h3-image-edit with existing asset_ids under image, image_2, and subsequent native slots to make an opening or closing scene image. Production images default to 2 MP. Supply production_asset with scope, category and label. A successful job returns saved production_assets IDs for reuse. The inline enhancer is off by default for DWD UltraFrame: fetch prompt_writer and write the prompts yourself. After a run succeeds, call review_run (quick) systematically, with depth=deep only when the user asks for it. run_app returns while the job is still starting: call wait_job with that id and do not end your turn while a reference image you need is pending. A reference set is a chain (STYLE plate, then character sheets and empty environment plates from it), so finish each generation before you answer.",
@@ -928,8 +999,8 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("job", {
     title: "Job status",
-    description: "One run: status, progress, queue position, and the outputs already written (with absolute paths). Accepts the history id run_app returned, or the request_id the run was submitted with.",
-    inputSchema: { id: z.string().optional().describe("history entry id returned by run_app"),
+    description: "One run: status, progress, queue position, and the outputs already written (with absolute paths). Accepts the history id run_app returned, the request_id the run was submitted with, or a production asset / assembly / studio id (resolved through the Library).",
+    inputSchema: { id: z.string().optional().describe("history entry id returned by run_app, or a production asset/assembly/studio id"),
       request_id: z.string().max(200).optional().describe("the idempotency key it was submitted with, when the id was not kept") },
   }, async ({ id, request_id }) => {
     let runId = id;
@@ -944,7 +1015,24 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
         ...(v.production_assets ? { production_assets: v.production_assets } : {}),
         ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
         outputs: v.outputs.map((o: Any) => ({ type: o.type, path: o.path, url: o.url, file: o.file })) });
-    } catch (e) { return unknownRun(e, runId ?? "(none)"); }
+    } catch (e) {
+      // An assembly or asset id is not a History id. Resolve it through the Library instead of
+      // pretending the delivered media does not exist.
+      if ((e as Any)?.status === 404 && runId) {
+        try {
+          const ref: Any = await call(`/api/library/media/${encodeURIComponent(runId)}`);
+          if (ref?.found) {
+            const delivery = ref.delivery ?? ref.studio?.delivery ?? null;
+            const asset = ref.asset ?? null;
+            return text({ id: runId, resolved_as: ref.kind, productionId: ref.productionId, productionTitle: ref.productionTitle ?? null,
+              status: ref.kind === "candidate" ? "succeeded" : delivery ? "succeeded" : (ref.studio?.status ?? "unknown"),
+              delivery, asset,
+              outputs: asset ? [{ type: asset.kind, path: asset.path, url: delivery?.video?.url ?? null, file: String(asset.path ?? "").split("/").at(-1) }] : [] }, true);
+          }
+        } catch { /* fall through to the unknown-run message */ }
+      }
+      return unknownRun(e, runId ?? "(none)");
+    }
   });
 
   registerTool("wait_job", {

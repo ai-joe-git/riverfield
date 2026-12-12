@@ -165,6 +165,7 @@ export function comparisonPrompt(input: {
   dialogueAlignment?: DialogueAlignment;
   intendedBrief?: IntendedBrief;
   continuityConstraints?: string;
+  canonical?: { style?: { text: string }; entities?: Array<{ label: string; kind?: string; text?: string }> };
   allowCanonicalProposals?: boolean;
 }): string {
   const compact = (value: any) => ({
@@ -228,6 +229,13 @@ export function comparisonPrompt(input: {
     "",
     "C. CANONICAL CONTINUITY CONSTRAINTS (approved memory; may legitimately be empty):",
     input.continuityConstraints || input.canonicalOpening || "(no approved continuity constraints)",
+    "",
+    "D. CANONICAL PRODUCTION DESIGN (approved Locked Blocks; the reference images must depict these exact subjects):",
+    input.canonical?.style?.text ? `STYLE: ${input.canonical.style.text}` : "STYLE: (no approved style block supplied)",
+    ...((input.canonical?.entities ?? []).map((entity) =>
+      `${String(entity.kind ?? "ENTITY").toUpperCase()} ${entity.label}: ${entity.text || "(no text transcription recorded; judge from its reference image)"}`)),
+    "",
+    "Judge identity drift against section D, not against general plausibility. A different colour, material, proportion, body plan or scale than the canonical text is drift even when the shot is well lit or dramatically framed. An angle, lens, pose, expression or lighting change is NOT drift.",
     "",
     "B. RELEVANT STRUCTURED OBSERVATION (actual rendered evidence; do not alter it):",
     JSON.stringify(compact(input.observationJson), null, 2),

@@ -16,6 +16,7 @@ export type RunQaExpectations = {
   dialogue: Array<{ index: number; lines: string[]; startSeconds: number; endSeconds: number }>;
   segments: Array<{ index: number; startSeconds: number; endSeconds: number; characters: string[]; props: string[] }>;
   missing: string[];
+  dialogueFree?: boolean;
 };
 
 const asArray = (value: unknown) => Array.isArray(value) ? value : [];
@@ -51,8 +52,9 @@ function aliasesMentioned(text: string, values: Iterable<string>): string | null
 
 /** The intent evidence recorded with the run, independent of the generated pixels. */
 export function buildRunQaExpectations(values: Record<string, unknown>, render: Record<string, unknown> | undefined): RunQaExpectations {
-  const locked = render?.lockedBlocks as { segments?: Array<Record<string, unknown>>; style?: { medium?: Record<string, string[]> } } | undefined;
+  const locked = render?.lockedBlocks as { segments?: Array<Record<string, unknown>>; style?: { medium?: Record<string, string[]> }; dialogueFree?: boolean } | undefined;
   const segments = asArray(locked?.segments) as Array<Record<string, unknown>>;
+  const dialogueFree = locked?.dialogueFree === true;
   let spec: { windows?: Array<{ start?: number; end?: number; prompt?: string }> } | undefined;
   const raw = values.segment_windows;
   try { spec = typeof raw === "string" ? JSON.parse(raw) : raw as typeof spec; } catch { spec = undefined; }
@@ -69,11 +71,12 @@ export function buildRunQaExpectations(values: Record<string, unknown>, render: 
   if (!segments.length) missing.push("The run has no locked-block identity report; identity expectations are unavailable.");
   const styleMedium = [...new Set(Object.values(locked?.style?.medium ?? {}).flat())];
   if (!styleMedium.length) missing.push("The run has no resolved STYLE medium; style drift cannot be measured.");
-  if (!dialogue.some((segment) => segment.lines.length)) missing.push("The run has no recorded dialogue lines; dialogue hallucination cannot be measured.");
+  if (!dialogueFree && !dialogue.some((segment) => segment.lines.length)) missing.push("The run has no recorded dialogue lines; dialogue hallucination cannot be measured.");
   return {
     characters, speakers, props,
     ...(styleMedium.length ? { style: { medium: styleMedium } } : {}),
     dialogue,
+    ...(dialogueFree ? { dialogueFree: true } : {}),
     segments: segments.map((segment, index) => ({
       index,
       startSeconds: Number((dialogue[index] as { startSeconds?: number } | undefined)?.startSeconds ?? 0),
@@ -130,10 +133,12 @@ export function evaluateObservationReport(report: ObservationReport | undefined,
   const alignment = report.dialogueAlignment;
   if (report.failure) missingChecks.push(`Observation failed at ${report.failure.stage}: ${report.failure.message}`);
   if (!visual) missingChecks.push("Visual extraction did not run; identity, props and style are unverified.");
-  if (!dialogue || dialogue.provider === "none" || !dialogue.text?.trim()) missingChecks.push("ASR produced no transcript; dialogue is unverified.");
+  const dialogueFree = expectations.dialogueFree === true;
+  if (!dialogueFree && (!dialogue || dialogue.provider === "none" || !dialogue.text?.trim())) missingChecks.push("ASR produced no transcript; dialogue is unverified.");
   if (!comparison) missingChecks.push("Comparison pass did not run; expected-vs-observed findings are unavailable.");
-  if (!alignment) missingChecks.push("Dialogue alignment did not run; hallucinations and timing are unverified.");
+  if (!dialogueFree && !alignment) missingChecks.push("Dialogue alignment did not run; hallucinations and timing are unverified.");
   for (const stage of report.stages ?? []) {
+    if (dialogueFree && stage.name === "asr" && stage.status === "skipped") continue;
     if (["asr", "visual", "comparison", "alignment"].includes(stage.name) && ["failed", "skipped"].includes(stage.status))
       if (!missingChecks.some((check) => check.includes(stage.name))) missingChecks.push(`${stage.name} stage ${stage.status}${stage.error ? `: ${stage.error}` : ""}.`);
   }
@@ -223,6 +228,24 @@ export function evaluateObservationReport(report: ObservationReport | undefined,
   let missingDialogueLines = 0;
   let timingIssues = 0;
   let matchedDialogueLines = 0;
+  if (dialogueFree) {
+    // The commission requested no spoken dialogue. Any usable transcript, or a confirmed
+    // dialogue finding from the comparison pass, is unintended speech — not a timing metric.
+    const spoken = String(dialogue?.text ?? "").trim();
+    const finding = (comparison?.findings ?? []).find((row) => row.category === "dialogue");
+    if (spoken) {
+      hallucinatedLines = 1;
+      findings.push({ category: "dialogue", severity: "fail",
+        message: `A dialogue-free production contains speech: "${spoken.slice(0, 200)}".`, evidenceIds: dialogue?.evidenceIds ?? [] });
+    } else if (finding && finding.classification === "confirmed") {
+      hallucinatedLines = 1;
+      findings.push({ category: "dialogue", severity: "fail",
+        message: `Unintended spoken dialogue in a dialogue-free production: ${finding.observed}.`, evidenceIds: finding.evidenceIds ?? [] });
+    } else if (finding) {
+      findings.push({ category: "dialogue", severity: "warn",
+        message: `Possible speech in a dialogue-free production: ${finding.observed}.`, evidenceIds: finding.evidenceIds ?? [] });
+    }
+  }
   if (alignment) {
     hallucinatedLines = alignment.unmatchedTranscript?.length ?? 0;
     missingDialogueLines = alignment.unmatchedIntended?.length ?? 0;

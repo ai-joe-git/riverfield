@@ -147,3 +147,46 @@ test("a confirmed creative deviation is recorded but does not hard-fail an auton
   assert.ok(qa.findings.some((finding) => finding.category === "style" && finding.severity === "warn"));
   assert.ok(!qa.findings.some((finding) => finding.severity === "fail"));
 });
+
+test("a dialogue-free production does not penalize a skipped ASR or alignment", () => {
+  const silent = {
+    characters: [], speakers: [], props: [], style: { medium: ["photorealistic", "live-action"] },
+    dialogue: [], segments: [], missing: [], dialogueFree: true,
+  };
+  const qa = evaluateObservationReport(report({
+    visual: { characters: [{ description: "A brass clockwork robot at a hatch.", identityMatch: "matches", evidenceIds: ["f1"] }],
+      props: [{ description: "a copper key", evidenceIds: ["f2"] }], actions: [], composition: [], expressions: [],
+      stylisticEffects: [{ description: "photorealistic practical miniature", evidenceIds: ["f3"] }],
+      artifacts: [], uncertainties: [], claims: [] },
+    dialogue: { provider: "none", text: "", utterances: [], limitations: [], evidenceIds: [] },
+    dialogueAlignment: undefined,
+    comparison: { findings: [], proposedChanges: [], limitations: [], comparedAt: new Date(0).toISOString(), comparisonPromptVersion: "1" },
+    stages: [{ name: "asr", status: "skipped" }, { name: "visual", status: "succeeded" }, { name: "comparison", status: "succeeded" }],
+  }), silent);
+  assert.equal(qa.status, "pass");
+  assert.ok(!qa.missingChecks.some((check) => /ASR|alignment|dialogue/i.test(check)));
+});
+
+test("buildRunQaExpectations carries dialogueFree and drops the dialogue-line check", () => {
+  const built = buildRunQaExpectations({ segment_windows: JSON.stringify({ windows: [{ start: 0, end: 240, prompt: "A robot turns a key." }] }) },
+    { lockedBlocks: { segments: [{ identities: { characters: ["TIK-7"], speakers: [], props: [] } }],
+      style: { medium: { STUDIO_STYLE: ["photorealistic live-action"] } }, dialogueFree: true } });
+  assert.equal(built.dialogueFree, true);
+  assert.ok(!built.missing.some((check) => /dialogue lines|STYLE medium/i.test(check)));
+});
+
+test("a dialogue-free production fails on unintended speech instead of rewarding a blank transcript", () => {
+  const silent = {
+    characters: [], speakers: [], props: [], style: { medium: ["photorealistic"] },
+    dialogue: [], segments: [], missing: [], dialogueFree: true,
+  };
+  const qa = evaluateObservationReport(report({
+    visual: { characters: [], props: [], actions: [], composition: [], expressions: [], stylisticEffects: [],
+      artifacts: [], uncertainties: [], claims: [] },
+    dialogue: { provider: "whisper-turbo", text: "I don't know what to do.", utterances: [], limitations: [], evidenceIds: ["a1"] },
+    comparison: { findings: [], proposedChanges: [], limitations: [], comparedAt: new Date(0).toISOString(), comparisonPromptVersion: "1" },
+    stages: [{ name: "asr", status: "succeeded" }, { name: "visual", status: "succeeded" }, { name: "comparison", status: "succeeded" }],
+  }), silent);
+  assert.equal(qa.status, "fail");
+  assert.ok(qa.findings.some((finding) => finding.category === "dialogue" && finding.severity === "fail"));
+});

@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sceneReferences } from "../server/studio-references.ts";
+
+const asset = (id: string, label: string, category: string) => ({ id, productionId: "p", kind: "image", label, category, tags: [], path: `/tmp/${id}.png` });
+const block = (id: string, kind: string, key: string, label: string, text: string, assets: string[] = [], extra: Record<string, unknown> = {}) => ({
+  id, productionId: "p", kind, key, label, aliases: [], text, hash: `hash-${id}`, version: 1, status: "draft",
+  source: { method: "text", assetIds: assets, assetHashes: Object.fromEntries(assets.map((a) => [a, `sha-${a}`])) },
+  createdAt: "", createdBy: "test", updatedAt: "", ...extra,
+});
+const scene = (overrides: Record<string, unknown> = {}) => ({
+  id: "s1", number: 1, act: 1, title: "The Copper Key", location: "Ocean Observation Window",
+  characters: ["TIK_7", "LUNA_MOTH"], synopsis: "TIK-7 uses the copper key while the moth watches.",
+  action: "The robot turns the copper key in the hatch.", dialogue: [], targetSeconds: 10,
+  shots: [{ id: "sh1", description: "TIK-7 holds the copper key.", camera: "medium", cast: [] }],
+  status: "written", ...overrides,
+});
+
+function fixture() {
+  const blocks: Record<string, unknown> = {};
+  for (const row of [
+    block("lb-style", "STYLE", "STUDIO_STYLE", "production style", "Photorealistic practical miniature.", ["asset-style"]),
+    block("lb-tik", "CHARACTER", "TIK_7", "TIK-7", "A brass clockwork robot with amber eyes.", ["asset-tik"], { entityKind: "robot" }),
+    block("lb-moth", "CHARACTER", "LUNA_MOTH", "Luna Moth", "A pale turquoise luna moth.", ["asset-moth"], { entityKind: "creature" }),
+    block("lb-room", "SETTING", "OBSERVATORY_ROOM", "Underwater Observatory Room", "A steel room with a circular observation window.", ["asset-room"], { zones: ["Ocean Observation Window", "Maintenance Workbench"] }),
+    block("lb-key", "PROP", "COPPER_KEY", "Copper Winding Key", "A small copper key with a circular bow.", ["asset-key"], { entityKind: "object" }),
+  ]) blocks[row.id as string] = row;
+  const snapshot = {
+    production: { id: "p", title: "P", style: "Photorealistic practical miniature." },
+    lockedBlocks: blocks,
+    assets: Object.fromEntries([
+      asset("asset-style", "style", "references"), asset("asset-tik", "TIK-7", "characters"),
+      asset("asset-moth", "Luna Moth", "characters"), asset("asset-room", "Room", "environments"),
+      asset("asset-key", "Copper Key", "props"),
+    ].map((a) => [a.id, a])),
+  };
+  const identity = {
+    cast: [
+      { key: "TIK_7", name: "TIK-7", description: "brass robot", recurring: true, source: "design", blockId: "lb-tik" },
+      { key: "LUNA_MOTH", name: "Luna Moth", description: "moth", recurring: true, source: "design", blockId: "lb-moth" },
+    ],
+    settings: [{ key: "OBSERVATORY_ROOM", name: "Underwater Observatory Room", description: "room", blockId: "lb-room" }],
+    style: "Photorealistic practical miniature.", productionTitle: "P", approval: "draft",
+  };
+  return { snapshot: snapshot as any, identity: identity as any };
+}
+
+test("a robot, a creature, the environment and the named prop all reach their Picture slots", () => {
+  const { snapshot, identity } = fixture();
+  const refs = sceneReferences(snapshot, identity, scene() as any);
+  assert.deepEqual(refs.assets, ["asset-tik", "asset-moth", "asset-room", "asset-key"]);
+  assert.deepEqual(refs.missing, []);
+  assert.deepEqual((refs.pictures ?? []).map((picture) => [picture.picture, picture.kind, picture.label]), [
+    [1, "character", "TIK-7"], [2, "character", "Luna Moth"], [3, "setting", "Underwater Observatory Room"], [4, "prop", "Copper Winding Key"],
+  ]);
+  assert.equal(refs.byBlock.get("TIK_7"), 0);
+  assert.equal(refs.byBlock.get("lb-moth"), 1);
+  assert.equal(refs.settingIndex, 2);
+});
+
+test("a scene that does not name the prop does not receive it", () => {
+  const { snapshot, identity } = fixture();
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Jammed Hatch", synopsis: "TIK-7 pulls the hatch.",
+    action: "The robot pulls the hatch.", shots: [{ id: "sh1", description: "TIK-7 strains against the hatch.", camera: "wide", cast: [] }],
+  }) as any);
+  assert.deepEqual(refs.assets, ["asset-tik", "asset-moth", "asset-room"]);
+});
+
+test("a required character with no asset blocks the scene before the GPU", () => {
+  const { snapshot, identity } = fixture();
+  const refs = sceneReferences(snapshot, identity, scene({ characters: ["TIK_7", "MISSING_BOT"] }) as any);
+  assert.ok(refs.missing.some((item) => /character reference: MISSING_BOT/.test(item)));
+});
+
+test("more than nine mandatory references is a blocking capacity error", () => {
+  const { snapshot, identity } = fixture();
+  const many = Array.from({ length: 10 }, (_, index) => `BOT_${index}`);
+  for (const key of many) {
+    const id = `lb-${key}`;
+    snapshot.lockedBlocks[id] = block(id, "CHARACTER", key, key, `Robot ${key}.`, [`asset-${key}`]);
+    snapshot.assets[`asset-${key}`] = asset(`asset-${key}`, key, "characters");
+    identity.cast.push({ key, name: key, description: "robot", recurring: true, source: "design", blockId: id });
+  }
+  const refs = sceneReferences(snapshot, identity, scene({ characters: many }) as any);
+  assert.ok(refs.missing.some((item) => /reference capacity/.test(item)));
+});

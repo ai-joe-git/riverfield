@@ -106,6 +106,14 @@ export function openViewer(items, startKey) {
       item.inputs.length ? el("div", { style: { display: "grid", gap: "8px" } }, el("small", { class: "dim" }, t("view.inputs")),
         el("div", { class: "ins-row" }, ...item.inputs.map((x) => el("figure", {},
           inputTile(x, { href: x.file }), el("figcaption", {}, x.label))))) : null,
+      (item.render?.referenceManifest || []).length ? el("div", { style: { display: "grid", gap: "8px" } },
+        el("small", { class: "dim" }, t("view.references")),
+        el("div", { class: "ins-row" }, ...(item.render.referenceManifest || []).map((picture) => {
+          const production = item.lineage?.production;
+          const href = production && picture.assetId ? `/api/productions/${encodeURIComponent(production)}/media?assetId=${encodeURIComponent(picture.assetId)}&w=320` : undefined;
+          return el("figure", {}, href ? el("img", { src: href, alt: picture.label, loading: "lazy" }) : null,
+            el("figcaption", {}, `Picture ${picture.picture} · ${picture.label} (${picture.kind})`));
+        }))) : null,
       el("div", { class: "acts", style: { flexWrap: "wrap" } },
         canPromote ? el("button", { class: "btn lime", type: "button", title: t("act.production.hint"),
           onclick: () => renderProduction(item).then(() => close()).catch((err) => toast(err.message, { error: true })) }, icon("spark"), t("act.production")) : null,

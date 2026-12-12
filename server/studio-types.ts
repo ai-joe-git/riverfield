@@ -101,6 +101,8 @@ export type StudioScenePlan = {
 
 export type StudioSceneQa = {
   status: "pass" | "warn" | "fail" | "incomplete" | "not_run";
+  /** A pass is verified; an incomplete/warn QA stays explicitly unverified. */
+  verification?: "verified" | "unverified";
   performed: { visual: boolean; dialogue: boolean; comparison: boolean; alignment: boolean };
   findings: string[];
   defects: string[];
@@ -144,6 +146,10 @@ export type StudioDelivery = {
   actualDurationSeconds: number;
   profile: StudioProfile;
   app: string;
+  /** Final delivery is verified only when every scene passed QA. */
+  verification?: "verified" | "unverified";
+  /** completed_verified / completed_unverified; never a silent pass for incomplete QA. */
+  verdict?: "completed_verified" | "completed_unverified";
   megapixels: number;
   schedule?: string;
   steps: number;
@@ -232,6 +238,6 @@ export type StudioReceipt = {
   requestedDurationSeconds: number;
   plannedDurationSeconds?: number;
   progress?: { completedScenes: number; scenesTotal: number; percent: number };
-  delivery?: Pick<StudioDelivery, "video" | "actualDurationSeconds" | "qa">;
+  delivery?: Pick<StudioDelivery, "video" | "actualDurationSeconds" | "qa" | "verification" | "verdict">;
   next?: string[];
 };

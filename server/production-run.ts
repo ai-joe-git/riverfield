@@ -16,7 +16,7 @@ export type RenderResult = { candidateId: string; jobId?: string };
 export type ObservationResult = { observationId: string; jobId?: string; report?: ObservationReport; evidenceReferences?: string[] };
 export type ReviewResult = { reviewId: string; coverageComplete?: boolean };
 export type ValidationResult = { ok: boolean; errors?: string[] };
-export type AutonomyVerdict = { action: "accept" | "regenerate" | "stop"; reason?: string; findings?: string[] };
+export type AutonomyVerdict = { action: "accept" | "regenerate" | "stop"; reason?: string; findings?: string[]; /** Bounded prompt repair applied to this scene's windows before it is re-rendered. */ repair?: string };
 export type RunAdapters = {
   startRender?(context: RunContext): Promise<RunHandle<RenderResult>>;
   reconcileRender?(jobId: string, context: RunContext): Promise<RenderResult | null>;
@@ -41,6 +41,21 @@ export function sceneRenderCount(run: ProductionRun, sceneId: string) {
 /** A thrown wait is only terminal when the backend itself reported the job failed. A transport
  * interruption leaves the job submitted, so a resume must reconcile it, not resubmit it. */
 const terminalJobFailure = (error: unknown) => /LIVE_[A-Z_]+_failed:/.test(String((error as Error)?.message ?? error));
+
+/** Append a bounded repair clause to every window prompt of one scene. The clause is additive:
+ *  it never rewrites the written action, and it is applied only to the failing scene so the rest
+ *  of the episode's accepted renders are preserved. */
+export function repairSceneRenderConfig(renderConfig: Record<string, unknown>, guidance: string): Record<string, unknown> {
+  const clause = ` Canonical identity check for this take: ${guidance.trim().replace(/\s+/g, " ")}`;
+  const raw = renderConfig.segment_windows;
+  if (typeof raw !== "string") return { ...renderConfig, global_prompt: `${String(renderConfig.global_prompt ?? "")}${clause}` };
+  try {
+    const spec = JSON.parse(raw) as { windows?: Array<{ prompt?: string }> };
+    if (!Array.isArray(spec.windows)) return renderConfig;
+    return { ...renderConfig, segment_windows: JSON.stringify({ ...spec,
+      windows: spec.windows.map((window) => ({ ...window, prompt: `${String(window.prompt ?? "")}${clause}` })) }) };
+  } catch { return renderConfig; }
+}
 
 export class ProductionRunEngine {
   private readonly store: ProductionStore;
@@ -401,9 +416,11 @@ export class ProductionRunEngine {
             return run;
           }
           if (verdict.action === "regenerate") {
+            const repair = verdict.repair?.trim();
             run = this.update(productionId, run, {
               scenePlan: run.scenePlan.map((item, i) => i === index ? {
                 ...item, status: "planned", candidateId: undefined, observationIds: [], continuityReviewIds: [],
+                ...(repair ? { renderConfig: repairSceneRenderConfig(item.renderConfig, repair) } : {}),
                 validation: undefined, errors: [...item.errors, verdict.reason ?? "QA requested a targeted regeneration"],
               } : item),
               provisionalFacts: run.provisionalFacts.map((fact) => fact.sceneId === scene.sceneId ? { ...fact, status: "invalidated" } : fact),

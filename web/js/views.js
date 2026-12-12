@@ -1,5 +1,5 @@
 // The pages that are not a workspace: Explore (home), Apps (the store), Library and the VRAM map.
-import { el, icon, masonry } from "./util.js";
+import { el, icon, masonry, api } from "./util.js";
 import { t } from "./i18n.js";
 import { apps, byId, CATEGORIES, HERO, START_HERE, hosted, tagline, iconOf, fitOf, categoryOf, studioOf, menuGroups, primaryDirectorEntry, layoutOf } from "./catalog.js";
 import { exampleItem, thumb, hoverPlay, optionTile } from "./media.js";
@@ -187,6 +187,23 @@ let libTab = "mine";
 let libApp = "";
 let libFlagged = false;   // the lab tab: only the examples marked mediocre
 
+/** One delivered studio episode: playable and downloadable straight from the Library. */
+function episodeCard(row) {
+  const duration = Number(row.duration);
+  const verified = row.verification === "verified";
+  return el("div", { class: "m-item", style: { cursor: "default" } },
+    el("video", { src: row.url, controls: true, preload: "metadata", playsinline: true, style: { width: "100%", borderRadius: "8px", background: "#000" } }),
+    el("div", { class: "cap" },
+      el("span", {}, row.title || row.episodeId || "Episode"),
+      el("span", { class: `tag ${verified ? "lime" : "dark"}`, title: row.qa ? `QA ${row.qa}` : "" }, verified ? t("lib.verified") : t("lib.unverified")),
+      el("span", { class: "tag dark" }, Number.isFinite(duration) ? `${duration.toFixed(1)}s` : "—")),
+    el("p", { class: "help", style: { margin: "4px 0 8px" } },
+      `${row.productionTitle || row.productionId} · ${row.profile || ""}${row.requestedDurationSeconds ? ` · ${row.requestedDurationSeconds}s requested` : ""}${row.qa ? ` · QA ${row.qa}` : ""}`),
+    el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+      el("a", { class: "btn small ghost", href: row.url, download: `${row.title || row.episodeId || "episode"}.mp4` }, icon("download"), t("lib.download")),
+      el("a", { class: "btn small ghost", href: `#/productions/${encodeURIComponent(row.productionId)}?tab=studio` }, icon("film"), t("lib.openproduction"))));
+}
+
 /** The gallery options marked mediocre, as a wall (the lab tab's filter). */
 function flaggedOptions() {
   return apps.flatMap((a) => a.inputs.filter((i) => i.gallery && a.example?.options?.[i.id]).flatMap((inp) => {
@@ -203,11 +220,23 @@ export function libraryView() {
   const body = el("div", { style: { display: "flex", flexDirection: "column", minHeight: "40vh" } });
   let disposeFeed = null;
   const draw = () => {
-    tabs.replaceChildren(...[["mine", "clock"], ["lab", "film"]].map(([id, ic]) => el("button", { type: "button", role: "tab", "aria-selected": String(libTab === id),
+    tabs.replaceChildren(...[["mine", "clock"], ["episodes", "film"], ["lab", "check"]].map(([id, ic]) => el("button", { type: "button", role: "tab", "aria-selected": String(libTab === id),
       onclick: () => { libTab = id; draw(); } }, icon(ic), t(`lib.${id}`))));
     disposeFeed?.();
     disposeFeed = null;
-    if (libTab === "mine") {
+    if (libTab === "episodes") {
+      filter.replaceChildren();
+      body.replaceChildren(el("div", { class: "empty" }, t("lib.episodes"), " …"));
+      api("/library/episodes").then((data) => {
+        if (libTab !== "episodes" || !node.isConnected) return;
+        const rows = data.episodes || [];
+        const grid = el("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "16px" } });
+        for (const row of rows) grid.append(episodeCard(row));
+        body.replaceChildren(...(rows.length ? [grid] : [el("div", { class: "empty" }, t("lib.noepisodes"))]));
+      }).catch((error) => {
+        if (libTab === "episodes") body.replaceChildren(el("div", { class: "empty" }, error.message));
+      });
+    } else if (libTab === "mine") {
       const used = [...new Set(feed.list().map((e) => e.app))].map((id) => byId.get(id)).filter(Boolean);
       filter.replaceChildren(...(used.length > 1 ? [["", t("lib.allapps")], ...used.map((a) => [a.id, a.name])] : []).map(([id, label]) =>
         el("button", { type: "button", "aria-pressed": String(libApp === id), onclick: () => { libApp = id; draw(); } }, label)));
