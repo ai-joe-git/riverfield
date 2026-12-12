@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  assemblyPartsKey, batchSummary, canReuseAssembly, childCompatibility, manifestFromChildren, partCompatibilityKey,
+  assemblyPartsKey, batchSummary, canReuseAssembly, childCompatibility, frozenWorkflowMismatch, manifestFromChildren, partCompatibilityKey,
   readManifest, reconcileManifest, sampleResources, summarizeResources, verifyAssembly, writeManifest,
   type DwdBatchManifest, type DwdBatchPart, type DwdChildEntry,
 } from "../server/dwd-batch.ts";
@@ -281,4 +281,31 @@ test("sustained danger is distinguished from a transient spike in the resource s
   const sustained = summarizeResources([{ at: "", ramAvailableMb: 1000 }, { at: "", ramAvailableMb: 900 }, { at: "", ramAvailableMb: 800 }]);
   assert.equal(sustained.dangerSustained, true);
   assert.equal(sustained.dangerSamples, 3);
+});
+
+test("a frozen batch is not reused after its workflow changes", () => {
+  const frozen = { workflows: { "h3-dwd-ultraframe": "old-workflow" }, at: "", source: "legacy" as const };
+  assert.equal(frozenWorkflowMismatch(frozen, { "h3-dwd-ultraframe": "old-workflow" }), undefined);
+  assert.match(frozenWorkflowMismatch(frozen, { "h3-dwd-ultraframe": "new-workflow" }) ?? "", /workflow changed/);
+  assert.equal(frozenWorkflowMismatch(frozen, {}), undefined, "an unavailable current hash is unverifiable, not compatible");
+  const legacy = part({ frozenWorkflowHash: "old-workflow", workflowHash: "new-workflow" });
+  assert.equal(childCompatibility(legacy, child()).compatible, false);
+  assert.match(childCompatibility(legacy, child()).reason ?? "", /frozen window/);
+  assert.equal(childCompatibility(part({ frozenWorkflowHash: "old-workflow", workflowHash: "old-workflow" }), child()).compatible, true);
+});
+
+test("legacy migration records the frozen workflow identity of every recovered window", async () => {
+  const path = bytes("frozen-w1");
+  const legacy = child({ id: "frozen-w1", outputs: [{ file: "out-01.mp4", type: "video" }] });
+  const manifest = await manifestFromChildren({
+    parent: { id: "frozen-parent", app: "h3-dwd-director", values: {}, render: { referenceManifest: [] } },
+    children: [legacy],
+    deps: { ...deps, fileOf: (entry) => join(root, entry.id, "out-01.mp4") },
+    workflowHashForApp: (app) => app === "h3-dwd-ultraframe" ? "old-workflow" : undefined,
+  });
+  assert.equal(manifest.frozenExecution?.source, "legacy");
+  assert.equal(manifest.frozenExecution?.workflows["h3-dwd-ultraframe"], "old-workflow");
+  assert.equal(manifest.parts[0].workflowHash, "old-workflow");
+  assert.equal(manifest.parts[0].frozenWorkflowHash, "old-workflow");
+  assert.equal(manifest.parts[0].state, "reused");
 });

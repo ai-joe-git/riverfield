@@ -70,6 +70,9 @@ export type DwdBatchPart = {
   resources?: ResourceSummary;
   /** Actual S, sparse/dense dispatch and model loads observed in the backend log for this part. */
   diagnostics?: DwdDiagnostics;
+  /** Workflow identity frozen when a pre-checkpoint child was recovered. A later workflow
+   *  change makes the part incompatible instead of silently reusing old clips. */
+  frozenWorkflowHash?: string;
 };
 
 export type DwdBatchAssembly = {
@@ -102,6 +105,9 @@ export type DwdBatchManifest = {
   updatedAt: string;
   failure?: { message: string; at: string };
   compatibilityNotes?: string[];
+  /** The executed workflow identity of this batch. A resume under a different workflow must
+   *  not reuse its checked-in windows; a new batch/revision owns the corrected execution. */
+  frozenExecution?: { workflows: Record<string, string>; at: string; source: "checkpoint" | "legacy" };
 };
 
 export type ResourceSample = {
@@ -245,6 +251,7 @@ export function batchSummary(manifest: DwdBatchManifest) {
     // A hash/probe-verified window is technically reusable, not semantically approved.
     technicalVerification: "output_sha256_and_ffprobe",
     semanticApproval: "not_inferred",
+    frozenExecution: manifest.frozenExecution ?? null,
     references: manifest.referenceManifest.map((reference) => ({ picture: reference.picture, assetId: reference.assetId,
       ...(reference.label ? { label: reference.label } : {}), ...(reference.hash ? { hash: reference.hash } : {}) })),
     windows: manifest.parts.map((part) => ({
@@ -268,6 +275,19 @@ export function outputIsReadable(path: string | undefined): boolean {
   try { return statSync(path).size > 0; } catch { return false; }
 }
 
+/** Compare the frozen workflow map with the current app workflows. Missing current hashes are
+ *  unverifiable, never silently treated as compatible. */
+export function frozenWorkflowMismatch(frozen: DwdBatchManifest["frozenExecution"],
+  current: Record<string, string | undefined>): string | undefined {
+  if (!frozen) return undefined;
+  for (const [app, expected] of Object.entries(frozen.workflows)) {
+    const actual = current[app];
+    if (actual && expected && actual !== expected)
+      return `the ${app} workflow changed from ${expected.slice(0, 12)} to ${actual.slice(0, 12)} since this batch was rendered`;
+  }
+  return undefined;
+}
+
 /**
  * Decide whether an existing child can satisfy a manifest part. The pre-checkpoint code recorded
  * the prompt, seed, frames, mode/preset and ordered reference manifest in the child, so those are
@@ -276,6 +296,8 @@ export function outputIsReadable(path: string | undefined): boolean {
  */
 export function childCompatibility(part: DwdBatchPart, child: DwdChildEntry): { compatible: boolean; reason?: string; limitation?: string } {
   if (child.status !== "succeeded") return { compatible: false, reason: `the previous attempt is ${child.status}` };
+  if (part.frozenWorkflowHash && part.workflowHash && part.frozenWorkflowHash !== part.workflowHash)
+    return { compatible: false, reason: "the executed workflow changed since this frozen window was rendered" };
   const value = child.values ?? {};
   if (String(value.prompt ?? "") !== part.prompt) return { compatible: false, reason: "the prompt changed" };
   if (Number(value.seed) !== part.seed) return { compatible: false, reason: "the seed changed" };
@@ -414,6 +436,8 @@ export async function manifestFromChildren(input: {
   children: DwdChildEntry[];
   deps: DwdReconcileDeps;
   requestKey?: string;
+  /** Current app workflow hash. It is the only identity a pre-checkpoint child can be frozen against. */
+  workflowHashForApp?: (appId: string) => string | undefined;
 }): Promise<DwdBatchManifest> {
   const { parent, children, deps } = input;
   const parentRender = parent.render ?? {};
@@ -449,10 +473,13 @@ export async function manifestFromChildren(input: {
       ...(Number(values.height) ? { height: Number(values.height) } : Number(values.low_res_height) ? { height: Number(values.low_res_height) } : {}),
       ...(Number(values.high_res_width) ? { highWidth: Number(values.high_res_width) } : {}),
       ...(Number(values.high_res_height) ? { highHeight: Number(values.high_res_height) } : {}) };
-    const compatibilityKey = partCompatibilityKey({ prompt, seed, frames, app: child.app, mode, preset, resolution, references });
+    const workflowHash = input.workflowHashForApp?.(child.app);
+    const compatibilityKey = partCompatibilityKey({ prompt, seed, frames, app: child.app, ...(workflowHash ? { workflowHash } : {}),
+      mode, preset, resolution, references });
     let state: DwdPartState = child.status === "succeeded" ? "succeeded" : child.status === "failed" ? "failed" : "pending";
     let applied: DwdBatchPart = { index: window, part, label: `window ${window}${part > 1 ? ` part ${part}` : ""}`,
-      prompt, promptHash: sha256(prompt), seed, frames, app: child.app, ...(mode ? { mode } : {}), ...(preset ? { preset } : {}),
+      prompt, promptHash: sha256(prompt), seed, frames, app: child.app, ...(workflowHash ? { workflowHash } : {}),
+      ...(workflowHash ? { frozenWorkflowHash: workflowHash } : {}), ...(mode ? { mode } : {}), ...(preset ? { preset } : {}),
       resolution, references, submittedPictures, compatibilityKey, state, attempt: Math.max(1, Number(child.lineage?.attempt) || 1),
       ...(child.error?.message ? { error: child.error.message } : {}),
       compatibility: "reconstructed from the pre-checkpoint child record; prompt, seed, frames, mode, resolution, references and output bytes are authoritative, the executed model/workflow identity was not recorded" };
@@ -477,6 +504,8 @@ export async function manifestFromChildren(input: {
         durationSeconds: media?.duration, completedAt: parent.finished };
     }
   }
+  const workflows: Record<string, string> = {};
+  for (const part of parts) if (part.workflowHash) workflows[part.app] = part.workflowHash;
   return {
     version: DWD_BATCH_VERSION, batchId: parent.id,
     ...(typeof parent.values.production_id === "string" ? { productionId: parent.values.production_id } : {}),
@@ -487,6 +516,7 @@ export async function manifestFromChildren(input: {
     ...(typeof parent.values.mode === "string" ? { mode: parent.values.mode } : {}),
     ...(typeof parent.values.resolution_preset === "string" ? { preset: parent.values.resolution_preset } : {}),
     resolution: parts[0]?.resolution ?? {}, referenceManifest, parts, assembly,
+    ...(Object.keys(workflows).length ? { frozenExecution: { workflows, at: now(), source: "legacy" as const } } : {}),
     createdAt: parent.created ?? now(), updatedAt: now(),
     compatibilityNotes: ["Reconstructed from History by the durable-checkpoint migration; no GPU work was performed.",
       "The pre-checkpoint code did not record the executed model/workflow identity. Prompt, seed, frames, mode, resolution, references and output hashes were verified from the child records.",

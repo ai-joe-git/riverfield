@@ -89,7 +89,7 @@ import { planProductionRun } from "./production-run-plan.ts";
 import { StudioService } from "./studio.ts";
 import { ObservationError } from "./observation-evidence.ts";
 import { BackendLogTap, summarizeDiagnostics, type DiagnosticEvent } from "./dwd-diagnostics.ts";
-import { applyChild, batchSummary, batchWorkflowHash, canReuseAssembly, gttTotalMb, manifestFromChildren, memoryPressure, partCompatibilityKey,
+import { applyChild, batchSummary, batchWorkflowHash, canReuseAssembly, frozenWorkflowMismatch, gttTotalMb, manifestFromChildren, memoryPressure, partCompatibilityKey,
   pressureLevel, readManifest, reconcileManifest, sampleResources, summarizeResources, verifyAssembly, writeManifest,
   type DwdBatchManifest, type DwdBatchPart, type DwdBatchReference, type DwdChildEntry, type DwdMedia,
   type ResourceSample } from "./dwd-batch.ts";
@@ -1398,6 +1398,28 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   const previous = requestKey ? history.findRequest(requestKey, owner) : undefined;
   if (previous && previous.app !== app.id) throw new InputError("This idempotency key belongs to another app");
   if (previous && !["failed", "canceled", "lost"].includes(previous.status)) return history.view(previous);
+  // A batch is frozen to the workflows that actually rendered its verified windows. A workflow
+  // change (for example the dense-backend correction) must not silently reuse those clips.
+  if (previous) {
+    const previousDirectory = history.directory(previous.id);
+    const previousManifest = previousDirectory ? readManifest(previousDirectory) : null;
+    const appIds = new Set([
+      ...Object.keys(previousManifest?.frozenExecution?.workflows ?? {}),
+      ...(previousManifest?.parts ?? []).filter((part) => part.frozenWorkflowHash).map((part) => part.app),
+    ]);
+    const current: Record<string, string | undefined> = {};
+    for (const appId of appIds) {
+      const target = byId.get(appId);
+      current[appId] = target ? batchWorkflowHash(target) : undefined;
+    }
+    const mismatch = frozenWorkflowMismatch(previousManifest?.frozenExecution, current);
+    if (mismatch) throw new InputError(`DWD_FROZEN_WORKFLOW_MISMATCH: ${mismatch}. The recovered windows stay frozen; start a new batch or revision for the corrected execution.`);
+    for (const part of previousManifest?.parts ?? []) {
+      const currentHash = current[part.app];
+      if (part.frozenWorkflowHash && currentHash && part.frozenWorkflowHash !== currentHash)
+        throw new InputError(`DWD_FROZEN_WORKFLOW_MISMATCH: ${part.label} was rendered with the ${part.app} workflow ${part.frozenWorkflowHash.slice(0, 12)}, but the installed workflow is ${currentHash.slice(0, 12)}. The recovered windows stay frozen; start a new batch or revision.`);
+    }
+  }
   const entry = previous ? history.reopen(previous.id)! : history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
   // The Library must describe the real render, not just the form: the profile, the working size,
   // the window count, and (after the assembly) the measured output.
@@ -1463,6 +1485,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
     }
   }
 
+  const frozenWorkflows: Record<string, string> = {};
+  for (const part of planned) if (part.workflowHash) frozenWorkflows[part.app] = part.workflowHash;
   const directory = history.directory(entry.id)!;
   let manifest = readManifest(directory);
   if (!manifest) {
@@ -1472,6 +1496,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       ...(typeof values.production_scene_id === "string" ? { sceneId: values.production_scene_id } : {}),
       ...(requestKey ? { requestKey } : {}), app: app.id, mode: options.mode, ...(options.preset ? { preset: options.preset } : {}),
       resolution: planned[0]?.resolution ?? {}, referenceManifest, parts: planned, assembly: { state: "pending" },
+      ...(Object.keys(frozenWorkflows).length ? { frozenExecution: { workflows: frozenWorkflows, at: new Date().toISOString(), source: "checkpoint" as const } } : {}),
       createdAt: entry.created, updatedAt: entry.created };
   } else {
     const prior = new Map(manifest.parts.map((part) => [`${part.index}:${part.part}`, part]));
@@ -1482,7 +1507,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         if (!old || old.compatibilityKey !== part.compatibilityKey) return part;
         return { ...part, state: old.state, attempt: old.attempt, historyId: old.historyId, outputPath: old.outputPath,
           outputSha256: old.outputSha256, media: old.media, durationSeconds: old.durationSeconds, completedAt: old.completedAt,
-          compatibility: old.compatibility, resources: old.resources, diagnostics: old.diagnostics };
+          compatibility: old.compatibility, resources: old.resources, diagnostics: old.diagnostics,
+          ...(old.frozenWorkflowHash ? { frozenWorkflowHash: old.frozenWorkflowHash } : {}) };
       }) };
   }
   manifest = writeManifest(directory, manifest);
@@ -3972,6 +3998,7 @@ async function migrateDwdBatches() {
         fileOf: (row, file) => history.file(row.id, file), hashFile,
         probe: async (path) => { const m = await probe(path); return { width: m.width, height: m.height, fps: m.fps, duration: m.duration, audio: m.audio, format: m.format }; } },
       ...(parent.requestKey ? { requestKey: parent.requestKey } : {}),
+      workflowHashForApp: (appId) => { const target = byId.get(appId); return target ? batchWorkflowHash(target) : undefined; },
     });
     const saved = writeManifest(directory, manifest);
     const row = history.entry(parent.id);
