@@ -860,7 +860,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
           if (verdict.accept) { accepted = true; break; }
           reasons = verdict.reasons;
-          if (attempt === 0) prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the inspector: ${reasons.join("; ")}. Depict strictly the intended ${job.kind}${job.entityKind ? ` (${job.entityKind})` : ""} from the canonical description.`;
+          prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the continuity inspector: ${reasons.join("; ")}. Keep the original canonical parent exactly; change only the requested variation, and do not add, duplicate or move any fixture.`;
         }
         if (!accepted) {
           if (job.optional) {
