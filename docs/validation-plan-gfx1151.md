@@ -124,3 +124,26 @@ time.
 
 No step may be skipped to save time, and no two independent variables may share a
 run.
+
+---
+
+# Revision 2026-12-12 — conditioning sequence A–D
+
+This supersedes steps 1–6 above for the conditioning work. Each run has its own
+identity and none may combine the LoRA cache, native-BF16 SLA, CodecOPSD or any new
+precision setting.
+
+| | Workload | Encoder | Node | Expected |
+|---|---|---|---|---|
+| **A** | low-resolution conditioning only, canvas 640×352 | production TE + PLATO | native `ref_image_size=match` | 895 visual, 1 643 sequence |
+| **B** | high-resolution conditioning only, canvas 1280×704 | production TE + PLATO | native `ref_image_size=max` | 8 115 visual, 8 863 sequence, latents 90×90 and 68×120 |
+| **C** | high-resolution VAE, bounded VLM | production TE + PLATO | experimental `RiverFieldH3Ref2VAVlmBudget`, VLM 512 / 768 / 1024 | 1 216 / 2 736 / 4 864 visual |
+| **C′** | stock cross-check | production TE + PLATO | native node, `match` **at the high stage** | 895 visual, but VAE drops too — different experiment |
+| **D** | profiling only, B graph | production TE + PLATO | native, profiler attached | per-backend, per-shape attribution |
+
+Details: `docs/vae-vlm-decoupling.md` (A–C) and `docs/qwen-prefill-audit.md` (D).
+Reservation, cancellation and evidence: `docs/diagnostic-reservation.md`.
+
+Order: A (harness + cheap baseline) → B (the 722 s datum) → D (explain the rate) →
+C only if D does not change the conclusion, and never in the same session as a
+precision or package change.
