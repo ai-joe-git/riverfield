@@ -89,7 +89,11 @@ IT#006 request key under the corrected workflow will fail with
 remain forensic evidence. A corrected W3 must be a **new batch** with its own
 request key, not a continuation of the frozen IT#006 batch.
 
-## Controlled A/B plan (not executed)
+## Corrected W3 diagnostic (prepared, not executed)
+
+Run the corrected configuration **first and only**. Do not begin by
+reproducing the suspected `auto`/PyTorch failure: the historical W3 execution
+is the baseline, even though it was incompletely instrumented.
 
 Frozen workload: scene 1, window 3, 209 frames, seed 4210, mode
 `2+1 Fast (3 steps — Recommended)`, preset
@@ -97,24 +101,31 @@ Frozen workload: scene 1, window 3, 209 frames, seed 4210, mode
 references (VELA-6, MOSS, GREENHOUSE, WATER_CAPSULE), and the original W3
 prompt from the parent manifest. Do not use a full episode.
 
-| Run | Dense backend | Request key | Notes |
-|---|---|---|---|
-| A | `auto` (PyTorch/AOTriton) | `it006-w3-diag-auto` | diagnostic-only workflow copy; never the committed app |
-| B | `comfy_kitchen` | `it006-w3-diag-comfy-kitchen` | committed corrected workflow |
+| Field | Value |
+|---|---|
+| Dense backend | `comfy_kitchen` |
+| `dense_steps` | `""` |
+| Sparsity / audio / accumulation | unchanged (`0.8`, protected, `disable_fp16_accum=true`) |
+| Sparse dtype | current installed FP16 path |
+| DWD decoder | existing BF16→FP16 `norm_out` boundary patch |
+| Request key | `it006-w3-diag-comfy-kitchen` (new batch, never IT#006) |
+| Scope | one window, one part, no automatic continuation |
 
-Before the authorized run, export `RIVERFIELD_SLA_DIAG=1` and restart the
-ComfyUI worker once so it loads the installed diagnostics patch; restart the
-web service once so it loads the corrected workflow JSON. The diagnostics
-patch and the workflow changes are committed but are not yet in the running
-processes. Neither restart starts a GPU job.
+The runtime is already prepared: the managed ComfyUI worker has
+`RIVERFIELD_SLA_DIAG=1` in `/proc/<pid>/environ`, the attention diagnostics
+are installed, the conditioning diagnostics are installed, and the corrected
+workflow JSON is loaded by the restarted web process. No GPU inference has
+been started.
 
-Each run is one window, one part, no automatic continuation. Collect:
-wall time, `job.timings` per node, `dwd-batch.json` dispatch diagnostics
-(with `RIVERFIELD_SLA_DIAG=1`), `mem.log`, `journalctl -k` ring/reset lines,
-and worker health. Abort on the first fatal GPU error; do not retry
+Collect: wall time, `job.timings` per node, `dwd-batch.json` attention and
+conditioning diagnostics, `mem.log`, `journalctl -k` ring/reset lines, and
+worker health. Abort on the first fatal GPU error; do not retry
 automatically and do not try to reproduce a desktop crash.
 
 Success means the run completes, its output hash/media verify, no ring
-timeout or session loss occurs, and the dispatch metadata shows the expected
-backend. That is evidence of improved stability, not proof that `auto`
-caused the earlier reset.
+timeout or session loss occurs, and the dispatch/conditioning metadata shows
+the expected backend and reference dimensions. That is evidence of improved
+stability, not proof that `auto` caused the earlier reset.
+
+An optional later `auto` comparison, if ever needed, must be a separate new
+batch with its own request key. It is not part of the first diagnostic.
