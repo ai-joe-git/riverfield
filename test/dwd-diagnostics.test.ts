@@ -61,3 +61,21 @@ test("the durable diagnostics record is bounded and keeps the dispatch facts", (
   assert.deepEqual(compact.loadedModels, ["MiniMaxH3"]);
   assert.deepEqual(compact.loadedMb, [19996.14]);
 });
+
+test("the opt-in dispatch line captures S, dtypes, backend, reason and dtype policy", () => {
+  const event = parseDiagnosticLine("[INFO] [H3Utils][diag] S=16978 q=bf16 k=bf16 v=bf16 backend=attention_pytorch mode=dense reason=below_min_seq_len min_seq_len=8192 dense_steps=- dense_last_steps=0 dense_layers=- step=0/3 converted=no upcast=not-applied-by-node patch=sla.patch model=attention_pytorch");
+  assert.equal(event && "kind" in event && event.kind, "stage");
+  assert.equal(event && "seqLen" in event && event.seqLen, 16978);
+  assert.equal(event && "q" in event && event.q, "bf16");
+  assert.equal(event && "backend" in event && event.backend, "attention_pytorch");
+  assert.equal(event && "mode" in event && event.mode, "dense");
+  assert.equal(event && "reason" in event && event.reason, "below_min_seq_len");
+  assert.equal(event && "minSeqLen" in event && event.minSeqLen, 8192);
+  assert.equal(event && "converted" in event && event.converted, "no");
+  const summary = summarizeDiagnostics([event!]);
+  assert.equal(summary.stages.length, 1);
+  const compact = diagnosticsSummary(summary)!;
+  assert.equal(compact.dispatch[0].seqLen, 16978);
+  assert.equal(compact.dispatch[0].reason, "below_min_seq_len");
+  assert.equal(compact.dispatch[0].backend, "attention_pytorch");
+});

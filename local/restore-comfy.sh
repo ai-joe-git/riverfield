@@ -66,6 +66,7 @@ install_from_registry riverfield-sla-attention 1.0.0 riverfield-sla-attention
 
 python3 local/patch-h3-frame-endpoints.py "$COMFY" || echo "h3-endpoints : patch non appliqué (pack absent ou modifié)"
 python3 local/patch-ltx-director-iclora.py "$COMFY" || echo "ltx-director : patch non appliqué (pack absent ou modifié)"
+python3 local/patch-sla-diagnostics.py "$COMFY" || echo "sla-diagnostics : patch non appliqué (pack absent ou modifié)"
 
 python3 local/sla-guard.py --check || echo "ATTENTION : l'attention creuse n'est pas sol_attn, un long run peut figer le GPU"
 

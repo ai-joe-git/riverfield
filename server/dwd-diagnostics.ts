@@ -17,12 +17,37 @@ export type AttentionEvent = {
 };
 
 export type ModelLoadEvent = { at: string; model?: string; loadedMb?: number; line: string };
-export type DiagnosticEvent = AttentionEvent | ModelLoadEvent;
+
+/** The opt-in line emitted at the real attention dispatch boundary by the installed SLA node. */
+export type AttentionStageEvent = {
+  at: string;
+  kind: "stage";
+  seqLen?: number;
+  q?: string;
+  k?: string;
+  v?: string;
+  backend?: string;
+  mode?: string;
+  reason?: string;
+  minSeqLen?: number;
+  denseSteps?: string;
+  denseLastSteps?: number;
+  denseLayers?: string;
+  step?: string;
+  converted?: string;
+  upcast?: string;
+  patch?: string;
+  model?: string;
+  line: string;
+};
+
+export type DiagnosticEvent = AttentionEvent | ModelLoadEvent | AttentionStageEvent;
 
 export type DwdDiagnostics = {
   lines: number;
   attention: AttentionEvent[];
   loads: ModelLoadEvent[];
+  stages: AttentionStageEvent[];
 };
 
 const ANSI = /\x1b\[[0-9;]*m/g;
@@ -30,6 +55,17 @@ const ANSI = /\x1b\[[0-9;]*m/g;
 export function parseDiagnosticLine(raw: string, at = new Date().toISOString()): DiagnosticEvent | undefined {
   const line = raw.replace(ANSI, "").trim();
   if (!line) return undefined;
+  const stage = /\[H3Utils\]\[diag\]\s+(.*)$/i.exec(line);
+  if (stage) {
+    const fields = Object.fromEntries([...stage[1].matchAll(/([A-Za-z_]+)=([^\s]+)/g)].map((match) => [match[1], match[2]]));
+    const number = (value: string | undefined) => value !== undefined && Number.isFinite(Number(value)) ? Number(value) : undefined;
+    return { at, kind: "stage", seqLen: number(fields.S), q: fields.q, k: fields.k, v: fields.v,
+      backend: fields.backend, mode: fields.mode, reason: fields.reason,
+      minSeqLen: number(fields.min_seq_len), denseSteps: fields.dense_steps,
+      denseLastSteps: number(fields.dense_last_steps), denseLayers: fields.dense_layers,
+      step: fields.step, converted: fields.converted, upcast: fields.upcast,
+      patch: fields.patch, model: fields.model, line };
+  }
   if (/\[H3Utils\]\s+SLA/i.test(line)) {
     const summary = /S=(\d+)\b.*?(\d+(?:\.\d+)?)%\s+sparse.*?(\d+)\s+dense fall-throughs/i.exec(line);
     if (summary) return { at, kind: "summary", seqLen: Number(summary[1]), sparsePct: Number(summary[2]),
@@ -84,13 +120,15 @@ export class BackendLogTap {
 }
 
 export function summarizeDiagnostics(events: DiagnosticEvent[]): DwdDiagnostics {
-  const attention = events.filter((event): event is AttentionEvent => "kind" in event);
+  const attention = events.filter((event): event is AttentionEvent => "kind" in event && event.kind !== "stage");
+  const stages = events.filter((event): event is AttentionStageEvent => "kind" in event && event.kind === "stage");
   const loads = events.filter((event): event is ModelLoadEvent => !("kind" in event));
-  // Keep the durable record bounded: the last summary, the dense warning and the sparse path are
-  // enough to explain a window; the full line history is not.
+  // Keep the durable record bounded: the last summary, the dense warning, the sparse path and one
+  // line per distinct dispatch stage are enough to explain a window; the full line history is not.
   return { lines: events.length,
     attention: attention.slice(-8),
-    loads: loads.filter((event) => event.model || event.loadedMb).slice(-12) };
+    loads: loads.filter((event) => event.model || event.loadedMb).slice(-12),
+    stages: stages.slice(-16) };
 }
 
 /** A compact History/MCP summary: actual S, dispatch and loaded model names for one window. */
@@ -107,5 +145,12 @@ export function diagnosticsSummary(diagnostics: DwdDiagnostics | undefined) {
     sparsePath: diagnostics.attention.some((event) => event.kind === "sparse-path"),
     loadedModels: [...new Set(diagnostics.loads.map((event) => event.model).filter(Boolean))],
     loadedMb: diagnostics.loads.filter((event) => event.loadedMb).map((event) => event.loadedMb),
+    dispatch: diagnostics.stages.map((stage) => ({
+      seqLen: stage.seqLen ?? null, q: stage.q ?? null, k: stage.k ?? null, v: stage.v ?? null,
+      backend: stage.backend ?? null, mode: stage.mode ?? null, reason: stage.reason ?? null,
+      minSeqLen: stage.minSeqLen ?? null, denseSteps: stage.denseSteps ?? null,
+      denseLayers: stage.denseLayers ?? null, step: stage.step ?? null,
+      converted: stage.converted ?? null, upcast: stage.upcast ?? null,
+    })),
   };
 }
