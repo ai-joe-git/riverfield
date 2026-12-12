@@ -19,6 +19,14 @@ Sol-Attn dtype change and `token_aug` are three independent variables.
 - Do not change the launcher, the kernel, `amdgpu.lockup_timeout` or the registry
   between steps.
 
+## Before step 1 — CodecOPSD is not in this plan
+
+`docs/codecopsd-audit.md` audits it and proposes separate A–D identities. None of
+them replaces step 1: the shipped encode node cannot run on our text encoder
+(it bypasses the PLATO wrapper and rejects the 64-layer hybrid VLM), and on still
+references its VLM path removes only ~6 % of the visual tokens. Do not fold it
+into the baseline run.
+
 ## Step 1 — original high-resolution text encoder, in isolation
 
 Prepared artefacts: `forensics/it006/te-baseline/` (graph, references, expected

@@ -1,0 +1,262 @@
+{
+ "mode": "max",
+ "canvas": "1280x704",
+ "images": [
+  {
+   "image": "input-image1.png",
+   "original": "1440x1440",
+   "encoded": "1440x1440",
+   "grid": [
+    45,
+    45
+   ],
+   "tokens": 2025,
+   "ditThreshold": 1.265,
+   "vlmThreshold": 0.316,
+   "ditKept": 1273,
+   "ditKeptShare": 0.6286,
+   "vlmKept": 1835,
+   "vlmKeptShare": 0.9062,
+   "residualMean": 3.329,
+   "residualP50": 3.322,
+   "residualP90": 6.801,
+   "hfMean": 22.374,
+   "hfKeptShareAtDit": 0.6726,
+   "ditKeepGrid": [
+    [
+     0.603,
+     0.57,
+     0.421,
+     0.659
+    ],
+    [
+     0.744,
+     0.752,
+     0.471,
+     0.917
+    ],
+    [
+     0.653,
+     0.463,
+     0.479,
+     0.553
+    ],
+    [
+     0.833,
+     0.492,
+     0.689,
+     0.708
+    ]
+   ],
+   "cpuSeconds": 0.126
+  },
+  {
+   "image": "input-image2.png",
+   "original": "1440x1440",
+   "encoded": "1440x1440",
+   "grid": [
+    45,
+    45
+   ],
+   "tokens": 2025,
+   "ditThreshold": 1.265,
+   "vlmThreshold": 0.316,
+   "ditKept": 921,
+   "ditKeptShare": 0.4548,
+   "vlmKept": 1816,
+   "vlmKeptShare": 0.8968,
+   "residualMean": 2.276,
+   "residualP50": 0.955,
+   "residualP90": 6.024,
+   "hfMean": 8.328,
+   "hfKeptShareAtDit": 0.4765,
+   "ditKeepGrid": [
+    [
+     0.322,
+     0.405,
+     0.116,
+     0.523
+    ],
+    [
+     0.562,
+     0.57,
+     0.669,
+     0.424
+    ],
+    [
+     0.157,
+     0.603,
+     0.347,
+     0.348
+    ],
+    [
+     0.644,
+     0.424,
+     0.545,
+     0.576
+    ]
+   ],
+   "cpuSeconds": 0.112
+  },
+  {
+   "image": "input-image3.png",
+   "original": "1920x1088",
+   "encoded": "1920x1088",
+   "grid": [
+    34,
+    60
+   ],
+   "tokens": 2040,
+   "ditThreshold": 1.455,
+   "vlmThreshold": 0.364,
+   "ditKept": 1874,
+   "ditKeptShare": 0.9186,
+   "vlmKept": 2039,
+   "vlmKeptShare": 0.9995,
+   "residualMean": 3.273,
+   "residualP50": 3.111,
+   "residualP90": 5.027,
+   "hfMean": 9.589,
+   "hfKeptShareAtDit": 0.9608,
+   "ditKeepGrid": [
+    [
+     0.858,
+     0.542,
+     0.575,
+     0.9
+    ],
+    [
+     0.978,
+     0.822,
+     0.97,
+     1.0
+    ],
+    [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   ],
+   "cpuSeconds": 0.115
+  },
+  {
+   "image": "input-image4.png",
+   "original": "1440x1440",
+   "encoded": "1440x1440",
+   "grid": [
+    45,
+    45
+   ],
+   "tokens": 2025,
+   "ditThreshold": 1.265,
+   "vlmThreshold": 0.316,
+   "ditKept": 729,
+   "ditKeptShare": 0.36,
+   "vlmKept": 1944,
+   "vlmKeptShare": 0.96,
+   "residualMean": 1.459,
+   "residualP50": 0.756,
+   "residualP90": 3.787,
+   "hfMean": 4.929,
+   "hfKeptShareAtDit": 0.4331,
+   "ditKeepGrid": [
+    [
+     0.521,
+     0.43,
+     0.339,
+     0.333
+    ],
+    [
+     0.421,
+     0.512,
+     0.446,
+     0.47
+    ],
+    [
+     0.281,
+     0.364,
+     0.207,
+     0.197
+    ],
+    [
+     0.364,
+     0.462,
+     0.205,
+     0.243
+    ]
+   ],
+   "cpuSeconds": 0.099
+  }
+ ],
+ "note": "decoded-residual proxy, not the official coded-residual mask",
+ "totals": {
+  "tokens": 8115,
+  "ditKept": 4797,
+  "ditKeptShare": 0.5911,
+  "vlmKept": 7634,
+  "vlmKeptShare": 0.9407,
+  "cpuSeconds": 0.45
+ },
+ "thresholdCurve": [
+  {
+   "residualThreshold": 0.1,
+   "keptShare": 0.9935
+  },
+  {
+   "residualThreshold": 0.25,
+   "keptShare": 0.9656
+  },
+  {
+   "residualThreshold": 0.375,
+   "keptShare": 0.9006
+  },
+  {
+   "residualThreshold": 0.5,
+   "keptShare": 0.8297
+  },
+  {
+   "residualThreshold": 0.75,
+   "keptShare": 0.7097
+  },
+  {
+   "residualThreshold": 1.0,
+   "keptShare": 0.6382
+  },
+  {
+   "residualThreshold": 1.25,
+   "keptShare": 0.5984
+  },
+  {
+   "residualThreshold": 1.5,
+   "keptShare": 0.573
+  },
+  {
+   "residualThreshold": 2.0,
+   "keptShare": 0.5256
+  },
+  {
+   "residualThreshold": 3.0,
+   "keptShare": 0.3872
+  },
+  {
+   "residualThreshold": 4.0,
+   "keptShare": 0.26
+  }
+ ],
+ "residualPercentiles": {
+  "10": 0.376,
+  "25": 0.65,
+  "50": 2.238,
+  "75": 4.093,
+  "90": 5.736,
+  "95": 6.637,
+  "99": 7.692
+ }
+}
