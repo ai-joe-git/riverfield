@@ -415,7 +415,7 @@ def run_blocks(args, watch) -> tuple[int, dict]:
     hooks, hooks_kind = plato_hooks()
     out["plato"] = {"hooks": hooks_kind}
 
-    ops = comfy_ops.mixed_precision_ops({}, dtype)
+    ops = comfy_ops.mixed_precision_ops({}, dtype, full_precision_mm=(args.ops == "full"))
     block = qwen35.Qwen35TransformerBlock(cfg, index=index, device=device, dtype=dtype, ops=ops)
     block.eval()
 
@@ -437,103 +437,101 @@ def run_blocks(args, watch) -> tuple[int, dict]:
     if bad or audit["quantised"] == 0:
         return EXIT_INVALID, out
 
-    gen = torch.Generator(device=device).manual_seed(SEED + index)
-    x = torch.randn(1, SEQ, cfg.hidden_size, dtype=dtype, device=device, generator=gen)
-    pos = torch.arange(SEQ, device=device).unsqueeze(0)
-    freqs = precompute_freqs_cis(int(cfg.head_dim * cfg.partial_rotary_factor), pos,
-                                 cfg.rope_theta, rope_dims=cfg.mrope_section,
-                                 interleaved_mrope=True, device=device)
-    attn = optimized_attention_for_device(device, mask=False, small_input=True)
+    dtype_list = ([torch.float16, torch.float32] if args.dtype == "both"
+                  else [torch.float16 if args.dtype == "fp16" else torch.float32])
+    outputs = {}
+    for xdtype in dtype_list:
+        gen = torch.Generator(device=device).manual_seed(SEED + index)
+        x = torch.randn(1, args.seq, cfg.hidden_size, dtype=torch.float32,
+                        device=device, generator=gen).to(xdtype)
+        pos = torch.arange(args.seq, device=device).unsqueeze(0)
+        freqs = precompute_freqs_cis(int(cfg.head_dim * cfg.partial_rotary_factor), pos,
+                                     cfg.rope_theta, rope_dims=cfg.mrope_section,
+                                     interleaved_mrope=True, device=device)
+        attn = optimized_attention_for_device(device, mask=False, small_input=True)
 
-    def once(extra_hooks=None):
-        with torch.no_grad():
-            if extra_hooks is None:
-                return block(x, attention_mask=None, freqs_cis=freqs,
-                             optimized_attention=attn, past_key_value=None)
-            with extra_hooks:
-                return block(x, attention_mask=None, freqs_cis=freqs,
-                             optimized_attention=attn, past_key_value=None)
+        def once(extra_hooks=None):
+            with torch.no_grad():
+                if extra_hooks is None:
+                    return block(x, attention_mask=None, freqs_cis=freqs,
+                                 optimized_attention=attn, past_key_value=None)
+                with extra_hooks:
+                    return block(x, attention_mask=None, freqs_cis=freqs,
+                                 optimized_attention=attn, past_key_value=None)
 
-    counters = Counters(torch, comfy_ops)
-    try:
-        y = once()                                     # warm-up
-        torch.cuda.synchronize()
-        y = y[0] if isinstance(y, tuple) else y       # the block returns (x, kv)
-        out["finite"] = bool(torch.isfinite(y).all())
-        out["stats"] = {"mean": round(float(y.float().mean()), 6),
-                        "std": round(float(y.float().std()), 6)}
-        if not out["finite"]:
-            return EXIT_INVALID, out
+        counters = Counters(torch, comfy_ops)
+        label = "fp16" if xdtype is torch.float16 else "fp32"
+        case = {"dtype": label, "seq": args.seq}
+        try:
+            y = once()                                     # warm-up, not measured
+            torch.cuda.synchronize()
+            y_t = y[0] if isinstance(y, tuple) else y
+            case["inputDtype"] = str(x.dtype)
+            case["outputDtype"] = str(y_t.dtype)
+            case["finite"] = bool(torch.isfinite(y_t).all())
+            case["stats"] = {"mean": round(float(y_t.float().mean()), 6),
+                             "std": round(float(y_t.float().std()), 6)}
+            if not case["finite"]:
+                out["cases"].append(case)
+                return EXIT_INVALID, out
 
-        times, events, allocs, peaks, casts, alloc_events = [], [], [], [], [], []
-        with counters:
-            for _ in range(args.reps):
-                if watch.breach:
-                    out["abort"] = "resource pressure"
-                    return EXIT_PRESSURE, out
-                torch.cuda.reset_peak_memory_stats()
-                a0, c0 = counters.allocation_events(), counters.casts
-                e0, e1 = torch.cuda.Event(True), torch.cuda.Event(True)
-                torch.cuda.synchronize()
-                t0 = time.perf_counter()
-                e0.record()
-                y = once()
-                e1.record()
-                torch.cuda.synchronize()
-                times.append((time.perf_counter() - t0) * 1000)
-                e1.synchronize()
-                events.append(e0.elapsed_time(e1))
-                allocs.append(counters.allocation_events() - a0)
-                casts.append(counters.casts - c0)
-                peaks.append(torch.cuda.max_memory_allocated() / 2 ** 20)
-
-        out["cases"].append({
-            "wallMs": round(statistics.median(times), 2),
-            "wallMin": round(min(times), 2), "wallMax": round(max(times), 2),
-            "eventMs": round(statistics.median(events), 2),
-            "eventMin": round(min(events), 2), "eventMax": round(max(events), 2),
-            "peakAllocMB": round(max(peaks), 1),
-            "allocEvents": int(statistics.median(allocs)) if allocs else None,
-            "castEntries": int(statistics.median(casts)) if casts else None,
-            "n": len(times), "ramFreeMB": ram_free_mb(), "gttMB": gtt_mb(),
-        })
-
-        # PLATO on the same block; a hook mismatch invalidates the comparison
-        pairs = block_plato_pairs(index) if hooks else {}
-        out["plato"].update({"teModules": len(pairs)})
-        if hooks is not None and pairs:
-            ht, he, hp = [], [], []
-            for _ in range(args.reps):
-                if watch.breach:
-                    break
-                torch.cuda.reset_peak_memory_stats()
-                e0, e1 = torch.cuda.Event(True), torch.cuda.Event(True)
-                before = sum(1 for m in block.modules() if getattr(m, "_forward_hooks", None))
-                with hooks["te"](block, pairs, 1.0):
-                    attached = sum(1 for m in block.modules() if getattr(m, "_forward_hooks", None)) - before
-                    if attached != len(pairs):
-                        out["plato"]["error"] = f"attached {attached} != pairs {len(pairs)}"
-                        return EXIT_INVALID, out
+            times, events, peaks, casts, allocs = [], [], [], [], []
+            with counters:
+                for _ in range(args.reps):
+                    if watch.breach:
+                        out["abort"] = "resource pressure"
+                        return EXIT_PRESSURE, out
+                    torch.cuda.reset_peak_memory_stats()
+                    c0 = counters.casts
+                    a0 = counters.allocation_events()
+                    e0, e1 = torch.cuda.Event(True), torch.cuda.Event(True)
                     torch.cuda.synchronize()
                     t0 = time.perf_counter()
                     e0.record()
-                    y2 = once()
+                    y = once()
                     e1.record()
                     torch.cuda.synchronize()
-                    ht.append((time.perf_counter() - t0) * 1000)
+                    times.append((time.perf_counter() - t0) * 1000)
                     e1.synchronize()
-                    he.append(e0.elapsed_time(e1))
-                    hp.append(torch.cuda.max_memory_allocated() / 2 ** 20)
-            if ht:
-                out["plato"]["withHooks"] = {
-                    "wallMs": round(statistics.median(ht), 2),
-                    "eventMs": round(statistics.median(he), 2),
-                    "deltaEventMs": round(statistics.median(he) - out["cases"][0]["eventMs"], 2),
-                    "peakAllocMB": round(max(hp), 1), "n": len(ht)}
-    finally:
-        del block
+                    events.append(e0.elapsed_time(e1))
+                    casts.append(counters.casts - c0)
+                    allocs.append(counters.allocation_events() - a0)
+                    peaks.append(torch.cuda.max_memory_allocated() / 2 ** 20)
+            case.update({
+                "wallMs": round(statistics.median(times), 2),
+                "eventMs": round(statistics.median(events), 2),
+                "eventMin": round(min(events), 2), "eventMax": round(max(events), 2),
+                "peakAllocMB": round(max(peaks), 1),
+                "allocEvents": int(statistics.median(allocs)) if allocs else None,
+                "castEntries": int(statistics.median(casts)) if casts else None,
+                "n": len(times), "ramFreeMB": ram_free_mb(), "gttMB": gtt_mb()})
+            outputs[label] = y_t.detach()
+        except BaseException as exc:  # noqa: BLE001
+            kind = classify_error(exc)
+            case["error"] = f"{kind}: {type(exc).__name__}: {exc}"
+            out["cases"].append(case)
+            if kind == "fatal":
+                return EXIT_FATAL, out
+            continue
+        out["cases"].append(case)
+        print(json.dumps(case))
+        del x, y
         gc.collect()
         torch.cuda.empty_cache()
+
+    if "fp16" in outputs and "fp32" in outputs:
+        a = outputs["fp16"].float().reshape(-1)
+        b = outputs["fp32"].float().reshape(-1)
+        denom = (a.norm() * b.norm()).item()
+        diff = (a - b).abs()
+        out["dtypeComparison"] = {
+            "cosine": round(1.0 if denom == 0 else (a @ b).item() / denom, 6),
+            "maxAbsDiff": round(float(diff.max()), 6),
+            "meanAbsDiff": round(float(diff.mean()), 6),
+            "reference": "fp32"}
+    del block
+    gc.collect()
+    torch.cuda.empty_cache()
     return EXIT_OK, out
 
 
@@ -587,6 +585,11 @@ def main() -> int:
     parser.add_argument("--index", type=int, default=0, help="transformer block index (0 or 3)")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--reps", type=int, default=REPS)
+    parser.add_argument("--seq", type=int, default=SEQ, help="sequence length (production measured 1632)")
+    parser.add_argument("--ops", default="quant", choices=["quant", "full"],
+                        help="'full' builds mixed_precision_ops(full_precision_mm=True), as SDClipModel does")
+    parser.add_argument("--dtype", default="fp16", choices=["fp16", "fp32", "both"],
+                        help="residual-stream dtype; 'both' runs the same block at each")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--heartbeat", default=str(HEARTBEAT))
     parser.add_argument("--out", default=None)

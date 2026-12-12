@@ -1,0 +1,135 @@
+{
+ "command": "blocks",
+ "index": 0,
+ "reps": 5,
+ "kind": "block",
+ "seq": 1643,
+ "cases": [
+  {
+   "dtype": "fp16",
+   "seq": 1632,
+   "inputDtype": "torch.float16",
+   "outputDtype": "torch.float16",
+   "finite": true,
+   "stats": {
+    "mean": 0.019892,
+    "std": 1.880352
+   },
+   "wallMs": 173.02,
+   "eventMs": 172.87,
+   "eventMin": 167.98,
+   "eventMax": 174.7,
+   "peakAllocMB": 1157.2,
+   "allocEvents": 852,
+   "castEntries": 9,
+   "n": 5,
+   "ramFreeMB": 113889,
+   "gttMB": 2519
+  },
+  {
+   "dtype": "fp32",
+   "seq": 1632,
+   "inputDtype": "torch.float32",
+   "outputDtype": "torch.float32",
+   "finite": true,
+   "stats": {
+    "mean": 0.019891,
+    "std": 1.880371
+   },
+   "wallMs": 1246.13,
+   "eventMs": 1245.98,
+   "eventMin": 1217.05,
+   "eventMax": 1253.11,
+   "peakAllocMB": 1323.2,
+   "allocEvents": 874,
+   "castEntries": 9,
+   "n": 5,
+   "ramFreeMB": 113446,
+   "gttMB": 3137
+  }
+ ],
+ "plato": {
+  "hooks": "installed"
+ },
+ "loadMs": 94.2,
+ "audit": {
+  "assigned": 14,
+  "quantised": 8,
+  "plain": 6,
+  "uncoveredModules": [],
+  "unconsumed": []
+ },
+ "dispatch": {
+  "quantisedModules": 8,
+  "notQuantized": [],
+  "weightBytesMB": 731.0
+ },
+ "dtypeComparison": {
+  "cosine": 0.998415,
+  "maxAbsDiff": 908.539307,
+  "meanAbsDiff": 0.055017,
+  "reference": "fp32"
+ },
+ "resourceSamples": [
+  {
+   "t": 1797109345.558,
+   "ramFreeMB": 116517,
+   "gttMB": 608
+  },
+  {
+   "t": 1797109346.56,
+   "ramFreeMB": 116161,
+   "gttMB": 763
+  },
+  {
+   "t": 1797109347.595,
+   "ramFreeMB": 115057,
+   "gttMB": 1578
+  },
+  {
+   "t": 1797109348.596,
+   "ramFreeMB": 113888,
+   "gttMB": 2519
+  },
+  {
+   "t": 1797109349.597,
+   "ramFreeMB": 113607,
+   "gttMB": 2797
+  },
+  {
+   "t": 1797109350.597,
+   "ramFreeMB": 113612,
+   "gttMB": 2797
+  },
+  {
+   "t": 1797109351.598,
+   "ramFreeMB": 113272,
+   "gttMB": 3137
+  },
+  {
+   "t": 1797109352.603,
+   "ramFreeMB": 113418,
+   "gttMB": 3137
+  },
+  {
+   "t": 1797109353.604,
+   "ramFreeMB": 113433,
+   "gttMB": 3137
+  },
+  {
+   "t": 1797109354.605,
+   "ramFreeMB": 113437,
+   "gttMB": 3137
+  },
+  {
+   "t": 1797109355.606,
+   "ramFreeMB": 113439,
+   "gttMB": 3137
+  },
+  {
+   "t": 1797109356.77,
+   "ramFreeMB": 113446,
+   "gttMB": 3137
+  }
+ ]
+}

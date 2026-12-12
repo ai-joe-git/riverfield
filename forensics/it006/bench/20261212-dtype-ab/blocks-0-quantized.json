@@ -1,0 +1,100 @@
+{
+ "command": "blocks",
+ "index": 0,
+ "reps": 5,
+ "kind": "block",
+ "seq": 1643,
+ "cases": [
+  {
+   "dtype": "fp16",
+   "seq": 1632,
+   "inputDtype": "torch.float16",
+   "outputDtype": "torch.float16",
+   "finite": true,
+   "stats": {
+    "mean": 0.019907,
+    "std": 1.88141
+   },
+   "wallMs": 119.38,
+   "eventMs": 119.23,
+   "eventMin": 119.14,
+   "eventMax": 119.58,
+   "peakAllocMB": 829.4,
+   "allocEvents": 836,
+   "castEntries": 9,
+   "n": 5,
+   "ramFreeMB": 114500,
+   "gttMB": 2054
+  },
+  {
+   "dtype": "fp32",
+   "seq": 1632,
+   "inputDtype": "torch.float32",
+   "outputDtype": "torch.float32",
+   "finite": true,
+   "stats": {
+    "mean": 0.019909,
+    "std": 1.881434
+   },
+   "wallMs": 125.97,
+   "eventMs": 125.86,
+   "eventMin": 124.46,
+   "eventMax": 126.08,
+   "peakAllocMB": 974.9,
+   "allocEvents": 868,
+   "castEntries": 9,
+   "n": 5,
+   "ramFreeMB": 114115,
+   "gttMB": 2440
+  }
+ ],
+ "plato": {
+  "hooks": "installed"
+ },
+ "loadMs": 90.5,
+ "audit": {
+  "assigned": 14,
+  "quantised": 8,
+  "plain": 6,
+  "uncoveredModules": [],
+  "unconsumed": []
+ },
+ "dispatch": {
+  "quantisedModules": 8,
+  "notQuantized": [],
+  "weightBytesMB": 731.0
+ },
+ "dtypeComparison": {
+  "cosine": 0.959836,
+  "maxAbsDiff": 2678.131104,
+  "meanAbsDiff": 0.426249,
+  "reference": "fp32"
+ },
+ "resourceSamples": [
+  {
+   "t": 1797109439.192,
+   "ramFreeMB": 116630,
+   "gttMB": 612
+  },
+  {
+   "t": 1797109440.228,
+   "ramFreeMB": 116258,
+   "gttMB": 767
+  },
+  {
+   "t": 1797109441.229,
+   "ramFreeMB": 115455,
+   "gttMB": 1255
+  },
+  {
+   "t": 1797109442.399,
+   "ramFreeMB": 114500,
+   "gttMB": 2054
+  },
+  {
+   "t": 1797109443.569,
+   "ramFreeMB": 115177,
+   "gttMB": 1364
+  }
+ ]
+}

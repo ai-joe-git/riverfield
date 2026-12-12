@@ -1,0 +1,81 @@
+--- a/custom_nodes/comfyui-h3-text-encoders/nodes.py
++++ b/custom_nodes/comfyui-h3-text-encoders/nodes.py
+@@ -253,6 +253,22 @@
+     return out
+ 
+ 
++def _donor_positions(raw_layers, entries=65):
++    """Map the key's donor layer indices to positions in the extracted stack.
++
++    With the extraction mode "all" the stack holds `entries` states: the residual
++    stream entering layers 0..entries-2 plus the final normed output. Negative
++    indices count from the end of that stack, as `h_raw[:, li]` did. The returned
++    list keeps the metadata order, so concatenating by it reproduces the previous
++    tensor; the second element is the sorted, deduplicated layer set to ask the model
++    for.
++    """
++    resolved = [int(k) if int(k) >= 0 else entries + int(k) for k in raw_layers]
++    resolved = [k for k in resolved if 0 <= k < entries]
++    ordered = sorted(set(resolved))
++    return [ordered.index(k) for k in resolved], ordered
++
++
+ def _lora_delta_hook(a_cpu: torch.Tensor, b_cpu: torch.Tensor, sc: float,
+                      cache: Any, key: str, generation: Any):
+     """Forward hook adding ``sc * (x @ A^T) @ B^T`` to a module output.
+@@ -843,9 +859,18 @@
+         patched = clip.clone() if hasattr(clip, "clone") else clip
+ 
+         multi_layers_str = key.metadata.get("donor_layers", "")
++        donor_positions = None
+         if multi_layers_str:
+             use_final_norm = False
+-            layer_spec = "all"
++            try:
++                _raw_layers = [int(v) for v in json.loads(multi_layers_str)]
++            except Exception:  # noqa: BLE001 - a malformed list falls back to "all"
++                _raw_layers = []
++            if _raw_layers:
++                donor_positions, _layers = _donor_positions(_raw_layers)
++                layer_spec = _layers          # the model keeps only these states
++            else:
++                layer_spec = "all"
+         else:
+             tap_str = key.metadata.get("donor_layer") or key.metadata.get("tap_layer") or "-1"
+             try:
+@@ -854,7 +879,7 @@
+                 tap_idx = -1
+             use_final_norm = (tap_idx == -1)
+             layer_spec = "last" if tap_idx == -1 else tap_idx
+-        if hasattr(patched, "clip_layer") and layer_spec != "all":
++        if hasattr(patched, "clip_layer") and layer_spec != "all" and not isinstance(layer_spec, list):
+             try:
+                 patched.clip_layer(None if layer_spec == "last" else layer_spec)
+             except Exception:
+@@ -881,8 +906,12 @@
+             csm = getattr(patched, "cond_stage_model", None)
+             targets = _find_inner_clip_models(csm)
+             saved = []
+-            new_layer = "all" if layer_spec == "all" else ("last" if layer_spec == "last" else "hidden")
+-            new_layer_idx = None if layer_spec in ("all", "last") else layer_spec
++            if isinstance(layer_spec, list):
++                new_layer = layer_spec          # sd1_clip forwards a list as intermediate_output
++                new_layer_idx = None
++            else:
++                new_layer = "all" if layer_spec == "all" else ("last" if layer_spec == "last" else "hidden")
++                new_layer_idx = None if layer_spec in ("all", "last") else layer_spec
+             for t in targets:
+                 st = {}
+                 for attr in ("layer", "layer_idx", "layer_norm_hidden_state", "options_default"):
+@@ -1215,7 +1244,10 @@
+                                 if h_raw.ndim == 4 and layers_meta:
+                                     import json as _json
+                                     l_idx = [int(v) for v in _json.loads(layers_meta)]
+-                                    h_flat = torch.cat([h_raw[:, li] for li in l_idx], dim=-1)
++                                    if donor_positions is not None and h_raw.shape[1] == len(donor_positions):
++                                        h_flat = torch.cat([h_raw[:, p] for p in donor_positions], dim=-1)
++                                    else:
++                                        h_flat = torch.cat([h_raw[:, li] for li in l_idx], dim=-1)
+                                 else:
+                                     h_flat = h_raw
+                                 if h_flat.shape[-1] == v_R.shape[0]:
