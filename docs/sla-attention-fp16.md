@@ -57,9 +57,17 @@ not been measured by Riverfield.
 
 ## Decision
 
-Do not remove the FP16 conversion blindly. A controlled A/B on the frozen
-W3 workload should compare `_SPARSE_COMPUTE_DTYPE = torch.float16` with
-`None` (native BF16), measuring quality, wall time, per-node timings, GTT
-pressure and output hashes. Until that runs, the current FP16 path is a
-documented divergence, not a proven regression. The DWD decoder boundary
-cast (BF16 DiT features → FP16 `norm_out` weights) is independent and stays.
+Do not remove the FP16 conversion blindly. `local/bench-sla-dtype.py` is a
+standalone, explicitly gated benchmark for representative `S=17408`, `32768`
+and `72338`, `H=56`, `D=128` shapes. It compares:
+
+- A: BF16 Q/K/V → FP16 cast → `sol_attn` → BF16 cast-back (current path)
+- B: native BF16 Q/K/V → `sol_attn`
+
+It measures kernel time, end-to-end time including conversions, peak
+allocated/reserved memory, NaN/Inf and the A-vs-B numerical delta. It checks
+free memory before each shape and stops on the first error. It is plan-only
+unless `--execute` is passed. `token_aug=256` is a separate run
+(`--token-aug 256`), not combined with the dtype comparison. The DWD decoder
+boundary cast (BF16 DiT features → FP16 `norm_out` weights) is independent
+and stays.
