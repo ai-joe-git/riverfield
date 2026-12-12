@@ -104,6 +104,8 @@ def main() -> int:
     parser.add_argument("--images", nargs="+", required=True)
     parser.add_argument("--ref-image-size", choices=["match", "max"], default="match")
     parser.add_argument("--canvas", default="640x352", help="WxH of the generation, for `match`")
+    parser.add_argument("--vlm-short-edge", type=int,
+                        help="independent vision budget: resize the VLM copy to this short edge (no upscale)")
     parser.add_argument("--prompt-file")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
@@ -114,12 +116,18 @@ def main() -> int:
         path = Path(name)
         h, w = image_size(path)
         th, tw = reference_resize(h, w, args.ref_image_size, canvas_w, canvas_h)
+        if args.vlm_short_edge:
+            scale = min(1.0, args.vlm_short_edge / min(w, h))
+            vw = max(CANVAS_MULTIPLE, round(w * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
+            vh = max(CANVAS_MULTIPLE, round(h * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
+            th, tw = vh, vw
         h_bar, w_bar = smart_resize(th, tw)
         patch_tokens, visual = tokens(h_bar, w_bar)
         rows.append({
             "image": path.name,
             "original": f"{w}x{h}",
             "resized": f"{tw}x{th}",
+            "vlmBudget": args.vlm_short_edge or "same",
             "vision_input": f"{w_bar}x{h_bar}",
             "patch_tokens": patch_tokens,
             "visual_tokens": visual,
