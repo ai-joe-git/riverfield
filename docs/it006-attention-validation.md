@@ -117,6 +117,11 @@ are installed, the conditioning diagnostics are installed, and the corrected
 workflow JSON is loaded by the restarted web process. No GPU inference has
 been started.
 
+A prepared, unsubmitted `run_app` request is at
+`out/forensics/it006/w3-diagnostic-request.json`. On authorization, use its
+`app`, `request_id`, `values` and `files`; it creates a new History entry and
+does not touch IT#006.
+
 Collect: wall time, `job.timings` per node, `dwd-batch.json` attention and
 conditioning diagnostics, `mem.log`, `journalctl -k` ring/reset lines, and
 worker health. Abort on the first fatal GPU error; do not retry
