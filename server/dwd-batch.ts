@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { diagnosticsSummary, type DwdDiagnostics } from "./dwd-diagnostics.ts";
 
 export const DWD_BATCH_VERSION = 1;
 export const DWD_BATCH_FILE = "dwd-batch.json";
@@ -67,12 +68,16 @@ export type DwdBatchPart = {
   /** Human-readable evidence of why an existing child was or was not reused. */
   compatibility?: string;
   resources?: ResourceSummary;
+  /** Actual S, sparse/dense dispatch and model loads observed in the backend log for this part. */
+  diagnostics?: DwdDiagnostics;
 };
 
 export type DwdBatchAssembly = {
   state: "pending" | "running" | "succeeded" | "failed";
   outputPath?: string;
   outputSha256?: string;
+  /** Hash of every constituent part's identity and output. A changed part invalidates the assembly. */
+  compatibilityKey?: string;
   media?: DwdMedia;
   durationSeconds?: number;
   completedAt?: string;
@@ -115,6 +120,20 @@ export type ResourceSummary = {
   gttUsedMaxMb?: number;
   gpuBusyMaxPct?: number;
   processRssMaxMb?: number;
+  /** Samples that crossed the danger floor while this window ran. */
+  dangerSamples?: number;
+  /** Two or more consecutive danger samples: the condition was sustained, not a transient spike. */
+  dangerSustained?: boolean;
+};
+
+export type ResourcePressure = {
+  level: "ok" | "warning" | "danger";
+  sustained: boolean;
+  reasons: string[];
+  ramAvailableMb?: number;
+  gttUsedMb?: number;
+  gttTotalMb?: number;
+  sampledAt?: string;
 };
 
 /** The parts of a History entry the reconciler needs. History entries are plain JSON. */
@@ -223,6 +242,9 @@ export function batchSummary(manifest: DwdBatchManifest) {
     failed: failed.length,
     state: failed.length ? "partial" as const : succeeded.length === manifest.parts.length ? "complete" as const : "partial" as const,
     assembly: manifest.assembly.state,
+    // A hash/probe-verified window is technically reusable, not semantically approved.
+    technicalVerification: "output_sha256_and_ffprobe",
+    semanticApproval: "not_inferred",
     references: manifest.referenceManifest.map((reference) => ({ picture: reference.picture, assetId: reference.assetId,
       ...(reference.label ? { label: reference.label } : {}), ...(reference.hash ? { hash: reference.hash } : {}) })),
     windows: manifest.parts.map((part) => ({
@@ -230,6 +252,7 @@ export function batchSummary(manifest: DwdBatchManifest) {
       historyId: part.historyId ?? null, outputPath: part.outputPath ?? null,
       outputSha256: part.outputSha256 ?? null, durationSeconds: part.durationSeconds ?? null,
       media: part.media ?? null, compatibility: part.compatibility ?? null,
+      diagnostics: diagnosticsSummary(part.diagnostics),
       ...(part.error ? { error: part.error } : {}),
     })),
   };
@@ -281,6 +304,78 @@ export function childCompatibility(part: DwdBatchPart, child: DwdChildEntry): { 
   // A pre-checkpoint child has no dwdPart block: its geometry and references are verified, but the
   // exact model/workflow identity was never written down. Keep it as a documented limitation.
   return { compatible: true, limitation: "the pre-checkpoint run did not record its model/workflow identity; prompt, seed, frames, mode, resolution and references were verified" };
+}
+
+/** Order parts by logical window and part, never by recovery or execution order. */
+export function orderedParts(parts: DwdBatchPart[]): DwdBatchPart[] {
+  const sorted = [...parts].sort((a, b) => a.index - b.index || a.part - b.part);
+  const seen = new Set<string>();
+  for (const part of sorted) {
+    const key = `${part.index}:${part.part}`;
+    if (seen.has(key)) throw new Error(`DWD_ASSEMBLY_DUPLICATE_PART: window ${part.index} part ${part.part} appears twice`);
+    seen.add(key);
+  }
+  return sorted;
+}
+
+/** The identity of one assembled scene: every part's compatibility key and output bytes. */
+export function assemblyPartsKey(parts: DwdBatchPart[]): string {
+  return sha256(JSON.stringify(orderedParts(parts).map((part) => ({
+    index: part.index, part: part.part, app: part.app, compatibilityKey: part.compatibilityKey,
+    outputSha256: part.outputSha256 ?? null, frames: part.frames, seed: part.seed,
+  }))));
+}
+
+export type AssemblyVerification = {
+  parts: DwdBatchPart[];
+  paths: string[];
+  key: string;
+  errors: string[];
+};
+
+/**
+ * Verify every required part before assembly. The manifest is the sole source of truth for order
+ * and membership; a pending, failed, missing, hash-mismatched or unreadable part is an error. No
+ * paths are taken from the recovery loop or the execution loop.
+ */
+export async function verifyAssembly(manifest: DwdBatchManifest, deps: DwdReconcileDeps): Promise<AssemblyVerification> {
+  const parts = orderedParts(manifest.parts);
+  const errors: string[] = [];
+  if (!parts.length) errors.push("the manifest has no parts");
+  for (const part of parts) {
+    if (part.state !== "succeeded" && part.state !== "reused")
+      errors.push(`${part.label}: ${part.state}`);
+    if (!part.outputPath || !outputIsReadable(part.outputPath)) {
+      errors.push(`${part.label}: the output file is missing or empty`);
+      continue;
+    }
+    if (!part.outputSha256) errors.push(`${part.label}: no output hash was recorded`);
+    else if (deps.hashFile(part.outputPath) !== part.outputSha256)
+      errors.push(`${part.label}: the output hash does not match its checkpoint`);
+    // Always re-read the actual container at assembly time; a recorded media object is not proof
+    // that the file is still decodable.
+    if (!(await probeMedia(deps.probe, part.outputPath))) errors.push(`${part.label}: the output media is unreadable`);
+  }
+  return { parts, paths: parts.map((part) => part.outputPath ?? ""), key: assemblyPartsKey(parts), errors };
+}
+
+/** An existing assembly is reusable only when its constituent key, output hash and media verify. */
+export async function canReuseAssembly(manifest: DwdBatchManifest, deps: DwdReconcileDeps,
+  verified?: AssemblyVerification): Promise<{ reuse: boolean; reason?: string; verification: AssemblyVerification }> {
+  const check = verified ?? await verifyAssembly(manifest, deps);
+  if (check.errors.length) return { reuse: false, reason: check.errors[0], verification: check };
+  const assembly = manifest.assembly;
+  if (assembly.state !== "succeeded" || !assembly.outputPath)
+    return { reuse: false, reason: "no completed assembly is recorded", verification: check };
+  if (!assembly.compatibilityKey || assembly.compatibilityKey !== check.key)
+    return { reuse: false, reason: "a constituent window changed since the assembly was built", verification: check };
+  if (!outputIsReadable(assembly.outputPath))
+    return { reuse: false, reason: "the assembled output is missing", verification: check };
+  if (!assembly.outputSha256 || deps.hashFile(assembly.outputPath) !== assembly.outputSha256)
+    return { reuse: false, reason: "the assembled output hash does not match", verification: check };
+  if (!(await probeMedia(deps.probe, assembly.outputPath)))
+    return { reuse: false, reason: "the assembled output media is unreadable", verification: check };
+  return { reuse: true, verification: check };
 }
 
 /** Fill a part from a verified child, including a fresh SHA-256 and media probe. */
@@ -371,12 +466,14 @@ export async function manifestFromChildren(input: {
   }
   parts.sort((a, b) => a.index - b.index || a.part - b.part);
   let assembly: DwdBatchAssembly = { state: "pending" };
+  const allPartsDone = parts.length > 0 && parts.every((part) => part.state === "succeeded" || part.state === "reused");
   const parentVideo = parent.outputs?.find((output) => output.type === "video");
-  if (parentVideo) {
+  if (parentVideo && allPartsDone) {
     const path = deps.fileOf({ id: parent.id } as DwdChildEntry, parentVideo.file) ?? undefined;
     if (outputIsReadable(path)) {
       const media = await probeMedia(deps.probe, path);
-      assembly = { state: "succeeded", outputPath: path, outputSha256: deps.hashFile(path!), ...(media ? { media } : {}),
+      assembly = { state: "succeeded", outputPath: path, outputSha256: deps.hashFile(path!),
+        compatibilityKey: assemblyPartsKey(parts), ...(media ? { media } : {}),
         durationSeconds: media?.duration, completedAt: parent.finished };
     }
   }
@@ -392,7 +489,8 @@ export async function manifestFromChildren(input: {
     resolution: parts[0]?.resolution ?? {}, referenceManifest, parts, assembly,
     createdAt: parent.created ?? now(), updatedAt: now(),
     compatibilityNotes: ["Reconstructed from History by the durable-checkpoint migration; no GPU work was performed.",
-      "The pre-checkpoint code did not record the executed model/workflow identity. Prompt, seed, frames, mode, resolution, references and output hashes were verified from the child records."],
+      "The pre-checkpoint code did not record the executed model/workflow identity. Prompt, seed, frames, mode, resolution, references and output hashes were verified from the child records.",
+      "Technical verification is not semantic approval: reused windows remain forensic evidence until the scene QA accepts them."],
   };
 }
 
@@ -454,8 +552,19 @@ export async function reconcileManifest(manifest: DwdBatchManifest, children: Dw
     parts.push({ ...applied, compatibility: compatibility.limitation ?? "verified prompt, seed, frames, mode, resolution, references and output bytes" });
     reused += 1;
   }
-  return { manifest: { ...manifest, parts, assembly: manifest.assembly.state === "succeeded" && manifest.assembly.outputPath && outputIsReadable(manifest.assembly.outputPath)
-    ? manifest.assembly : (manifest.assembly.state === "succeeded" ? { state: "pending" as const } : manifest.assembly),
+  // The durable manifest itself is ordered, so a later reader cannot accidentally assemble by
+  // recovery/execution order.
+  const ordered = orderedParts(parts);
+  const allDone = ordered.length > 0 && ordered.every((part) => part.state === "succeeded" || part.state === "reused");
+  const key = allDone ? assemblyPartsKey(ordered) : "";
+  const keepAssembly = allDone && manifest.assembly.state === "succeeded"
+    && manifest.assembly.compatibilityKey === key
+    && Boolean(manifest.assembly.outputPath && outputIsReadable(manifest.assembly.outputPath));
+  // Any missing, failed, regenerated or incompatible part invalidates a previously completed
+  // assembly. The server re-verifies the assembly hash before it is reused.
+  const assembly: DwdBatchAssembly = keepAssembly ? manifest.assembly
+    : manifest.assembly.state === "succeeded" ? { state: "pending" } : manifest.assembly;
+  return { manifest: { ...manifest, parts: ordered, assembly,
     compatibilityNotes: [...new Set([...(manifest.compatibilityNotes ?? []), ...notes])] }, reused, notes };
 }
 
@@ -485,26 +594,58 @@ export function gttTotalMb(): number | undefined {
 }
 
 /**
- * A cheap preflight for the 128 GB Strix Halo unified-memory machine. The 112 GB "GPU" pool is
- * the same physical RAM as the OS and the desktop: refuse a new window only when the machine is
- * already close to exhausting either the shared pool or the OS-available memory. Thresholds are
- * explicit and overridable; they are not a substitute for measuring the actual job.
+ * A cheap pressure assessment for the 128 GB Strix Halo unified-memory machine. The 112 GB "GPU"
+ * pool is the same physical RAM as the OS and the desktop. `warning` is a headroom signal;
+ * `danger` is the floor at which a new window must not start. Thresholds are explicit and
+ * overridable; they are not a substitute for measuring the actual job.
  */
+export function pressureLevel(sample: ResourceSample = sampleResources(),
+  limits: { minAvailableMb?: number; maxGttPct?: number } = {}): ResourcePressure {
+  const minAvailable = limits.minAvailableMb ?? Number(process.env.RIVERFIELD_DWD_MIN_AVAILABLE_MB || 6144);
+  const maxPct = limits.maxGttPct ?? Number(process.env.RIVERFIELD_DWD_MAX_GTT_PCT || 94);
+  const total = gttTotalMb();
+  const reasons: string[] = [];
+  let level: ResourcePressure["level"] = "ok";
+  if (typeof sample.ramAvailableMb === "number") {
+    if (sample.ramAvailableMb < minAvailable) {
+      level = "danger";
+      reasons.push(`only ${Math.round(sample.ramAvailableMb)} MB of RAM is available (floor ${Math.round(minAvailable)} MB)`);
+    } else if (sample.ramAvailableMb < minAvailable * 1.25) {
+      level = "warning";
+      reasons.push(`RAM headroom is low: ${Math.round(sample.ramAvailableMb)} MB (warning below ${Math.round(minAvailable * 1.25)} MB)`);
+    }
+  }
+  if (total && typeof sample.gttUsedMb === "number") {
+    if (sample.gttUsedMb > total * maxPct / 100) {
+      level = "danger";
+      reasons.push(`GTT is at ${Math.round(sample.gttUsedMb)} MB of ${Math.round(total)} MB (limit ${maxPct}%)`);
+    } else if (sample.gttUsedMb > total * maxPct * 0.93 / 100) {
+      if (level === "ok") level = "warning";
+      reasons.push(`GTT headroom is low: ${Math.round(sample.gttUsedMb)} MB of ${Math.round(total)} MB`);
+    }
+  }
+  return { level, sustained: false, reasons, ramAvailableMb: sample.ramAvailableMb, gttUsedMb: sample.gttUsedMb,
+    ...(total ? { gttTotalMb: Math.round(total) } : {}), sampledAt: sample.at };
+}
+
+/** The blocking form used before a new GPU window: only a danger floor is fatal. */
 export function memoryPressure(sample: ResourceSample = sampleResources(),
   limits: { minAvailableMb?: number; maxGttPct?: number } = {}): string | undefined {
-  const minAvailable = limits.minAvailableMb ?? Number(process.env.RIVERFIELD_DWD_MIN_AVAILABLE_MB || 6144);
-  if (typeof sample.ramAvailableMb === "number" && sample.ramAvailableMb < minAvailable)
-    return `MEMORY_PRESSURE: only ${Math.round(sample.ramAvailableMb)} MB of RAM is available (floor ${Math.round(minAvailable)} MB); the OS and graphical session must be protected before another window starts.`;
-  const total = gttTotalMb();
-  const maxPct = limits.maxGttPct ?? Number(process.env.RIVERFIELD_DWD_MAX_GTT_PCT || 94);
-  if (total && typeof sample.gttUsedMb === "number" && sample.gttUsedMb > total * maxPct / 100)
-    return `MEMORY_PRESSURE: GTT is at ${Math.round(sample.gttUsedMb)} MB of ${Math.round(total)} MB (limit ${maxPct}%); free the worker or wait for the previous model to be released.`;
-  return undefined;
+  const pressure = pressureLevel(sample, limits);
+  return pressure.level === "danger"
+    ? `MEMORY_PRESSURE: ${pressure.reasons.join("; ")}; the OS and graphical session must be protected before another window starts.`
+    : undefined;
 }
 
 export function summarizeResources(samples: ResourceSample[]): ResourceSummary {
   const min = (values: Array<number | undefined>) => values.filter((value): value is number => typeof value === "number").sort((a, b) => a - b)[0];
   const max = (values: Array<number | undefined>) => values.filter((value): value is number => typeof value === "number").sort((a, b) => b - a)[0];
+  let streak = 0;
+  let dangerSustained = false;
+  for (const sample of samples) {
+    if (pressureLevel(sample).level === "danger") { streak += 1; if (streak >= 2) dangerSustained = true; }
+    else streak = 0;
+  }
   return {
     samples: samples.length,
     ramAvailableMinMb: min(samples.map((sample) => sample.ramAvailableMb)),
@@ -512,5 +653,7 @@ export function summarizeResources(samples: ResourceSample[]): ResourceSummary {
     gttUsedMaxMb: max(samples.map((sample) => sample.gttUsedMb)),
     gpuBusyMaxPct: max(samples.map((sample) => sample.gpuBusyPct)),
     processRssMaxMb: max(samples.map((sample) => sample.processRssMb)),
+    dangerSamples: samples.filter((sample) => pressureLevel(sample).level === "danger").length,
+    dangerSustained,
   };
 }

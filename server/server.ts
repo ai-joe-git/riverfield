@@ -88,9 +88,11 @@ import { WorkspaceProduction, workspaceFingerprint, verifyWorkspaceGraph, verify
 import { planProductionRun } from "./production-run-plan.ts";
 import { StudioService } from "./studio.ts";
 import { ObservationError } from "./observation-evidence.ts";
-import { applyChild, batchSummary, batchWorkflowHash, manifestFromChildren, memoryPressure, partCompatibilityKey,
-  readManifest, reconcileManifest, sampleResources, summarizeResources, writeManifest, type DwdBatchManifest, type DwdBatchPart,
-  type DwdBatchReference, type DwdChildEntry, type DwdMedia, type ResourceSample } from "./dwd-batch.ts";
+import { BackendLogTap, summarizeDiagnostics, type DiagnosticEvent } from "./dwd-diagnostics.ts";
+import { applyChild, batchSummary, batchWorkflowHash, canReuseAssembly, gttTotalMb, manifestFromChildren, memoryPressure, partCompatibilityKey,
+  pressureLevel, readManifest, reconcileManifest, sampleResources, summarizeResources, verifyAssembly, writeManifest,
+  type DwdBatchManifest, type DwdBatchPart, type DwdBatchReference, type DwdChildEntry, type DwdMedia,
+  type ResourceSample } from "./dwd-batch.ts";
 import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
 import { createObserverApp } from "./observer-app.ts";
 import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, analyzeAssetsIntoStore, blockIdentityFor, type AnalysisComplete, type AnalysableKind } from "./locked-block-analysis.ts";
@@ -1480,7 +1482,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         if (!old || old.compatibilityKey !== part.compatibilityKey) return part;
         return { ...part, state: old.state, attempt: old.attempt, historyId: old.historyId, outputPath: old.outputPath,
           outputSha256: old.outputSha256, media: old.media, durationSeconds: old.durationSeconds, completedAt: old.completedAt,
-          compatibility: old.compatibility, resources: old.resources };
+          compatibility: old.compatibility, resources: old.resources, diagnostics: old.diagnostics };
       }) };
   }
   manifest = writeManifest(directory, manifest);
@@ -1498,8 +1500,11 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
     try { writeFileSync(join(directory, "dwd-batch-profile.json"), JSON.stringify({ batchId: entry.id, parts: profileData }, null, 2)); }
     catch (error) { console.warn(`[dwd] profile write failed: ${(error as Error).message}`); }
   };
+  // Read-only local log tap: the H3/SLA nodes already print the actual sequence length, the
+  // sparse/dense dispatch and every model load. It is a no-op when the log is absent/remote.
+  const logTap = new BackendLogTap();
+  const diagnosticEvents: DiagnosticEvent[] = [];
   void (async () => {
-    const clips: string[] = [];
     const partsTotal = manifest!.parts.length;
     let partsDone = 0;
     const persist = (next: DwdBatchManifest) => { manifest = writeManifest(directory, next); history.setRender(entry, { dwdBatch: batchSummary(manifest) }); };
@@ -1509,9 +1514,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       const children = history.children(entry.id).map((row) => childEntry(row.id)).filter((row): row is DwdChildEntry => Boolean(row));
       const reconciled = await reconcileManifest(manifest!, children, deps);
       persist(reconciled.manifest);
-      for (const part of reconciled.manifest.parts) if (part.state === "succeeded" || part.state === "reused") {
-        clips.push(part.outputPath!); partsDone += 1;
-      }
+      logTap.poll(); // establish the tail offset before the first window is submitted
+      partsDone = reconciled.manifest.parts.filter((part) => part.state === "succeeded" || part.state === "reused").length;
       for (const part of reconciled.manifest.parts) {
         if (part.state === "succeeded" || part.state === "reused") continue;
         if (history.canceled(entry.id)) { const canceled = new Error("canceled"); canceled.name = "Canceled"; throw canceled; }
@@ -1533,6 +1537,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) throw new Error("RIVERFIELD_DWD_MAX_ATTEMPTS must be a positive integer");
         if (part.attempt >= maxAttempts) throw new Error(`DWD_RETRY_LIMIT: ${part.label} already failed ${part.attempt} time(s); restart the worker and inspect it before another attempt.`);
         const attempt = part.attempt + 1;
+        const diagnosticStart = diagnosticEvents.length;
         history.begin(entry);
         const running: DwdBatchPart = { ...part, state: "running", attempt, submittedAt: new Date().toISOString(), error: undefined };
         persist({ ...manifest!, parts: manifest!.parts.map((row) => row.index === part.index && row.part === part.part ? running : row) });
@@ -1560,7 +1565,12 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
               dwdPart: { compatibilityKey: part.compatibilityKey, attempt, promptHash: part.promptHash, app: part.app } } });
         // Sample the machine while the child runs. Cheap /proc and sysfs reads; no GPU sync.
         const resourceSamples: ResourceSample[] = [];
-        const sampler = setInterval(() => { resourceSamples.push(sampleResources()); if (resourceSamples.length > 900) resourceSamples.shift(); }, profiling ? 500 : 2000);
+        let pressurePause: string | undefined;
+        const sampler = setInterval(() => {
+          resourceSamples.push(sampleResources());
+          diagnosticEvents.push(...logTap.poll());
+          if (resourceSamples.length > 900) resourceSamples.shift();
+        }, profiling ? 500 : 2000);
         try {
           for (;;) {
             if (history.canceled(entry.id)) {
@@ -1577,10 +1587,12 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
               const applied = await applyChild(running, row, deps, "succeeded");
               if (applied.state === "failed") throw new Error(`${part.label}: ${applied.error}`);
               applied.resources = summarizeResources(resourceSamples);
+              applied.diagnostics = summarizeDiagnostics(diagnosticEvents.slice(diagnosticStart));
+              if (applied.resources.dangerSustained)
+                pressurePause = `MEMORY_PRESSURE: ${part.label} sustained dangerous RAM/GTT pressure (min ${Math.round(applied.resources.ramAvailableMinMb ?? 0)} MB available, peak GTT ${Math.round(applied.resources.gttUsedMaxMb ?? 0)} MB); the batch pauses before the next window.`;
               profileData[`${part.index}:${part.part}`] = resourceSamples.slice();
               writeProfile();
               persist({ ...manifest!, parts: manifest!.parts.map((item) => item.index === part.index && item.part === part.part ? applied : item) });
-              clips.push(applied.outputPath!);
               partsDone += 1;
               if (partsDone < partsTotal) history.setQueue(entry.id, 1);
               break;
@@ -1590,27 +1602,40 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         } catch (error) {
           const message = (error as Error).message;
           const failed = { ...running, state: "failed" as const, error: message, historyId: child.id, completedAt: new Date().toISOString(),
-            resources: summarizeResources(resourceSamples) };
+            resources: summarizeResources(resourceSamples),
+            diagnostics: summarizeDiagnostics(diagnosticEvents.slice(diagnosticStart)) };
           profileData[`${part.index}:${part.part}`] = resourceSamples.slice();
           writeProfile();
           persist({ ...manifest!, parts: manifest!.parts.map((item) => item.index === part.index && item.part === part.part ? failed : item),
             failure: { message, at: new Date().toISOString() } });
           throw error;
         } finally { clearInterval(sampler); }
+        // The window is safely finished and its output is checkpointed. Only now may a sustained
+        // pressure condition stop the batch; a GPU kernel is never interrupted mid-flight.
+        if (pressurePause) throw new Error(pressurePause);
       }
-      // Assemble only after every part is available; persist the assembly state so a crash during
-      // concat is retried, not mistaken for a completed scene.
+      // The final durable manifest is the sole source of assembly order and membership. It is
+      // sorted by window/part and every output is re-hashed and re-probed, so recovering W1 and
+      // W3 while regenerating W2 can never assemble [W1, W3, W2].
+      const durable = readManifest(directory) ?? manifest!;
+      const verified = await verifyAssembly(durable, deps);
+      if (verified.errors.length) throw new Error(`DWD_ASSEMBLY_INVALID: ${verified.errors.join("; ")}`);
+      const previousAssembly = await canReuseAssembly(durable, deps, verified);
       let output: { path?: string } | undefined;
-      if (manifest!.assembly.state === "succeeded" && manifest!.assembly.outputPath && existsSync(manifest!.assembly.outputPath)) {
-        output = { path: manifest!.assembly.outputPath };
+      if (previousAssembly.reuse) {
+        output = { path: durable.assembly.outputPath! };
       } else {
+        // Concatenate only the verified, ordered paths. A changed constituent part changes the
+        // compatibility key, so a stale assembled file is never reused.
         persist({ ...manifest!, assembly: { state: "running" } });
-        const assembled = clips.length === 1 ? { path: clips[0] } : (await media.concatMany(clips)).outputs[0];
+        const assembled = verified.paths.length === 1 ? { path: verified.paths[0] }
+          : (await media.concatMany(verified.paths)).outputs[0];
         output = assembled;
         if (!output?.path) throw new Error("The assembled run produced no video");
         const measured = await probe(output.path).catch(() => null);
         persist({ ...manifest!, assembly: { state: "succeeded", outputPath: output.path,
-          outputSha256: hashFile(output.path), ...(measured ? { media: { width: measured.width, height: measured.height, fps: measured.fps,
+          outputSha256: hashFile(output.path), compatibilityKey: verified.key,
+          ...(measured ? { media: { width: measured.width, height: measured.height, fps: measured.fps,
             duration: measured.duration, audio: measured.audio, format: measured.format } } : {}),
           durationSeconds: measured?.duration, completedAt: new Date().toISOString() } });
       }
@@ -1709,13 +1734,38 @@ const DONE = ["succeeded", "failed", "canceled", "expired", "lost"];
 let admitting = 0;
 const activeRuns = () => history.list(undefined, 50).filter((e) => !DONE.includes(e.status)).length + admitting;
 
+// A light rolling window (one sample every 30 s) so the UI/MCP can distinguish a transient spike
+// from sustained dangerous pressure. It never interrupts a GPU kernel and never starts a worker.
+const resourceHistory: ResourceSample[] = [];
+const resourceMonitor = setInterval(() => {
+  try { resourceHistory.push(sampleResources()); if (resourceHistory.length > 20) resourceHistory.shift(); }
+  catch { /* best effort */ }
+}, 30_000);
+resourceMonitor.unref?.();
+
+function resourceHealth() {
+  const latest = resourceHistory.at(-1) ?? sampleResources();
+  const current = pressureLevel(latest);
+  const recent = resourceHistory.slice(-3);
+  let streak = 0;
+  let sustained = false;
+  for (const sample of recent) {
+    if (pressureLevel(sample).level === "danger") { streak += 1; if (streak >= 2) sustained = true; }
+    else streak = 0;
+  }
+  return { ...current, sustained, samples: resourceHistory.length };
+}
+
 async function gpuStatus(withDevice = false) {
   const configured = Boolean(process.env.COMFY_BASE_URL);
   const host = configured ? (guard.hosted ? "Modal" : new URL(process.env.COMFY_BASE_URL!).host) : null;
   const running = activeRuns();
   const queue = inference.snapshot();
+  const pressure = resourceHealth();
   const base = { configured, host, scheduler_busy: Boolean(queue.active) || queue.waiting.length > 0,
-    inference_blocked: queue.blocked, last_contact: lastContact ? new Date(lastContact).toISOString() : null,
+    inference_blocked: queue.blocked, pressure,
+    worker_health: queue.blocked ? "quarantined" : !configured ? "unconfigured" : "unknown",
+    last_contact: lastContact ? new Date(lastContact).toISOString() : null,
     waking: waking ? { seconds: Math.round((Date.now() - waking.since) / 1000), error: waking.error ?? null } : null,
     running, demo: guard.hosted ? guard.status(running) : null };
   // only on request. Looking still never starts a GPU: /riverfield/status reads the worker's
@@ -1751,7 +1801,10 @@ async function gpuStatus(withDevice = false) {
       }
     }
   } catch { /* status is best effort */ }
-  return { ...base, ...metrics, warm: withDevice && probed, device: withDevice ? device : null };
+  return { ...base, ...metrics, pressure,
+    worker_health: queue.blocked ? "quarantined" : metrics.worker_state === "running" ? "ok" :
+      metrics.worker_state ?? (probed ? "ok" : "unknown"),
+    warm: withDevice && probed, device: withDevice ? device : null };
 }
 
 async function wake(signal?: AbortSignal) {

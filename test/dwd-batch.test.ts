@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  batchSummary, childCompatibility, manifestFromChildren, partCompatibilityKey, readManifest, reconcileManifest,
-  sampleResources, summarizeResources, writeManifest,
+  assemblyPartsKey, batchSummary, canReuseAssembly, childCompatibility, manifestFromChildren, partCompatibilityKey,
+  readManifest, reconcileManifest, sampleResources, summarizeResources, verifyAssembly, writeManifest,
   type DwdBatchManifest, type DwdBatchPart, type DwdChildEntry,
 } from "../server/dwd-batch.ts";
 
@@ -197,4 +197,88 @@ test("a succeeded retry wins over the older failed attempt for the same window",
   const result = await reconcileManifest(manifest, [failed, retry], deps);
   assert.equal(result.manifest.parts[0].state, "reused");
   assert.equal(result.manifest.parts[0].historyId, "c2");
+});
+
+const partAt = (index: number, path: string, over: Partial<DwdBatchPart> = {}) => part({
+  index, part: 1, label: `window ${index}`, outputPath: path, outputSha256: sha(readFileSync(path)),
+  state: "succeeded", historyId: `h${index}`, ...over,
+});
+
+test("assembly follows window order even when only the middle window was regenerated", async () => {
+  const w1 = bytes("order-w1"); const w2old = bytes("order-w2-old"); const w2new = bytes("order-w2-new"); const w3 = bytes("order-w3");
+  const parts = [partAt(3, w3), partAt(1, w1), partAt(2, w2new)];
+  const manifest: DwdBatchManifest = { version: 1, batchId: "p", app: "h3-dwd-director", resolution: {}, referenceManifest: [],
+    parts, assembly: { state: "pending" }, createdAt: "", updatedAt: "" };
+  const check = await verifyAssembly(manifest, deps);
+  assert.deepEqual(check.errors, []);
+  assert.deepEqual(check.paths, [w1, w2new, w3], "the recovered/execution order never reaches concat");
+  const oldKey = assemblyPartsKey([partAt(3, w3), partAt(1, w1), partAt(2, w2old)]);
+  assert.notEqual(oldKey, check.key, "regenerating the middle part changes the assembly identity");
+});
+
+test("a non-contiguous recovery reuses W1 and W3 and places a recovered W2 between them", async () => {
+  bytes("nc-w1"); bytes("nc-h2"); bytes("nc-w3");
+  const parts = [part({ index: 3, part: 1, outputPath: join(root, "nc-w3", "out-01.mp4"), outputSha256: sha(readFileSync(join(root, "nc-w3", "out-01.mp4"))),
+      state: "reused", historyId: "nc-h3", compatibilityKey: key({ prompt: "window three" }) }),
+    part({ index: 1, part: 1, outputPath: join(root, "nc-w1", "out-01.mp4"), outputSha256: sha(readFileSync(join(root, "nc-w1", "out-01.mp4"))),
+      state: "reused", historyId: "nc-h1" }),
+    part({ index: 2, part: 1, prompt: "window two", promptHash: sha("window two"), compatibilityKey: key({ prompt: "window two" }) })];
+  const manifest: DwdBatchManifest = { version: 1, batchId: "p", app: "h3-dwd-director", resolution: {}, referenceManifest: [],
+    parts, assembly: { state: "pending" }, createdAt: "", updatedAt: "" };
+  const childW1 = child({ id: "nc-h1", lineage: { parentEntry: "p", window: 1, part: 1 } });
+  const childW2 = child({ id: "nc-h2", values: { ...child().values, prompt: "window two" },
+    render: { submittedPictures: ["image1"], referenceManifest: [{ picture: 1, assetId: "asset-vela", hash: "hash-vela" }] },
+    lineage: { parentEntry: "p", window: 2, part: 1 } });
+  const childW3 = child({ id: "nc-h3", lineage: { parentEntry: "p", window: 3, part: 1 } });
+  const lookup = new Map([childW1, childW2, childW3].map((entry) => [entry.id, entry]));
+  const reconciled = await reconcileManifest(manifest, [childW1, childW2, childW3], { ...deps, entryFor: (id) => lookup.get(id) ?? null });
+  assert.deepEqual(reconciled.manifest.parts.map((row) => row.index), [1, 2, 3]);
+  const check = await verifyAssembly(reconciled.manifest, deps);
+  assert.deepEqual(check.errors, []);
+  assert.deepEqual(check.paths, [join(root, "nc-w1", "out-01.mp4"), join(root, "nc-h2", "out-01.mp4"), join(root, "nc-w3", "out-01.mp4")]);
+});
+
+test("a pending middle part blocks assembly instead of silently dropping it", async () => {
+  const w1 = bytes("pend-w1"); const w3 = bytes("pend-w3");
+  const manifest: DwdBatchManifest = { version: 1, batchId: "p", app: "h3-dwd-director", resolution: {}, referenceManifest: [],
+    parts: [partAt(1, w1), part({ index: 2, part: 1, label: "window 2", state: "pending" }), partAt(3, w3)],
+    assembly: { state: "succeeded", outputPath: w1, outputSha256: sha(readFileSync(w1)) }, createdAt: "", updatedAt: "" };
+  const check = await verifyAssembly(manifest, deps);
+  assert.ok(check.errors.some((error) => /window 2: pending/.test(error)));
+  const reuse = await canReuseAssembly(manifest, deps, check);
+  assert.equal(reuse.reuse, false);
+});
+
+test("an existing assembly is invalidated when a constituent output or the assembly hash changes", async () => {
+  const w1 = bytes("inv-w1"); const w2 = bytes("inv-w2"); const w3 = bytes("inv-w3");
+  const assembled = bytes("inv-assembly", "assembled");
+  const parts = [partAt(1, w1), partAt(2, w2), partAt(3, w3)];
+  const manifest: DwdBatchManifest = { version: 1, batchId: "p", app: "h3-dwd-director", resolution: {}, referenceManifest: [],
+    parts: parts.map((row) => ({ ...row, state: "reused" })),
+    assembly: { state: "succeeded", outputPath: assembled, outputSha256: sha(readFileSync(assembled)),
+      compatibilityKey: assemblyPartsKey(parts) }, createdAt: "", updatedAt: "" };
+  assert.equal((await canReuseAssembly(manifest, deps)).reuse, true);
+  const changed = { ...manifest, parts: manifest.parts.map((row) => row.index === 2 ? { ...row, compatibilityKey: "regenerated-prompt-key" } : row) };
+  const invalidated = await canReuseAssembly(changed, deps);
+  assert.equal(invalidated.reuse, false);
+  assert.match(invalidated.reason ?? "", /constituent window changed/);
+  const badPartBytes = { ...manifest, parts: manifest.parts.map((row) => row.index === 2 ? { ...row, outputSha256: "not-the-file-hash" } : row) };
+  assert.equal((await canReuseAssembly(badPartBytes, deps)).reuse, false, "a corrupted window is never assembled");
+  const corrupted = { ...manifest, assembly: { ...manifest.assembly, outputSha256: "not-the-assembly-hash" } };
+  const badHash = await canReuseAssembly(corrupted, deps);
+  assert.equal(badHash.reuse, false);
+  assert.match(badHash.reason ?? "", /assembled output hash/);
+});
+
+test("sustained danger is distinguished from a transient spike in the resource summary", async () => {
+  const { pressureLevel } = await import("../server/dwd-batch.ts");
+  assert.equal(pressureLevel({ at: "", ramAvailableMb: 8000 }, { minAvailableMb: 4096, maxGttPct: 100 }).level, "ok");
+  assert.equal(pressureLevel({ at: "", ramAvailableMb: 4500 }, { minAvailableMb: 4096, maxGttPct: 100 }).level, "warning");
+  assert.equal(pressureLevel({ at: "", ramAvailableMb: 1000 }, { minAvailableMb: 4096, maxGttPct: 100 }).level, "danger");
+  const spike = summarizeResources([{ at: "", ramAvailableMb: 1000 }, { at: "", ramAvailableMb: 9000 }]);
+  assert.equal(spike.dangerSustained, false);
+  assert.equal(spike.dangerSamples, 1);
+  const sustained = summarizeResources([{ at: "", ramAvailableMb: 1000 }, { at: "", ramAvailableMb: 900 }, { at: "", ramAvailableMb: 800 }]);
+  assert.equal(sustained.dangerSustained, true);
+  assert.equal(sustained.dangerSamples, 3);
 });

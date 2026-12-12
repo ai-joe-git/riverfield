@@ -1,0 +1,63 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BackendLogTap, diagnosticsSummary, parseDiagnosticLine, summarizeDiagnostics } from "../server/dwd-diagnostics.ts";
+
+test("the SLA summary yields the actual sequence length and sparse/dense dispatch", () => {
+  const summary = parseDiagnosticLine("\u001b[32m[INFO]\u001b[0m [H3Utils] SLA: 50 calls | S=32160 | blocks 121/503 kept (75.9% sparse, asked 80%) | 21 pinned | BLK=64x64 | 0 dense fall-throughs (on attention_pytorch) | displaced attention_pytorch");
+  assert.equal(summary && "kind" in summary && summary.kind, "summary");
+  assert.equal(summary && "seqLen" in summary && summary.seqLen, 32160);
+  assert.equal(summary && "sparsePct" in summary && summary.sparsePct, 75.9);
+  assert.equal(summary && "denseFallthroughs" in summary && summary.denseFallthroughs, 0);
+});
+
+test("the first-stage dense warning and the sparse path remain distinguishable", () => {
+  const dense = parseDiagnosticLine("[WARNING] [H3Utils] SLA: patch installed but never invoked -- attention was NOT sparsified. (100 dense fall-throughs; check that the model going into the sampler is the one this node returned.)");
+  assert.equal(dense && "kind" in dense && dense.kind, "dense-fallthrough");
+  assert.equal(dense && "denseFallthroughs" in dense && dense.denseFallthroughs, 100);
+  const sparse = parseDiagnosticLine("[INFO] [H3Utils] SLA: sparse path = sol_attn (comfy-kitchen HIP), tail=True -- Triton kernel bypassed");
+  assert.equal(sparse && "kind" in sparse && sparse.kind, "sparse-path");
+});
+
+test("model load lines are captured as lightweight identity evidence", () => {
+  const requested = parseDiagnosticLine("[INFO] Requested to load MiniMaxH3");
+  assert.equal(requested && "model" in requested && requested.model, "MiniMaxH3");
+  const loaded = parseDiagnosticLine("[INFO] loaded completely; 19996.14 MB loaded, full load: True");
+  assert.equal(loaded && "loadedMb" in loaded && loaded.loadedMb, 19996.14);
+});
+
+test("a log tap only reads lines appended after it is armed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dwd-tap-"));
+  const log = join(dir, "backend.log");
+  try {
+    writeFileSync(log, "old line\n");
+    const tap = new BackendLogTap(log);
+    assert.deepEqual(tap.poll(), [], "the first poll arms the tail at the current end");
+    appendFileSync(log, "[INFO] Requested to load MiniMaxH3DWD\n[INFO] [H3Utils] SLA: 100 calls | S=16978 | 68.8% sparse | 0 dense fall-throughs\n");
+    const events = tap.poll();
+    assert.equal(events.length, 2);
+    assert.deepEqual(summarizeDiagnostics(events).loads.map((event) => event.model), ["MiniMaxH3DWD"]);
+    assert.equal(diagnosticsSummary(summarizeDiagnostics(events))!.seqLen, 16978);
+    assert.equal(diagnosticsSummary(summarizeDiagnostics(events))!.denseFallthroughs, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the durable diagnostics record is bounded and keeps the dispatch facts", () => {
+  const events = [
+    parseDiagnosticLine("[INFO] [H3Utils] SLA: 100 calls | S=16978 | 68.8% sparse | 0 dense fall-throughs"),
+    parseDiagnosticLine("[INFO] [H3Utils] SLA: sparse path = sol_attn"),
+    parseDiagnosticLine("[INFO] Requested to load MiniMaxH3"),
+    parseDiagnosticLine("[INFO] loaded completely; 19996.14 MB loaded, full load: True"),
+  ].filter((event): event is NonNullable<typeof event> => Boolean(event));
+  const summary = summarizeDiagnostics(events);
+  assert.equal(summary.attention.length, 2);
+  assert.equal(summary.loads.length, 2);
+  const compact = diagnosticsSummary(summary)!;
+  assert.equal(compact.seqLen, 16978);
+  assert.equal(compact.sparsePct, 68.8);
+  assert.equal(compact.sparsePath, true);
+  assert.deepEqual(compact.loadedModels, ["MiniMaxH3"]);
+  assert.deepEqual(compact.loadedMb, [19996.14]);
+});

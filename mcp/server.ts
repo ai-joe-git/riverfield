@@ -1201,7 +1201,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("gpu", {
     title: "GPU and backend status",
-    description: "Read-only monitoring: is the backend warm, which app is loaded, whether an inference is active, and how much VRAM is in use. It probes an already-running worker and never starts a parked one (use comfyui start for that).",
+    description: "Read-only monitoring: backend warmth, the loaded app, active inference, VRAM, sustained memory pressure (RAM/GTT, with the reasons and whether it lasted), and GPU worker health (ok, warning, danger, quarantined, unconfigured). It probes an already-running worker, never starts a parked one, and never interrupts a running kernel.",
     inputSchema: { device: z.boolean().optional().describe("include VRAM figures (default true; false skips the device probe)") },
   }, async ({ device }) => {
     try {

@@ -50,6 +50,10 @@ function gpuPill() {
     if (!g?.configured) lines.push(el("p", { class: "help" }, t("gpu.pop.none")));
     else {
       lines.push(el("p", { class: "help" }, `${t("gpu.pop.backend")}: ${g.host}`));
+      if (g.worker_health) lines.push(el("p", { class: "help", style: g.worker_health === "quarantined" ? { color: "var(--bad)" } : undefined },
+        `${t("gpu.pop.worker")}: ${g.worker_health}`));
+      if (g.pressure) lines.push(el("p", { class: "help", style: g.pressure.level === "danger" ? { color: "var(--bad)" } : undefined },
+        `${t("gpu.pop.pressure")}: ${g.pressure.level}${g.pressure.sustained ? ` · ${t("gpu.pop.sustained")}` : ""}${g.pressure.reasons?.length ? ` — ${g.pressure.reasons.join("; ")}` : ""}`));
       if (g.waking?.error) lines.push(el("p", { class: "help", style: { color: "var(--bad)" } }, g.waking.error), wake);
       else if (g.waking) lines.push(el("p", { class: "help" }, t("gpu.pop.waking")));
       else if (g.warm) {
