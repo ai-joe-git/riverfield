@@ -131,3 +131,82 @@ test("an extra prop record for an explicitly described planter is not a determin
   const findings = deterministicDesignFindings(brief, next);
   assert.ok(!findings.some((row) => /PLANTER_UNIT/.test(row.finding)));
 });
+
+test("fixture enrichment and rephrasing are not regressions, but removal, reversal and count changes are", async () => {
+  const { designRegressionFindings } = await import("../server/studio-design-qa.ts");
+  const settings = (fixtures: string[], zones: string[] = []) => ({
+    ...repairDesign(), settings: [{ ...repairDesign().settings[0], fixtures, zones }, repairDesign().settings[1]],
+  });
+  // Enrichment: adding the nozzle and keeping the right end is not removal.
+  assert.deepEqual(designRegressionFindings(
+    settings(["Brass Water Dispensing Fixture (at Right End)"]),
+    settings(["Brass Water Dispensing Fixture with One Nozzle (at Right End)"]), brief), []);
+  // Equivalent rephrasing of a shorter fixture name.
+  assert.deepEqual(designRegressionFindings(
+    settings(["Brass Fixture"]),
+    settings(["Brass Fixture with One Nozzle"]), brief), []);
+  // Actual removal.
+  assert.ok(designRegressionFindings(settings(["Brass Fixture"]), settings([]), brief)
+    .some((row) => row.id.startsWith("regression-fixtures")));
+  // Left to right is a spatial contradiction.
+  assert.ok(designRegressionFindings(settings(["Brass Fixture (at Left End)"]), settings(["Brass Fixture (at Right End)"]), brief)
+    .some((row) => /position/i.test(row.id)));
+  // One nozzle to two is an attribute contradiction.
+  assert.ok(designRegressionFindings(settings(["Brass Fixture with One Nozzle"]), settings(["Brass Fixture with Two Nozzles"]), brief)
+    .some((row) => /attribute/i.test(row.id)));
+  // A dropped zone position is a regression; a rephrased equivalent zone is not.
+  assert.deepEqual(designRegressionFindings(settings([], ["Left Bench End"]), settings([], ["Left End Planter Area"]), brief), []);
+  assert.ok(designRegressionFindings(settings([], ["Left Bench End"]), settings([], ["Right Bench End"]), brief)
+    .some((row) => /zone/i.test(row.id)));
+});
+
+test("IT#006 reviewer findings are adjudicated: reasoning dumps and satisfied claims cannot block", async () => {
+  const { adjudicateDesignFindings } = await import("../server/studio-design-qa.ts");
+  const it006 = JSON.parse(readFileSync(join(process.cwd(), "test", "fixtures", "it006-design-qa.json"), "utf8")) as { brief: string; designQa: any };
+  const design = it006.designQa.finalDesign as StudioDesign;
+  const step = it006.designQa.history.at(-1);
+  const findings = step.findings.filter((row: DesignFinding) => row.severity === "blocking");
+  const adjudicated = await adjudicateDesignFindings({ design, brief: it006.brief, findings });
+  assert.equal(adjudicated.filter((row) => row.severity === "blocking").length, 0,
+    JSON.stringify(adjudicated.filter((row) => row.severity === "blocking")));
+  assert.ok(adjudicated.some((row) => row.id === "vela-arms-count" && row.adjudication === "advisory"));
+  assert.ok(adjudicated.some((row) => row.id === "vela-wheel-count" && row.adjudication === "advisory"));
+});
+
+test("adjudication keeps a genuine omission blocking and rejects a satisfied claim", async () => {
+  const { adjudicateDesignFindings } = await import("../server/studio-design-qa.ts");
+  const it006 = JSON.parse(readFileSync(join(process.cwd(), "test", "fixtures", "it006-design-qa.json"), "utf8")) as { brief: string; designQa: any };
+  const design = JSON.parse(JSON.stringify(it006.designQa.finalDesign)) as StudioDesign;
+  const capsule = design.props.find((prop) => prop.key === "WATER_CAPSULE")!;
+  capsule.description = "A transparent short glass cylinder with a cobalt-blue cap.";
+  const omission: DesignFinding = { id: "cap-ring", severity: "blocking", category: "prop",
+    requirement: "the capsule has a silver ring at its base", evidence: "one silver ring at its base", field: "props[WATER_CAPSULE].description",
+    finding: "The capsule description omits the silver ring.", repair: "Restore the silver ring." };
+  const satisfied: DesignFinding = { id: "wheel-claim", severity: "blocking", category: "entity",
+    requirement: "three small black rubber wheels", evidence: "three small black rubber wheels", field: "entities[VELA_6].description",
+    finding: "The three wheels are present but I am concerned about the wording.", repair: "None." };
+  const adjudicated = await adjudicateDesignFindings({ design, brief: it006.brief, findings: [omission, satisfied] });
+  assert.equal(adjudicated.find((row) => row.id === "cap-ring")?.severity, "blocking");
+  assert.notEqual(adjudicated.find((row) => row.id === "wheel-claim")?.severity, "blocking");
+});
+
+test("structured findings are patched without rewriting unrelated design fields", async () => {
+  const { deterministicDesignPatches, applyDesignPatches } = await import("../server/studio-design-qa.ts");
+  const design = repairDesign();
+  design.settings.find((setting) => setting.key === "GREENHOUSE_BENCH_VIEW")!.optional = false;
+  design.settings.find((setting) => setting.key === "GREENHOUSE_BENCH_VIEW")!.variantOf = undefined;
+  const before = JSON.stringify(design.settings[0]);
+  const findings: DesignFinding[] = [
+    { id: "variant-parent-GREENHOUSE_BENCH_VIEW", severity: "blocking", category: "variant", requirement: "GREENHOUSE_BENCH_VIEW derives from GREENHOUSE", evidence: "variantOf GREENHOUSE", finding: "variantOf missing" },
+    { id: "variant-optional-GREENHOUSE_BENCH_VIEW", severity: "blocking", category: "variant", requirement: "the view is optional", evidence: "optional variant", finding: "optional missing" },
+  ];
+  const patched = deterministicDesignPatches(design, findings);
+  assert.equal(patched.covered.size, 2);
+  const variant = patched.design.settings.find((setting) => setting.key === "GREENHOUSE_BENCH_VIEW")!;
+  assert.equal(variant.variantOf, "GREENHOUSE");
+  assert.equal(variant.optional, true);
+  assert.equal(JSON.stringify(patched.design.settings[0]), before, "unrelated fields are byte-for-byte unchanged");
+  const applied = applyDesignPatches(patched.design, [{ path: "settings[GREENHOUSE].fixtures", value: ["Oak Workbench"] }]);
+  assert.deepEqual(applied.settings[0].fixtures, ["Oak Workbench"]);
+  assert.equal(applied.settings[1].optional, true);
+});

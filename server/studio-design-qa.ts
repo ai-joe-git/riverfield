@@ -9,6 +9,13 @@ export type DesignFinding = {
   evidence: string;
   finding: string;
   repair?: string;
+  /** The relevant design JSON path, when the reviewer supplied one. */
+  field?: string;
+  /** The actual value at that path, captured during adjudication. */
+  actualValue?: string;
+  /** Deterministic/regression findings are confirmed; semantic findings are adjudicated. */
+  adjudication?: "confirmed" | "unsupported" | "contradictory" | "advisory" | "unverified";
+  originalSeverity?: "blocking" | "warning" | "info";
 };
 
 export type DesignReviewStep = {
@@ -34,6 +41,8 @@ export type DesignQaReport = {
   proposed: StudioDesign;
   /** Every review/repair step, newest last. */
   history: DesignReviewStep[];
+  /** Earlier history from a previous validation of the same persisted design. */
+  previousHistory?: DesignReviewStep[];
   /** The final design: accepted, or rejected evidence when status is blocked. */
   finalDesign: StudioDesign;
   findings: DesignFinding[];
@@ -81,6 +90,91 @@ export function designText(design: StudioDesign): string {
 
 const STOP = new Set(["that", "this", "with", "from", "into", "over", "under", "their", "there", "which", "where", "while", "then", "than", "have", "has", "are", "was", "were", "will", "must", "should", "same", "each", "every", "single", "small", "long", "short", "real", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "approximately", "explicitly", "canonical", "production", "design", "scene", "shot"]);
 const contentWords = (value: string) => [...new Set(norm(value).split(/\s+/).filter((word) => word.length >= 4 && !STOP.has(word)))];
+const TOKEN_SYNONYMS: Record<string, string> = {
+  workbench: "bench", benches: "bench", pot: "planter", pots: "planter", unit: "fixture", units: "fixture",
+  spout: "nozzle", spouts: "nozzle", caster: "wheel", casters: "wheel", band: "stripe", bands: "stripe",
+  cylinder: "capsule", cylinders: "capsule", dispenser: "dispensing", dispense: "dispensing", dispensed: "dispensing",
+  colored: "color", coloured: "color", colours: "color", colors: "color", fingered: "finger", fingers: "finger",
+  arms: "arm", limbs: "limb", wheels: "wheel", nozzles: "nozzle", fixtures: "fixture", zones: "zone",
+  materials: "material", positioned: "position", positions: "position", located: "location", locations: "location",
+};
+const canonicalToken = (value: string) => {
+  let word = value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  if (TOKEN_SYNONYMS[word]) return TOKEN_SYNONYMS[word];
+  if (word.length > 5 && word.endsWith("ing")) word = word.slice(0, -3);
+  else if (word.length > 4 && word.endsWith("ed")) word = word.slice(0, -2);
+  else if (word.length > 4 && word.endsWith("es")) word = word.slice(0, -2);
+  else if (word.length > 3 && word.endsWith("s")) word = word.slice(0, -1);
+  return TOKEN_SYNONYMS[word] ?? word;
+};
+const canonicalWords = (value: string) => [...new Set(contentWords(value).map(canonicalToken))];
+
+const NUMBER_WORDS: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10" };
+type FixtureFact = { raw: string; head: string; modifiers: Set<string>; positions: Set<string>; attributes: Map<string, string> };
+const FIXTURE_HEADS = new Set(["fixture", "bench", "workbench", "planter", "pot", "window", "door", "panel", "beacon", "aisle", "roof", "wall", "stool", "counter", "socket", "nozzle", "rail", "shelf", "table"]);
+const POSITION_WORDS = new Set(["left", "right", "north", "south", "east", "west", "central", "aisle", "wall", "bench", "end", "surface", "base", "side", "front", "back"]);
+function parseFixture(raw: string): FixtureFact {
+  let text = ` ${norm(raw)} `;
+  const positions = new Set<string>();
+  for (const match of text.matchAll(/\(([^)]*)\)/g)) {
+    for (const word of canonicalWords(match[1])) if (POSITION_WORDS.has(word)) positions.add(word);
+    text = text.replace(match[0], " ");
+  }
+  for (const match of text.matchAll(/\b(?:at|on|near|along|across from|beside)\s+(?:the\s+)?([a-z0-9 ]{2,40})/g)) {
+    for (const word of canonicalWords(match[1])) if (POSITION_WORDS.has(word)) positions.add(word);
+  }
+  const attributes = new Map<string, string>();
+  for (const match of text.matchAll(/\b(?:with|containing|including)\s+(one|two|three|four|five|6|7|8|9|10|\d+)\s+(?:narrow\s+|small\s+|round\s+)?([a-z-]+)/g))
+    attributes.set(canonicalToken(match[2]), NUMBER_WORDS[match[1]] ?? match[1]);
+  text = text.replace(/\b(?:with|containing|including)\s+(?:one|two|three|four|five|6|7|8|9|10|\d+)\s+(?:narrow\s+|small\s+|round\s+)?[a-z-]+/g, " ");
+  const words = canonicalWords(text).filter((word) => !POSITION_WORDS.has(word) && !["small", "round", "long", "large", "narrow", "short", "the"].includes(word));
+  const heads = words.filter((word) => FIXTURE_HEADS.has(word));
+  const head = heads.at(-1) ?? words.at(-1) ?? "";
+  const modifiers = new Set(words.filter((word) => word !== head && !FIXTURE_HEADS.has(word)));
+  return { raw, head, modifiers, positions, attributes };
+}
+const sameFixtureIdentity = (a: FixtureFact, b: FixtureFact) => {
+  if (!a.head || a.head !== b.head) return false;
+  if (!a.modifiers.size || !b.modifiers.size) return true;
+  const [small, large] = a.modifiers.size <= b.modifiers.size ? [a.modifiers, b.modifiers] : [b.modifiers, a.modifiers];
+  return [...small].every((word) => large.has(word)) || [...a.modifiers].some((word) => b.modifiers.has(word));
+};
+const positionConflict = (a: FixtureFact, b: FixtureFact) => {
+  const axes = ["left", "right", "north", "south", "east", "west"];
+  const aAxis = axes.find((axis) => a.positions.has(axis));
+  const bAxis = axes.find((axis) => b.positions.has(axis));
+  return Boolean(aAxis && bAxis && aAxis !== bAxis);
+};
+function fixtureRegressionFindings(before: string[], after: string[], key: string): DesignFinding[] {
+  const findings: DesignFinding[] = [];
+  const current = after.map(parseFixture);
+  for (const previousRaw of before) {
+    const previous = parseFixture(previousRaw);
+    const candidates = current.filter((row) => sameFixtureIdentity(previous, row));
+    if (!candidates.length) {
+      findings.push({ id: `regression-fixtures-${key}-${previous.head || previousRaw}`, severity: "blocking", category: "fixture",
+        requirement: `${key} keeps ${previousRaw}`, evidence: previousRaw, finding: `The repair removed fixture ${previousRaw}.`, repair: `Restore ${previousRaw}.` });
+      continue;
+    }
+    const samePosition = candidates.find((row) => !positionConflict(previous, row) && [...previous.positions].every((word) => row.positions.has(word)));
+    const match = samePosition ?? candidates.sort((a, b) => (a.positions.size - b.positions.size))[0];
+    if (positionConflict(previous, match)) {
+      findings.push({ id: `regression-fixture-position-${key}-${previous.head}`, severity: "blocking", category: "spatial",
+        requirement: `${previousRaw} keeps its position`, evidence: [...previous.positions].join(" "), finding: `The repair changed the position to ${[...match.positions].join(" ") || "none"}.`, repair: `Restore the original position ${[...previous.positions].join(" ")}.` });
+    } else if (previous.positions.size && !match.positions.size) {
+      findings.push({ id: `regression-fixture-position-${key}-${previous.head}`, severity: "blocking", category: "spatial",
+        requirement: `${previousRaw} keeps its position`, evidence: [...previous.positions].join(" "), finding: `The repair removed the fixture position.`, repair: `Restore ${[...previous.positions].join(" ")}.` });
+    }
+    for (const [attribute, value] of previous.attributes) {
+      const next = match.attributes.get(attribute);
+      if (next === undefined) findings.push({ id: `regression-fixture-attribute-${key}-${previous.head}-${attribute}`, severity: "blocking", category: "fixture",
+        requirement: `${previousRaw} keeps ${value} ${attribute}`, evidence: previousRaw, finding: `The repair removed ${value} ${attribute}.`, repair: `Restore ${value} ${attribute}.` });
+      else if (next !== value) findings.push({ id: `regression-fixture-attribute-${key}-${previous.head}-${attribute}`, severity: "blocking", category: "fixture",
+        requirement: `${previousRaw} keeps ${value} ${attribute}`, evidence: previousRaw, finding: `The repair changed ${attribute} from ${value} to ${next}.`, repair: `Restore ${value} ${attribute}.` });
+    }
+  }
+  return findings;
+}
 const sentenceWith = (brief: string, term: string) => {
   const sentence = clean(brief).split(/(?<=[.!?;])\s+/).find((row) => row.toLowerCase().includes(term.toLowerCase()));
   return sentence ? sentence.slice(0, 500) : clean(brief).slice(0, 500);
@@ -227,7 +321,8 @@ export function parseDesignQa(text: string): { verdict: "pass" | "repair" | "blo
     const findings = rows.filter((row): row is Record<string, unknown> => !!row && typeof row === "object").map((row, index) => ({
       id: String(row.id ?? `llm-${index + 1}`), severity: (row.severity === "blocking" || row.severity === "warning" || row.severity === "info" ? row.severity : "warning") as DesignFinding["severity"],
       category: String(row.category ?? "style") as DesignFinding["category"], requirement: String(row.requirement ?? ""),
-      evidence: String(row.evidence ?? ""), finding: String(row.finding ?? ""), ...(row.repair ? { repair: String(row.repair) } : {}),
+      evidence: String(row.evidence ?? ""), finding: String(row.finding ?? ""),
+      ...(row.field ? { field: String(row.field) } : {}), ...(row.repair ? { repair: String(row.repair) } : {}),
     })).filter((row) => row.finding || row.requirement).slice(0, 40);
     const verdict = raw.verdict === "pass" || raw.verdict === "repair" || raw.verdict === "block" ? raw.verdict : "repair";
     return { verdict, findings };
@@ -250,7 +345,8 @@ export function mergeDesignFindings(...lists: DesignFinding[][]): DesignFinding[
  *  accepted facts (keys, flags, fixtures, mandatory commission words) with the repaired design. */
 export function designRegressionFindings(before: StudioDesign, after: StudioDesign, brief: string): DesignFinding[] {
   const findings: DesignFinding[] = [];
-  const briefWords = new Set(contentWords(brief));
+  const briefWords = new Set(canonicalWords(brief));
+  const IGNORE = new Set(["color", "colour", "appear", "feature", "include", "surface", "texture", "position", "locate", "via", "visible", "slight", "slightly"]);
   const keyed = (rows: Array<{ key: string; label: string; description: string }>) => new Map(rows.map((row) => [row.key, row]));
   const check = (kind: "entity" | "setting" | "prop", previous: Array<{ key: string; label: string; description: string }>, next: Array<{ key: string; label: string; description: string }>) => {
     const now = keyed(next);
@@ -258,18 +354,23 @@ export function designRegressionFindings(before: StudioDesign, after: StudioDesi
     for (const row of previous) {
       const current = now.get(row.key);
       if (!current) {
-        findings.push({ id: `regression-missing-${kind}-${row.key}`, severity: "blocking", category, requirement: `${row.label} remains in the design`, evidence: row.description.slice(0, 300), finding: `The repair removed ${kind} ${row.key}.`, repair: `Restore ${row.label} with its previous description and metadata.` });
+        findings.push({ id: `regression-missing-${kind}-${row.key}`, severity: "blocking", category,
+          requirement: `${row.label} remains in the design`, evidence: row.description.slice(0, 300), finding: `The repair removed ${kind} ${row.key}.`, repair: `Restore ${row.label} with its previous description and metadata.` });
         continue;
       }
-      const previousWords = contentWords(row.description).filter((word) => briefWords.has(word));
-      const missing = previousWords.filter((word) => !norm(current.description).includes(word));
+      const previousWords = canonicalWords(row.description).filter((word) => briefWords.has(word) && !IGNORE.has(word));
+      const afterWords = new Set(canonicalWords(current.description));
+      const missing = previousWords.filter((word) => !afterWords.has(word));
       if (missing.length)
-        findings.push({ id: `regression-${kind}-${row.key}`, severity: "blocking", category: kind === "entity" ? "anatomy" : category, requirement: `${row.label} keeps every previously correct commission attribute`, evidence: row.description.slice(0, 400), finding: `The repair removed: ${missing.slice(0, 12).join(", ")}.`, repair: `Restore the missing ${row.label} attributes without dropping the repair.` });
+        findings.push({ id: `regression-${kind}-${row.key}`, severity: "blocking", category: kind === "entity" ? "anatomy" : category,
+          requirement: `${row.label} keeps every previously correct commission attribute`, evidence: row.description.slice(0, 400),
+          finding: `The repair removed: ${missing.slice(0, 12).join(", ")}.`, repair: `Restore the missing ${row.label} attributes without dropping the repair.` });
     }
   };
   check("entity", before.entities, after.entities);
   check("setting", before.settings as any, after.settings as any);
   check("prop", before.props as any, after.props as any);
+
   const beforeSettings = keyed(before.settings as any); const afterSettings = keyed(after.settings as any);
   for (const [key, row] of beforeSettings) {
     const current = afterSettings.get(key);
@@ -280,9 +381,20 @@ export function designRegressionFindings(before: StudioDesign, after: StudioDesi
       findings.push({ id: `regression-variantOf-${key}`, severity: "blocking", category: "variant", requirement: `${key} keeps its variant parent ${previous.variantOf}`, evidence: previous.variantOf, finding: `The repair changed variantOf to ${next.variantOf ?? "missing"}.`, repair: `Restore variantOf ${previous.variantOf}.` });
     if (previous.optional && !next.optional)
       findings.push({ id: `regression-optional-${key}`, severity: "blocking", category: "variant", requirement: `${key} remains optional`, evidence: "optional variant", finding: "The repair removed optionality.", repair: `Set ${key}.optional = true.` });
-    const lostFixtures = (previous.fixtures ?? []).filter((fixture) => !(next.fixtures ?? []).some((value) => norm(value) === norm(fixture)));
-    if (lostFixtures.length)
-      findings.push({ id: `regression-fixtures-${key}`, severity: "blocking", category: "fixture", requirement: `${key} keeps its fixtures`, evidence: lostFixtures.join(", "), finding: `The repair removed fixtures: ${lostFixtures.join(", ")}.`, repair: "Restore the removed fixtures and their positions." });
+    findings.push(...fixtureRegressionFindings(previous.fixtures ?? [], next.fixtures ?? [], key));
+
+    // Zones are identities too, but a rephrasing that keeps the same position/axis is not a loss.
+    const afterZones = (next.zones ?? []).map((zone) => ({ raw: zone, tokens: new Set(canonicalWords(zone)) }));
+    for (const zone of previous.zones ?? []) {
+      const tokens = canonicalWords(zone);
+      const axis = ["left", "right", "north", "south", "east", "west"].find((word) => tokens.includes(word));
+      const covered = axis
+        ? afterZones.some((row) => row.tokens.has(axis))
+        : afterZones.some((row) => tokens.some((token) => token.length > 3 && row.tokens.has(token)));
+      if (covered) continue;
+      findings.push({ id: `regression-zone-${key}-${zone}`, severity: "blocking", category: "spatial",
+        requirement: `${key} keeps the zone ${zone}`, evidence: zone, finding: `The repair removed or changed zone ${zone}.`, repair: `Restore the zone ${zone} or an equivalent zone with the same position.` });
+    }
   }
   const beforeProps = keyed(before.props as any); const afterProps = keyed(after.props as any);
   for (const [key, row] of beforeProps) {
@@ -290,12 +402,134 @@ export function designRegressionFindings(before: StudioDesign, after: StudioDesi
     if (current && (row as any).critical && !(current as any).critical)
       findings.push({ id: `regression-critical-${key}`, severity: "blocking", category: "prop", requirement: `${key} remains story-critical`, evidence: "critical prop", finding: "The repair removed the critical flag.", repair: `Set ${key}.critical = true.` });
   }
+  const policy = (value: string) => {
+    if (/no (?:spoken )?dialogue/i.test(value)) return "dialogue";
+    if (/no narration/i.test(value)) return "narration";
+    if (/no text/i.test(value)) return "text";
+    if (/no logos?/i.test(value)) return "logo";
+    return "";
+  };
   for (const constraint of before.constraints) {
-    if (!/(no (?:spoken )?dialogue|no narration|no text|no logos?)/i.test(constraint)) continue;
-    if (after.constraints.some((row) => norm(row) === norm(constraint))) continue;
-    findings.push({ id: `regression-policy-${constraint.slice(0, 20)}`, severity: "blocking", category: "policy", requirement: constraint, evidence: constraint, finding: "The repair removed a mandatory policy constraint.", repair: `Restore "${constraint}".` });
+    const key = policy(constraint);
+    if (key) {
+      const covered = after.constraints.some((row) => policy(row) === key || (key === "text" && /no text/i.test(row)) || (key === "logo" && /no logos?/i.test(row)));
+      if (!covered) findings.push({ id: `regression-policy-${key}`, severity: "blocking", category: "policy", requirement: constraint, evidence: constraint, finding: "The repair removed a mandatory policy constraint.", repair: `Restore "${constraint}".` });
+      continue;
+    }
+    const tokens = canonicalWords(constraint);
+    if (!tokens.length) continue;
+    const covered = after.constraints.some((row) => {
+      const afterTokens = new Set(canonicalWords(row));
+      return tokens.filter((token) => afterTokens.has(token)).length >= Math.ceil(tokens.length * 0.5);
+    });
+    if (!covered) findings.push({ id: `regression-policy-${constraint.slice(0, 20)}`, severity: "blocking", category: "policy", requirement: constraint, evidence: constraint, finding: "The repair removed or contradicted a mandatory constraint.", repair: `Restore "${constraint}".` });
   }
   return findings;
+}
+const REASONING_MARKERS = ["let's", "wait", "actually", "i think", "re-evaluate", "what is missing", "the previous finding", "okay", "however", "in conclusion", "looking closer", "on second thought"];
+const isReasoningDump = (value: string) => {
+  const text = String(value ?? "").toLowerCase();
+  if (text.length > 700) return true;
+  const hits = REASONING_MARKERS.filter((marker) => text.includes(marker)).length;
+  const sentences = text.split(/[.!?]+/).filter((row) => row.trim().length > 20).length;
+  return hits >= 3 || (hits >= 1 && sentences >= 6);
+};
+export function designFieldValue(design: StudioDesign, field: string): { found: boolean; value?: string } {
+  const path = String(field ?? "").replace(/^design\./, "").trim();
+  if (!path) return { found: false };
+  if (path === "style") return design.style ? { found: true, value: design.style } : { found: false };
+  if (path === "constraints") return { found: true, value: design.constraints.join(" " ) };
+  const match = /^(entities|settings|props)\[([^\]]+)\]\.([A-Za-z0-9_]+)$/.exec(path);
+  if (!match) return { found: false };
+  const rows = design[match[1] as "entities" | "settings" | "props"] as Array<Record<string, unknown>>;
+  const wanted = match[2].toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  const row = rows.find((item) => String(item.key ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_") === wanted
+    || String(item.label ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_") === wanted);
+  if (!row) return { found: false };
+  const value = row[match[3]];
+  if (value === undefined || value === null) return { found: true, value: "" };
+  return { found: true, value: Array.isArray(value) ? value.join(", ") : String(value) };
+}
+export type FindingAdjudicator = (input: { finding: DesignFinding; actualValue: string; commission: string }) => Promise<"confirmed" | "unsupported" | "unverified">;
+
+/** The model's severity label is not authoritative. A blocking semantic finding must name a real
+ *  design field, quote commission evidence, and actually be absent/contradicted there. Reasoning
+ *  dumps, satisfied requirements and speculative concerns are downgraded; only confirmed defects
+ *  remain blocking. Deterministic and regression findings are already evidence-backed. */
+export async function adjudicateDesignFindings(input: {
+  design: StudioDesign;
+  brief: string;
+  findings: DesignFinding[];
+  deterministicIds?: Set<string>;
+  adjudicate?: FindingAdjudicator;
+  maxAdjudications?: number;
+}): Promise<DesignFinding[]> {
+  const out: DesignFinding[] = [];
+  let adjudications = 0;
+  const briefCanonical = new Set(canonicalWords(input.brief));
+  for (const row of input.findings) {
+    const originalSeverity = row.severity;
+    // A persisted regression finding may be stale: re-check fixture enrichment against the
+    // current design before treating it as confirmed. Enrichment is not removal.
+    const fixtureRegression = row.id.startsWith("regression-fixtures-");
+    const currentFix = fixtureRegression
+      ? fixtureRegressionFindings([row.evidence], input.design.settings.flatMap((setting) => setting.fixtures ?? []), "recheck")
+      : [];
+    if (fixtureRegression && !currentFix.length) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "contradictory", finding: `${row.finding.slice(0, 280)} [the current design contains this fixture, possibly enriched]` });
+      continue;
+    }
+    const deterministic = input.deterministicIds?.has(row.id) || row.id.startsWith("regression-");
+    if (deterministic || row.severity !== "blocking") {
+      out.push({ ...row, originalSeverity, ...(deterministic ? { adjudication: "confirmed" as const } : {}) });
+      continue;
+    }
+    if (isReasoningDump(`${row.finding} ${row.requirement}`)) {
+      out.push({ ...row, severity: "info", originalSeverity, adjudication: "advisory", finding: `${row.finding.slice(0, 280)} [reasoning dump rejected as a blocking finding]` });
+      continue;
+    }
+    if (!row.field) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "unverified", finding: `${row.finding.slice(0, 280)} [no design field was supplied]` });
+      continue;
+    }
+    const actual = designFieldValue(input.design, row.field);
+    if (!actual.found) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "unverified", actualValue: "", finding: `${row.finding.slice(0, 280)} [the cited design field does not exist]` });
+      continue;
+    }
+    const evidenceTokens = canonicalWords(row.evidence).filter((word) => briefCanonical.has(word));
+    const evidenceCoverage = evidenceTokens.length ? evidenceTokens.filter((word) => canonicalWords(input.brief).includes(word)).length / evidenceTokens.length : 0;
+    if (!row.evidence.trim() || evidenceCoverage < 0.6) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "unsupported", actualValue: actual.value ?? "", finding: `${row.finding.slice(0, 280)} [the commission evidence could not be verified]` });
+      continue;
+    }
+    const requirementTokens = canonicalWords(`${row.requirement} ${row.finding}`).filter((word) => !["missing", "omitted", "absent", "design", "commission"].includes(word));
+    const actualTokens = new Set(canonicalWords(actual.value ?? ""));
+    const covered = requirementTokens.length ? requirementTokens.filter((word) => actualTokens.has(word)).length / requirementTokens.length : 0;
+    const acknowledges = /\b(present|complies|works|technically passes|has it|is there|satisfied|matches|okay)\b/i.test(row.finding);
+    if (covered >= 0.8 || (acknowledges && covered >= 0.45)) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "contradictory", actualValue: actual.value ?? "", finding: `${row.finding.slice(0, 280)} [the cited design field already satisfies this requirement]` });
+      continue;
+    }
+    if (covered <= 0.2) {
+      out.push({ ...row, severity: "blocking", originalSeverity, adjudication: "confirmed", actualValue: actual.value ?? "" });
+      continue;
+    }
+    if (!input.adjudicate || adjudications >= (input.maxAdjudications ?? 6)) {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "unverified", actualValue: actual.value ?? "", finding: `${row.finding.slice(0, 280)} [independent adjudication unavailable]` });
+      continue;
+    }
+    adjudications += 1;
+    try {
+      const status = await input.adjudicate({ finding: row, actualValue: actual.value ?? "", commission: input.brief });
+      out.push(status === "confirmed"
+        ? { ...row, severity: "blocking", originalSeverity, adjudication: "confirmed", actualValue: actual.value ?? "" }
+        : { ...row, severity: status === "unsupported" ? "info" : "warning", originalSeverity, adjudication: status, actualValue: actual.value ?? "" });
+    } catch {
+      out.push({ ...row, severity: "warning", originalSeverity, adjudication: "unverified", actualValue: actual.value ?? "", finding: `${row.finding.slice(0, 280)} [adjudicator unavailable]` });
+    }
+  }
+  return out;
 }
 
 export function blockingDesignFindings(findings: DesignFinding[]): DesignFinding[] {
@@ -312,4 +546,76 @@ export function designRepairPrompt(brief: string, design: StudioDesign, findings
     "",
     "Return the COMPLETE corrected production design JSON in the same shape. Apply every blocking repair exactly. PRESERVE every attribute, key, fixture, zone, critical flag, optional flag and variant parent that is not named in a finding; do not rewrite correct descriptions or drop existing detail. Do not add requirements that are not in the commission. Keep the same keys unless a finding explicitly requires a new one.",
   ].join("\n");
+}
+
+export type DesignPatch = { path: string; value: unknown };
+
+/** Targeted patches for findings with an unambiguous structured correction. Everything else is
+ *  left byte-for-byte untouched. */
+export function deterministicDesignPatches(design: StudioDesign, findings: DesignFinding[]): { design: StudioDesign; covered: Set<string> } {
+  const next = JSON.parse(JSON.stringify(design)) as StudioDesign;
+  const covered = new Set<string>();
+  for (const row of findings) {
+    const variant = /^variant-parent-(.+)$/.exec(row.id);
+    if (variant) {
+      const key = variant[1];
+      const parent = /([A-Z][A-Z0-9_]{3,})/.exec(row.requirement.replace(key, ""))?.[1]
+        ?? /([A-Z][A-Z0-9_]{3,})/.exec(row.evidence.replace(key, ""))?.[1];
+      const setting = next.settings.find((item) => item.key === key);
+      if (setting && parent) { setting.variantOf = parent; covered.add(row.id); }
+    }
+    if (/^variant-optional-/.test(row.id) || /^regression-optional-/.test(row.id)) {
+      const key = row.id.replace(/^variant-optional-|^regression-optional-/, "");
+      const setting = next.settings.find((item) => item.key === key);
+      if (setting) { setting.optional = true; covered.add(row.id); }
+    }
+    if (/^critical-flag-/.test(row.id) || /^regression-critical-/.test(row.id)) {
+      const key = row.id.replace(/^critical-flag-|^regression-critical-/, "");
+      const prop = next.props.find((item) => item.key === key);
+      if (prop) { prop.critical = true; covered.add(row.id); }
+    }
+  }
+  return { design: next, covered };
+}
+
+export function designPatchPrompt(brief: string, design: StudioDesign, findings: DesignFinding[]): string {
+  return [
+    `COMMISSION:\n${brief}`,
+    "",
+    `CURRENT DESIGN:\n${JSON.stringify(design, null, 2)}`,
+    "",
+    `CONFIRMED FINDINGS:\n${JSON.stringify(findings, null, 2)}`,
+    "",
+    "Return ONLY one JSON object: {\"patches\":[{\"path\":\"settings[GREENHOUSE].fixtures\",\"value\":[...]}]}. Patch ONLY the fields required by the confirmed findings. Preserve every other field exactly. Allowed paths: style, constraints, entities[KEY].description, settings[KEY].description|fixtures|zones|variantOf|optional, props[KEY].description|critical|optional. No markdown, no commentary.",
+  ].join("\n");
+}
+
+export function parseDesignPatches(text: string): DesignPatch[] {
+  const body = String(text ?? "").replace(/```[\s\S]*?```/g, (match) => match.replace(/```(?:json)?/gi, "")).trim();
+  const start = body.indexOf("{"); const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) return [];
+  try {
+    const raw = JSON.parse(body.slice(start, end + 1)) as { patches?: unknown };
+    return (Array.isArray(raw.patches) ? raw.patches : []).filter((row): row is DesignPatch => !!row && typeof row === "object"
+      && typeof (row as DesignPatch).path === "string" && "value" in (row as DesignPatch)).slice(0, 20);
+  } catch { return []; }
+}
+
+export function applyDesignPatches(design: StudioDesign, patches: DesignPatch[]): StudioDesign {
+  const next = JSON.parse(JSON.stringify(design)) as StudioDesign;
+  for (const patch of patches) {
+    const match = /^(entities|settings|props)\[([^\]]+)\]\.([A-Za-z0-9_]+)$/.exec(patch.path);
+    if (match) {
+      const rows = next[match[1] as "entities" | "settings" | "props"] as Array<Record<string, unknown>>;
+      const wanted = match[2].toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+      const row = rows.find((item) => String(item.key ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_") === wanted);
+      if (!row) throw new Error(`Unknown design path ${patch.path}`);
+      row[match[3]] = patch.value;
+      continue;
+    }
+    if (patch.path === "style" && typeof patch.value === "string") { next.style = patch.value; continue; }
+    if (patch.path === "constraints" && Array.isArray(patch.value)) { next.constraints = patch.value.map(String); continue; }
+    throw new Error(`Unsupported design patch path ${patch.path}`);
+  }
+  return next;
 }

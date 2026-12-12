@@ -4,7 +4,7 @@ import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
-import { blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
+import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
@@ -1683,12 +1683,20 @@ const server = createServer(async (req, res) => {
             const parsed = parseDesignQa(reviewText);
             const regressions = last ? designRegressionFindings(last.design, current, brief) : [];
             const merged = mergeDesignFindings(deterministic, parsed.findings, regressions);
+            const adjudicated = await adjudicateDesignFindings({ design: current, brief, findings: merged,
+              deterministicIds: new Set([...deterministic, ...regressions].map((row) => row.id)),
+              adjudicate: async (input) => {
+                const text = await getRunner().generateText(app, { mode: "design_adjudicate", prompt: `COMMISSION:\n${brief}\n\nEVIDENCE:\n${input.finding.evidence}\n\nREQUIREMENT:\n${input.finding.requirement}\n\nDESIGN FIELD: ${input.finding.field ?? "(none)"}\nACTUAL VALUE:\n${input.actualValue}\n\nFINDING:\n${input.finding.finding}\n\nReturn ONLY the JSON status now.`, ...(model ? { model } : {}), max_tokens: 300 } as any);
+                const match = /\{[\s\S]*\}/.exec(String(text ?? ""));
+                if (!match) return "unverified";
+                try { const status = (JSON.parse(match[0]) as { status?: string }).status; return status === "confirmed" || status === "unsupported" ? status : "unverified"; } catch { return "unverified"; }
+              } });
             const previousIds = new Set((last?.findings ?? []).filter((row) => row.severity === "blocking").map((row) => row.id));
-            const resolved = [...previousIds].filter((id) => !merged.some((row) => row.id === id && row.severity === "blocking"));
+            const resolved = [...previousIds].filter((id) => !adjudicated.some((row) => row.id === id && row.severity === "blocking"));
             const step: DesignReviewStep = { attempt: attempts, verdict: parsed.verdict, reviewer: parsed.findings.length || parsed.verdict !== "block" ? "deterministic+llm" : "unavailable",
-              design: current, findings: merged, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
+              design: current, findings: adjudicated, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
             history.push(step); last = step;
-            const blocking = blockingDesignFindings(merged);
+            const blocking = blockingDesignFindings(adjudicated);
             if (!blocking.length) { blocked = false; break; }
             if (attempts >= 2) { blocked = true; break; }
             current = parseProductionDesign(await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, current, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any), brief, title);

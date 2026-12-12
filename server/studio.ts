@@ -19,7 +19,7 @@ import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary,
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
-import { blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
+import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, designPatchPrompt, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, deterministicDesignPatches, mergeDesignFindings, parseDesignPatches, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -804,6 +804,7 @@ export class StudioService {
     const proposed = design;
     let current = design;
     let attempts = 0;
+    const priorHistory = studio.designQa?.history ?? [];
     const history: DesignQaReport["history"] = [];
     let last: DesignQaReport["history"][number] | undefined;
     let blocked = false;
@@ -812,18 +813,24 @@ export class StudioService {
       const review = await this.reviewDesign(studio, current, deterministic);
       const regressions = last ? designRegressionFindings(last.design, current, studio.brief) : [];
       const merged = mergeDesignFindings(deterministic, review.findings, regressions);
+      const adjudicated = await adjudicateDesignFindings({
+        design: current, brief: studio.brief, findings: merged,
+        deterministicIds: new Set([...deterministic, ...regressions].map((row) => row.id)),
+        adjudicate: (input) => this.adjudicateFinding(studio, input.finding, input.actualValue, input.commission),
+      });
       const previousIds = new Set((last?.findings ?? []).filter((row) => row.severity === "blocking").map((row) => row.id));
       const resolved = [...previousIds].filter((id) => !merged.some((row) => row.id === id && row.severity === "blocking"));
       const step: DesignQaReport["history"][number] = { attempt: attempts, verdict: review.verdict, reviewer: review.reviewer,
-        design: current, findings: merged, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
+        design: current, findings: adjudicated, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
       history.push(step);
       last = step;
-      const blocking = blockingDesignFindings(merged);
+      const blocking = blockingDesignFindings(adjudicated);
       // Persist every review/repair step immediately so a failed validation is observable.
       this.patch(studio, runId, { designQa: { status: blocking.length ? "blocked" : merged.some((row) => row.severity === "warning") ? "warning" : "pass",
         reviewer: history.some((row) => row.reviewer === "unavailable") ? "unavailable" : "deterministic+llm",
         verification: blocking.length || history.some((row) => row.reviewer === "unavailable") ? "unverified" : "verified",
-        attempts, proposed, history: [...history], finalDesign: current, findings: merged, deterministic,
+        attempts, proposed, history: [...history], ...(priorHistory.length ? { previousHistory: priorHistory } : {}),
+        finalDesign: current, findings: adjudicated, deterministic,
         regressions, checkedAt: step.checkedAt, ...(attempts ? { repaired: true } : {}) } }, `design-review:${runId}:${attempts}`);
       if (!blocking.length) { blocked = false; break; }
       if (attempts >= 2) { blocked = true; break; }
@@ -844,7 +851,8 @@ export class StudioService {
     const report: DesignQaReport = { status: blocked ? "blocked" : last?.findings.some((row) => row.severity === "warning") ? "warning" : "pass",
       reviewer: history.some((row) => row.reviewer === "unavailable") ? "unavailable" : "deterministic+llm",
       verification: blocked || history.some((row) => row.reviewer === "unavailable") ? "unverified" : "verified",
-      attempts, proposed, history, finalDesign: current, findings: last?.findings ?? [], deterministic: last?.deterministic ?? [],
+      attempts, proposed, history, ...(priorHistory.length ? { previousHistory: priorHistory } : {}),
+      finalDesign: current, findings: last?.findings ?? [], deterministic: last?.deterministic ?? [],
       regressions: last?.regressions ?? [], checkedAt: new Date().toISOString(), ...(attempts ? { repaired: true } : {}) };
     return { design: current, report };
   }
@@ -866,7 +874,29 @@ export class StudioService {
     }
   }
 
+  private async adjudicateFinding(studio: StudioState, finding: DesignFinding, actualValue: string, commission: string): Promise<"confirmed" | "unsupported" | "unverified"> {
+    const text = await this.complete(studio)({ mode: "design_adjudicate", maxTokens: 300,
+      prompt: `COMMISSION:\n${commission}\n\nEVIDENCE:\n${finding.evidence}\n\nREQUIREMENT:\n${finding.requirement}\n\nDESIGN FIELD: ${finding.field ?? "(none)"}\nACTUAL VALUE:\n${actualValue}\n\nFINDING:\n${finding.finding}\n\nReturn ONLY the JSON status now.` });
+    const match = /\{[\s\S]*\}/.exec(String(text ?? ""));
+    if (!match) return "unverified";
+    try {
+      const parsed = JSON.parse(match[0]) as { status?: string };
+      return parsed.status === "confirmed" || parsed.status === "unsupported" || parsed.status === "unverified" ? parsed.status : "unverified";
+    } catch { return "unverified"; }
+  }
+
   private async repairDesign(studio: StudioState, design: StudioDesign, findings: DesignFinding[]): Promise<StudioDesign> {
+    // Structured findings get exact field patches first; unrelated fields stay byte-for-byte.
+    const deterministic = deterministicDesignPatches(design, findings);
+    if (deterministic.covered.size === findings.length) return deterministic.design;
+    // Ask for a targeted JSON patch before falling back to a complete design rewrite.
+    try {
+      const patchText = await this.complete(studio)({ mode: "design_patch", prompt: designPatchPrompt(studio.brief, deterministic.design, findings), maxTokens: 1800 });
+      const patches = parseDesignPatches(patchText);
+      if (patches.length) return applyDesignPatches(deterministic.design, patches);
+    } catch (error) {
+      this.log(`studio: targeted design patch unavailable (${(error as Error).message}); using full design repair`);
+    }
     const text = await this.complete(studio)({ mode: "design", prompt: designRepairPrompt(studio.brief, design, findings), maxTokens: 3400 });
     return parseProductionDesign(text, studio.brief, studio.title);
   }

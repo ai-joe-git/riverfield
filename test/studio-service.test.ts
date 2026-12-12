@@ -44,8 +44,8 @@ function fakeRunner(calls: { writer: number; enhancer: number }, state?: { desig
         calls.writer += 1;
         return state?.designQaBlock
           ? JSON.stringify({ verdict: "block", findings: [{ id: "fake-missing", severity: "blocking", category: "entity",
-              requirement: "the commissioned subject", evidence: "the commission names it", field: "entities[0].description",
-              finding: "the repaired design still omits the commissioned subject", repair: "restore it" }] })
+              requirement: "Sheldon Cooper wears a red hat", evidence: "Sheldon Cooper wears a red hat", field: "entities[SHELDON_COOPER].description",
+              finding: "The design omits the red hat.", repair: "Add the red hat." }] })
           : JSON.stringify({ verdict: "pass", findings: [] });
       }
       if (values?.mode === "design") { calls.writer += 1; return JSON.stringify({
@@ -332,7 +332,7 @@ test("a blocked design is persisted with proposed, history, findings and final e
   try {
     const state = { productionId: "", renders: 0, outDir: out, designQaBlock: true };
     const { service } = serviceFor(out, store, state);
-    const receipt = service.commission({ brief: "Create an original 30-second episode about a lamp and a chair in one room.", durationSeconds: 30 });
+    const receipt = service.commission({ brief: "Create an original 30-second episode with Sheldon Cooper in one apartment; Sheldon Cooper wears a red hat.", durationSeconds: 30 });
     state.productionId = receipt.productionId;
     await service.drive(receipt.productionId, receipt.runId);
     const snapshot = store.snapshot(receipt.productionId);
@@ -346,7 +346,7 @@ test("a blocked design is persisted with proposed, history, findings and final e
     assert.equal(qa.history.length, 3, "initial review plus two bounded repairs");
     assert.ok(qa.proposed && qa.finalDesign);
     assert.ok(qa.history.every((step) => step.design && step.findings.length));
-    assert.ok(Object.keys(snapshot.lockedBlocks).length === 0, "no canonical blocks from a rejected design");
+    assert.ok(!Object.values(snapshot.lockedBlocks).some((block) => ["SETTING", "STYLE", "PROP"].includes(block.kind)), "no canonical design blocks from a rejected design");
     assert.equal(state.renders, 0, "no GPU render starts");
 
   } finally { rmSync(out, { recursive: true, force: true }); }
