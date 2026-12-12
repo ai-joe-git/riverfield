@@ -1009,11 +1009,21 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
       if (!runId) throw new InputError("Pass the run id run_app returned, or its request_id.");
       const e = await call(`/api/history/${encodeURIComponent(runId)}`);
       const v = local(e);
+      let referenceAsset: Any | undefined;
+      const assetId = Array.isArray(v.production_assets) ? v.production_assets[0]?.id : undefined;
+      if (assetId) {
+        try { const ref: Any = await call(`/api/library/media/${encodeURIComponent(assetId)}`); referenceAsset = ref?.asset; } catch { /* lineage unavailable */ }
+      }
       return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
         progress: v.progress ?? null, queue: v.queue ?? null,
         render: v.render ?? null, lineage: v.lineage ?? null,
         ...(v.production_assets ? { production_assets: v.production_assets } : {}),
         ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
+        ...(String(v.app ?? "").startsWith("h3-image") ? {
+          reference_prompt: v.values?.prompt ?? v.render?.referencePrompt ?? null,
+          reference_parameters: v.values ?? null,
+          ...(referenceAsset ? { reference_asset: referenceAsset } : {}),
+        } : {}),
         outputs: v.outputs.map((o: Any) => ({ type: o.type, path: o.path, url: o.url, file: o.file })) });
     } catch (e) {
       // An assembly or asset id is not a History id. Resolve it through the Library instead of

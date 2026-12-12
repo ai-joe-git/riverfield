@@ -1,16 +1,41 @@
 import type { ReferenceJob } from "./studio-reference-plan.ts";
 
-/** The deterministic part of reference QA: the model reports observations, this decides whether
- *  they satisfy the job. A derivative that does not preserve its canonical parent is rejected even
- *  when its own description looks right; a missing parent comparison is unverified, never a pass. */
+export type ReferenceDefect = { region?: string; expected?: string; observed?: string; severity?: "blocking" | "warning" };
+
+export type ReferenceQaCheck = {
+  accept: boolean;
+  reasons: string[];
+  defects: ReferenceDefect[];
+  /** A rejection with no concrete defect and only positive reasons is not usable evidence. */
+  contradictory: boolean;
+  backgroundIsolated?: boolean;
+  extraSubjects: string[];
+  unauthorizedAdditions: string[];
+};
+
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.map(String).map((row) => row.trim()).filter(Boolean) : [];
+const positiveOnly = (reasons: string[]) => reasons.length > 0 && reasons.every((reason) =>
+  !/\b(omit|missing|absent|wrong|incorrect|unauthor|extra|unrelated|contamin|intrud|violat|fail|reject|not|no |leak|panel|wheel|environment|scenery|background)\b/i.test(reason));
+
+/** The deterministic part of reference QA. The model reports observations; this decides whether
+ *  they satisfy the isolated reference contract. Positive-only rejections are marked
+ *  contradictory so the caller reinspects instead of inventing a repair. */
 export function referenceQaAcceptance(input: {
   job: Pick<ReferenceJob, "kind" | "entityKind" | "mode">;
   verdict: Record<string, unknown> | null;
   derived: boolean;
-}): { accept: boolean; reasons: string[] } {
-  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"] };
+}): ReferenceQaCheck {
+  if (!input.verdict) return { accept: false, reasons: ["the reference inspector returned no usable comparison"], defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
   const observedType = String(input.verdict.observed_type ?? "").trim();
-  const reasons = (Array.isArray(input.verdict.reasons) ? input.verdict.reasons : []).map((reason) => String(reason).trim()).filter(Boolean);
+  const reasons = strings(input.verdict.reasons);
+  const defects = (Array.isArray(input.verdict.defects) ? input.verdict.defects : [])
+    .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
+    .map((row) => ({ region: String(row.region ?? ""), expected: String(row.expected ?? ""), observed: String(row.observed ?? ""),
+      severity: row.severity === "warning" ? "warning" as const : "blocking" as const }));
+  const extraSubjects = strings(input.verdict.extra_subjects);
+  const unauthorizedAdditions = strings(input.verdict.unauthorized_additions);
+  const backgroundIsolated = typeof input.verdict.background_isolated === "boolean" ? input.verdict.background_isolated : undefined;
+  const turnaroundConsistent = typeof input.verdict.turnaround_consistent === "boolean" ? input.verdict.turnaround_consistent : undefined;
   const typeMismatch = input.job.kind === "CHARACTER" && input.job.entityKind && observedType
     && !observedType.toLowerCase().includes(String(input.job.entityKind).toLowerCase())
     && !(input.job.entityKind === "robot" && /machine|android|mechanical/i.test(observedType))
@@ -18,9 +43,18 @@ export function referenceQaAcceptance(input: {
   if (typeMismatch) reasons.unshift(`expected a ${input.job.entityKind}, observed ${observedType}`);
   const parentMismatch = input.derived && input.verdict.parent_match === false;
   if (parentMismatch) reasons.unshift("the derivative does not preserve the canonical parent's geography or identity");
-  // An explicit failed comparison is evidence; a missing one is unverified, not a pass.
   const compared = !input.derived || typeof input.verdict.parent_match === "boolean";
   if (input.derived && !compared) reasons.push("the parent comparison was not performed");
-  const accept = input.verdict.accept === true && input.verdict.matches_description !== false && !typeMismatch && !parentMismatch && compared;
-  return { accept, reasons: reasons.length ? reasons : ["not accepted"] };
+  const blockingDefects = defects.filter((defect) => defect.severity === "blocking");
+  // Background isolation is mandatory for character, prop and style references. A setting is the
+  // environment; its isolation is enforced by extra subjects instead.
+  const backgroundViolation = ["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && backgroundIsolated === false;
+  const reject = input.verdict.accept === false || input.verdict.matches_description === false || typeMismatch
+    || parentMismatch || !compared || blockingDefects.length > 0 || extraSubjects.length > 0 || unauthorizedAdditions.length > 0
+    || backgroundViolation || turnaroundConsistent === false;
+  const contradictory = reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length
+    && !backgroundViolation && !typeMismatch && !parentMismatch && positiveOnly(reasons);
+  return { accept: !reject && !contradictory, reasons: reasons.length ? reasons : [reject ? "the isolated reference contract was not met" : "accepted"],
+    defects, contradictory, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
+    extraSubjects, unauthorizedAdditions };
 }

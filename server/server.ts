@@ -698,20 +698,28 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
 
 /** Reconcile completed scoped output before returning its job receipt. */
 const REFERENCE_STATUS_DONE = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
-const referenceBootstraps = new Map<string, { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string }>();
+const referenceBootstraps = new Map<string, { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
+  audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
+    defects?: unknown[]; contradictory?: boolean; skipped?: boolean }> }>();
 
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
  *  open while four images render. */
-const REFERENCE_QA_SYSTEM = `You are Riverfield's reference inspector. You inspect ONE generated reference image against the intended canonical description and the production style.
+const REFERENCE_QA_SYSTEM = `You are Riverfield's reference inspector. You inspect ONE generated reference image against the intended canonical description and the isolated reference contract.
 Return ONLY one JSON object:
-{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"evidence":"visible evidence","reasons":["short reason", ...]}
-Judge only what is visible. Reject when the entity type is wrong (a robot rendered as a human, a plant as a person), when the described materials, colours or anatomy are missing, when the wrong subject is shown, when a style plate contains characters, or when a character sheet contains scenery or other characters. Be strict about type and identity; tolerate harmless framing differences.`;
+{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"background_isolated":true|false,"turnaround_consistent":true|false|null,"extra_subjects":["..."],"unauthorized_additions":["..."],"defects":[{"region":"where","expected":"what the contract requires","observed":"what is actually there","severity":"blocking|warning"}],"evidence":"visible evidence","reasons":["short reason", ...]}
+CONTRACT:
+- STYLE: only transferable medium, palette, lighting, surface and camera language. No characters, creatures, robots, props, furniture, specific architecture or environment geometry. Any wheels, robot parts, bench, planter, nozzle, greenhouse panel or room is an unauthorized addition.
+- CHARACTER: ONE subject only, four consistent turnaround views, plain neutral background. No environment panel, scenery, second subject or attribute belonging to another entity. A natural animal must have natural anatomy only; mechanical wheels or robot parts on it are blocking unauthorized additions. A robot may have its own described mechanical parts.
+- PROP: only the intended object, consistent views, plain neutral background. No scenery, characters, creatures or anatomy.
+- SETTING: only the canonical environment and its explicitly required fixed fixtures. No characters, creatures, robot parts or unrelated anatomy.
+- DERIVATIVE: the accepted parent's geography/identity must be preserved; only the permitted variation may change.
+Reject when the subject/type is wrong, a required attribute is missing, the background is not isolated, there is an extra subject or an unauthorized addition, the turnaround is inconsistent across views, or a fixture/geography is wrong. Every rejection needs at least one concrete blocking defect with region, expected and observed. If every requirement is visibly satisfied, accept. Never reject on exclusively positive reasons, speculation, or a preference; never invent a defect.`;
 
 const REFERENCE_DERIVATIVE_QA_SYSTEM = `You are Riverfield's derivative reference inspector. You receive the accepted canonical parent image(s) first and the generated derivative last.
 Return ONLY one JSON object:
-{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"parent_match":true|false,"evidence":"visible evidence","reasons":["short reason", ...]}
-The derivative must preserve the parent's physical geography, architecture, spatial relationships, doors, windows, fixture positions, furniture, materials, proportions and object identity. It may change only what the permitted transformation asks for. A different camera angle, lens, framing, depth of field or intended lighting change is NOT identity drift. A different room, a moved door, a vanished window, a changed fixture layout or an unrelated building IS drift. Reject unintended additions or removals. If you cannot compare the two images, set parent_match to false and explain.`;
+{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"parent_match":true|false,"background_isolated":true|false,"turnaround_consistent":true|false|null,"extra_subjects":["..."],"unauthorized_additions":["..."],"defects":[{"region":"where","expected":"what the parent/contract requires","observed":"what is actually there","severity":"blocking|warning"}],"evidence":"visible evidence","reasons":["short reason", ...]}
+The derivative must preserve the parent's physical geography, architecture, spatial relationships, doors, windows, fixture positions, furniture, materials, proportions and object identity. It may change only what the permitted transformation asks for. A different camera angle, lens, framing, depth of field or intended lighting change is NOT identity drift. A different room, a moved door, a vanished window, a changed fixture layout, an added/duplicated fixture or an unrelated building IS drift. Reject unintended additions or removals. Every rejection needs a concrete blocking defect with region, expected and observed; never reject on positive reasons or speculation. If you cannot compare the two images, set parent_match to false and explain.`;
 
 function referenceJson(text: string): Record<string, unknown> | null {
   const body = String(text ?? "").replace(/```[\s\S]*?```/g, (match) => match.replace(/```(?:json)?/gi, "")).trim();
@@ -722,8 +730,9 @@ function referenceJson(text: string): Record<string, unknown> | null {
 }
 
 async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string,
-  parents: Array<{ path: string; label: string }> = []): Promise<{ accept: boolean; reasons: string[]; observed: string }> {
-  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "" };
+  parents: Array<{ path: string; label: string }> = []): Promise<{ accept: boolean; reasons: string[]; observed: string;
+    defects: unknown[]; contradictory: boolean; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
+  if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
   const file = (path: string) => ({ bytes: new Uint8Array(readFileSync(path)), name: basename(path),
     type: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" });
   const derived = job.mode === "i2i" && parents.length > 0;
@@ -737,23 +746,40 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
         ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
         : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
   if (derived && parentFiles.length !== parents.length)
-    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "" };
+    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, extraSubjects: [], unauthorizedAdditions: [] };
   const derivativeRule = derived
     ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
     : "";
-  const prompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const basePrompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
   const images: Record<string, unknown> = {};
   parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
   images[`frame${parentFiles.length + 1}`] = file(assetPath);
-  const { outputs } = await getRunner().runTexts(createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID)), {
-    system_prompt: derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM, prompt,
-    temperature: 0.1, max_output_tokens: 800, top_k: 0, top_p: 0.9, seed: 0, thinking: false, ...images,
-  });
-  const text = outputs[0]?.text ?? "";
-  const verdict = referenceJson(text);
-  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(text).slice(0, 200)}`], observed: "" };
-  const check = referenceQaAcceptance({ job, verdict, derived });
-  return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject) };
+  const system = derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM;
+  const runInspection = async (prompt: string) => {
+    const { outputs } = await getRunner().runTexts(createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID)), {
+      system_prompt: system, prompt, temperature: 0.1, max_output_tokens: 900, top_k: 0, top_p: 0.9, seed: 0, thinking: false, ...images,
+    });
+    const text = outputs[0]?.text ?? "";
+    return { text, verdict: referenceJson(text) };
+  };
+  const first = await runInspection(basePrompt);
+  let verdict = first.verdict;
+  if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(first.text).slice(0, 200)}`], observed: "", defects: [], contradictory: true, extraSubjects: [], unauthorizedAdditions: [] };
+  let check = referenceQaAcceptance({ job, verdict, derived });
+  if (check.contradictory) {
+    // A rejection with only positive reasons is not usable evidence. Reinspect once with an
+    // explicit defect audit; accept if the image is clean, reject only on a concrete defect.
+    const audit = `${basePrompt}\n\nREJECTION AUDIT: the previous inspection rejected this image but gave only positive reasons and no concrete defect. Inspect it again. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report it with region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
+    const second = await runInspection(audit);
+    if (second.verdict) {
+      verdict = second.verdict;
+      check = referenceQaAcceptance({ job, verdict, derived });
+      if (check.contradictory) check = { ...check, reasons: [...check.reasons, "reinspection also returned a rejection without a concrete defect"] };
+    }
+  }
+  return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject),
+    defects: check.defects, contradictory: check.contradictory, backgroundIsolated: check.backgroundIsolated,
+    extraSubjects: check.extraSubjects, unauthorizedAdditions: check.unauthorizedAdditions };
 }
 
 function referenceProgressPath(productionId: string, studioId: string) {
@@ -779,7 +805,8 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design });
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
-    audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[]; skipped?: boolean }> } =
+    audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
+      defects?: unknown[]; contradictory?: boolean; skipped?: boolean }> } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
@@ -809,7 +836,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         if (!primaryApp) throw new Error(`The image app ${job.app} is not installed.`);
         const alternate = job.mode === "i2i" && job.app !== "h3-image-edit-minimax" && byId.get("h3-image-edit-minimax")
           ? "h3-image-edit-minimax" : undefined;
-        const attemptApps = job.mode === "i2i" ? referenceAttemptPlan(job.app, alternate, 2) : [job.app];
+        const attemptApps = job.mode === "i2i" ? referenceAttemptPlan(job.app, alternate, 2) : referenceAttemptPlan(job.app, undefined, 2);
         let prompt = job.prompt;
         let accepted = false;
         let reasons: string[] = [];
@@ -841,7 +868,10 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           };
           const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}:${attempt}:${Date.now()}`, undefined,
             { production: { productionId, ...(state.episodeId ? { episodeId: state.episodeId } : {}),
-              asset: { productionId, label: job.label, category: job.category }, lineage } });
+              asset: { productionId, label: job.label, category: job.category }, lineage },
+              render: { referencePrompt: prompt, referenceKind: job.kind, referenceMode: job.mode,
+                referencePromptVersion: job.promptVersion, referenceParentAssetIds: parentAssets.map((parent) => parent.id),
+                referenceAttempt: attempt + 1, referenceApp: app.id } });
           entryId = entry.id;
           let finished = history.get(entry.id);
           for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
@@ -855,14 +885,22 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           const asset = productions.snapshot(productionId).assets[assetId];
           const verdict = await inspectReference(job, asset?.path ?? "", styleText,
             parentAssets.map((parent) => ({ path: parent.path, label: parent.label })));
-          progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept, reasons: verdict.reasons });
+          progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept,
+            reasons: verdict.reasons, defects: verdict.defects, contradictory: verdict.contradictory });
           saveReferenceProgress(productionId, studioId, progress);
           if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
             status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
           } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
           if (verdict.accept) { accepted = true; break; }
           reasons = verdict.reasons;
-          prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the continuity inspector: ${reasons.join("; ")}. Keep the original canonical parent exactly; change only the requested variation, and do not add, duplicate or move any fixture.`;
+          const defects = (verdict.defects ?? []).map((defect: any) =>
+            `${defect.region || "image"}: expected ${defect.expected || "the contract"}, observed ${defect.observed || "a deviation"}`);
+          const correction = defects.length
+            ? defects.join("; ")
+            : verdict.contradictory
+              ? "the previous rejection had no concrete defect. Regenerate strictly as an isolated reference: exactly one intended subject, plain neutral background, no environment panel, no unrelated objects or anatomy."
+              : reasons.join("; ");
+          prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected: ${correction}. ${job.mode === "i2i" ? "Keep the original canonical parent exactly; change only the requested variation, and do not add, duplicate or move any fixture." : "Keep only the intended subject and its own required attributes; remove every unrelated object, environment panel and cross-entity attribute."}`;
         }
         if (!accepted) {
           if (job.optional) {
@@ -871,7 +909,8 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
             saveReferenceProgress(productionId, studioId, progress);
             continue;
           }
-          throw new Error(`REFERENCE_VARIANT_UNRESOLVED: ${job.label}: reference QA rejected ${attemptApps.length} attempt(s): ${reasons.join("; ")}`);
+          const code = job.mode === "t2i" ? "REFERENCE_CANONICAL_UNRESOLVED" : "REFERENCE_VARIANT_UNRESOLVED";
+          throw new Error(`${code}: ${job.label}: reference QA rejected ${attemptApps.length} attempt(s): ${reasons.join("; ")}`);
         }
         const asset = productions.snapshot(productionId).assets[assetId!];
         if (!asset) throw new Error(`${job.label}: the accepted asset disappeared.`);
@@ -1768,6 +1807,12 @@ const server = createServer(async (req, res) => {
           }
           const refsActive = Boolean(refs && !refs.finishedAt);
           const refsFailed = Boolean(refs?.error);
+          const latestFailure = refs?.audit?.filter((row) => !row.accepted).at(-1);
+          const referenceBlocker = refs?.error ?? (latestFailure
+            ? `Reference QA rejected ${latestFailure.label}${latestFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(latestFailure.defects) && latestFailure.defects.length
+              ? latestFailure.defects.map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
+              : (latestFailure.reasons ?? []).join("; "))}`
+            : undefined);
           // Reference generation is active work, not a parked defect: report the real stage and
           // progress, and keep the historical parked reason separate from the current blocker.
           const referenceView = refsActive && refs ? {
@@ -1778,6 +1823,7 @@ const server = createServer(async (req, res) => {
             next: ["Reference generation is running; poll studio_status."],
           } : {};
           return send(res, 200, { ...status, ...task, ...referenceView,
+            ...(referenceBlocker ? { activeBlockers: [referenceBlocker], blocking: referenceBlocker, last_error: referenceBlocker } : {}),
             ...(refs ? { references: refs } : {}),
             ...(refsFailed && refs?.error ? { last_error: refs.error, blocking: refs.error } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
@@ -1898,7 +1944,9 @@ const server = createServer(async (req, res) => {
           try { resolved = resolveMediaPath(path, productionMediaRoots(outDir)); }
           catch { return send(res, 404, { error: "media unavailable" }); }
           const measured = await probe(resolved).catch(() => null);
+          const assetRow = assetId ? snap.assets[assetId] : undefined;
           return send(res, 200, { productionId: id, ...(assetId ? { assetId } : {}), ...(candidateId ? { candidateId } : {}),
+            ...(assetRow ? { label: assetRow.label, category: assetRow.category, hash: assetRow.hash, lineage: assetRow.lineage ?? null } : {}),
             path: resolved, bytes: statSync(resolved).size, ...(measured ?? {}) });
         }
         if (id && req.method === "GET" && (sub === "frame" || sub === "contact-sheet")) {
@@ -2424,6 +2472,82 @@ const server = createServer(async (req, res) => {
         if (id && req.method === "PATCH" && !sub) {
           return send(res, 200, productions.updateProduction(id, await jsonBody() as { title?: string; logline?: string; description?: string; style?: string; status?: "draft" | "active" | "archived" }, actor));
         }
+        if (id && req.method === "POST" && sub === "reference-revalidate") {
+          // Re-run the corrected isolated-reference contract against already generated assets.
+          // Historical files stay readable; only eligibility/attachment changes on rejection.
+          localAccess(req);
+          const body = await jsonBody(64);
+          const productionId = id;
+          const snapshot = productions.snapshot(productionId);
+          const styleBlock = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "STYLE" && cleanText(block.text));
+          const styleText = cleanText(styleBlock?.text);
+          const blockIds = Array.isArray(body.blockIds) ? body.blockIds.map(String) : [];
+          const assetIds = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
+          const results: Array<Record<string, unknown>> = [];
+          for (const blockId of blockIds) {
+            const block = snapshot.lockedBlocks[blockId];
+            if (!block || !["CHARACTER", "SETTING", "PROP", "STYLE"].includes(block.kind)) { results.push({ blockId, error: "unknown or unsupported block" }); continue; }
+            const attached = (block.source?.assetIds ?? []).map((assetId) => snapshot.assets[assetId]).filter(Boolean);
+            const latest = Object.values(snapshot.assets).filter((asset) => asset.lineage?.canonicalBlockId === block.id && asset.kind === "image").at(-1);
+            const candidates = [...new Set([...attached, ...(latest ? [latest] : [])])];
+            if (!candidates.length) { results.push({ blockId, label: block.label, error: "no generated asset to revalidate" }); continue; }
+            for (const asset of candidates) {
+              const job: ReferenceJob = { blockId: block.id, kind: block.kind as ReferenceJob["kind"], key: block.key, label: block.label,
+                mode: "t2i", app: "h3-image", category: block.kind === "CHARACTER" ? "characters" : block.kind === "SETTING" ? "environments" : "props",
+                prompt: asset.lineage?.prompt ?? block.text, promptVersion: asset.lineage?.promptVersion ?? "reference-v3",
+                ...(block.entityKind ? { entityKind: block.entityKind as any } : {}) };
+              const verdict = await inspectReference(job, asset.path, styleText);
+              productions.updateAsset(productionId, asset.id, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
+                reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-revalidate" }, `reference-revalidate:${block.id}:${asset.id}`);
+              if (!verdict.accept) {
+                const after = productions.snapshot(productionId).lockedBlocks[block.id];
+                if (after) productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label,
+                  text: after.text, status: "stale", source: { ...after.source, assetIds: [], assetHashes: {} } },
+                  { kind: "system", id: "reference-revalidate" }, `reference-revalidate:detach:${block.id}:${asset.id}`);
+              }
+              results.push({ blockId: block.id, label: block.label, assetId: asset.id, accepted: verdict.accept,
+                reasons: verdict.reasons, defects: verdict.defects, contradictory: verdict.contradictory,
+                backgroundIsolated: verdict.backgroundIsolated, extraSubjects: verdict.extraSubjects, unauthorizedAdditions: verdict.unauthorizedAdditions });
+            }
+          }
+          for (const assetId of assetIds) {
+            if (results.some((row) => row.assetId === assetId)) continue;
+            const asset = snapshot.assets[assetId];
+            if (!asset) { results.push({ assetId, error: "unknown asset" }); continue; }
+            const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.id === asset.lineage?.canonicalBlockId || row.source?.assetIds?.includes(assetId));
+            if (!block) { results.push({ assetId, error: "asset has no canonical block" }); continue; }
+            results.push({ blockId: block.id, label: block.label, assetId, error: "asset not attached; use blockIds to revalidate its identity" });
+          }
+          const studioRun = Object.values(snapshot.productionRuns ?? {}).find((run) => run.studio);
+          const studioId = studioRun?.studio?.studioId;
+          let progress = studioId ? referenceBootstraps.get(studioId) : undefined;
+          if (!progress && studioId) {
+            try {
+              const saved = JSON.parse(readFileSync(referenceProgressPath(productionId, studioId), "utf8"));
+              if (saved && typeof saved === "object") { referenceBootstraps.set(studioId, saved); progress = saved; }
+            } catch { /* no saved progress */ }
+          }
+          if (progress) {
+            for (const result of results) {
+              if (!result.blockId || result.error) continue;
+              const row = { label: String(result.label ?? result.blockId), blockId: String(result.blockId), ...(result.assetId ? { assetId: String(result.assetId) } : {}),
+                accepted: result.accepted === true, reasons: (result.reasons as string[] | undefined) ?? [],
+                defects: Array.isArray(result.defects) ? result.defects : undefined, contradictory: result.contradictory === true };
+              const index = progress.audit.findIndex((entry) => entry.blockId === row.blockId || (row.assetId && entry.assetId === row.assetId));
+              if (index >= 0) progress.audit[index] = { ...progress.audit[index], ...row };
+              else progress.audit.push(row);
+            }
+            const latest = [...progress.audit].reverse().find((entry) => !entry.accepted);
+            progress.done = progress.audit.filter((entry) => entry.accepted).length;
+            progress.current = latest?.label ?? progress.current;
+            if (latest) progress.error = `Reference QA rejected ${latest.label}: ${(Array.isArray(latest.defects) && latest.defects.length
+              ? latest.defects.map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
+              : (latest.reasons ?? []).join("; "))}`;
+            progress.finishedAt = new Date().toISOString();
+            if (studioId) saveReferenceProgress(productionId, studioId, progress);
+          }
+          return send(res, 200, { productionId, results, note: "Historical assets are preserved. Rejected assets are detached and their blocks marked stale." });
+        }
         if (id && req.method === "POST" && sub === "reference-derive") {
           // Isolated, production-scoped visual derivation used to prove the lineage + Observer QA
           // path without commissioning a film. It is the same app, input, QA and lineage schema
@@ -2490,7 +2614,10 @@ const server = createServer(async (req, res) => {
               prompt, promptVersion: job.promptVersion, qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
               scope: { productionId }, derivedAt: new Date().toISOString() };
             entry = startRun(app, values, undefined, `reference-derive:${productionId}:${variantBlock.id}:${attempt}:${Date.now()}`, undefined,
-              { production: { productionId, asset: { productionId, label: variantBlock.label, category }, lineage } });
+              { production: { productionId, asset: { productionId, label: variantBlock.label, category }, lineage },
+                render: { referencePrompt: prompt, referenceKind: job.kind, referenceMode: job.mode,
+                  referencePromptVersion: job.promptVersion, referenceParentAssetIds: [parentAsset.id],
+                  referenceAttempt: attempt + 1, referenceApp: app.id } });
             let finished = history.get(entry.id);
             for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 900; i += 1) {
               await new Promise((resolve) => setTimeout(resolve, 2000));

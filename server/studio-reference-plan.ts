@@ -113,40 +113,93 @@ export const REFERENCE_PROMPT_VERSION = "reference-v3";
 /** The image prompts keep the visible craft only: acting, dialogue, sound and story direction
  *  belong in the video prompts, not in a style plate where the model turns them into subjects. */
 const ENTITY_CUES = /\b(?:robot|android|droid|machine|seedling|plant|creature|character|battery|ceramic|brushed[- ]metal|three[- ]finger|optical eye|actor|actress)\b/i;
-const STORY_CUES = /\b(?:initially|then|afterwards|revives?|wakes?|moves?|responds?|reacts?|appears?|becomes?|story|scene|narrative|light and energy|energy transfer|in response)\b/i;
+const STORY_CUES = /\b(?:initially|then|afterwards|revives?|wakes?|responds?|reacts?|becomes?|story|scene|narrative|light and energy|energy transfer|in response)\b/i;
 
+/** Visual-only cleanup for a still reference: no audio, dialogue, narration or story beats. */
+function visualOnly(value: string): string {
+  return clean(String(value ?? "")
+    .replace(/\b(?:against|in front of|surrounded by|set against)\s+the\s+[^.;]*?background\b/gi, "")
+    .replace(/\b(?:sound|sounds|soundscape|audio|music|narration|dialogue|voice|ambient wind)[^.;]*[.;]?/gi, "")
+    .replace(/,\s*with\s+(?=[A-Z])/g, " ")
+    .replace(/\bwith\s*\./gi, ".")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;])/g, "$1")
+    .replace(/\.{2,}/g, "."));
+}
 /** Sentences that describe the world, not an entity standing in it. */
 function worldText(value: string): string {
-  const text = clean(value).replace(/^[A-Z0-9_ ]+ — /, "");
+  const text = visualOnly(clean(value).replace(/^[A-Z0-9_ ]+ — /, ""));
   const kept = text.split(/(?<=[.!?])\s+/).filter((sentence) => !ENTITY_CUES.test(sentence));
   return clean(kept.join(" ")) || text;
 }
 
 /** Physical appearance only: a reference sheet is not a story beat. */
 function appearanceText(value: string): string {
-  const text = clean(value);
+  const text = visualOnly(clean(value));
   const kept = text.split(/(?<=[.!?])\s+/).filter((sentence) => !STORY_CUES.test(sentence));
   return clean(kept.join(" ")) || text;
 }
 
-function visualStyle(value: string): string {
-  const text = clean(value);
-  const kept = text.split(/(?<=[.!?])\s+/).filter((sentence) =>
-    !/\b(?:acting|narrative|dialogue|wordless|sound|music|servo|story|character|emotion|performance|voice|audience|scene)\b/i.test(sentence));
-  return clean(kept.join(" ")) || text;
+/** Structured separation: only transferable medium, palette, lighting, surface and camera
+ *  language survives into unrelated reference prompts. Subject/environment/fixture clauses are
+ *  removed using the production design's own vocabulary, not a growing word blacklist. */
+export type StyleProfile = { text: string; medium: string; palette: string; lighting: string; surface: string; camera: string; excluded: string };
+const STYLE_WORDS = new Set(["color", "colour", "colors", "light", "lighting", "image", "film", "camera", "photorealistic", "material", "materials",
+  "texture", "palette", "cinematic", "miniature", "render", "rendering", "shot", "frame", "scene", "surface", "quality", "shadow", "shadows",
+  "highlight", "highlights", "lens", "lenses", "macro", "depth", "field", "practical", "tactile", "realistic", "naturalistic", "warm", "muted",
+  "vibrant", "soft", "deliberate", "slow", "static", "contrast", "grading", "grade", "pan", "pans", "hold", "holds", "motion", "artificial"]);
+const styleTokens = (value: string) => [...new Set(String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").split(/\s+/)
+  .filter((word) => word.length >= 4 && !STYLE_WORDS.has(word)))];
+export function subjectVocabulary(design?: StudioDesign): Set<string> {
+  const words = new Set<string>();
+  for (const entity of design?.entities ?? []) for (const word of styleTokens(`${entity.label} ${entity.description}`)) words.add(word);
+  for (const setting of design?.settings ?? []) for (const word of styleTokens(`${setting.label} ${setting.description} ${(setting.zones ?? []).join(" ")} ${(setting.fixtures ?? []).join(" ")}`))
+    if (!["area", "areas", "zone", "zones", "fixture", "fixtures"].includes(word)) words.add(word);
+  for (const prop of design?.props ?? []) for (const word of styleTokens(`${prop.label} ${prop.description}`)) words.add(word);
+  return words;
+}
+const hasSubject = (clause: string, subject: Set<string>) => styleTokens(clause).some((word) => subject.has(word));
+export function styleProfile(styleText: string, design?: StudioDesign): StyleProfile {
+  const subject = subjectVocabulary(design);
+  const medium: string[] = []; const palette: string[] = []; const lighting: string[] = []; const surface: string[] = []; const camera: string[] = []; const excluded: string[] = [];
+  const sentences = clean(styleText).split(/(?<=[.!?])\s+/).map((row) => row.trim()).filter(Boolean);
+  for (const sentence of sentences) {
+    const lower = sentence.toLowerCase();
+    if (/\bpalette\b|\bcolour|\bcolor|\bsaturation|\bgrading\b|\bgrade\b|\bmuted\b|\bvibrant\b/.test(lower) && !/\bwheel|\brobot|\bfrog|\bcharacter|\bcreature|\bworkbench|\bplanter|\bnozzle|\baisle\b|\bglass roof\b|\bbrick wall/.test(lower)) {
+      palette.push(sentence);
+      continue;
+    }
+    // A colon or ", with" introduces a list of subject-specific examples. Keep the generic
+    // lead only; the examples ("matte rubber wheels", "dry cracked soil", "golden frog eyes")
+    // belong to their own reference, never to a shared style.
+    const leadMatch = /^([\s\S]*?)(?::|,\s*with\b)/i.exec(sentence);
+    const head = (leadMatch?.[1] ?? sentence).trim();
+    const clauses = head.split(/\s*[:;]\s*|,\s*(?=and\s+|[a-z]+\s+[a-z]+\s+[a-z]+)/).map((row) => row.trim()).filter(Boolean);
+    const kept = clauses.filter((clause) => !hasSubject(clause, subject));
+    if (!kept.length) { excluded.push(sentence); continue; }
+    const text = kept.join(", ").replace(/,\s*$/, "").trim();
+    if (/\blight|\blighting|\bsunlight|\bshadow|\bhighlight|\billuminat|\bcontrast\b/.test(lower)) lighting.push(text);
+    else if (/\bcamera|lens|macro|depth of field|framing|pan\b|perspective|composition\b/.test(lower)) camera.push(text);
+    else if (/\btactile|\bmaterial|\bsurface|\btexture|\bweathered|\bsmooth|\bmatte|\bgloss|\bgrain\b/.test(lower)) surface.push(text);
+    else if (/\bphotorealistic|\bcinematography|\brender|\bfilm|\bminiature|\bpractical|\banimation|\billustration|\b3d|\bcgi\b/.test(lower)) medium.push(text);
+    else if (!hasSubject(sentence, subject)) medium.push(text);
+    else excluded.push(sentence);
+  }
+  const sections = [medium.join(" "), palette.join(" "), lighting.join(" "), surface.join(" "), camera.join(" ")].map((row) => clean(row)).filter(Boolean);
+  const text = sections.map((row) => /[.!?]$/.test(row) ? row : `${row}.`).join(" ");
+  return { text: clean(text) || "Photorealistic practical miniature cinematography with coherent materials, naturalistic lighting and a deliberate camera language.",
+    medium: medium.join(" "), palette: palette.join(" "), lighting: lighting.join(" "), surface: surface.join(" "), camera: camera.join(" "), excluded: excluded.join(" ") };
 }
 
 /** One still that fixes the medium, palette and light of the production, anchored to its world. */
-function stylePrompt(text: string, world?: string) {
-  const craft = visualStyle(text).split(/(?<=[.!?])\s+/).filter((sentence) => !ENTITY_CUES.test(sentence)).join(" ");
-  const place = worldText(world ?? "");
-  return clip(`${clean(craft)} An empty establishing frame of the production's world${place ? `: ${place}` : ""}. Architecture, landscape and light only. ${NO_CHARACTERS} ${NO_TEXT}`);
+function stylePrompt(profile: StyleProfile) {
+  return clip(`A non-narrative visual style reference demonstrating only transferable qualities. ${profile.text} Show a neutral material and light study with colour grading, surface response and lens character. ${NO_CHARACTERS} No specific architecture, environment geometry, furniture or props. ${NO_TEXT}`);
 }
 
 /** Entity-aware turnaround: a robot keeps its mechanical anatomy, a plant keeps its botany. */
-function characterPrompt(label: string, text: string, styleText: string, kind: StudioEntityKind) {
+function characterPrompt(label: string, text: string, profile: StyleProfile, kind: StudioEntityKind) {
   const description = appearanceText(text) || label;
-  const style = visualStyle(styleText);
+  const style = profile.text;
   const template: Record<string, string> = {
     robot: `Reference sheet of the SAME robot from four consistent angles — front, three-quarter, profile and back — on a plain pale background. Preserve its mechanical construction: the described body shape, materials, panel lines, joints, eyes or sensors, hands or manipulators, battery indicator and wear. No human skin, no human face, no clothing, no hair, no human anatomy. ${description}`,
     plant: `Botanical reference sheet of the SAME plant or seedling from four consistent angles — front, three-quarter, profile and back — on a plain pale background. Preserve its species, stem, leaves, roots, pot or planter and scale. No human anatomy, no face, no clothing, no arms or legs. ${description}`,
@@ -161,22 +214,22 @@ function characterPrompt(label: string, text: string, styleText: string, kind: S
 }
 
 /** An empty place: the designed architecture and light, never an accidental character. */
-function settingPrompt(label: string, text: string, styleText: string, fixtures: string[] = [], zones: string[] = []) {
+function settingPrompt(label: string, text: string, profile: StyleProfile, fixtures: string[] = [], zones: string[] = []) {
   const description = worldText(text) || label;
   const essentials = [
     zones.length ? `Areas: ${zones.join(", ")}.` : "",
     fixtures.length ? `Fixed fixtures: ${fixtures.join(", ")}. Preserve their exact positions and spatial relationships inside this one room.` : "",
   ].filter(Boolean).join(" ");
-  return clipWithEssentials(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${visualStyle(styleText)}`, essentials);
+  return clipWithEssentials(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${profile.text}`, essentials);
 }
 
-function propPrompt(label: string, text: string, styleText: string) {
-  const description = clean(text) || label;
-  return clip(`Prop reference sheet on a plain pale background: ${description}. Four views of the SAME object — front, three-quarter, profile and top — one identical scale, material and colour in every view. No characters, no scenery. ${visualStyle(styleText)} ${NO_TEXT}`);
+function propPrompt(label: string, text: string, profile: StyleProfile) {
+  const description = appearanceText(text) || label;
+  return clip(`Prop reference sheet on a plain pale background: ${description}. Four views of the SAME object — front, three-quarter, profile and top — one identical scale, material and colour in every view. No characters, no scenery. ${profile.text} ${NO_TEXT}`);
 }
 
 /** A derived view/state preserves the parent's geography and unrelated features. */
-function derivativePrompt(parentLabel: string, label: string, text: string, styleText: string, variation: string, kind: "SETTING" | "CHARACTER" | "PROP",
+function derivativePrompt(parentLabel: string, label: string, text: string, profile: StyleProfile, variation: string, kind: "SETTING" | "CHARACTER" | "PROP",
   parentFixtures: string[] = [], parentZones: string[] = []) {
   const description = kind === "SETTING" ? worldText(text) : appearanceText(text);
   const subject = kind === "SETTING" ? "environment" : kind === "CHARACTER" ? "character" : "object";
@@ -186,7 +239,7 @@ function derivativePrompt(parentLabel: string, label: string, text: string, styl
   ].filter(Boolean).join(" ") : "";
   return clipWithEssentials(`Derive one new ${subject} reference of ${parentLabel} from the supplied canonical image: ${variation}. `
     + `Keep the same physical geography, architecture, materials, colours, proportions, fixture positions, doors, windows and lighting logic as the parent. `
-    + `Change only what the variation asks for. This is ${label}. ${description}. ${visualStyle(styleText)} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`, essentials);
+    + `Change only what the variation asks for. This is ${label}. ${description}. ${profile.text} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`, essentials);
 }
 
 /** Canonical setting keys the design owns. Without a design, every registered SETTING is canonical. */
@@ -215,12 +268,13 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
   const byId = new Map(allBlocks.map((block) => [block.id, block]));
   const byKey = new Map(allBlocks.map((block) => [block.key, block]));
   const masterSetting = blocks.find((block) => block.kind === "SETTING" && clean(block.text) && !block.variantOf);
+  const profile = styleProfile(styleText, options.design);
   const jobs: ReferenceJob[] = [];
   const accepted = (block: LockedBlock) => !options.force && eligible(block).accepted;
 
   if (style && !stylePlate) {
     jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, mode: "t2i", app: "h3-image",
-      category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(styleText, masterSetting?.text),
+      category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(profile),
       canonicalBlockId: style.id, canonicalKey: style.key });
   }
 
@@ -271,11 +325,11 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
     let parentBlock: LockedBlock | undefined;
     const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", parentLabel: string, withVariation: boolean) => {
       if (kind === "SETTING") return withVariation
-        ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "SETTING", parentBlock?.fixtures, parentBlock?.zones)
-        : settingPrompt(block.label, block.text, styleText, block.fixtures, block.zones);
-      if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "PROP") : propPrompt(block.label, block.text, styleText);
-      return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "CHARACTER")
-        : characterPrompt(block.label, block.text, styleText, kind);
+        ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "SETTING", parentBlock?.fixtures, parentBlock?.zones)
+        : settingPrompt(block.label, block.text, profile, block.fixtures, block.zones);
+      if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "PROP") : propPrompt(block.label, block.text, profile);
+      return withVariation ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "CHARACTER")
+        : characterPrompt(block.label, block.text, profile, kind);
     };
     if (block.variantOf) {
       const chain = rootOf(block);
@@ -311,10 +365,10 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
         canonicalBlockId: block.id, canonicalKey: block.key };
     }
     if (block.kind === "PROP") return { blockId: block.id, kind: "PROP", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, styleText),
+      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, profile),
       canonicalBlockId: block.id, canonicalKey: block.key };
     if (block.kind === "SETTING") return { blockId: block.id, kind: "SETTING", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText, block.fixtures, block.zones),
+      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, profile, block.fixtures, block.zones),
       canonicalBlockId: block.id, canonicalKey: block.key };
     return undefined;
   };
