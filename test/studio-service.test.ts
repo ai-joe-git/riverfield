@@ -39,8 +39,18 @@ const screenplay = () => JSON.stringify({
 
 function fakeRunner(calls: { writer: number; enhancer: number }) {
   return {
-    async generateText(app: { id: string }) {
-      if (app.id === "studio-writer") { calls.writer += 1; return screenplay(); }
+    async generateText(_app: { id: string }, values?: { mode?: string }) {
+      if (values?.mode === "design_qa") { calls.writer += 1; return JSON.stringify({ verdict: "pass", findings: [] }); }
+      if (values?.mode === "design") { calls.writer += 1; return JSON.stringify({
+        style: "Live-action sitcom photographed on a warm practical set with soft studio lighting and crisp domestic detail.",
+        entities: [
+          { key: "SHELDON_COOPER", label: "Sheldon Cooper", kind: "human", description: "Tall slim man with short dark hair, a pressed shirt and a precise posture." },
+          { key: "LEONARD_HOFSTADTER", label: "Leonard Hofstadter", kind: "human", description: "Shorter man with glasses, short hair and a casual sweater." },
+        ],
+        settings: [{ key: "SHELDON_AND_LEONARDS_APARTMENT", label: "Sheldon and Leonard's apartment", description: "A warm apartment living room with a couch, desk, kitchen and a hallway door.", zones: ["Living Room", "Kitchen"], fixtures: ["Couch", "Desk"] }],
+        props: [], constraints: [], dialogueFree: false,
+      }); }
+      if (values?.mode === "outline" || values?.mode === "outline_silent") { calls.writer += 1; return screenplay(); }
       calls.enhancer += 1;
       return "integrated_multimodal_description: [Shot 1] Live-action sitcom, a wide shot of the apartment. Sheldon (S1) says: <d>[English] There is no communal zone!</d> [Shot 2] At 00:04.000, the camera cuts to a close-up of Leonard (S2) who says: <d>[English] It was in the communal zone.</d> overall_soundscape: Fridge hum. non_diegetic_music: N/A";
     },
@@ -140,17 +150,18 @@ function seedReferences(store: ProductionStore, productionId: string, out: strin
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   const dir = join(out, "productions", productionId, "generated-assets");
   mkdirSync(dir, { recursive: true });
+  const seedGeneration = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const seed = (block: any) => {
     if (block.kind === "STYLE" || (block.source?.assetIds?.length ?? 0)) return;
     const assetId = `testref-${block.id}`;
     const path = join(dir, `${assetId}.png`);
     writeFileSync(path, bytes);
-    store.indexAsset(productionId, { id: assetId, kind: "image", label: block.label, category: "references", path }, actor, `testref:${assetId}`);
+    store.indexAsset(productionId, { id: assetId, kind: "image", label: block.label, category: "references", path }, actor, `testref:${assetId}:${seedGeneration}`);
     store.recordLockedBlock(productionId, {
       id: block.id, kind: block.kind, key: block.key, label: block.label, aliases: block.aliases, text: block.text,
       ...(block.entityKind ? { entityKind: block.entityKind } : {}), ...(block.zones ? { zones: block.zones } : {}),
       source: { method: "asset-analysis", assetIds: [assetId], assetHashes: { [assetId]: "test" } },
-    }, actor, `testref:block:${block.id}`);
+    }, actor, `testref:block:${block.id}:${seedGeneration}`);
   };
   for (const block of Object.values(snapshot.lockedBlocks ?? {})) seed(block);
   // The environment SETTING is created when the screenplay is written, after this helper runs.
@@ -183,6 +194,11 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.equal(receipt.requestedDurationSeconds, 30);
     assert.equal(receipt.progress!.scenesTotal, 2);
 
+    await service.drive(receipt.productionId, receipt.runId);
+    // The design pass rewrites/creates canonical blocks after commission; seed the accepted
+    // plates for those final blocks, then resume the paused reference preflight.
+    seedReferences(store, receipt.productionId, out);
+    await service.control(receipt.studioId, receipt.productionId, "resume");
     await service.drive(receipt.productionId, receipt.runId);
 
     const snapshot = store.snapshot(receipt.productionId);
@@ -230,6 +246,12 @@ test("the QA gate regenerates one scene with a confirmed defect and keeps the ea
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30 });
     state.productionId = receipt.productionId;
     seedReferences(store, receipt.productionId, out);
+    await service.control(receipt.studioId, receipt.productionId, "resume");
+    await service.drive(receipt.productionId, receipt.runId);
+    // The design pass rewrites/creates canonical blocks after commission; seed the accepted
+    // plates for those final blocks, then resume the paused reference preflight.
+    seedReferences(store, receipt.productionId, out);
+    await service.control(receipt.studioId, receipt.productionId, "resume");
     await service.drive(receipt.productionId, receipt.runId);
     const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
     assert.equal(run.status, "completed", JSON.stringify(run.errors));
@@ -255,6 +277,12 @@ test("a stopped QA defect leaves a resumable run and never delivers bad media", 
     const receipt = service.commission({ brief: "Create a hilarious 30-second episode of The Big Bang Theory.", durationSeconds: 30, options: { maxRendersPerScene: 1 } });
     state.productionId = receipt.productionId;
     seedReferences(store, receipt.productionId, out);
+    await service.control(receipt.studioId, receipt.productionId, "resume");
+    await service.drive(receipt.productionId, receipt.runId);
+    // The design pass rewrites/creates canonical blocks after commission; seed the accepted
+    // plates for those final blocks, then resume the paused reference preflight.
+    seedReferences(store, receipt.productionId, out);
+    await service.control(receipt.studioId, receipt.productionId, "resume");
     await service.drive(receipt.productionId, receipt.runId);
     const run = store.snapshot(receipt.productionId).productionRuns[receipt.runId];
     assert.equal(run.status, "paused");

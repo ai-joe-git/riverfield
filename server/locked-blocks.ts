@@ -78,6 +78,9 @@ export type LockedBlockInput = {
   text: string;
   entityKind?: string;
   zones?: string[];
+  fixtures?: string[];
+  critical?: boolean;
+  optional?: boolean;
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;
@@ -88,7 +91,7 @@ export type LockedBlockInput = {
 export function makeLockedBlock(productionId: string, input: LockedBlockInput, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
   const text = withIdentityPrefix(input.kind, String(input.key ?? input.label ?? "").trim().toUpperCase().replace(/\s+/g, "_"), normalizeBlockText(input.text));
   if (!text) throw new InputError("A locked block needs canonical text.");
-  if (text.length > 2400) throw new InputError("A locked block is limited to 2400 characters.");
+  if (text.length > 6000) throw new InputError("A locked block is limited to 6000 characters.");
   const label = String(input.label ?? "").trim();
   if (!label) throw new InputError("A locked block needs a label.");
   const key = String(input.key ?? label).trim().toUpperCase().replace(/\s+/g, "_") || label.toUpperCase();
@@ -98,6 +101,9 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
     aliases: explicitAliases(label, key, input.aliases),
     ...(input.entityKind ? { entityKind: input.entityKind } : {}),
     ...(input.zones?.length ? { zones: [...input.zones] } : {}),
+    ...(input.fixtures?.length ? { fixtures: [...input.fixtures] } : {}),
+    ...(input.critical ? { critical: true } : {}),
+    ...(input.optional ? { optional: true } : {}),
     text, hash: blockHash(text), version: 1,
     ...(input.kind === "CHARACTER" && input.characterTraits ? { characterTraits: input.characterTraits } : {}),
     status: input.status ?? "draft",
@@ -139,11 +145,11 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
   text?: string; label?: string; aliases?: string[]; isDefault?: boolean;
   status?: LockedBlockStatus; source?: Partial<LockedBlock["source"]>;
   characterTraits?: LockedBlock["characterTraits"];
-  entityKind?: string; zones?: string[];
+  entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; optional?: boolean;
 }, actor: { kind?: string; id?: string } = {}, at = new Date().toISOString()): LockedBlock {
   const text = patch.text === undefined ? block.text : withIdentityPrefix(block.kind, block.key, normalizeBlockText(patch.text));
   if (!text) throw new InputError("A locked block needs canonical text.");
-  if (text.length > 2400) throw new InputError("A locked block is limited to 2400 characters.");
+  if (text.length > 6000) throw new InputError("A locked block is limited to 6000 characters.");
   const traits = block.kind === "CHARACTER" ? patch.characterTraits ?? block.characterTraits : undefined;
   const changed = text !== block.text || JSON.stringify(traits) !== JSON.stringify(block.characterTraits);
   const label = String(patch.label ?? block.label).trim() || block.label;
@@ -152,6 +158,9 @@ export function reviseLockedBlock(block: LockedBlock, patch: {
     ...(traits ? { characterTraits: traits } : {}),
     ...(patch.entityKind !== undefined ? { entityKind: patch.entityKind } : block.entityKind ? { entityKind: block.entityKind } : {}),
     ...(patch.zones !== undefined ? { zones: [...patch.zones] } : block.zones ? { zones: block.zones } : {}),
+    ...(patch.fixtures !== undefined ? { fixtures: [...patch.fixtures] } : block.fixtures ? { fixtures: block.fixtures } : {}),
+    ...(patch.critical !== undefined ? { critical: patch.critical } : block.critical ? { critical: true } : {}),
+    ...(patch.optional !== undefined ? { optional: patch.optional } : block.optional ? { optional: true } : {}),
     label,
     text,
     hash: blockHash(text),

@@ -592,6 +592,8 @@ export type LockedBlock = {
   fixtures?: string[];
   /** A story-critical PROP must resolve before Ref2VA rendering. */
   critical?: boolean;
+  /** An optional variant may fall back to its canonical parent when derivation fails. */
+  optional?: boolean;
   text: string;
   /** SHA-256 of `text`; the value validated in every composed prompt. */
   hash: string;

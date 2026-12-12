@@ -19,6 +19,7 @@ import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary,
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
+import { blockingDesignFindings, designQaPrompt, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -374,6 +375,8 @@ export class StudioService {
         ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
       })),
       qa: studio.qa,
+      ...(studio.design ? { design: studio.design } : {}),
+      ...(studio.designQa ? { designQa: studio.designQa } : {}),
       limitations: studio.limitations,
       unresolvedDefects: studio.unresolvedDefects,
       // A completed delivery has no active blocker. Historical errors stay visible as resolved
@@ -737,7 +740,7 @@ export class StudioService {
     const blockFor = (kind: string, key: string) => blocks().find((block) => block.kind === kind
       && (block.key === key || block.aliases.some((alias) => alias.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === key)));
     const write = (kind: "STYLE" | "CHARACTER" | "SETTING" | "PROP", key: string, label: string, text: string,
-      extra: { entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; isDefault?: boolean; variantOf?: string; variation?: string } = {}) => {
+      extra: { entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; optional?: boolean; isDefault?: boolean; variantOf?: string; variation?: string } = {}) => {
       const existing = blockFor(kind, key);
       if (existing?.status === "approved" && existing.text?.trim()) {
         // Canonical approved blocks are never silently rewritten; only fill missing kind metadata.
@@ -747,13 +750,18 @@ export class StudioService {
             source: { ...existing.source, method: "text" } }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${existing.key}:kind`);
         return existing.id;
       }
-      const textChanged = Boolean(existing && existing.text !== text && existing.status !== "approved");
+      // CHARACTER blocks carry a canonical "KEY — description" prefix; compare the actual
+      // prefixed text so an unchanged design description does not invalidate valid references.
+      const candidateText = kind === "CHARACTER" && !/^[A-Z][A-Z0-9_ .'-]{0,48}\s+—\s+/u.test(text)
+        ? `${key.replace(/_/g, " ")} — ${text}` : text;
+      const textChanged = Boolean(existing && existing.text !== candidateText && existing.status !== "approved");
       const result = this.deps.store.recordLockedBlock(productionId, {
         ...(existing ? { id: existing.id } : {}), kind, key, label, text,
         ...(extra.entityKind ? { entityKind: extra.entityKind } : {}),
         ...(extra.zones?.length ? { zones: extra.zones } : {}),
         ...(extra.fixtures?.length ? { fixtures: extra.fixtures } : {}),
         ...(extra.critical ? { critical: true } : {}),
+        ...(extra.optional ? { optional: true } : {}),
         ...(extra.isDefault ? { isDefault: true } : {}),
         ...(extra.variantOf ? { variantOf: extra.variantOf } : {}),
         // A rewritten canonical text invalidates its old reference: evidence stays in the asset
@@ -767,23 +775,75 @@ export class StudioService {
     for (const entity of design.entities) {
       const base = entity.variantOf ? blockFor("CHARACTER", entity.variantOf) : undefined;
       const blockId = write("CHARACTER", entity.key, entity.label, entity.description, { entityKind: entity.kind,
-        ...(base ? { variantOf: base.id } : {}) });
+        ...(entity.optional ? { optional: true } : {}), ...(base ? { variantOf: base.id } : {}) });
       cast.push({ key: entity.key, name: entity.label, description: entity.description, blockId, recurring: true, source: "design" });
     }
     const settings: StudioState["identity"]["settings"] = [];
     for (const setting of design.settings) {
-      const text = `${setting.label}. ${setting.description}${setting.zones.length ? ` Areas: ${setting.zones.join(", ")}.` : ""}`;
+      const fixtureText = setting.fixtures?.length ? ` Fixtures: ${setting.fixtures.join(", ")}.` : "";
+      const zoneText = setting.zones.length ? ` Areas: ${setting.zones.join(", ")}.` : "";
+      const text = `${setting.label}. ${setting.description}${zoneText}${fixtureText}`;
       const base = setting.variantOf ? blockFor("SETTING", setting.variantOf) : undefined;
       const blockId = write("SETTING", setting.key, setting.label, text, { zones: setting.zones, fixtures: setting.fixtures,
+        ...(setting.optional ? { optional: true } : {}),
         isDefault: settings.length === 0 && !setting.variantOf, ...(base ? { variantOf: base.id } : {}) });
       settings.push({ key: setting.key, name: setting.label, description: text, blockId });
     }
     for (const prop of design.props) {
       const base = prop.variantOf ? blockFor("PROP", prop.variantOf) : undefined;
       write("PROP", prop.key, prop.label, prop.description, { entityKind: "object",
-        ...(prop.critical ? { critical: true } : {}), ...(base ? { variantOf: base.id } : {}) });
+        ...(prop.critical ? { critical: true } : {}), ...(prop.optional ? { optional: true } : {}), ...(base ? { variantOf: base.id } : {}) });
     }
     return { style: design.style, cast, settings } as StudioState["identity"] & { style: string };
+  }
+
+  /** Validate the designer's output against the complete commission before any writing or GPU
+   *  work. Deterministic coverage always runs; the local reviewer adds semantic findings. A
+   *  bounded design repair loop preserves every correct detail and revalidates from scratch. */
+  private async validateDesign(studio: StudioState, design: StudioDesign): Promise<{ design: StudioDesign; report: DesignQaReport }> {
+    let current = design;
+    let attempts = 0;
+    let deterministic = deterministicDesignFindings(studio.brief, current);
+    let review = await this.reviewDesign(studio, current, deterministic);
+    let merged = mergeDesignFindings(deterministic, review.findings);
+    while (attempts < 2 && blockingDesignFindings(merged).length) {
+      const blocking = blockingDesignFindings(merged);
+      this.log(`studio: design QA found ${blocking.length} blocking omission(s); repair ${attempts + 1}/2`);
+      current = await this.repairDesign(studio, current, blocking);
+      attempts += 1;
+      deterministic = deterministicDesignFindings(studio.brief, current);
+      review = await this.reviewDesign(studio, current, deterministic);
+      merged = mergeDesignFindings(deterministic, review.findings);
+    }
+    const blocking = blockingDesignFindings(merged);
+    return {
+      design: current,
+      report: { status: blocking.length ? "blocked" : merged.some((row) => row.severity === "warning") ? "warning" : "pass",
+        reviewer: "deterministic+llm", attempts, findings: merged, deterministic,
+        checkedAt: new Date().toISOString(), ...(attempts ? { repaired: true } : {}) },
+    };
+  }
+
+  private async reviewDesign(studio: StudioState, design: StudioDesign, deterministic: DesignFinding[]): Promise<{ findings: DesignFinding[]; verdict: "pass" | "repair" | "block" }> {
+    try {
+      const text = await this.complete(studio)({ mode: "design_qa", prompt: designQaPrompt(studio.brief, design, deterministic), maxTokens: 3200 });
+      const parsed = parseDesignQa(text);
+      // A reviewer that says "block" but supplies no finding is not a pass; surface it as a
+      // blocking evidence defect so an incomplete review cannot silently authorize the design.
+      if (parsed.verdict === "block" && !parsed.findings.length)
+        return { verdict: "block", findings: [{ id: "reviewer-evidence", severity: "blocking", category: "style",
+          requirement: "the design must be independently validated", evidence: "design reviewer verdict", finding: "The reviewer returned a block verdict without usable findings.", repair: "Re-run the design review and repair the design from the complete commission." }] };
+      return { verdict: parsed.verdict, findings: parsed.findings };
+    } catch (error) {
+      this.log(`studio: design reviewer unavailable (${(error as Error).message}); deterministic coverage only`);
+      return { verdict: "repair", findings: [{ id: "reviewer-unavailable", severity: "warning", category: "style",
+        requirement: "independent design review", evidence: "local reviewer error", finding: `The local design reviewer was unavailable: ${(error as Error).message}`, repair: "Retry the review before the next commission." }] };
+    }
+  }
+
+  private async repairDesign(studio: StudioState, design: StudioDesign, findings: DesignFinding[]): Promise<StudioDesign> {
+    const text = await this.complete(studio)({ mode: "design", prompt: designRepairPrompt(studio.brief, design, findings), maxTokens: 3400 });
+    return parseProductionDesign(text, studio.brief, studio.title);
   }
 
   /** A new production's art direction: the harness model writes the canonical STYLE block from
@@ -805,7 +865,7 @@ export class StudioService {
     if (studio.options.textTasks) {
       return async ({ mode, prompt, maxTokens }) => studioTextTasks.request({
         productionId: studio.productionId, studioId: studio.studioId,
-        kind: `screenplay_${mode}` as "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "production_design",
+        kind: (mode === "design_qa" ? "production_design_qa" : mode === "design" ? "production_design" : `screenplay_${mode}`) as "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "production_design" | "production_design_qa",
         system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
         ...(maxTokens ? { maxTokens } : {}), responseFormat: "json",
       });
@@ -904,15 +964,22 @@ export class StudioService {
         const canonical = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
           .find((block) => block.kind === "STYLE" && !!block.text?.trim());
         studio = this.patch(studio, runId, { progress: this.progress(studio, run, "design", "reading the commission for the canonical design") }, "design");
-        const design = await this.productionDesign(studio);
-        if (studio.options.style.trim()) design.style = studio.options.style.trim();
-        else if (canonical?.text.trim()) design.style = canonical.text.trim();
+        const proposed = await this.productionDesign(studio);
+        if (studio.options.style.trim()) proposed.style = studio.options.style.trim();
+        else if (canonical?.text.trim()) proposed.style = canonical.text.trim();
+        const validated = await this.validateDesign(studio, proposed);
+        if (validated.report.status === "blocked") {
+          const blocking = blockingDesignFindings(validated.report.findings);
+          throw new Error(`DESIGN_QA_BLOCKED: ${blocking.slice(0, 8).map((row) => `${row.category}: ${row.finding}`).join(" | ")}`);
+        }
+        const design = validated.design;
         const identity = this.applyDesign(studio, design);
         // A design-authored cast on an explicitly original brief is not a library franchise.
         const libraryCast = studio.identity.cast.some((row) => row.source === "character-library");
         const franchise = declaresOriginalProduction(studio.brief) && !libraryCast ? undefined : studio.identity.franchise;
         studio = this.patch(studio, runId, {
           design,
+          designQa: validated.report,
           options: { ...studio.options, style: design.style },
           identity: { ...studio.identity, cast: identity.cast, settings: identity.settings, style: identity.style,
             ...(franchise ? { franchise } : { franchise: undefined }) },

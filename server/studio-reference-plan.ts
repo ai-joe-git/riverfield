@@ -100,7 +100,12 @@ export function referenceEligibility(snapshot: ProductionSnapshot, block: Locked
 }
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
-const clip = (value: string, max = 720) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+const clip = (value: string, max = 2200) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
+/** Reserve room for structured mandatory attributes before clipping prose. */
+const clipWithEssentials = (value: string, essentials: string, max = 2200) => {
+  const suffix = essentials ? ` ${essentials}` : "";
+  return `${clip(value, Math.max(400, max - suffix.length))}${suffix}`;
+};
 const NO_TEXT = "No text, no letters, no logo, no watermark.";
 const NO_CHARACTERS = "No characters, no people, no robots, no machines, no creatures, no story props.";
 export const REFERENCE_PROMPT_VERSION = "reference-v3";
@@ -156,9 +161,13 @@ function characterPrompt(label: string, text: string, styleText: string, kind: S
 }
 
 /** An empty place: the designed architecture and light, never an accidental character. */
-function settingPrompt(label: string, text: string, styleText: string) {
+function settingPrompt(label: string, text: string, styleText: string, fixtures: string[] = [], zones: string[] = []) {
   const description = worldText(text) || label;
-  return clip(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${visualStyle(styleText)}`);
+  const essentials = [
+    zones.length ? `Areas: ${zones.join(", ")}.` : "",
+    fixtures.length ? `Fixed fixtures: ${fixtures.join(", ")}. Preserve their exact positions and spatial relationships inside this one room.` : "",
+  ].filter(Boolean).join(" ");
+  return clipWithEssentials(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${visualStyle(styleText)}`, essentials);
 }
 
 function propPrompt(label: string, text: string, styleText: string) {
@@ -167,12 +176,17 @@ function propPrompt(label: string, text: string, styleText: string) {
 }
 
 /** A derived view/state preserves the parent's geography and unrelated features. */
-function derivativePrompt(parentLabel: string, label: string, text: string, styleText: string, variation: string, kind: "SETTING" | "CHARACTER" | "PROP") {
+function derivativePrompt(parentLabel: string, label: string, text: string, styleText: string, variation: string, kind: "SETTING" | "CHARACTER" | "PROP",
+  parentFixtures: string[] = [], parentZones: string[] = []) {
   const description = kind === "SETTING" ? worldText(text) : appearanceText(text);
   const subject = kind === "SETTING" ? "environment" : kind === "CHARACTER" ? "character" : "object";
-  return clip(`Derive one new ${subject} reference of ${parentLabel} from the supplied canonical image: ${variation}. `
+  const essentials = kind === "SETTING" ? [
+    parentZones.length ? `Parent areas: ${parentZones.join(", ")}.` : "",
+    parentFixtures.length ? `Parent fixtures that must remain: ${parentFixtures.join(", ")}. Do not add, duplicate or move them.` : "",
+  ].filter(Boolean).join(" ") : "";
+  return clipWithEssentials(`Derive one new ${subject} reference of ${parentLabel} from the supplied canonical image: ${variation}. `
     + `Keep the same physical geography, architecture, materials, colours, proportions, fixture positions, doors, windows and lighting logic as the parent. `
-    + `Change only what the variation asks for. This is ${label}. ${description}. ${visualStyle(styleText)} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`);
+    + `Change only what the variation asks for. This is ${label}. ${description}. ${visualStyle(styleText)} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`, essentials);
 }
 
 /** Canonical setting keys the design owns. Without a design, every registered SETTING is canonical. */
@@ -254,8 +268,11 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
     const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation
       ?? options.design?.entities.find((entity) => entity.key === block.key)?.variation
       ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
+    let parentBlock: LockedBlock | undefined;
     const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", parentLabel: string, withVariation: boolean) => {
-      if (kind === "SETTING") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "SETTING") : settingPrompt(block.label, block.text, styleText);
+      if (kind === "SETTING") return withVariation
+        ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "SETTING", parentBlock?.fixtures, parentBlock?.zones)
+        : settingPrompt(block.label, block.text, styleText, block.fixtures, block.zones);
       if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "PROP") : propPrompt(block.label, block.text, styleText);
       return withVariation ? derivativePrompt(parentLabel, block.label, block.text, styleText, variation, "CHARACTER")
         : characterPrompt(block.label, block.text, styleText, kind);
@@ -264,6 +281,7 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
       const chain = rootOf(block);
       const root = chain.root ?? block;
       const parent = chain.parent ?? parentFor(block);
+      parentBlock = parent;
       const parentCheck = parent ? eligible(parent) : { accepted: false as const, reason: "the canonical parent is missing" };
       const parentAssets = parentCheck.asset ? [parentCheck.asset] : [];
       const parentHashes = Object.fromEntries(parentAssets.map((asset) => [asset.id, asset.hash ?? ""]));
@@ -296,7 +314,7 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
       category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, styleText),
       canonicalBlockId: block.id, canonicalKey: block.key };
     if (block.kind === "SETTING") return { blockId: block.id, kind: "SETTING", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText),
+      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText, block.fixtures, block.zones),
       canonicalBlockId: block.id, canonicalKey: block.key };
     return undefined;
   };

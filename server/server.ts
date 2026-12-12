@@ -3,6 +3,8 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
+import { parseProductionDesign, type StudioDesign } from "./studio-design.ts";
+import { blockingDesignFindings, designQaPrompt, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa } from "./studio-design-qa.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
@@ -1650,6 +1652,33 @@ const server = createServer(async (req, res) => {
           ...(typeof body.seed === "number" ? { seed: body.seed } : {}) };
         return send(res, 202, startDwdBatch(app, values,
           typeof body.requestKey === "string" ? body.requestKey : undefined));
+      }
+      if (area === "design" && id === "validate") {
+        // Local-only engineering endpoint: run the same design reviewer/repair path on a supplied
+        // commission and design without touching a production or starting any GPU render.
+        localAccess(req);
+        if (req.method !== "POST") return send(res, 405, { error: "POST only" });
+        const body = await (await toRequest(req, 256)).json().catch(() => null) as Record<string, unknown> | null;
+        if (!body || typeof body.brief !== "string" || !body.design || typeof body.design !== "object")
+          throw new InputError("Expected { brief, design }");
+        const brief = body.brief;
+        const design = body.design as StudioDesign;
+        const title = typeof body.title === "string" ? body.title : "Production";
+        const deterministic = deterministicDesignFindings(brief, design);
+        const app = byId.get("studio-writer");
+        if (!app) throw new InputError("studio-writer is not installed");
+        const models = (app.inputs.find((input) => input.id === "model")?.options ?? []).map((option) => String(option.value));
+        const model = models.find((value) => /27b|heretic/i.test(value));
+        if (body.action === "repair") {
+          const blocking = Array.isArray(body.findings) && body.findings.length ? body.findings as any[] : blockingDesignFindings(mergeDesignFindings(deterministic, parseDesignQa(String(body.reviewText ?? "")).findings));
+          const text = await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, design, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any);
+          return send(res, 200, { design: parseProductionDesign(text, brief, title), raw: text });
+        }
+        const text = await getRunner().generateText(app, { mode: "design_qa", prompt: designQaPrompt(brief, design, deterministic), ...(model ? { model } : {}), max_tokens: 3200 } as any);
+        const parsed = parseDesignQa(text);
+        const findings = mergeDesignFindings(deterministic, parsed.findings);
+        return send(res, 200, { verdict: parsed.verdict, deterministic, llm: parsed.findings, findings,
+          blocking: blockingDesignFindings(findings), raw: text });
       }
       if (area === "studio") {
         if (req.method === "GET" || req.method === "HEAD") lanAccess(req); else localAccess(req);

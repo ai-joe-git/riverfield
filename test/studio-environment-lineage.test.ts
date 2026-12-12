@@ -359,3 +359,17 @@ test("a multi-level chain keeps the canonical root asset in lineage", async () =
   assert.deepEqual(resolved.parents.map((parent) => parent.id), ["asset-mid"]);
   assert.equal(resolved.canonicalAssetId, "asset-room");
 });
+
+test("an optional variant with no accepted derivative falls back to the canonical environment", () => {
+  const snap = snapshot();
+  snap.lockedBlocks["lb-room"].source = { method: "text", assetIds: ["asset-room"], assetHashes: { "asset-room": "sha-asset-room" } };
+  snap.assets["asset-room"] = { ...asset("asset-room", "room"), kind: "image", path: "/tmp/room.png", hash: "sha-asset-room" };
+  snap.lockedBlocks["lb-room-reverse"] = block("lb-room-reverse", "SETTING", "LANTERN_ROOM_REVERSE", "Lantern Room Reverse",
+    "The same room.", [], { variantOf: "lb-room", optional: true });
+  const scene = { id: "s1", location: "Lantern Room Reverse", environmentKey: "LANTERN_ROOM_REVERSE",
+    characters: [], synopsis: "", action: "", dialogue: [], shots: [], targetSeconds: 10 } as any;
+  assert.equal(sceneSettingBlock(snap, scene, design)?.key, "LANTERN_ROOM");
+  const mandatory = { ...scene, environmentKey: "LANTERN_ROOM_REVERSE" };
+  snap.lockedBlocks["lb-room-reverse"].optional = false;
+  assert.equal(sceneSettingBlock(snap, mandatory, design)?.key, "LANTERN_ROOM_REVERSE");
+});

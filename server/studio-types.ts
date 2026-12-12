@@ -214,6 +214,8 @@ export type StudioState = {
   options: StudioOptions;
   /** Canonical production design: style, entities, environments, props and constraints. */
   design?: StudioDesign;
+  /** Production-design fidelity review and bounded repair evidence. */
+  designQa?: import("./studio-design-qa.ts").DesignQaReport;
   identity: StudioIdentityState;
   actCount: number;
   scenes: StudioScenePlan[];

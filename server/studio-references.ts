@@ -6,6 +6,7 @@
 // reported so the harness can create them, never silently rendered as T2V.
 import type { ProductionSnapshot } from "./production-types.ts";
 import { bindSetting, type StudioDesign } from "./studio-design.ts";
+import { referenceEligibility } from "./studio-reference-plan.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
 
 const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -59,7 +60,20 @@ export function matchingSettingBlock(snapshot: ProductionSnapshot, location: str
 /** The SETTING block that names this scene's place. Structured design bindings win over text. */
 export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan, design?: StudioDesign) {
   if (scene.environmentKey) {
-    const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
+    let block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
+    // An optional variant that failed derivation falls back to its canonical environment; a
+    // mandatory variant stays unresolved so the preflight reports the blocking defect.
+    if (block?.variantOf && block.optional) {
+      let current = block;
+      const seen = new Set<string>();
+      while (current?.variantOf && !seen.has(current.id)) {
+        seen.add(current.id);
+        const parent = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && (row.id === current.variantOf || row.key === current.variantOf));
+        if (!parent) break;
+        if (referenceEligibility(snapshot, parent, { verifyFile: false }).accepted) return parent;
+        current = parent;
+      }
+    }
     if (block) return block;
   }
   if (design) {

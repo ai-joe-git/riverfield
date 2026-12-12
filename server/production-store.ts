@@ -78,6 +78,7 @@ export type RecordLockedBlockInput = {
   zones?: string[];
   fixtures?: string[];
   critical?: boolean;
+  optional?: boolean;
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;

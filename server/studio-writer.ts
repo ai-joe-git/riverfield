@@ -6,13 +6,14 @@ import { normalizeDialogue, normalizeShots, validateScreenplay, type ScriptValid
 import type { StudioIdentityCast } from "./studio-types.ts";
 import type { StudioDialogue, StudioScenePlan, StudioShot } from "./studio-types.ts";
 import { PRODUCTION_DESIGN_SYSTEM, designBrief, normalizeEntityKey, isPlaceholderIdentity, type StudioDesign } from "./studio-design.ts";
+import { DESIGN_QA_RUBRIC } from "./studio-design-qa.ts";
 
-export type StudioWriteMode = "outline" | "outline_silent" | "repair" | "revise" | "design";
+export type StudioWriteMode = "outline" | "outline_silent" | "repair" | "revise" | "design" | "design_qa";
 
 /** Injected in production by Runner.generateText; a fake in tests. */
 export type StudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number; model?: string }) => Promise<string>;
 
-export const STUDIO_WRITER_MODES: StudioWriteMode[] = ["outline", "outline_silent", "repair", "revise", "design"];
+export const STUDIO_WRITER_MODES: StudioWriteMode[] = ["outline", "outline_silent", "repair", "revise", "design", "design_qa"];
 
 export const STUDIO_WRITER_SYSTEM: Record<StudioWriteMode, string> = {
   outline: `You are the showrunner and head writer of a professional film and television studio.
@@ -45,6 +46,7 @@ Rules:
 - The number of scenes, the acts and the approximate seconds per scene are fixed inputs.
 - Write no narration and no text overlays.`,
   design: PRODUCTION_DESIGN_SYSTEM,
+  design_qa: `You are Riverfield's production-design auditor. You compare one proposed structured Production Design against the COMPLETE original commission and report every explicit requirement it omits, contradicts, invents or gets wrong. You are strict about physical geography, fixtures, positions, spatial relationships, counts, materials, story-critical flags, variant parents/optionality, dialogue/audio policy, prohibitions and style. You never invent a requirement that is not in the commission. The design is not the screenplay or the render pipeline: scene definitions, shot lists, duration targets, cast bindings and pipeline stages are downstream and must not be reported as design omissions.\n\n${DESIGN_QA_RUBRIC}`,
   repair: `You repair a broken episodic screenplay for a studio. Return ONLY the corrected JSON object, same shape, no markdown.
 Fix exactly the reported problems. Keep every line that is not implicated. Never add placeholders such as "TBD" or "Scene continues". Do not summarise. Preserve the cast keys.`,
   revise: `You revise one scene of a studio screenplay from explicit notes. Return ONLY the corrected scene JSON object, no markdown, same keys. Keep the scene's dramatic function and its cast unless the notes say otherwise.`,

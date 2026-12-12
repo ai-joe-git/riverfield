@@ -1,0 +1,65 @@
+{
+  "brief": "Commission an entirely original standalone 60-second cinematic short film THE LAST DROP. Use a new isolated production with no previous production, existing characters, library cast or assets. Story: a miniature maintenance robot named VELA-6 and a real small green tree frog named MOSS cooperate to save a wilting seedling inside a single abandoned desert greenhouse. Canonical characters: VELA-6 is a palm-sized non-humanoid robot, rounded triangular brushed-copper shell, one circular cyan optical eye, two short articulated mechanical arms with three fingers, three small black rubber wheels, one narrow white stripe on the shell; no human face or clothing. MOSS is a real small bright green tree frog, golden eyes, cream throat, four natural limbs with round toe pads, no human anatomy, no clothes. Canonical story-critical prop WATER_CAPSULE: a transparent short glass cylinder containing clear water, with one cobalt-blue screw cap and a silver ring at its base; the same capsule throughout. Canonical setting GREENHOUSE: a single dry, enclosed, rectangular desert greenhouse room, weathered pale terracotta brick lower walls, curved glass roof with dark metal ribs, one long oak workbench on the north wall, a small round terracotta planter with a wilted seedling at the left end of that bench, a brass water dispensing fixture with one nozzle on the right end of the same bench, a central stone aisle, sandy dunes visible beyond the glass. No other rooms. Treat bench, planter, dispensing fixture and aisle as zones or fixed fixtures of the same physical environment, not separate settings. Production Design must explicitly declare a single optional visual environment variant GREENHOUSE_BENCH_VIEW, variantOf GREENHOUSE, variation: a closer three-quarter camera view of the same oak bench and planter from the central aisle, preserving one nozzle, fixture locations, materials and geometry. Generate this variant through image editing from the accepted canonical master; never independent text-to-image. It is optional because the canonical environment alone can support the film if the derivative fails continuity QA. When accepted, use the variant explicitly for relevant shots/scene; otherwise bind the canonical environment. Keep all new canonical references production-scoped. Three narrative scenes, approximately 20 seconds each. Scene 1: both VELA-6 and MOSS are visibly present, observing the wilted seedling, then discovering WATER_CAPSULE on the bench. Scene 2: both characters cooperate to move the same capsule to the planter; the frog steadies it with natural forefeet while the robot carefully tips it, clear water flows into the dry soil. Scene 3: both characters and the same capsule remain visible, they wait and watch as the leaves slowly recover, then share a quiet moment beside the planter with warm sunlight sweeping across the bench. Keep both characters and capsule explicitly bound by canonical identifiers in each scene and in shots where visible. Use structured environmentKey and environmentZone, canonical prop bindings, and explicit scene.characters and shot.cast. No narration, no spoken dialogue, no text or logos. Native sound design: soft mechanical wheel sounds, frog movement, dry leaves, glass and water, wind outside the greenhouse. Premium photorealistic practical miniature cinematography, warm desert sunlight, muted terracotta and copper, tactile realistic materials, macro lenses, coherent geography. Fill the commissioned 60 seconds with meaningful visible physical acting, reactions, deliberate camera moves and story beats. If compilation reveals underfilled scenes, enrich the writing before GPU rendering. Target assembled duration within 57\u201363 seconds; no duplicated frames, artificial pauses, slow-motion padding or silence padding. Use the ordinary native autonomous Studio pipeline: production design, reference generation, dependency-aware I2I variant derivation and continuity QA, H3 DWD UltraFrame Ref2VA, actual ordered Picture input manifests, semantic video/audio QA, bounded repairs and final episode delivery. Every window must be independently conditioned on required canonical characters, environment and story-critical prop. Do not fabricate passed checks. Preserve evidence of all attempts, including rejected derivatives. Do not use externally supplied reference assets or manually created locked blocks. Do not create a separate production for any variant. Complete a standalone episode, not a trailer.",
+  "design": {
+    "style": "Premium photorealistic practical miniature cinematography with warm desert sunlight. Tactile realistic materials emphasizing brushed copper, weathered terracotta, and clear glass. Muted palette dominated by terracotta, copper, pale cream, and natural green. Soft mechanical wheel sounds, frog movement, dry leaves, glass and water, and wind outside the greenhouse create native sound design. Macro lenses capture coherent geography and deliberate camera moves. No narration, no spoken dialogue, no text or logos.",
+    "entities": [
+      {
+        "key": "VELA_6",
+        "label": "VELA-6",
+        "kind": "robot",
+        "description": "Palm-sized non-humanoid robot. Rounded triangular brushed-copper shell with one narrow white stripe. One circular cyan optical eye. Two short articulated mechanical arms with three fingers. Three small black rubber wheels. No human face or clothing."
+      },
+      {
+        "key": "MOSS",
+        "label": "MOSS",
+        "kind": "animal",
+        "description": "Real small bright green tree frog. Golden eyes and cream throat. Four natural limbs with round toe pads. No human anatomy or clothes."
+      }
+    ],
+    "settings": [
+      {
+        "key": "GREENHOUSE",
+        "label": "Desert Greenhouse",
+        "description": "Single dry, enclosed, rectangular desert greenhouse room. Weathered pale terracotta brick lower walls. Curved glass roof with dark metal ribs. Sandy dunes visible beyond the glass.",
+        "zones": [
+          "Central Stone Aisle",
+          "North Wall Bench Area"
+        ],
+        "fixtures": [
+          "Long Oak Workbench",
+          "Small Round Terracotta Planter",
+          "Brass Water Dispensing Fixture"
+        ]
+      },
+      {
+        "key": "GREENHOUSE_BENCH_VIEW",
+        "label": "Greenhouse Bench View",
+        "description": "Closer three-quarter camera view of the same oak bench and planter from the central aisle. Preserves one nozzle, fixture locations, materials, and geometry. Generated via image editing from canonical master.",
+        "zones": [],
+        "fixtures": [],
+        "variantOf": "GREENHOUSE",
+        "variation": "Closer three-quarter camera view of the same oak bench and planter from the central aisle, preserving one nozzle, fixture locations, materials and geometry."
+      }
+    ],
+    "props": [
+      {
+        "key": "WATER_CAPSULE",
+        "label": "Water Capsule",
+        "description": "Transparent short glass cylinder containing clear water. One cobalt-blue screw cap and a silver ring at its base. The same capsule throughout.",
+        "critical": true
+      },
+      {
+        "key": "SEEDLING",
+        "label": "Wilted Seedling",
+        "description": "Small green seedling in a small round terracotta planter. Initially wilting, slowly recovering as it receives water."
+      }
+    ],
+    "constraints": [
+      "no spoken dialogue",
+      "no narration",
+      "no text overlays",
+      "no logos"
+    ],
+    "dialogueFree": true
+  }
+}
