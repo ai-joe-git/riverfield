@@ -15,7 +15,7 @@ import type { Runner } from "./runner.ts";
 import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
-import { ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
+import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { PRODUCTION_DESIGN_SYSTEM, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
@@ -453,7 +453,11 @@ export class StudioService {
               style: saved.identity.style, settings: saved.identity.settings,
               cast: resolveCast({ brief: saved.brief, franchise: saved.identity.franchise, library: this.library, snapshot }).cast })
             : saved.identity;
-          const studio = { ...saved, identity: { ...refreshed, franchise: saved.identity.franchise } };
+          // An explicitly original brief keeps its design cast. A stale library franchise left by
+          // an older resolver must not follow it into the writer or the reference plan.
+          const libraryCast = saved.identity.cast.some((row) => row.source === "character-library");
+          const franchise = declaresOriginalProduction(saved.brief) && !libraryCast ? undefined : saved.identity.franchise;
+          const studio = { ...saved, identity: { ...refreshed, ...(franchise ? { franchise } : { franchise: undefined }) } };
           const stage = studio.scenes.every(scene => scene.shots.length > 0) ? "compile" : "write";
           this.deps.store.updateProductionRun(current.productionId, current.id, {
             status: "prepared", stage: "plan",
@@ -846,10 +850,14 @@ export class StudioService {
         if (studio.options.style.trim()) design.style = studio.options.style.trim();
         else if (canonical?.text.trim()) design.style = canonical.text.trim();
         const identity = this.applyDesign(studio, design);
+        // A design-authored cast on an explicitly original brief is not a library franchise.
+        const libraryCast = studio.identity.cast.some((row) => row.source === "character-library");
+        const franchise = declaresOriginalProduction(studio.brief) && !libraryCast ? undefined : studio.identity.franchise;
         studio = this.patch(studio, runId, {
           design,
           options: { ...studio.options, style: design.style },
-          identity: { ...studio.identity, cast: identity.cast, settings: identity.settings, style: identity.style },
+          identity: { ...studio.identity, cast: identity.cast, settings: identity.settings, style: identity.style,
+            ...(franchise ? { franchise } : { franchise: undefined }) },
           progress: this.progress(studio, run, "design", "canonical production design"),
         }, "design");
         this.log(`studio: design — ${design.entities.length} entities, ${design.settings.length} environments, ${design.props.length} props, dialogue-free=${design.dialogueFree}`);
