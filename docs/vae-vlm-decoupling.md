@@ -100,11 +100,13 @@ The low-resolution stage of the same graph uses 895 visual / 1 643 total, so a
 VLM budget of 512 lands just above it while the reference latents keep their
 1440×1440 and 1920×1088 detail (90×90 and 68×120 latents).
 
-**Stock-node comparison, as a separate experiment.** Setting the native node to
-`ref_image_size=match` at the high-resolution stage gives 895 visual tokens and a
-1 643 sequence, but it also drops the VAE latents to 30×30 and 22×40. It is a
-cheaper experiment and a different one: it changes both halves. It must not be
-confused with a VLM-only budget, and its result cannot be attributed to token
+**Stock-node comparison, as a separate experiment (C′).** Setting the native node to
+`ref_image_size=match` **at the high-resolution canvas** does not give 895 tokens:
+`match` scales to the generation's pixel area, so at 1280×704 it yields
+960×960 / 1248×704 references, i.e. **3 558 visual tokens and a 4 306 sequence**
+(prompt 716 + template 36 + 3 558 − 4). The VAE latents become 60×60 and 78×44
+instead of 90×90 and 68×120. It is a cheaper experiment than B and a different one
+from C: it changes both halves, and its result cannot be attributed to token
 reduction alone.
 
 ## 5. Risks, stated plainly

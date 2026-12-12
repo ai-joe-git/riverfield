@@ -138,7 +138,7 @@ precision setting.
 | **A** | low-resolution conditioning only, canvas 640×352 | production TE + PLATO | native `ref_image_size=match` | 895 visual, 1 643 sequence |
 | **B** | high-resolution conditioning only, canvas 1280×704 | production TE + PLATO | native `ref_image_size=max` | 8 115 visual, 8 863 sequence, latents 90×90 and 68×120 |
 | **C** | high-resolution VAE, bounded VLM | production TE + PLATO | experimental `RiverFieldH3Ref2VAVlmBudget`, VLM 512 / 768 / 1024 | 1 216 / 2 736 / 4 864 visual |
-| **C′** | stock cross-check | production TE + PLATO | native node, `match` **at the high stage** | 895 visual, but VAE drops too — different experiment |
+| **C′** | stock cross-check | production TE + PLATO | native node, `match` **at the high stage** | **3 558 visual, 4 306 sequence** (960/1248 px), VAE 60×60 / 78×44 — different experiment |
 | **D** | profiling only, B graph | production TE + PLATO | native, profiler attached | per-backend, per-shape attribution |
 
 Details: `docs/vae-vlm-decoupling.md` (A–C) and `docs/qwen-prefill-audit.md` (D).

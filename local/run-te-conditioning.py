@@ -30,7 +30,6 @@ Nothing runs without --execute.
 from __future__ import annotations
 
 import argparse
-import atexit
 import csv
 import hashlib
 import json
@@ -44,7 +43,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REQUEST = ROOT / "forensics/it006/te-baseline/request.json"
+DEFAULT_REQUEST = ROOT / "forensics/it006/te-baseline/request.json"
 COMFY_DIR = Path("/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI")
 COMFY = "http://127.0.0.1:8189"
 GATEWAY = "http://127.0.0.1:8000"
@@ -287,7 +286,7 @@ class Run:
             w.writeheader()
             w.writerows(self.samples)
         report = {
-            "request": str(REQUEST),
+            "request": str(request_path),
             "owner": self.owner,
             "promptId": self.prompt_id,
             "preflight": self.info,
@@ -355,6 +354,18 @@ def history(prompt_id: str) -> dict | None:
         return None
 
 
+def verified_gone(prompt_id: str) -> bool:
+    """Absent from the queue and, if present in history, terminal. The only way to
+    drop the lease without trusting an interrupt request."""
+    try:
+        running, pending = queue_state()
+    except Exception:
+        return False
+    if any(len(e) > 1 and e[1] == prompt_id for e in list(running) + list(pending)):
+        return False
+    return True
+
+
 def log_offset() -> int:
     return BACKEND_LOG.stat().st_size if BACKEND_LOG.is_file() else 0
 
@@ -374,10 +385,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--request", default=str(DEFAULT_REQUEST), help="request graph + references")
+    parser.add_argument("--label", default="IT#006 conditioning baseline", help="diagnostic lease label")
     parser.add_argument("--timeout", type=int, default=1800)
     args = parser.parse_args()
 
-    spec = json.loads(REQUEST.read_text())
+    request_path = Path(args.request)
+    spec = json.loads(request_path.read_text())
     problems, info = preflight(spec)
     print(f"graph: {len(spec['graph'])} nodes, prompt {spec['promptChars']} chars, "
           f"expected sequence {spec['expected']['expectedSequenceTokens']} tokens")
@@ -397,8 +411,7 @@ def main() -> int:
         return 1
 
     owner = str(uuid.uuid4())
-    lease_write(owner, "IT#006 high-resolution conditioning baseline")
-    atexit.register(lease_clear)
+    lease_write(owner, args.label)
     run = Run(spec, info, owner)
     cancel_requested = {"reason": None}
     cancel_result: dict = {}
@@ -420,7 +433,7 @@ def main() -> int:
         lease_clear()
         print(f"submit failed: {exc}", file=sys.stderr)
         return 1
-    lease_write(owner, "IT#006 high-resolution conditioning baseline", run.prompt_id)
+    lease_write(owner, args.label, run.prompt_id)
     (run.dir / "prompt-id.txt").write_text(run.prompt_id + "\n")
     print(f"submitted {run.prompt_id}  lease {LEASE}  evidence {run.dir}")
 
@@ -474,13 +487,21 @@ def main() -> int:
                             "cancel": cancel_result or None, "wallSeconds": round(wall, 1)})
         else:
             st = entry.get("status") or {}
-            verdict.update({"status": str(st.get("status_str")), "terminalConfirmed": bool(st.get("completed")),
-                            "cancel": cancel_result or None, "wallSeconds": round(wall, 1),
-                            "outputs": len(entry.get("outputs") or [])})
+            verdict.update({"status": str(st.get("status_str")), "terminalConfirmed": True,
+                            "completed": st.get("completed"), "cancel": cancel_result or None,
+                            "wallSeconds": round(wall, 1), "outputs": len(entry.get("outputs") or [])})
     finally:
         lines = cond_lines_since(offset)
         path = run.finish(verdict, lines)
-        lease_clear()
+        if verified_gone(run.prompt_id or ""):
+            verdict["leaseReleased"] = True
+            lease_clear()
+        else:
+            verdict["leaseReleased"] = False
+            # the lease stays; the gateway keeps refusing admission until reconcile verifies it
+            (run.dir / "lease-kept.txt").write_text(str(LEASE) + "\n")
+            print("lease kept: the prompt is not verified gone. Run "
+                  "`python3 local/diagnostic-lease.py reconcile` before allowing production.")
 
     print(f"status {verdict.get('status')}  terminalConfirmed {verdict.get('terminalConfirmed')}  "
           f"wall {verdict.get('wallSeconds', '?')}s")

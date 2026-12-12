@@ -60,23 +60,61 @@ DIAGNOSTIC_LEASE = Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfie
 DIAGNOSTIC_LEASE_DEFAULT_TTL = 3600
 
 
-def diagnostic_lease() -> dict | None:
+BLOCKING_LEASE_STATES = {"active", "orphaned", "unverified"}
+
+
+def read_lease_raw() -> dict | None:
     try:
         body = json.loads(DIAGNOSTIC_LEASE.read_text())
     except (OSError, ValueError):
         return None
-    if not isinstance(body, dict):
-        return None
-    pid = body.get("owner_pid")
-    if not isinstance(pid, int) or pid <= 1 or not Path(f"/proc/{pid}").is_dir():
-        return None
+    return body if isinstance(body, dict) else None
+
+
+def lease_owner_alive(lease: dict) -> bool:
+    pid = lease.get("owner_pid")
+    return isinstance(pid, int) and pid > 1 and Path(f"/proc/{pid}").is_dir()
+
+
+def lease_expired(lease: dict) -> bool:
     try:
-        expires = float(body.get("expires_at") or 0)
+        expires = float(lease.get("expires_at") or 0)
     except (TypeError, ValueError):
-        expires = 0.0
-    if expires and time.time() > expires:
+        return False
+    return bool(expires) and time.time() > expires
+
+
+async def queue_holds(session: ClientSession, prompt_id: str) -> bool | None:
+    """Is the prompt still running or pending? None when the queue cannot be read."""
+    try:
+        async with session.get(f"{COMFYUI_URL}/queue", timeout=ClientTimeout(total=3)) as r:
+            r.raise_for_status()
+            queue = await r.json()
+    except (ClientError, asyncio.TimeoutError, ValueError):
         return None
-    return body
+    entries = list(queue.get("queue_running") or []) + list(queue.get("queue_pending") or [])
+    return any(len(e) > 1 and e[1] == prompt_id for e in entries)
+
+
+async def diagnostic_gate(session: ClientSession) -> dict | None:
+    """The lease that must keep the GPU reserved, with its state.
+
+    A live owner blocks. A dead or expired owner blocks **while its prompt is still
+    in the ComfyUI queue**: an orphan has not released the GPU just because its
+    monitor died. Only a dead owner with no prompt still queued is ignored.
+    """
+    lease = read_lease_raw()
+    if lease is None:
+        return None
+    if lease_owner_alive(lease) and not lease_expired(lease):
+        return {**lease, "state": "active"}
+    prompt = lease.get("prompt_id")
+    if not prompt:
+        return {**lease, "state": "stale"}
+    held = await queue_holds(session, str(prompt))
+    if held is None:
+        return {**lease, "state": "unverified"}
+    return {**lease, "state": "orphaned" if held else "stale"}
 
 
 def host_memory() -> dict:
@@ -299,9 +337,10 @@ class Pantry:
             return state
 
     async def prepare(self, app: str, models: str) -> dict:
-        lease = diagnostic_lease()
-        if lease is not None:
-            raise web.HTTPConflict(text=f"DIAGNOSTIC_LEASE: a diagnostic owns the GPU (pid {lease.get('owner_pid')})")
+        lease = await diagnostic_gate(self.session)
+        if lease is not None and lease.get("state") in BLOCKING_LEASE_STATES:
+            raise web.HTTPConflict(text=f"DIAGNOSTIC_LEASE: diagnostic {lease['state']} "
+                                        f"(pid {lease.get('owner_pid')}, prompt {lease.get('prompt_id')})")
         async with self.lock:
             await self.ensure_worker()
             # ComfyUI serializes prompts, but /free must not race a running or pending prompt.
@@ -445,18 +484,26 @@ async def check_admission(pantry: Pantry, app: str, profile: str | None = None) 
 
 
 async def diagnostic_status(request: web.Request) -> web.Response:
-    """The diagnostic lease the scheduler is honouring, or none. Read-only."""
-    lease = diagnostic_lease()
-    return web.json_response({"lease": lease, "active": lease is not None,
+    """The diagnostic lease the scheduler is honouring, its state, and where it lives."""
+    lease = await diagnostic_gate(request.app["pantry"].session)
+    blocking = lease is not None and lease.get("state") in BLOCKING_LEASE_STATES
+    return web.json_response({"lease": lease, "active": blocking, "state": (lease or {}).get("state"),
                               "file": str(DIAGNOSTIC_LEASE)})
 
 
 async def admission(request: web.Request) -> web.Response:
     pantry = request.app["pantry"]
-    lease = diagnostic_lease()
-    if lease is not None:
-        log.warning("admission refused: diagnostic lease held by pid %s (%s)", lease.get("owner_pid"), lease.get("label"))
-        return web.json_response({"code": "DIAGNOSTIC_LEASE", "error": f"DIAGNOSTIC_LEASE: {lease.get('label') or 'a diagnostic'} owns the GPU (pid {lease.get('owner_pid')})."}, status=409)
+    lease = await diagnostic_gate(pantry.session)
+    if lease is not None and lease.get("state") in BLOCKING_LEASE_STATES:
+        code = "DIAGNOSTIC_ORPHAN" if lease["state"] == "orphaned" else (
+            "DIAGNOSTIC_ORPHAN_UNVERIFIED" if lease["state"] == "unverified" else "DIAGNOSTIC_LEASE")
+        log.warning("admission refused: %s held by pid %s (%s)", lease["state"], lease.get("owner_pid"), lease.get("label"))
+        hint = ""
+        if lease["state"] != "active":
+            hint = " Run local/diagnostic-lease.py reconcile."
+        return web.json_response({"code": code, "state": lease["state"], "promptId": lease.get("prompt_id"),
+                                  "error": f"{code}: diagnostic {lease['state']} (pid {lease.get('owner_pid')}, prompt {lease.get('prompt_id')}).{hint}"},
+                                 status=409)
     async with pantry.lock:
         if pantry.text_reserved():
             log.warning("admission refused: text phase owned by %s (pid %s)", (pantry.text_owner or ("", 0))[0][:8], (pantry.text_owner or ("", 0))[1])
