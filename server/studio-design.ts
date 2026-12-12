@@ -87,6 +87,27 @@ Rules:
 - Invent only details the commission leaves open. Keep the JSON compact.`;
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
+/** Merge every structured detail field a designer may use, not only "description". A canonical
+ *  attribute in `features`, `attributes`, `anatomy`, `materials`, `colors`, `geometry` or `layout`
+ *  must survive parsing and reach the reference prompt. */
+function detailText(row: Record<string, unknown>): string {
+  const flatten = (value: unknown): string[] => {
+    if (value === null || value === undefined) return [];
+    if (Array.isArray(value)) return value.flatMap(flatten);
+    if (typeof value === "object") return Object.entries(value as Record<string, unknown>).flatMap(([key, item]) => {
+      const text = flatten(item).join(" ");
+      return text ? [`${key}: ${text}`] : [];
+    });
+    const text = clean(value);
+    return text ? [text] : [];
+  };
+  const parts = [
+    flatten(row.description), flatten(row.text), flatten(row.appearance),
+    flatten(row.features), flatten(row.attributes), flatten(row.anatomy), flatten(row.materials),
+    flatten(row.colors), flatten(row.colours), flatten(row.geometry), flatten(row.layout), flatten(row.spatial), flatten(row.details),
+  ].flat();
+  return clip([...new Set(parts)].join(" "), 1800);
+}
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 
 export function normalizeEntityKey(label: string): string {
@@ -188,7 +209,7 @@ export function parseProductionDesign(text: string, brief: string, title: string
   for (const row of rows(raw.entities)) {
     const label = clean(row.label || row.key || row.name);
     if (!label || isPlaceholderIdentity(label)) continue;
-    const description = clean(row.description || row.text || row.appearance);
+    const description = detailText(row);
     if (!description) continue;
     const key = normalizeEntityKey(clean(row.key) || label);
     if (entities.some((entity) => entity.key === key)) continue;
@@ -202,8 +223,8 @@ export function parseProductionDesign(text: string, brief: string, title: string
   for (const row of rows(raw.settings)) {
     const label = clean(row.label || row.key || row.name);
     if (!label || isPlaceholderIdentity(label)) continue;
-    const description = clean(row.description || row.text) || label;
-    settings.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 1200),
+    const description = detailText(row) || label;
+    settings.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 1800),
       zones: (Array.isArray(row.zones) ? row.zones : []).map((zone) => clean(zone)).filter(Boolean).slice(0, 12),
       fixtures: (Array.isArray(row.fixtures) ? row.fixtures : []).map((fixture) => clean(fixture)).filter(Boolean).slice(0, 12),
       ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
@@ -213,7 +234,7 @@ export function parseProductionDesign(text: string, brief: string, title: string
   const props: StudioDesignProp[] = [];
   for (const row of rows(raw.props)) {
     const label = clean(row.label || row.key || row.name);
-    const description = clean(row.description || row.text);
+    const description = detailText(row);
     if (!label || !description || isPlaceholderIdentity(label)) continue;
     props.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 900),
       ...(row.critical === true || row.critical === "true" ? { critical: true } : {}),

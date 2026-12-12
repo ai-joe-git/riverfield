@@ -19,7 +19,7 @@ import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary,
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
-import { blockingDesignFindings, designQaPrompt, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
+import { blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -800,44 +800,69 @@ export class StudioService {
   /** Validate the designer's output against the complete commission before any writing or GPU
    *  work. Deterministic coverage always runs; the local reviewer adds semantic findings. A
    *  bounded design repair loop preserves every correct detail and revalidates from scratch. */
-  private async validateDesign(studio: StudioState, design: StudioDesign): Promise<{ design: StudioDesign; report: DesignQaReport }> {
+  private async validateDesign(studio: StudioState, runId: string, design: StudioDesign): Promise<{ design: StudioDesign; report: DesignQaReport }> {
+    const proposed = design;
     let current = design;
     let attempts = 0;
-    let deterministic = deterministicDesignFindings(studio.brief, current);
-    let review = await this.reviewDesign(studio, current, deterministic);
-    let merged = mergeDesignFindings(deterministic, review.findings);
-    while (attempts < 2 && blockingDesignFindings(merged).length) {
+    const history: DesignQaReport["history"] = [];
+    let last: DesignQaReport["history"][number] | undefined;
+    let blocked = false;
+    for (;;) {
+      const deterministic = deterministicDesignFindings(studio.brief, current);
+      const review = await this.reviewDesign(studio, current, deterministic);
+      const regressions = last ? designRegressionFindings(last.design, current, studio.brief) : [];
+      const merged = mergeDesignFindings(deterministic, review.findings, regressions);
+      const previousIds = new Set((last?.findings ?? []).filter((row) => row.severity === "blocking").map((row) => row.id));
+      const resolved = [...previousIds].filter((id) => !merged.some((row) => row.id === id && row.severity === "blocking"));
+      const step: DesignQaReport["history"][number] = { attempt: attempts, verdict: review.verdict, reviewer: review.reviewer,
+        design: current, findings: merged, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
+      history.push(step);
+      last = step;
       const blocking = blockingDesignFindings(merged);
-      this.log(`studio: design QA found ${blocking.length} blocking omission(s); repair ${attempts + 1}/2`);
-      current = await this.repairDesign(studio, current, blocking);
-      attempts += 1;
-      deterministic = deterministicDesignFindings(studio.brief, current);
-      review = await this.reviewDesign(studio, current, deterministic);
-      merged = mergeDesignFindings(deterministic, review.findings);
+      // Persist every review/repair step immediately so a failed validation is observable.
+      this.patch(studio, runId, { designQa: { status: blocking.length ? "blocked" : merged.some((row) => row.severity === "warning") ? "warning" : "pass",
+        reviewer: history.some((row) => row.reviewer === "unavailable") ? "unavailable" : "deterministic+llm",
+        verification: blocking.length || history.some((row) => row.reviewer === "unavailable") ? "unverified" : "verified",
+        attempts, proposed, history: [...history], finalDesign: current, findings: merged, deterministic,
+        regressions, checkedAt: step.checkedAt, ...(attempts ? { repaired: true } : {}) } }, `design-review:${runId}:${attempts}`);
+      if (!blocking.length) { blocked = false; break; }
+      if (attempts >= 2) { blocked = true; break; }
+      this.log(`studio: design QA found ${blocking.length} blocking defect(s); repair ${attempts + 1}/2`);
+      try {
+        current = await this.repairDesign(studio, current, blocking);
+        attempts += 1;
+      } catch (error) {
+        const failure: DesignFinding = { id: "repair-unavailable", severity: "blocking", category: "style",
+          requirement: "the design repair must run", evidence: "local designer error", finding: `The design repair was unavailable: ${(error as Error).message}`, repair: "Retry the repair before the next commission." };
+        const failed = [...merged, failure];
+        const stepFailure: DesignQaReport["history"][number] = { ...step, attempt: attempts + 1, verdict: "block", reviewer: "unavailable",
+          design: current, findings: failed, regressions, resolved, checkedAt: new Date().toISOString() };
+        history.push(stepFailure); last = stepFailure; blocked = true;
+        break;
+      }
     }
-    const blocking = blockingDesignFindings(merged);
-    return {
-      design: current,
-      report: { status: blocking.length ? "blocked" : merged.some((row) => row.severity === "warning") ? "warning" : "pass",
-        reviewer: "deterministic+llm", attempts, findings: merged, deterministic,
-        checkedAt: new Date().toISOString(), ...(attempts ? { repaired: true } : {}) },
-    };
+    const report: DesignQaReport = { status: blocked ? "blocked" : last?.findings.some((row) => row.severity === "warning") ? "warning" : "pass",
+      reviewer: history.some((row) => row.reviewer === "unavailable") ? "unavailable" : "deterministic+llm",
+      verification: blocked || history.some((row) => row.reviewer === "unavailable") ? "unverified" : "verified",
+      attempts, proposed, history, finalDesign: current, findings: last?.findings ?? [], deterministic: last?.deterministic ?? [],
+      regressions: last?.regressions ?? [], checkedAt: new Date().toISOString(), ...(attempts ? { repaired: true } : {}) };
+    return { design: current, report };
   }
 
-  private async reviewDesign(studio: StudioState, design: StudioDesign, deterministic: DesignFinding[]): Promise<{ findings: DesignFinding[]; verdict: "pass" | "repair" | "block" }> {
+  private async reviewDesign(studio: StudioState, design: StudioDesign, deterministic: DesignFinding[]): Promise<{ findings: DesignFinding[]; verdict: "pass" | "repair" | "block"; reviewer: "deterministic+llm" | "unavailable" }> {
     try {
       const text = await this.complete(studio)({ mode: "design_qa", prompt: designQaPrompt(studio.brief, design, deterministic), maxTokens: 3200 });
       const parsed = parseDesignQa(text);
       // A reviewer that says "block" but supplies no finding is not a pass; surface it as a
       // blocking evidence defect so an incomplete review cannot silently authorize the design.
       if (parsed.verdict === "block" && !parsed.findings.length)
-        return { verdict: "block", findings: [{ id: "reviewer-evidence", severity: "blocking", category: "style",
+        return { verdict: "block", reviewer: "unavailable", findings: [{ id: "reviewer-evidence", severity: "blocking", category: "style",
           requirement: "the design must be independently validated", evidence: "design reviewer verdict", finding: "The reviewer returned a block verdict without usable findings.", repair: "Re-run the design review and repair the design from the complete commission." }] };
-      return { verdict: parsed.verdict, findings: parsed.findings };
+      return { verdict: parsed.verdict, reviewer: "deterministic+llm", findings: parsed.findings };
     } catch (error) {
       this.log(`studio: design reviewer unavailable (${(error as Error).message}); deterministic coverage only`);
-      return { verdict: "repair", findings: [{ id: "reviewer-unavailable", severity: "warning", category: "style",
-        requirement: "independent design review", evidence: "local reviewer error", finding: `The local design reviewer was unavailable: ${(error as Error).message}`, repair: "Retry the review before the next commission." }] };
+      return { verdict: "block", reviewer: "unavailable", findings: [{ id: "reviewer-unavailable", severity: "blocking", category: "style",
+        requirement: "an independent design review must run", evidence: "local reviewer error", finding: `The mandatory local design reviewer was unavailable: ${(error as Error).message}`, repair: "Restore the local reviewer and revalidate before any GPU work." }] };
     }
   }
 
@@ -963,12 +988,16 @@ export class StudioService {
         // explicit requirements, and write the blocks every later stage consumes.
         const canonical = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
           .find((block) => block.kind === "STYLE" && !!block.text?.trim());
+        // Capture the persisted rejected/interrupted design BEFORE the progress patch: it is the
+        // exact evidence to revalidate on resume, not a new commission.
+        const persistedDesign = studio.designQa?.finalDesign;
         studio = this.patch(studio, runId, { progress: this.progress(studio, run, "design", "reading the commission for the canonical design") }, "design");
-        const proposed = await this.productionDesign(studio);
+        const proposed = persistedDesign ?? await this.productionDesign(studio);
         if (studio.options.style.trim()) proposed.style = studio.options.style.trim();
         else if (canonical?.text.trim()) proposed.style = canonical.text.trim();
-        const validated = await this.validateDesign(studio, proposed);
+        const validated = await this.validateDesign(studio, runId, proposed);
         if (validated.report.status === "blocked") {
+          this.patch(studio, runId, { designQa: validated.report }, `design-blocked:${runId}:${validated.report.attempts}`);
           const blocking = blockingDesignFindings(validated.report.findings);
           throw new Error(`DESIGN_QA_BLOCKED: ${blocking.slice(0, 8).map((row) => `${row.category}: ${row.finding}`).join(" | ")}`);
         }

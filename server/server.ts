@@ -3,8 +3,8 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
-import { parseProductionDesign, type StudioDesign } from "./studio-design.ts";
-import { blockingDesignFindings, designQaPrompt, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa } from "./studio-design-qa.ts";
+import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
+import { blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
@@ -1659,16 +1659,45 @@ const server = createServer(async (req, res) => {
         localAccess(req);
         if (req.method !== "POST") return send(res, 405, { error: "POST only" });
         const body = await (await toRequest(req, 256)).json().catch(() => null) as Record<string, unknown> | null;
-        if (!body || typeof body.brief !== "string" || !body.design || typeof body.design !== "object")
-          throw new InputError("Expected { brief, design }");
+        if (!body || typeof body.brief !== "string" || (body.action !== "pipeline" && (!body.design || typeof body.design !== "object")))
+          throw new InputError(body?.action === "pipeline" ? "Expected { brief } for a pipeline run" : "Expected { brief, design }");
         const brief = body.brief;
         const design = body.design as StudioDesign;
         const title = typeof body.title === "string" ? body.title : "Production";
-        const deterministic = deterministicDesignFindings(brief, design);
+        const deterministic = body.action === "pipeline" ? [] : deterministicDesignFindings(brief, design);
         const app = byId.get("studio-writer");
         if (!app) throw new InputError("studio-writer is not installed");
         const models = (app.inputs.find((input) => input.id === "model")?.options ?? []).map((option) => String(option.value));
         const model = models.find((value) => /27b|heretic/i.test(value));
+        if (body.action === "pipeline") {
+          // Generate (or accept) a design and run the same bounded review/repair loop used by the
+          // studio, returning the complete history. No production or GPU work is touched.
+          let current = (body.design && typeof body.design === "object") ? body.design as StudioDesign
+            : parseProductionDesign(await getRunner().generateText(app, { mode: "design", prompt: designPrompt(brief, title, typeof body.durationSeconds === "number" ? body.durationSeconds : 60), ...(model ? { model } : {}), max_tokens: 3400 } as any), brief, title);
+          const proposed = current;
+          const history: DesignReviewStep[] = [];
+          let attempts = 0; let last: DesignReviewStep | undefined; let blocked = false;
+          for (;;) {
+            const deterministic = deterministicDesignFindings(brief, current);
+            const reviewText = await getRunner().generateText(app, { mode: "design_qa", prompt: designQaPrompt(brief, current, deterministic), ...(model ? { model } : {}), max_tokens: 3200 } as any);
+            const parsed = parseDesignQa(reviewText);
+            const regressions = last ? designRegressionFindings(last.design, current, brief) : [];
+            const merged = mergeDesignFindings(deterministic, parsed.findings, regressions);
+            const previousIds = new Set((last?.findings ?? []).filter((row) => row.severity === "blocking").map((row) => row.id));
+            const resolved = [...previousIds].filter((id) => !merged.some((row) => row.id === id && row.severity === "blocking"));
+            const step: DesignReviewStep = { attempt: attempts, verdict: parsed.verdict, reviewer: parsed.findings.length || parsed.verdict !== "block" ? "deterministic+llm" : "unavailable",
+              design: current, findings: merged, deterministic, regressions, resolved, checkedAt: new Date().toISOString() };
+            history.push(step); last = step;
+            const blocking = blockingDesignFindings(merged);
+            if (!blocking.length) { blocked = false; break; }
+            if (attempts >= 2) { blocked = true; break; }
+            current = parseProductionDesign(await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, current, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any), brief, title);
+            attempts += 1;
+          }
+          return send(res, 200, { status: blocked ? "blocked" : last?.findings.some((row) => row.severity === "warning") ? "warning" : "pass",
+            attempts, proposed, finalDesign: current, history, findings: last?.findings ?? [], blocking: blockingDesignFindings(last?.findings ?? []),
+            deterministic: last?.deterministic ?? [], regressions: last?.regressions ?? [] });
+        }
         if (body.action === "repair") {
           const blocking = Array.isArray(body.findings) && body.findings.length ? body.findings as any[] : blockingDesignFindings(mergeDesignFindings(deterministic, parseDesignQa(String(body.reviewText ?? "")).findings));
           const text = await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, design, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any);

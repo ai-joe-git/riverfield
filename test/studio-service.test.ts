@@ -37,10 +37,17 @@ const screenplay = () => JSON.stringify({
   })),
 });
 
-function fakeRunner(calls: { writer: number; enhancer: number }) {
+function fakeRunner(calls: { writer: number; enhancer: number }, state?: { designQaBlock?: boolean }) {
   return {
     async generateText(_app: { id: string }, values?: { mode?: string }) {
-      if (values?.mode === "design_qa") { calls.writer += 1; return JSON.stringify({ verdict: "pass", findings: [] }); }
+      if (values?.mode === "design_qa") {
+        calls.writer += 1;
+        return state?.designQaBlock
+          ? JSON.stringify({ verdict: "block", findings: [{ id: "fake-missing", severity: "blocking", category: "entity",
+              requirement: "the commissioned subject", evidence: "the commission names it", field: "entities[0].description",
+              finding: "the repaired design still omits the commissioned subject", repair: "restore it" }] })
+          : JSON.stringify({ verdict: "pass", findings: [] });
+      }
       if (values?.mode === "design") { calls.writer += 1; return JSON.stringify({
         style: "Live-action sitcom photographed on a warm practical set with soft studio lighting and crisp domestic detail.",
         entities: [
@@ -114,10 +121,10 @@ function fakeAdapters(store: ProductionStore, state: { productionId: string; ren
   });
 }
 
-function serviceFor(out: string, store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[] }, onAssembly?: () => void) {
+function serviceFor(out: string, store: ProductionStore, state: { productionId: string; renders: number; outDir: string; findings?: any[]; designQaBlock?: boolean }, onAssembly?: () => void) {
   const calls = { writer: 0, enhancer: 0 };
   const service = new StudioService({
-    store, runner: fakeRunner(calls), apps: new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app])),
+    store, runner: fakeRunner(calls, state), apps: new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app])),
     outDir: out, library, autoStart: false, historyEntry: qaHistory,
     liveAdapters: fakeAdapters(store, state),
     concatMany: async (paths) => {
@@ -317,5 +324,30 @@ test("a harness cannot switch to pure T2V to escape a missing reference", async 
       durationSeconds: 30, options: { pureT2V: true },
     });
     assert.equal(store.snapshot(asked.productionId).productionRuns[asked.runId].studio!.options.pureT2V, true);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a blocked design is persisted with proposed, history, findings and final evidence", async () => {
+  const { out, store } = fixture();
+  try {
+    const state = { productionId: "", renders: 0, outDir: out, designQaBlock: true };
+    const { service } = serviceFor(out, store, state);
+    const receipt = service.commission({ brief: "Create an original 30-second episode about a lamp and a chair in one room.", durationSeconds: 30 });
+    state.productionId = receipt.productionId;
+    await service.drive(receipt.productionId, receipt.runId);
+    const snapshot = store.snapshot(receipt.productionId);
+    const run = snapshot.productionRuns[receipt.runId];
+    assert.equal(run.status, "paused");
+    assert.equal(run.studio!.design, undefined, "a rejected design is never applied as canonical");
+    const qa = run.studio!.designQa!;
+    assert.equal(qa.status, "blocked");
+    assert.equal(qa.reviewer, "deterministic+llm");
+    assert.equal(qa.verification, "unverified");
+    assert.equal(qa.history.length, 3, "initial review plus two bounded repairs");
+    assert.ok(qa.proposed && qa.finalDesign);
+    assert.ok(qa.history.every((step) => step.design && step.findings.length));
+    assert.ok(Object.keys(snapshot.lockedBlocks).length === 0, "no canonical blocks from a rejected design");
+    assert.equal(state.renders, 0, "no GPU render starts");
+
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

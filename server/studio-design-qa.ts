@@ -11,28 +11,58 @@ export type DesignFinding = {
   repair?: string;
 };
 
-export type DesignQaReport = {
-  status: "pass" | "warning" | "blocked";
-  reviewer: "deterministic" | "deterministic+llm";
-  attempts: number;
+export type DesignReviewStep = {
+  attempt: number;
+  verdict: "pass" | "repair" | "block";
+  reviewer: "deterministic+llm" | "unavailable";
+  design: StudioDesign;
   findings: DesignFinding[];
   deterministic: DesignFinding[];
+  regressions: DesignFinding[];
+  /** Findings that were blocking in the previous step and are no longer present. */
+  resolved: string[];
+  checkedAt: string;
+};
+
+export type DesignQaReport = {
+  status: "pass" | "warning" | "blocked";
+  reviewer: "deterministic+llm" | "unavailable";
+  /** Independent semantic validation actually ran and produced a verdict. */
+  verification: "verified" | "unverified";
+  attempts: number;
+  /** The exact design the designer proposed before any repair. */
+  proposed: StudioDesign;
+  /** Every review/repair step, newest last. */
+  history: DesignReviewStep[];
+  /** The final design: accepted, or rejected evidence when status is blocked. */
+  finalDesign: StudioDesign;
+  findings: DesignFinding[];
+  deterministic: DesignFinding[];
+  regressions: DesignFinding[];
   checkedAt: string;
   /** Present only when the design was repaired. */
   repaired?: boolean;
+  error?: string;
 };
 
 export const DESIGN_QA_RUBRIC = `Validate the proposed structured production design against the COMPLETE original commission.
 SCOPE: the design object contains only style, entities (physical identity/anatomy), settings (geography, zones, fixtures, variantOf, optionality), props (physical identity, critical/variantOf/optionality), constraints and dialogueFree. Do NOT require screenplay scenes, shot lists, duration targets, scene.cast bindings, camera plans, pipeline stage names, render settings, reference-execution instructions or operational/MCP instructions inside the design; those are downstream and are validated later. A commission sentence that describes story scenes or the production pipeline is not a design field. Never mark such a downstream detail as a blocking design omission.
 Return ONLY one JSON object:
-{"verdict":"pass"|"repair"|"block","findings":[{"id":"short-id","severity":"blocking"|"warning"|"info","category":"entity|anatomy|environment|fixture|spatial|prop|variant|policy|style|invention","requirement":"the exact commission requirement","evidence":"the commission words that establish it","finding":"what the design omits, contradicts, invents or gets wrong","repair":"the concrete correction the designer must make"}]}
-Rules:
-- Compare against the commission only. Do not invent requirements that are not in it.
-- An omitted explicit character, physical attribute, anatomy, environment geography, fixture, fixture position, spatial relationship, object count, material, colour, story-critical prop, critical flag, variant parent, variant transformation, optionality, dialogue/audio policy, prohibition or style requirement is BLOCKING.
-- A contradiction of an explicit requirement is BLOCKING.
-- An unsupported invention that adds a different room, character, anatomy or story-critical object is BLOCKING. Harmless creative detail that does not contradict the commission is a warning or info, never blocking.
-- Every finding cites the commission evidence and a concrete repair. Do not paraphrase away a detail.
-- If the design preserves every explicit requirement, return verdict "pass" with no blocking findings.`;
+{"verdict":"pass"|"repair"|"block","findings":[{"id":"short-id","severity":"blocking"|"warning"|"info","category":"entity|anatomy|environment|fixture|spatial|prop|variant|policy|style|invention","requirement":"the exact commission requirement","evidence":"the exact commission words that establish it","field":"the relevant design field, e.g. entities[VELA-6].description","finding":"the actual omission or contradiction, not a speculation","repair":"the concrete correction the designer must make"}]}
+BLOCKING requires ALL of these:
+- an explicit mandatory requirement in the commission;
+- exact commission evidence quoted in "evidence";
+- the relevant design field named in "field";
+- a genuine absence or contradiction in that field or record, not merely a formatting preference.
+One finding is ONE requirement. Never combine a real omission with speculation, risk, style commentary or a second requirement. If two requirements are missing, return two findings.
+Schema representation is not a contradiction:
+- A detail present in ANY structured field of the relevant record (description, features, attributes, anatomy, materials, colors, geometry, layout, zones, fixtures) is PRESENT, not omitted. Do not block because it is not in "description" specifically.
+- Adding a prop record for an object the commission explicitly describes is a valid schema choice, not an invention. Extra non-critical prop records for explicitly described objects are allowed. Block only if an object is invented, a required count is contradicted, or a story-critical identity is changed.
+- A symmetric statement such as "two arms, each with three fingers" complies with "two arms with three fingers". Do not require disambiguation or treat symmetry as a contradiction.
+- Separate fixture entries are valid when the canonical spatial relationships are preserved in the setting description, zones or fixture text. Do not require the bench, planter and fixture to be one combined list entry.
+- Camera angles, lens choices, framing, acting, sound detail, palette nuance and harmless creative elaboration are not design defects.
+NEVER block for: "might", "risks", "could confuse", "potentially", "if not handled", asset-management speculation, missing scene structure, missing pipeline stages, or a field-name preference. Those are warnings/info at most.
+If the design preserves every explicit requirement, return verdict "pass" with no blocking findings.`;
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const norm = (value: string) => clean(value).toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, " ");
@@ -208,12 +238,64 @@ export function mergeDesignFindings(...lists: DesignFinding[][]): DesignFinding[
   const seen = new Set<string>();
   const out: DesignFinding[] = [];
   for (const list of lists) for (const row of list) {
-    const key = `${row.category}:${row.requirement.toLowerCase()}:${row.finding.toLowerCase()}`;
+    const key = row.id ? `id:${row.id}` : `${row.category}:${norm(row.requirement)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(row);
   }
   return out;
+}
+
+/** A repair must not restore one attribute while removing another. This compares the previous
+ *  accepted facts (keys, flags, fixtures, mandatory commission words) with the repaired design. */
+export function designRegressionFindings(before: StudioDesign, after: StudioDesign, brief: string): DesignFinding[] {
+  const findings: DesignFinding[] = [];
+  const briefWords = new Set(contentWords(brief));
+  const keyed = (rows: Array<{ key: string; label: string; description: string }>) => new Map(rows.map((row) => [row.key, row]));
+  const check = (kind: "entity" | "setting" | "prop", previous: Array<{ key: string; label: string; description: string }>, next: Array<{ key: string; label: string; description: string }>) => {
+    const now = keyed(next);
+    const category = kind === "setting" ? "environment" as const : kind === "entity" ? "entity" as const : "prop" as const;
+    for (const row of previous) {
+      const current = now.get(row.key);
+      if (!current) {
+        findings.push({ id: `regression-missing-${kind}-${row.key}`, severity: "blocking", category, requirement: `${row.label} remains in the design`, evidence: row.description.slice(0, 300), finding: `The repair removed ${kind} ${row.key}.`, repair: `Restore ${row.label} with its previous description and metadata.` });
+        continue;
+      }
+      const previousWords = contentWords(row.description).filter((word) => briefWords.has(word));
+      const missing = previousWords.filter((word) => !norm(current.description).includes(word));
+      if (missing.length)
+        findings.push({ id: `regression-${kind}-${row.key}`, severity: "blocking", category: kind === "entity" ? "anatomy" : category, requirement: `${row.label} keeps every previously correct commission attribute`, evidence: row.description.slice(0, 400), finding: `The repair removed: ${missing.slice(0, 12).join(", ")}.`, repair: `Restore the missing ${row.label} attributes without dropping the repair.` });
+    }
+  };
+  check("entity", before.entities, after.entities);
+  check("setting", before.settings as any, after.settings as any);
+  check("prop", before.props as any, after.props as any);
+  const beforeSettings = keyed(before.settings as any); const afterSettings = keyed(after.settings as any);
+  for (const [key, row] of beforeSettings) {
+    const current = afterSettings.get(key);
+    if (!current) continue;
+    const previous = row as unknown as StudioDesign["settings"][number];
+    const next = current as unknown as StudioDesign["settings"][number];
+    if (previous.variantOf && next.variantOf !== previous.variantOf)
+      findings.push({ id: `regression-variantOf-${key}`, severity: "blocking", category: "variant", requirement: `${key} keeps its variant parent ${previous.variantOf}`, evidence: previous.variantOf, finding: `The repair changed variantOf to ${next.variantOf ?? "missing"}.`, repair: `Restore variantOf ${previous.variantOf}.` });
+    if (previous.optional && !next.optional)
+      findings.push({ id: `regression-optional-${key}`, severity: "blocking", category: "variant", requirement: `${key} remains optional`, evidence: "optional variant", finding: "The repair removed optionality.", repair: `Set ${key}.optional = true.` });
+    const lostFixtures = (previous.fixtures ?? []).filter((fixture) => !(next.fixtures ?? []).some((value) => norm(value) === norm(fixture)));
+    if (lostFixtures.length)
+      findings.push({ id: `regression-fixtures-${key}`, severity: "blocking", category: "fixture", requirement: `${key} keeps its fixtures`, evidence: lostFixtures.join(", "), finding: `The repair removed fixtures: ${lostFixtures.join(", ")}.`, repair: "Restore the removed fixtures and their positions." });
+  }
+  const beforeProps = keyed(before.props as any); const afterProps = keyed(after.props as any);
+  for (const [key, row] of beforeProps) {
+    const current = afterProps.get(key);
+    if (current && (row as any).critical && !(current as any).critical)
+      findings.push({ id: `regression-critical-${key}`, severity: "blocking", category: "prop", requirement: `${key} remains story-critical`, evidence: "critical prop", finding: "The repair removed the critical flag.", repair: `Set ${key}.critical = true.` });
+  }
+  for (const constraint of before.constraints) {
+    if (!/(no (?:spoken )?dialogue|no narration|no text|no logos?)/i.test(constraint)) continue;
+    if (after.constraints.some((row) => norm(row) === norm(constraint))) continue;
+    findings.push({ id: `regression-policy-${constraint.slice(0, 20)}`, severity: "blocking", category: "policy", requirement: constraint, evidence: constraint, finding: "The repair removed a mandatory policy constraint.", repair: `Restore "${constraint}".` });
+  }
+  return findings;
 }
 
 export function blockingDesignFindings(findings: DesignFinding[]): DesignFinding[] {
@@ -228,6 +310,6 @@ export function designRepairPrompt(brief: string, design: StudioDesign, findings
     "",
     `BLOCKING REVIEW FINDINGS:\n${JSON.stringify(findings, null, 2)}`,
     "",
-    "Return the COMPLETE corrected production design JSON in the same shape. Preserve every correct detail already present. Apply every blocking repair exactly. Do not add requirements that are not in the commission. Keep the same keys unless a finding explicitly requires a new one.",
+    "Return the COMPLETE corrected production design JSON in the same shape. Apply every blocking repair exactly. PRESERVE every attribute, key, fixture, zone, critical flag, optional flag and variant parent that is not named in a finding; do not rewrite correct descriptions or drop existing detail. Do not add requirements that are not in the commission. Keep the same keys unless a finding explicitly requires a new one.",
   ].join("\n");
 }

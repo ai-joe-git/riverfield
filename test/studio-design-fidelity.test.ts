@@ -91,3 +91,43 @@ test("a non-blocking creative note is allowed; only blocking findings stop the d
   const blocked = parseDesignQa(JSON.stringify({ verdict: "block", findings: [{ ...note, id: "block-1", severity: "blocking" }] }));
   assert.equal(blockingDesignFindings(blocked.findings).length, 1);
 });
+
+test("structured feature fields are merged into the canonical description", async () => {
+  const { parseProductionDesign } = await import("../server/studio-design.ts");
+  const parsed = parseProductionDesign(JSON.stringify({
+    style: "Premium photorealistic practical miniature cinematography with warm desert sunlight and tactile materials.",
+    entities: [
+      { key: "VELA_6", label: "VELA-6", kind: "robot", description: "Palm-sized non-humanoid robot with a brushed-copper shell and one cyan eye.",
+        features: ["one narrow white stripe on the shell", "two arms each ending in three-fingered hands"] },
+    ],
+    settings: [{ key: "GREENHOUSE", label: "Desert Greenhouse", description: "A dry rectangular greenhouse.", features: ["a long oak workbench on the north wall"] }],
+    props: [{ key: "WATER_CAPSULE", label: "Water Capsule", description: "A short transparent glass cylinder.",
+      features: ["one cobalt-blue screw cap", "one silver ring at its base"], critical: true }],
+    constraints: ["no spoken dialogue", "no narration", "no text overlays", "no logos"], dialogueFree: true,
+  }), brief, "The Last Drop");
+  assert.match(parsed.entities[0].description, /white stripe/);
+  assert.match(parsed.entities[0].description, /three-fingered/);
+  assert.match(parsed.settings[0].description, /north wall/);
+  assert.match(parsed.props[0].description, /silver ring/);
+});
+
+test("a repair regression is detected when a previously correct attribute disappears", async () => {
+  const { designRegressionFindings } = await import("../server/studio-design-qa.ts");
+  const before = repairDesign();
+  const after = repairDesign();
+  after.settings[0].description = "A dry rectangular desert greenhouse.";
+  after.props = after.props.filter((prop) => prop.key !== "SEEDLING");
+  const variant = after.settings.find((setting) => setting.key === "GREENHOUSE_BENCH_VIEW")!;
+  variant.optional = false;
+  const findings = designRegressionFindings(before, after, brief);
+  assert.ok(findings.some((row) => row.id === "regression-setting-GREENHOUSE"), "spatial attribute loss is detected");
+  assert.ok(findings.some((row) => /removed prop SEEDLING/.test(row.finding)));
+  assert.ok(findings.some((row) => /optional/i.test(row.finding)));
+});
+
+test("an extra prop record for an explicitly described planter is not a deterministic blocking finding", () => {
+  const next = repairDesign();
+  next.props.push({ key: "PLANTER_UNIT", label: "Wilting Seedling Planter", description: "A small round terracotta planter with a wilted seedling.", critical: false });
+  const findings = deterministicDesignFindings(brief, next);
+  assert.ok(!findings.some((row) => /PLANTER_UNIT/.test(row.finding)));
+});
