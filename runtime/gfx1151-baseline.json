@@ -131,6 +131,13 @@
       "note": "Without this marker the Triton kernel is back and long sequences wedge the GPU."
     },
     {
+      "id": "patch.te.quantized_prefill",
+      "kind": "file-contains",
+      "path": "${comfyui}/comfy/sd1_clip.py",
+      "contains": "_rf_te_full_precision_mm",
+      "note": "Consolidated H3 text-encoder policy (W4A8 native matmul + forced-cast gate) and selective PLATO donor extraction. Inert unless the worker runs with RIVERFIELD_TE_QUANTIZED_MM=1 / RIVERFIELD_TE_W4A8_PREFILL=1 / RIVERFIELD_TE_SELECTIVE_DONOR=1. Installer: local/patch-te-quantized-prefill.py."
+    },
+    {
       "id": "sla.sparse_dtype",
       "kind": "file-contains",
       "path": "${comfyui}/custom_nodes/riverfield-sla-attention/sla/patch.py",

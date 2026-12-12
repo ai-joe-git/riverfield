@@ -1,0 +1,100 @@
+--- a/custom_nodes/comfyui-h3-text-encoders/nodes.py
++++ b/custom_nodes/comfyui-h3-text-encoders/nodes.py
+@@ -253,6 +253,30 @@
+     return out
+ 
+ 
++def _rf_selective_donor():
++    """Opt-in: RIVERFIELD_TE_SELECTIVE_DONOR=1 keeps only the donor states the key needs."""
++    import os
++    return os.environ.get("RIVERFIELD_TE_SELECTIVE_DONOR") == "1"
++
++
++def _donor_selection(raw_layers, entries):
++    """(positions in metadata order, sorted layer list) for a stack of `entries` states.
++
++    Negative indices count from the end of that stack, exactly as the previous
++    `h_raw[:, li]` gather did. Invalid indices are rejected, duplicates are preserved in
++    the output order while the model request is deduplicated.
++    """
++    resolved = []
++    for value in raw_layers:
++        layer = int(value)
++        layer = layer if layer >= 0 else entries + layer
++        if not 0 <= layer < entries:
++            raise ValueError(f"donor layer {value} is outside a {entries}-state stack")
++        resolved.append(layer)
++    ordered = sorted(set(resolved))
++    return [ordered.index(layer) for layer in resolved], ordered
++
++
+ def _lora_delta_hook(a_cpu: torch.Tensor, b_cpu: torch.Tensor, sc: float,
+                      cache: Any, key: str, generation: Any):
+     """Forward hook adding ``sc * (x @ A^T) @ B^T`` to a module output.
+@@ -843,9 +867,17 @@
+         patched = clip.clone() if hasattr(clip, "clone") else clip
+ 
+         multi_layers_str = key.metadata.get("donor_layers", "")
++        selective_donor = _rf_selective_donor() if multi_layers_str else False
++        donor_raw = None
++        donor_sel = [None]
+         if multi_layers_str:
+             use_final_norm = False
+-            layer_spec = "all"
++            if selective_donor:
++                import json as _json
++                donor_raw = [int(v) for v in _json.loads(multi_layers_str)]
++                layer_spec = "selective"
++            else:
++                layer_spec = "all"
+         else:
+             tap_str = key.metadata.get("donor_layer") or key.metadata.get("tap_layer") or "-1"
+             try:
+@@ -854,7 +886,7 @@
+                 tap_idx = -1
+             use_final_norm = (tap_idx == -1)
+             layer_spec = "last" if tap_idx == -1 else tap_idx
+-        if hasattr(patched, "clip_layer") and layer_spec != "all":
++        if hasattr(patched, "clip_layer") and layer_spec not in ("all", "selective"):
+             try:
+                 patched.clip_layer(None if layer_spec == "last" else layer_spec)
+             except Exception:
+@@ -881,8 +913,18 @@
+             csm = getattr(patched, "cond_stage_model", None)
+             targets = _find_inner_clip_models(csm)
+             saved = []
+-            new_layer = "all" if layer_spec == "all" else ("last" if layer_spec == "last" else "hidden")
+-            new_layer_idx = None if layer_spec in ("all", "last") else layer_spec
++            if layer_spec == "selective":
++                # the stack holds one state per layer plus the final normed output
++                entries = int(getattr(targets[0], "num_layers", 0)) + 1 if targets else 0
++                if entries <= 1:
++                    raise ValueError("cannot resolve donor layers without the model's layer count")
++                positions, ordered = _donor_selection(donor_raw, entries)
++                donor_sel[0] = (positions, ordered)
++                new_layer = ordered
++                new_layer_idx = None
++            else:
++                new_layer = "all" if layer_spec == "all" else ("last" if layer_spec == "last" else "hidden")
++                new_layer_idx = None if layer_spec in ("all", "last") else layer_spec
+             for t in targets:
+                 st = {}
+                 for attr in ("layer", "layer_idx", "layer_norm_hidden_state", "options_default"):
+@@ -1193,6 +1235,17 @@
+                     with _override_extraction(), _apply_te_lora_hooks(csm, te_lora_pairs, te_lora_scale), _apply_vis_lora_hooks(csm, vl_pairs, vis_lora_scale), _capture_vision_embeds_info(csm):
+                         cond = _profile_encode(lambda: orig_sched(*args, **kwargs))
+                     cond = _strip_bos_cond(cond)
++                    if donor_sel[0] is not None:
++                        # Concatenate the requested donor states once, in metadata order, so
++                        # both apply_platos_key() and the vision projection consume the same
++                        # 3-D tensor and no 4-D index with negatives is used anywhere.
++                        _positions, _ordered = donor_sel[0]
++                        _gathered = []
++                        for _t, _m in cond:
++                            if torch.is_tensor(_t) and _t.ndim == 4 and _t.shape[1] == len(_ordered):
++                                _t = torch.cat([_t[:, _p] for _p in _positions], dim=-1)
++                            _gathered.append([_t, _m])
++                        cond = _gathered
+                     if last_vision_active[0] and vision_proj is not None and captured_embeds_info[0]:
+                         v_R, v_dm, v_tm = vision_proj
+                         mapped = []

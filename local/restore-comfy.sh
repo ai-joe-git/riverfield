@@ -68,6 +68,9 @@ python3 local/patch-h3-frame-endpoints.py "$COMFY" || echo "h3-endpoints : patch
 python3 local/patch-ltx-director-iclora.py "$COMFY" || echo "ltx-director : patch non appliqué (pack absent ou modifié)"
 python3 local/patch-sla-diagnostics.py "$COMFY" || echo "sla-diagnostics : patch non appliqué (pack absent ou modifié)"
 python3 local/patch-h3-conditioning-diagnostics.py "$COMFY" || echo "h3-conditioning-diagnostics : patch non appliqué (ComfyUI a changé)"
+# Politique de calcul du text encoder H3 (W4A8 natif + extraction sélective des donateurs).
+# Inerte par défaut : RIVERFIELD_TE_QUANTIZED_MM / RIVERFIELD_TE_W4A8_PREFILL / RIVERFIELD_TE_SELECTIVE_DONOR.
+python3 local/patch-te-quantized-prefill.py "$COMFY" || echo "te-quantized-prefill : patch non appliqué (ComfyUI a changé)"
 
 python3 local/sla-guard.py --check || echo "ATTENTION : l'attention creuse n'est pas sol_attn, un long run peut figer le GPU"
 

@@ -80,3 +80,32 @@ The hidden `h3-dwd-build` / `h3-dwd-t2v-build` graphs are the two-step Build tie
 
 The dtype fix is worth a pull request to Relic-Studios: it changes nothing on CUDA and unblocks
 ROCm. Once merged upstream, the patch can be dropped.
+
+## Text-encoder compute patches
+
+`production/` holds the consolidated, opt-in policy for the H3 Qwen3.5 27B text encoder.
+See `docs/te-quantized-prefill.md` for the two ComfyUI gates they open.
+
+| file | target | enabled by |
+|---|---|---|
+| `production/te-quantized-prefill.patch` | `comfy/sd1_clip.py` | `RIVERFIELD_TE_QUANTIZED_MM=1`, `RIVERFIELD_TE_W4A8_PREFILL=1` |
+| `production/te-selective-donor.patch` | `custom_nodes/comfyui-h3-text-encoders/nodes.py` | `RIVERFIELD_TE_SELECTIVE_DONOR=1` |
+
+Install idempotently, with `.orig-riverfield-te` backups, and `--revert`:
+
+```bash
+python3 local/patch-te-quantized-prefill.py --check
+python3 local/patch-te-quantized-prefill.py
+python3 local/patch-te-quantized-prefill.py --revert
+```
+
+With no environment variable set both files behave exactly like upstream. `restore-comfy.sh`
+re-applies them after an update, and `runtime/gfx1151-baseline.json` fails if the marker is lost.
+
+The other `te-*.patch` files in this directory are **diagnostic only** and are not installed by
+the restoration script: `te-dispatch-probe.patch` and `te-kernel-probe.patch` (branch and backend
+records), `te-layer-timing-qwen35.patch` / `te-layer-timing-plato-wrapper.patch` and
+`te-cond-validation-instrumentation.patch` (timing and conditioning capture),
+`te-precision-policy.patch` / `te-prefill-w4a8.patch` / `te-selective-donor-extraction.patch`
+(the experimental forms superseded by `production/`). They are kept because the measurements in
+`docs/te-*-results.md` reference them.

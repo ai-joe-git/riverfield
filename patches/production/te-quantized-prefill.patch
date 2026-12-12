@@ -1,0 +1,107 @@
+--- a/comfy/sd1_clip.py
++++ b/comfy/sd1_clip.py
+@@ -27,6 +27,7 @@
+ 
+ class ClipTokenWeightEncoder:
+     def encode_token_weights(self, token_weight_pairs):
++        _rf_te_apply_prefill_policy(self)
+         to_encode = list()
+         max_token_len = 0
+         has_weights = False
+@@ -79,6 +80,87 @@
+             r = r + (extra,)
+         return r
+ 
++# ---- RiverField H3 text-encoder compute policy (opt-in; default is ComfyUI's) ----
++# Two independent gates keep a quantised text encoder on the dequantising path:
++#   * build time:  mixed_precision_ops(quant_config, dtype, full_precision_mm=True)
++#   * run time:    ModelPatcher.load() stamps comfy_force_cast_weights=True on every
++#                  module when the CLIP sets an fp32 compute dtype, so cast_bias_weight
++#                  dequantises the weight into the activation dtype before F.linear.
++# RIVERFIELD_TE_QUANTIZED_MM=1 opens the first gate for the Qwen3.5 27B H3 encoder only.
++# RIVERFIELD_TE_W4A8_PREFILL=1 opens the second on every encode: the patch is applied
++# after ModelPatcher.load() and before the language-model forward, and again on each
++# encode, because a reload, a CLIP clone or a patcher reapplication re-stamps the flag.
++# Both default to off; with neither set this module behaves exactly like upstream.
++#
++# Untouched either way: fp32 residual activations, the fp32 conditioning output, the
++# vision tower, every other text encoder, and any module that carries weight or bias
++# patch functions (those genuinely need the cast).
++import logging as _rf_logging
++
++_RF_TE_LOGGER = _rf_logging.getLogger("RiverField.text-encoder")
++_RF_TE_PREFILL_KEYS = ("num_hidden_layers", "hidden_size", "intermediate_size")
++_RF_TE_PREFILL_EXPECTED = (64, 5120, 17408)  # Qwen3.5 27B, the H3 text encoder
++
++
++def _rf_te_quantized_mm_enabled():
++    import os
++    return os.environ.get("RIVERFIELD_TE_QUANTIZED_MM", "0") == "1"
++
++
++def _rf_te_prefill_enabled():
++    import os
++    return os.environ.get("RIVERFIELD_TE_W4A8_PREFILL", "0") == "1"
++
++
++def _rf_te_full_precision_mm(quant_config, model_class):
++    """ComfyUI's full_precision_mm, or False for the H3 encoder when opted in."""
++    if not _rf_te_quantized_mm_enabled():
++        return True
++    name = getattr(model_class, "__name__", "") or ""
++    model_type = getattr(model_class, "model_type", "") or ""
++    if not quant_config or not name.startswith("Qwen35") or model_type != "qwen35_27b":
++        _RF_TE_LOGGER.info("te-policy: full_precision_mm=True for %s/%s (not the H3 encoder)",
++                           name or "?", model_type or "?")
++        return True
++    _RF_TE_LOGGER.info("te-policy: full_precision_mm=False for %s/%s, fp32 activations kept",
++                       name, model_type)
++    return False
++
++
++def _rf_te_apply_prefill_policy(clip_model):
++    """Open the forced-cast gate on the H3 language stack, after ModelPatcher.load()."""
++    if not _rf_te_prefill_enabled():
++        return
++    transformer = getattr(clip_model, "transformer", None)
++    language = getattr(transformer, "model", None)
++    config = getattr(language, "config", None)
++    if config is None:
++        return
++    shape = tuple(getattr(config, key, None) for key in _RF_TE_PREFILL_KEYS)
++    if shape != _RF_TE_PREFILL_EXPECTED:
++        _RF_TE_LOGGER.info("te-prefill: skipped, language stack %s is not the H3 encoder", shape)
++        return
++    eligible = cleared = skipped_patched = skipped_fp = 0
++    for module in language.modules():
++        if getattr(module, "quant_format", None) != "asym_w4a8_int8":
++            continue
++        if getattr(module, "layout_type", None) is None:
++            continue
++        if getattr(module, "weight_function", None) or getattr(module, "bias_function", None):
++            skipped_patched += 1
++            continue
++        if getattr(module, "_full_precision_mm", True) is not False:
++            skipped_fp += 1
++            continue
++        eligible += 1
++        if getattr(module, "comfy_force_cast_weights", False):
++            module.comfy_force_cast_weights = False
++            cleared += 1
++    _RF_TE_LOGGER.info("te-prefill: modules=%d cleared=%d already_clear=%d "
++                       "skipped_patched_weights=%d skipped_full_precision=%d",
++                       eligible, cleared, eligible - cleared, skipped_patched, skipped_fp)
++
++
+ class SDClipModel(torch.nn.Module, ClipTokenWeightEncoder):
+     LAYERS = [
+         "last",
+@@ -112,7 +194,7 @@
+ 
+         if operations is None:
+             if quant_config is not None:
+-                operations = comfy.ops.mixed_precision_ops(quant_config, dtype, full_precision_mm=True)
++                operations = comfy.ops.mixed_precision_ops(quant_config, dtype, full_precision_mm=_rf_te_full_precision_mm(quant_config, model_class))
+                 logging.info("Using MixedPrecisionOps for text encoder")
+             else:
+                 operations = comfy.ops.manual_cast
