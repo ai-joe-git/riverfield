@@ -1,0 +1,74 @@
+{
+ "request": "forensics/it006/te-baseline/request-lowres.json",
+ "owner": "a446495f-6526-4093-b62f-35d896b272ee",
+ "promptId": "da22e66b-8449-478a-9b08-eaf3869f238f",
+ "preflight": {
+  "gateway_admission": {
+   "admitted": true
+  },
+  "worker_pid": "527687",
+  "queue_running": 0,
+  "queue_pending": 0,
+  "references": [
+   {
+    "slot": 1,
+    "source": "out/history/20261212-180800456-1221/input-image1.png",
+    "sha256": "615aafe06d9460be088bca2db2652042aff8ce1ad4c0d5c5dcefb336c9100889",
+    "uploadAs": "te-baseline/ref1.png",
+    "sha256Actual": "615aafe06d9460be088bca2db2652042aff8ce1ad4c0d5c5dcefb336c9100889"
+   },
+   {
+    "slot": 2,
+    "source": "out/history/20261212-180800456-1221/input-image2.png",
+    "sha256": "17ff60f334d8c65dcbe0d465415d71e852b14267490eec349f4cf26295bd9abc",
+    "uploadAs": "te-baseline/ref2.png",
+    "sha256Actual": "17ff60f334d8c65dcbe0d465415d71e852b14267490eec349f4cf26295bd9abc"
+   },
+   {
+    "slot": 3,
+    "source": "out/history/20261212-180800456-1221/input-image3.png",
+    "sha256": "d2e4ac841565a8d7bce36d8bd235ce7eb63b27bc1509f39e2ed95cc12b92127f",
+    "uploadAs": "te-baseline/ref3.png",
+    "sha256Actual": "d2e4ac841565a8d7bce36d8bd235ce7eb63b27bc1509f39e2ed95cc12b92127f"
+   },
+   {
+    "slot": 4,
+    "source": "out/history/20261212-180800456-1221/input-image4.png",
+    "sha256": "fb497926afc37a8fce317e6676c729de0685af37ec340950af2b22a8c0ceaa70",
+    "uploadAs": "te-baseline/ref4.png",
+    "sha256Actual": "fb497926afc37a8fce317e6676c729de0685af37ec340950af2b22a8c0ceaa70"
+   }
+  ]
+ },
+ "verdict": {
+  "requestedCancel": false,
+  "terminalConfirmed": true,
+  "status": "success",
+  "completed": true,
+  "cancel": null,
+  "wallSeconds": 116.3,
+  "outputs": 1
+ },
+ "condLines": [
+  "[INFO] [H3Utils][cond] stage=start sync=off timing=enqueue_only ref_image_size=match width=640 height=352 length=209 images=4 videos=0 audios=0 device=cuda vae_device=cpu mem_alloc=17150.0 mem_reserved=18876.0",
+  "[INFO] [H3Utils][cond] stage=image sync=off timing=enqueue_only index=1 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=1573.1 sync_ms=0.0 mem_before_alloc=17150.0 mem_before_reserved=18876.0 mem_after_alloc=19174.5 mem_after_reserved=20838.0 peak_alloc=23403.3 latent=1x24x1x30x30 retained=1 items=1",
+  "[INFO] [H3Utils][cond] stage=image sync=off timing=enqueue_only index=2 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=837.3 sync_ms=0.0 mem_before_alloc=19174.5 mem_before_reserved=20838.0 mem_after_alloc=19174.5 mem_after_reserved=20838.0 peak_alloc=23403.3 latent=1x24x1x30x30 retained=2 items=2",
+  "[INFO] [H3Utils][cond] stage=image sync=off timing=enqueue_only index=3 in_size=1920x1088 ref_image_size=match resized=640x352 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=594.4 sync_ms=0.0 mem_before_alloc=19174.5 mem_before_reserved=20838.0 mem_after_alloc=19174.5 mem_after_reserved=20838.0 peak_alloc=23403.3 latent=1x24x1x22x40 retained=3 items=3",
+  "[INFO] [H3Utils][cond] stage=image sync=off timing=enqueue_only index=4 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=860.9 sync_ms=0.0 mem_before_alloc=19174.5 mem_before_reserved=20838.0 mem_after_alloc=19174.5 mem_after_reserved=20838.0 peak_alloc=23403.3 latent=1x24x1x30x30 retained=4 items=4",
+  "[INFO] [H3Utils][cond] stage=text sync=off timing=enqueue_only tokenize_ms=10.5 encode_ms=102986.0 sync_ms=0.0 ref_items=4 ref_blocks=4 mem_before_alloc=19174.5 mem_after_alloc=19174.5 peak_alloc=23403.3",
+  "[INFO] [H3Utils][cond] stage=summary sync=off timing=enqueue_only refs=4 items=4 retained=all_until_return mem_alloc=19174.5 mem_reserved=24838.0 peak_alloc=23403.3"
+ ],
+ "samples": 58,
+ "minRamFreeMB": 85254,
+ "maxGttMB": 25748,
+ "history": {
+  "status": "success",
+  "completed": true,
+  "wallSeconds": 115.1,
+  "promptId": "da22e66b-8449-478a-9b08-eaf3869f238f"
+ },
+ "modelLoad": {
+  "Qwen35TEModel_": "17069.40 MB, full load",
+  "MiniMaxH3VideoVAE": "2024.25 MB"
+ }
+}

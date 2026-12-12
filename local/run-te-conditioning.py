@@ -49,7 +49,9 @@ COMFY = "http://127.0.0.1:8189"
 GATEWAY = "http://127.0.0.1:8000"
 LOG_DIR = Path("/tmp/opencode/riverfield")
 LEASE = LOG_DIR / "diagnostics/lease.json"
-BACKEND_LOG = LOG_DIR / "backend.log"
+# The worker's stdout follows whoever started the gateway: start.sh tees to
+# backend.log, a manual run-backend.sh may redirect elsewhere. Use the newest.
+BACKEND_LOGS = [LOG_DIR / "backend.log", LOG_DIR / "start-diag.log", LOG_DIR / "start.log"]
 GTT_GLOB = "/sys/class/drm/card*/device/mem_info_gtt_used"
 EVIDENCE = ROOT / "out/diagnostics"
 
@@ -261,11 +263,11 @@ def preflight(spec: dict) -> tuple[list[str], dict]:
 # ---------------------------------------------------------------- evidence
 
 class Run:
-    def __init__(self, spec: dict, info: dict, owner: str):
+    def __init__(self, spec: dict, info: dict, owner: str, request_path: Path):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.dir = EVIDENCE / f"te-baseline-{stamp}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.spec, self.info, self.owner = spec, info, owner
+        self.spec, self.info, self.owner, self.request_path = spec, info, owner, request_path
         self.samples: list[dict] = []
         self.prompt_id: str | None = None
 
@@ -286,7 +288,7 @@ class Run:
             w.writeheader()
             w.writerows(self.samples)
         report = {
-            "request": str(request_path),
+            "request": str(self.request_path),
             "owner": self.owner,
             "promptId": self.prompt_id,
             "preflight": self.info,
@@ -366,14 +368,21 @@ def verified_gone(prompt_id: str) -> bool:
     return True
 
 
+def backend_log() -> Path:
+    existing = [p for p in BACKEND_LOGS if p.is_file()]
+    return max(existing, key=lambda p: p.stat().st_mtime) if existing else LOG_DIR / "backend.log"
+
+
 def log_offset() -> int:
-    return BACKEND_LOG.stat().st_size if BACKEND_LOG.is_file() else 0
+    log = backend_log()
+    return log.stat().st_size if log.is_file() else 0
 
 
 def cond_lines_since(offset: int) -> list[str]:
-    if not BACKEND_LOG.is_file():
+    log = backend_log()
+    if not log.is_file():
         return []
-    with BACKEND_LOG.open("rb") as f:
+    with log.open("rb") as f:
         f.seek(offset)
         text = f.read().decode("utf-8", "replace")
     return [l.replace("\x1b", "") for l in text.splitlines() if "[H3Utils][cond]" in l]
@@ -412,7 +421,7 @@ def main() -> int:
 
     owner = str(uuid.uuid4())
     lease_write(owner, args.label)
-    run = Run(spec, info, owner)
+    run = Run(spec, info, owner, request_path)
     cancel_requested = {"reason": None}
     cancel_result: dict = {}
 

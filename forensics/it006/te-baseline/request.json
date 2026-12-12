@@ -160,15 +160,15 @@
     ]
    }
   },
-  "save": {
-   "class_type": "SaveLatent",
+  "preview": {
+   "class_type": "PreviewAny",
    "inputs": {
-    "samples": [
+    "source": [
      "14",
-     1
-    ],
-    "filename_prefix": "te-baseline/h3-cond-latent"
+     0
+    ]
    }
   }
- }
+ },
+ "terminal": "PreviewAny on the conditioning: the AV latent is a NestedTensor that SaveLatent cannot serialise, and nothing may decode it"
 }

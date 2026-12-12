@@ -108,3 +108,36 @@ Two independent facts must not be merged:
 
 Reducing the token budget (the VLM-decoupling experiment) reduces (1). It does not
 touch (2), and it must not be used as evidence about (2).
+
+## 7. Update 2026-12-12 — the branch is now determined, and it is the fused one
+
+Test A gave the first runtime measurement of this graph: **102 986 ms** for the
+text encode at S = 1 643 (enqueue-only), 116.3 s of completed wall time, no kernel
+error. That is 62.7 ms per token, i.e. ≈ 0.78 TFLOP/s against the 80 TFLOPs the
+layer projections need.
+
+The dispatch can now be resolved from the checkpoint itself, not inferred:
+
+- `comfy_quant` on every quantised layer reads
+  `{"format": "asym_w4a8_int8", "group_size": 16, "convrot_groupsize": 256}`.
+- The file contains **no `weight_correction` tensors** (0 of 3 172), and
+  `comfy/ops.py` never populates `correction`, so the `correction is not None`
+  branch (dequantise the whole weight + dense `F.linear`) is **not** taken.
+- `_convrot_supported(k, 256, device, fp16, int8_global_spill=True)` returns True
+  immediately for `group_size == 256`, so the `not convrot_ok` branch (dequantise
+  int4→int8 + eager int8) is **not** taken either.
+- `m = 1643` is above `_W4A8_GEMV_MAX_ROWS`, so the decode GEMV declines and the
+  call lands in `_w4a8_int8_linear_chunked`, allocation of an int8 workspace and
+  `w4a8_int8_gemm_chunked`.
+
+So the runtime uses the fused HIP path: rotate+quantise the activation once, then
+decode the int4 weight by column chunk into LDS and run the WMMA INT8 GEMM. There
+is no dequantise-to-dense and no eager fallback to blame.
+
+That sharpens the open question rather than answering it. At the DiT's measured
+21–26 TOPS the projections should take ≈ 4 s, not 103. The remaining candidates
+are inside the kernel or its tiling for M = 1 643 with N up to 17 408 and K = 5 120
+(chunk width, occupancy on 20 CUs, activation rotate/quantise pass), plus the 48
+gated-delta-net layers whose dispatch count is large but whose arithmetic is
+negligible. Only a kernel-level profile separates them; that is step D, and it is
+not part of the baseline measurement.
