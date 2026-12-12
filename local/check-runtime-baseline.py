@@ -127,6 +127,17 @@ def check(entry: dict, argv, env, port: int):
             head = run(["git", "rev-parse", "HEAD"], cwd=path)
             ok = head.startswith(entry["rev"][:12]) or entry["rev"].startswith(head[:12])
             return (PASS if ok else FAIL), head or "?", entry["rev"]
+        if kind == "git-any":
+            # Accept any of several commits: a local branch may carry a fix that
+            # is not loaded until the worker restarts.
+            path = expand(entry["path"])
+            if not (path / ".git").exists():
+                return FAIL, "not a git checkout", entry["revs"][0]
+            head = run(["git", "rev-parse", "HEAD"], cwd=path)
+            branch = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=path)
+            ok = any(head.startswith(r[:12]) or r.startswith(head[:12]) for r in entry["revs"])
+            got = f"{head} ({branch})" if head else "?"
+            return (PASS if ok else FAIL), got, "one of " + ", ".join(r[:12] for r in entry["revs"])
         if kind == "python-attr":
             got = py_attr(expand(entry["path"]), entry["attr"])
             ok = got == entry["value"]

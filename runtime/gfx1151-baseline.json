@@ -75,10 +75,13 @@
     },
     {
       "id": "comfyui.h3-text-encoders",
-      "kind": "git",
+      "kind": "git-any",
       "path": "${comfyui}/custom_nodes/comfyui-h3-text-encoders",
-      "rev": "dcb5c502418a74dfc3afddc2a5ca2249c072ebe2",
-      "note": "PlatosKeyPatchCLIP + bundled TE LoRA hooks. The per-call .to() in _te_lora hooks is a known cost, see docs/runtime-baseline-gfx1151.md."
+      "note": "dcb5c502 is the base the running worker loaded; 97ee6a70 is the local riverfield/te-lora-cache branch carrying the conversion-reuse patch, which only takes effect after a restart. See docs/te-lora-conversion-audit.md.",
+      "revs": [
+        "dcb5c502418a74dfc3afddc2a5ca2249c072ebe2",
+        "97ee6a70a34790ac914662ba7cdf86866f440a27"
+      ]
     },
     {
       "id": "comfyui.piflow",
