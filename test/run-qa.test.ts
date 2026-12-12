@@ -148,23 +148,30 @@ test("a confirmed creative deviation is recorded but does not hard-fail an auton
   assert.ok(!qa.findings.some((finding) => finding.severity === "fail"));
 });
 
-test("a dialogue-free production does not penalize a skipped ASR or alignment", () => {
+test("a dialogue-free production needs the audio inspection before claiming silence", () => {
   const silent = {
     characters: [], speakers: [], props: [], style: { medium: ["photorealistic", "live-action"] },
     dialogue: [], segments: [], missing: [], dialogueFree: true,
   };
-  const qa = evaluateObservationReport(report({
-    visual: { characters: [{ description: "A brass clockwork robot at a hatch.", identityMatch: "matches", evidenceIds: ["f1"] }],
-      props: [{ description: "a copper key", evidenceIds: ["f2"] }], actions: [], composition: [], expressions: [],
-      stylisticEffects: [{ description: "photorealistic practical miniature", evidenceIds: ["f3"] }],
-      artifacts: [], uncertainties: [], claims: [] },
-    dialogue: { provider: "none", text: "", utterances: [], limitations: [], evidenceIds: [] },
-    dialogueAlignment: undefined,
-    comparison: { findings: [], proposedChanges: [], limitations: [], comparedAt: new Date(0).toISOString(), comparisonPromptVersion: "1" },
-    stages: [{ name: "asr", status: "skipped" }, { name: "visual", status: "succeeded" }, { name: "comparison", status: "succeeded" }],
-  }), silent);
-  assert.equal(qa.status, "pass");
-  assert.ok(!qa.missingChecks.some((check) => /ASR|alignment|dialogue/i.test(check)));
+  const visual = { characters: [{ description: "A brass clockwork robot at a hatch.", identityMatch: "matches", evidenceIds: ["f1"] }],
+    props: [{ description: "a copper key", evidenceIds: ["f2"] }], actions: [], composition: [], expressions: [],
+    stylisticEffects: [{ description: "photorealistic practical miniature", evidenceIds: ["f3"] }],
+    artifacts: [], uncertainties: [], claims: [] };
+  const comparison = { findings: [], proposedChanges: [], limitations: [], comparedAt: new Date(0).toISOString(), comparisonPromptVersion: "1" };
+  const skipped = evaluateObservationReport(report({
+    visual, dialogue: { provider: "none", text: "", utterances: [], limitations: [], evidenceIds: [] },
+    dialogueAlignment: undefined, comparison,
+    stages: [{ name: "asr", status: "skipped" }, { name: "alignment", status: "skipped" }, { name: "visual", status: "succeeded" }, { name: "comparison", status: "succeeded" }],
+  }), silent as any);
+  assert.equal(skipped.status, "incomplete");
+  assert.ok(skipped.missingChecks.some((check) => /audio-verified|ASR/i.test(check)));
+  const inspected = evaluateObservationReport(report({
+    visual, dialogue: { provider: "whisper-turbo", text: "", utterances: [], limitations: [], evidenceIds: [] },
+    dialogueAlignment: undefined, comparison,
+    stages: [{ name: "asr", status: "succeeded" }, { name: "alignment", status: "skipped" }, { name: "visual", status: "succeeded" }, { name: "comparison", status: "succeeded" }],
+  }), silent as any);
+  assert.equal(inspected.status, "pass");
+  assert.ok(!inspected.missingChecks.some((check) => /ASR|alignment/i.test(check)));
 });
 
 test("buildRunQaExpectations carries dialogueFree and drops the dialogue-line check", () => {

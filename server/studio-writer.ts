@@ -40,6 +40,7 @@ Rules:
 - Give the story real progression: setup, escalation, turn, payoff. Every scene changes something.
 - Use cinematic coverage: wide, medium, close, inserts and match cuts. Every beat carries one visible action; a beat may be long enough to read the action. Do not write dialogue lines.
 - Respect the supplied cast keys exactly for on-screen entities. Never invent a person or a speaker.
+- Every scene names its canonical "environment" key from the production design and, when the action is staged in a named area or by a fixture, the exact "zone". A camera move, a window, a bench, a door or a control panel stays in the same environment.
 - The number of scenes, the acts and the approximate seconds per scene are fixed inputs.
 - Write no narration and no text overlays.`,
   design: PRODUCTION_DESIGN_SYSTEM,
@@ -86,7 +87,9 @@ const jsonShape = `{
   "scenes": [
     {
       "title": "scene title (a place or an event, never 'Scene 1')",
-      "location": "specific place",
+      "location": "human-readable specific place",
+      "environment": "ENVIRONMENT_KEY from the production design",
+      "zone": "one named area of that environment, or empty",
       "characters": ["CAST_KEY"],
       "synopsis": "one sentence, spoiler included",
       "action": "what physically happens in this scene, in two or three sentences",
@@ -242,6 +245,8 @@ export function parseOutline(text: string, context: { castKeys: string[]; fallba
     return {
       title: asText(row.title, `Scene ${index + 1}`).slice(0, 120),
       location: asText(row.location, "the established location").slice(0, 160),
+      ...(asText(row.environment, "") ? { environmentKey: normalizeEntityKey(asText(row.environment, "")) } : {}),
+      ...(asText(row.zone, "") ? { environmentZone: asText(row.zone, "").slice(0, 120) } : {}),
       characters: context.dialogueFree ? characters : characters.length ? characters : [...new Set(dialogue.map((line) => line.speaker))].filter((key) => key && key !== "AMBIENT"),
       synopsis: asText(row.synopsis, "").slice(0, 600),
       action: asText(row.action, "").slice(0, 1800),

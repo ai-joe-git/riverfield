@@ -140,8 +140,8 @@ function seedReferences(store: ProductionStore, productionId: string, out: strin
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   const dir = join(out, "productions", productionId, "generated-assets");
   mkdirSync(dir, { recursive: true });
-  for (const block of Object.values(snapshot.lockedBlocks ?? {})) {
-    if (block.kind === "STYLE" || (block.source?.assetIds?.length ?? 0)) continue;
+  const seed = (block: any) => {
+    if (block.kind === "STYLE" || (block.source?.assetIds?.length ?? 0)) return;
     const assetId = `testref-${block.id}`;
     const path = join(dir, `${assetId}.png`);
     writeFileSync(path, bytes);
@@ -151,6 +151,18 @@ function seedReferences(store: ProductionStore, productionId: string, out: strin
       ...(block.entityKind ? { entityKind: block.entityKind } : {}), ...(block.zones ? { zones: block.zones } : {}),
       source: { method: "asset-analysis", assetIds: [assetId], assetHashes: { [assetId]: "test" } },
     }, actor, `testref:block:${block.id}`);
+  };
+  for (const block of Object.values(snapshot.lockedBlocks ?? {})) seed(block);
+  // The environment SETTING is created when the screenplay is written, after this helper runs.
+  // Pre-register the screenplay's place with a real plate so the per-scene plate preflight passes.
+  const location = "Sheldon and Leonard's apartment";
+  if (!Object.values(store.snapshot(productionId).lockedBlocks ?? {}).some((block) => block.kind === "SETTING")) {
+    const created = store.recordLockedBlock(productionId, {
+      kind: "SETTING", key: "SHELDON_AND_LEONARDS_APARTMENT", label: location,
+      text: "Sheldon and Leonard's apartment. A living room with a couch, desk and kitchen.",
+      source: { method: "text" },
+    }, actor, "testref:setting").lockedBlocks;
+    seed(Object.values(created).find((block) => block.kind === "SETTING" && block.key === "SHELDON_AND_LEONARDS_APARTMENT"));
   }
 }
 
@@ -179,8 +191,8 @@ test("one commission writes, compiles, renders, QA-checks, assembles and deliver
     assert.equal(run.scenePlan.length, 2);
     assert.ok(run.scenePlan.every((scene) => scene.status === "approved"));
     assert.ok(run.scenePlan.every((scene) => typeof scene.renderConfig.segment_windows === "string"));
-    assert.equal(calls.writer, 2); // canonical design + outline
-    assert.equal(calls.enhancer, 4);
+    assert.ok(calls.writer >= 2, "canonical design + outline; bounded duration repair may add scene revisions");
+    assert.ok(calls.enhancer >= 4, "a short compiled scene may add bounded duration-repair calls");
     assert.equal(state.renders, 2);
     assert.equal(snapshot.revision, 0, "an autonomous draft never changes canonical memory");
     assert.equal(run.autonomy, "draft");

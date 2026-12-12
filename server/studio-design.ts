@@ -15,6 +15,9 @@ export type StudioDesignEntity = {
   description: string;
   /** Off-screen voice only; empty when the entity does not speak. */
   voice?: string;
+  /** A deliberate visual variant of another canonical entity ("winter outfit", "damaged"). */
+  variantOf?: string;
+  variation?: string;
 };
 
 export type StudioDesignSetting = {
@@ -23,9 +26,21 @@ export type StudioDesignSetting = {
   description: string;
   /** Named areas of the same physical environment (Main Bay, Bench, Window...). */
   zones: string[];
+  /** Fixed environmental fixtures that live inside the environment (control panel, beacon, bench). */
+  fixtures?: string[];
+  /** A deliberate visual variant derived from another canonical setting. */
+  variantOf?: string;
+  /** What the variant changes ("reverse angle", "lights off", "day to night"). */
+  variation?: string;
 };
 
-export type StudioDesignProp = { key: string; label: string; description: string };
+export type StudioDesignProp = { key: string; label: string; description: string;
+  /** Story-critical props must resolve before Ref2VA rendering; contextual props may be optional. */
+  critical?: boolean;
+  /** A deliberate variant of another canonical prop ("opened fuse", "broken key"). */
+  variantOf?: string;
+  variation?: string;
+};
 
 export type StudioDesign = {
   style: string;
@@ -48,10 +63,10 @@ Return exactly this shape:
     { "key": "ROBO_1", "label": "ROBO-1", "kind": "robot", "description": "complete physical description: shape, proportions, materials, colors, moving parts, face/eyes, hands, distinguishing marks, wear", "voice": "" }
   ],
   "settings": [
-    { "key": "ORBITAL_GREENHOUSE", "label": "Orbital Greenhouse", "description": "complete geography, architecture, materials, light sources, layout", "zones": ["Main Bay", "Main Bench", "Observation Window"] }
+    { "key": "ORBITAL_GREENHOUSE", "label": "Orbital Greenhouse", "description": "complete geography, architecture, materials, light sources, layout", "zones": ["Main Bay", "Main Bench", "Observation Window"], "fixtures": ["irrigation console", "seed rack"] }
   ],
   "props": [
-    { "key": "PLANTER", "label": "Transparent cylindrical planter", "description": "materials, size, condition, distinguishing features" }
+    { "key": "PLANTER", "label": "Transparent cylindrical planter", "description": "materials, size, condition, distinguishing features", "critical": true }
   ],
   "constraints": ["no spoken dialogue", "no text overlays"]
 }
@@ -60,7 +75,9 @@ Rules:
 - Preserve EVERY explicit detail of the commission: names, entity types, materials, colors, proportions, wardrobe, props, location geography, lighting, palette, camera language, dialogue policy and prohibitions. Do not contradict or water them down.
 - Extract entities from the commission even when it does not label them: a robot is kind "robot", a plant or seedling is "plant", a person is "human", an animal is "animal", a creature is "creature", a prop is "object".
 - Never turn a robot, a plant, a machine or an animal into a human. Never add clothing, human anatomy or a human face to a non-human entity.
-- One environment is one SETTING with its areas as "zones". Do not split one physical place into separate locations just because the screenplay names different areas or camera positions inside it.
+- One environment is one SETTING with its areas as "zones" and its fixed installations as "fixtures". Do not split one physical place into separate locations just because the screenplay names different areas, camera positions or fixtures.
+- Only create a second SETTING for a genuinely different physical place. A different camera angle, a window, a bench, a door or a control panel is a zone or fixture, not a new environment.
+- A deliberate visual variant (alternate angle, opened/broken prop, different outfit, damaged vehicle) is a separate entity with "variantOf" set to its canonical key and "variation" describing only what changes. Never use a variant as the canonical identity.
 - A prop that is not a character goes in "props", not "entities".
 - Put explicit prohibitions and dialogue policy in "constraints" (for example "no spoken dialogue", "no narration", "no text overlays").
 - Invent only details the commission leaves open. Keep the JSON compact.`;
@@ -172,7 +189,9 @@ export function parseProductionDesign(text: string, brief: string, title: string
     const key = normalizeEntityKey(clean(row.key) || label);
     if (entities.some((entity) => entity.key === key)) continue;
     entities.push({ key, label, kind: entityKindFrom(row.kind, label, description), description: clip(description, 1200),
-      ...(clean(row.voice) ? { voice: clip(clean(row.voice), 400) } : {}) });
+      ...(clean(row.voice) ? { voice: clip(clean(row.voice), 400) } : {}),
+      ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
   }
   const settings: StudioDesignSetting[] = [];
   for (const row of rows(raw.settings)) {
@@ -180,14 +199,20 @@ export function parseProductionDesign(text: string, brief: string, title: string
     if (!label || isPlaceholderIdentity(label)) continue;
     const description = clean(row.description || row.text) || label;
     settings.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 1200),
-      zones: (Array.isArray(row.zones) ? row.zones : []).map((zone) => clean(zone)).filter(Boolean).slice(0, 12) });
+      zones: (Array.isArray(row.zones) ? row.zones : []).map((zone) => clean(zone)).filter(Boolean).slice(0, 12),
+      fixtures: (Array.isArray(row.fixtures) ? row.fixtures : []).map((fixture) => clean(fixture)).filter(Boolean).slice(0, 12),
+      ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
   }
   const props: StudioDesignProp[] = [];
   for (const row of rows(raw.props)) {
     const label = clean(row.label || row.key || row.name);
     const description = clean(row.description || row.text);
     if (!label || !description || isPlaceholderIdentity(label)) continue;
-    props.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 900) });
+    props.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 900),
+      ...(row.critical === true || row.critical === "true" ? { critical: true } : {}),
+      ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
   }
   const constraints = (Array.isArray(raw.constraints) ? raw.constraints : []).map((item) => clean(item)).filter(Boolean).slice(0, 24);
   const fallback = fallbackDesign(brief, title);
@@ -203,17 +228,66 @@ export function parseProductionDesign(text: string, brief: string, title: string
   };
 }
 
+const BINDING_STOP = new Set(["the", "and", "with", "from", "that", "this", "for", "into", "over", "under", "area", "zone", "view", "shot",
+  "reverse", "angle", "camera", "close", "wide", "medium", "perspective", "frame", "cut"]);
+const GENERIC_PLACE_WORDS = new Set(["room", "area", "place", "interior", "exterior", "building", "floor", "wall", "walls", "space", "location"]);
+const bindingTokens = (value: string) => clean(value).toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, " ").split(/\s+/)
+  .filter((word) => word.length > 2 && !BINDING_STOP.has(word));
+
+export type SettingBinding = {
+  setting: StudioDesignSetting;
+  zone?: string;
+  fixture?: string;
+  score: number;
+};
+
+/** Resolve a free-text location to one canonical environment and, when applicable, its zone or
+ *  fixture. The production design is the authority: a different camera position, a window, a
+ *  bench or a control panel never creates a second physical environment. */
+export function bindSetting(settings: StudioDesignSetting[], location: string): SettingBinding | undefined {
+  const here = bindingTokens(location);
+  if (!here.length) return undefined;
+  const hereSet = new Set(here);
+  const coverage = (phrase: string) => {
+    const words = bindingTokens(phrase);
+    if (!words.length) return { matched: 0, ratio: 0, words };
+    const matched = words.filter((word) => hereSet.has(word)).length;
+    return { matched, ratio: matched / words.length, words };
+  };
+  let best: SettingBinding | undefined;
+  for (const setting of settings) {
+    let score = 0;
+    let zone: string | undefined;
+    let fixture: string | undefined;
+    const label = coverage(setting.label);
+    const key = coverage(setting.key);
+    if (label.matched >= 2 && label.ratio >= 0.4) score = Math.max(score, 0.7 + 0.25 * label.ratio);
+    if (key.matched >= 2 && key.ratio >= 0.4) score = Math.max(score, 0.7 + 0.25 * key.ratio);
+    for (const candidate of setting.zones ?? []) {
+      const row = coverage(candidate);
+      if ((row.matched >= 2 && row.ratio >= 0.3)
+          || (row.matched >= 1 && here.length <= 2 && row.words.some((word) => hereSet.has(word) && !GENERIC_PLACE_WORDS.has(word)))) {
+        const value = 0.8 + 0.15 * row.ratio;
+        if (value > score) { score = value; zone = candidate; fixture = undefined; }
+      }
+    }
+    for (const candidate of setting.fixtures ?? []) {
+      const row = coverage(candidate);
+      if ((row.matched >= 2 && row.ratio >= 0.3)
+          || (row.matched >= 1 && here.length <= 2 && row.words.some((word) => hereSet.has(word) && !GENERIC_PLACE_WORDS.has(word)))) {
+        const value = 0.78 + 0.15 * row.ratio;
+        if (value > score) { score = value; fixture = candidate; zone = zone ?? undefined; }
+      }
+    }
+    if (score >= 0.6 && (!best || score > best.score)) best = { setting, ...(zone ? { zone } : {}), ...(fixture ? { fixture } : {}), score };
+  }
+  return best;
+}
+
 /** One environment owns its named zones: a scene in a zone must not spawn a second set. */
-export function settingMatchesLocation(setting: Pick<StudioDesignSetting, "label" | "zones">, location: string): boolean {
-  const norm = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "");
-  const here = norm(location);
-  if (!here) return false;
-  const target = norm(setting.label);
-  if (target && (here.includes(target) || target.includes(here))) return true;
-  return setting.zones.some((zone) => {
-    const normalized = norm(zone);
-    return normalized.length > 2 && (here.includes(normalized) || normalized.includes(here));
-  });
+export function settingMatchesLocation(setting: Pick<StudioDesignSetting, "label" | "zones"> & { key?: string; fixtures?: string[] }, location: string): boolean {
+  return Boolean(bindSetting([{ key: setting.key ?? "", label: setting.label, description: "", zones: setting.zones ?? [],
+    fixtures: setting.fixtures ?? [] }], location));
 }
 
 export function designPrompt(brief: string, title: string, durationSeconds: number) {
@@ -225,7 +299,7 @@ export function designBrief(design: StudioDesign): string {
   const lines = [
     `STYLE: ${design.style}`,
     design.entities.length ? `ENTITIES:\n${design.entities.map((entity) => `- ${entity.key} = ${entity.label} [${entity.kind}] — ${entity.description}${entity.voice ? ` Voice: ${entity.voice}` : ""}`).join("\n")}` : "",
-    design.settings.length ? `ENVIRONMENTS:\n${design.settings.map((setting) => `- ${setting.label}${setting.zones.length ? ` (areas: ${setting.zones.join(", ")})` : ""} — ${setting.description}`).join("\n")}` : "",
+    design.settings.length ? `ENVIRONMENTS:\n${design.settings.map((setting) => `- ${setting.key} = ${setting.label}${setting.zones.length ? ` (areas: ${setting.zones.join(", ")})` : ""}${setting.fixtures?.length ? ` (fixtures: ${setting.fixtures.join(", ")})` : ""} — ${setting.description}`).join("\n")}` : "",
     design.props.length ? `PROPS:\n${design.props.map((prop) => `- ${prop.label} — ${prop.description}`).join("\n")}` : "",
     design.constraints.length ? `HARD CONSTRAINTS:\n${design.constraints.map((constraint) => `- ${constraint}`).join("\n")}` : "",
     design.dialogueFree ? "DIALOGUE: none. This production has no spoken dialogue. Tell the story through visible physical acting, reactions and native sound design." : "",

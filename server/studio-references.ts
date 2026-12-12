@@ -5,6 +5,7 @@
 // of asking a text prompt to reinvent a known character. Missing environments and props are
 // reported so the harness can create them, never silently rendered as T2V.
 import type { ProductionSnapshot } from "./production-types.ts";
+import { bindSetting, type StudioDesign } from "./studio-design.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
 
 const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -41,20 +42,31 @@ export function matchingSettingBlock(snapshot: ProductionSnapshot, location: str
     .filter((block) => block.kind === "SETTING")
     .map((block) => ({
       block,
-      score: words(`${block.label} ${block.key} ${(block.zones ?? []).join(" ")}`).filter((word) => target.has(word)).length,
+      score: words(`${block.label} ${block.key} ${(block.zones ?? []).join(" ")} ${(block.fixtures ?? []).join(" ")}`).filter((word) => target.has(word)).length,
       plate: (block.source?.assetIds?.length ?? 0) > 0,
+      // A design environment owns zones/fixtures; an ad-hoc duplicate has neither.
+      designed: (block.zones?.length ?? 0) > 0 || (block.fixtures?.length ?? 0) > 0,
     }))
     .filter((row) => row.score >= 2);
   if (!scored.length) return undefined;
   const needed = Math.max(2, Math.ceil(target.size * 0.5));
   const plates = scored.filter((row) => row.plate && row.score >= needed)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => Number(b.designed) - Number(a.designed) || b.score - a.score);
   if (plates.length) return plates[0].block;
-  return scored.sort((a, b) => b.score - a.score || Number(b.plate) - Number(a.plate))[0].block;
+  return scored.sort((a, b) => Number(b.designed) - Number(a.designed) || b.score - a.score || Number(b.plate) - Number(a.plate))[0].block;
 }
 
-/** The SETTING block that names this scene's place. */
-export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan) {
+/** The SETTING block that names this scene's place. Structured design bindings win over text. */
+export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan, design?: StudioDesign) {
+  if (scene.environmentKey) {
+    const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
+    if (block) return block;
+  }
+  if (design) {
+    const binding = bindSetting(design.settings, scene.environmentZone || scene.location);
+    const block = binding ? Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === binding.setting.key) : undefined;
+    if (block) return block;
+  }
   return matchingSettingBlock(snapshot, scene.location);
 }
 
@@ -83,12 +95,30 @@ export type SceneReferences = {
 
 const keyOf = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 const PROP_STOP = new Set(["THE", "AND", "WITH", "ROOM", "SMALL", "LARGE", "INTO", "FROM", "THAT", "THIS", "ONE", "TWO", "ITS", "FOR", "UNDER", "OVER"]);
+/** Words that are ordinary brief/scene vocabulary as well as possible surnames or adjectives.
+ *  A single one of these never selects an identity; the full canonical phrase is required. */
+const GENERIC_NAME_WORDS = new Set(["mark", "strong", "short", "wood", "winter", "black", "white", "green", "brown", "grey", "gray",
+  "silver", "gold", "stone", "young", "old", "small", "large", "big", "little", "red", "blue", "dark", "light", "cold", "warm",
+  "robot", "animal", "creature", "character", "machine", "person", "human", "object", "voice", "speaker", "ambient", "room",
+  "area", "zone", "panel", "control", "window", "bench", "door"]);
+const normalizeAlias = (value: string) => String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
+const hasWord = (text: string, word: string) => new RegExp(`(?:^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^a-z0-9])`).test(text);
+/** A complete alias or a distinctive token with word boundaries. Never a generic shared word. */
+function aliasMatches(text: string, value: string): boolean {
+  const words = normalizeAlias(value).split(/\s+/).filter((word) => word.length > 2);
+  if (!words.length) return false;
+  if (words.length === 1) return !GENERIC_NAME_WORDS.has(words[0]) && hasWord(text, words[0]);
+  const phrase = new RegExp(`(?:^|[^a-z0-9])${words.join("\\s+")}(?:$|[^a-z0-9])`);
+  if (phrase.test(text)) return true;
+  // A multi-word alias may be split by a sentence only when none of its words is generic.
+  return !words.some((word) => GENERIC_NAME_WORDS.has(word)) && words.every((word) => hasWord(text, word));
+}
 
 /** Build the scene's ordered reference set: explicit assets, canonical characters, the setting,
  *  then the props this scene actually uses. Every required character must resolve or the scene is
  *  blocked before the GPU; optional props past the nine native slots are reported, never silently
  *  dropped. */
-export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioIdentityState, scene: StudioScenePlan, explicit: string[] = []): SceneReferences {
+export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioIdentityState, scene: StudioScenePlan, explicit: string[] = [], design?: StudioDesign): SceneReferences {
   const cast = castReferenceAssets(snapshot, identity);
   const assets: string[] = [];
   const byBlock = new Map<string, number>();
@@ -135,32 +165,37 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   // A character the scene or a shot names is on screen even when the structured cast forgot it.
   // Match the canonical label/key/alias tokens only, never a generic role like "robot", so this
   // adds relevant identities instead of injecting the whole production into every shot.
-  const sceneText = [scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)]
-    .join(" ").toLowerCase();
+  const sceneText = normalizeAlias([scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" "));
   for (const row of identity.cast) {
     if (seenCharacters.has(keyOf(row.key))) continue;
     const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
-    const tokens = [row.key, row.name, block?.label, ...(block?.aliases ?? [])]
-      .flatMap((value) => String(value ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 2));
-    if (!tokens.some((token) => sceneText.includes(token))) continue;
+    const aliases = [row.key.replace(/_/g, " "), row.name, block?.label, ...(block?.aliases ?? [])].filter(Boolean) as string[];
+    if (!aliases.some((alias) => aliasMatches(sceneText, alias))) continue;
     seenCharacters.add(keyOf(row.key));
     addCast(row.key);
   }
-  const setting = sceneSettingBlock(snapshot, scene);
+  const setting = sceneSettingBlock(snapshot, scene, design);
   const settingIndex = setting?.source?.assetIds?.[0]
     ? add(setting.source.assetIds[0], { label: setting.label, kind: "setting", key: setting.key, blockId: setting.id }) : -1;
   if (!setting) missing.push(`SETTING: ${scene.location || "the scene place"}`);
   else if (settingIndex < 0) missing.push(`environment plate: ${setting.label}`);
   // Props the scene names or describes. An explicit scene.propIds list wins; otherwise the
   // prop's own key words must appear in the scene's visible text.
-  const propText = [scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" ").toLowerCase();
+  const propText = normalizeAlias([scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" "));
   const propIds = new Set((scene as { propIds?: string[] }).propIds ?? []);
   const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP");
   for (const prop of propBlocks) {
-    const words = [prop.label, prop.key.replace(/_/g, " ")].join(" ").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter((word) => word.length > 3 && !PROP_STOP.has(word));
-    const named = propIds.has(prop.id) || (words.length > 0 && words.some((word) => propText.includes(word.toLowerCase())));
+    const words = normalizeAlias(`${prop.label} ${prop.key.replace(/_/g, " ")}`).split(/\s+/)
+      .filter((word) => word.length > 3 && !PROP_STOP.has(word.toUpperCase()));
+    const named = propIds.has(prop.id) || aliasMatches(propText, prop.label)
+      || words.some((word) => !GENERIC_NAME_WORDS.has(word) && hasWord(propText, word));
     if (!named) continue;
-    if (assets.length >= 9) { omitted.push(prop.label); continue; }
+    if (assets.length >= 9) {
+      // A story-critical prop is mandatory; an optional contextual prop may be reported omitted.
+      if (prop.critical) missing.push(`reference capacity: required prop ${prop.label} does not fit the nine Picture slots`);
+      else omitted.push(prop.label);
+      continue;
+    }
     const assetId = prop.source?.assetIds?.[0];
     if (!assetId || !snapshot.assets[assetId]) { missing.push(`prop reference: ${prop.label}`); continue; }
     add(assetId, { label: prop.label, kind: "prop", key: prop.key, blockId: prop.id });
@@ -182,4 +217,40 @@ export function shotReferenceSlots(scene: SceneReferences, shot: StudioScenePlan
   }
   if (scene.settingIndex !== undefined) slots.add(scene.settingIndex);
   return [...slots].sort((a, b) => a - b);
+}
+
+/** Preflight the actual conditioning contract before an expensive GPU submission. The manifest,
+ *  each window's ordered images array and the prompt's <Picture N> citations must agree. */
+export function verifyReferenceExecution(
+  manifest: Array<{ picture: number; assetId: string; label?: string }>,
+  window: { images?: Array<number | string>; prompt?: string },
+  fileSlots?: string[],
+): string[] {
+  const errors: string[] = [];
+  if (!manifest.length) return errors;
+  const pictures = new Set(manifest.map((row) => row.picture));
+  if (pictures.size !== manifest.length) errors.push("the reference manifest has duplicate Picture numbers");
+  const images = Array.isArray(window.images) ? window.images : [];
+  if (!images.length) errors.push("the window supplies no reference image even though the manifest is not empty");
+  for (const raw of images) {
+    const index = Number(raw);
+    if (!Number.isInteger(index) || index < 0 || index >= manifest.length)
+      errors.push(`window image index ${String(raw)} is outside the ${manifest.length}-picture manifest`);
+  }
+  const submitted = new Set(images.map((raw) => Number(raw)));
+  const cited = new Set([...String(window.prompt ?? "").matchAll(/<\s*Picture\s+(\d+)\s*>/gi)].map((match) => Number(match[1])));
+  for (const picture of cited) if (!pictures.has(picture))
+    errors.push(`the prompt cites <Picture ${picture}> but the manifest has no such Picture`);
+  for (const picture of pictures) if (!submitted.has(picture - 1))
+    errors.push(`the manifest carries <Picture ${picture}> but the window supplies no image${picture} slot`);
+  for (const picture of pictures) if (!cited.has(picture))
+    errors.push(`the manifest carries <Picture ${picture}> but the prompt never associates it with a subject`);
+  if (fileSlots) {
+    for (const raw of images) {
+      const index = Number(raw);
+      if (!fileSlots.includes(`image${index + 1}`))
+        errors.push(`window image index ${String(raw)} has no submitted image${index + 1} file`);
+    }
+  }
+  return [...new Set(errors)];
 }

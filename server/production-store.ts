@@ -76,6 +76,8 @@ export type RecordLockedBlockInput = {
   text: string;
   entityKind?: string;
   zones?: string[];
+  fixtures?: string[];
+  critical?: boolean;
   variantOf?: string;
   isDefault?: boolean;
   status?: LockedBlockStatus;
@@ -136,6 +138,7 @@ export type IndexAssetInput = {
   hash?: string;
   category?: string;
   tags?: string[];
+  lineage?: import("./production-types.ts").AssetLineage;
 };
 export type ProposeCanonInput = {
   id?: string;
@@ -788,7 +791,8 @@ export class ProductionStore {
     return this.append(productionId, "asset.build.completed", { build }, actor, commandKey ?? `asset:build:complete:${buildId}`);
   }
 
-  updateAsset(productionId: string, assetId: string, input: { label?: string; tags?: string[]; category?: string }, actor: Actor, commandKey?: string): ProductionSnapshot {
+  updateAsset(productionId: string, assetId: string, input: { label?: string; tags?: string[]; category?: string;
+    lineageQa?: NonNullable<Asset["lineage"]>["qa"] }, actor: Actor, commandKey?: string): ProductionSnapshot {
     const snap = this.snapshot(productionId);
     const current = snap.assets[assetId];
     if (!current) throw new ProductionError("UNKNOWN_ASSET", `Unknown asset ${assetId}`);
@@ -797,6 +801,7 @@ export class ProductionStore {
       ...(input.label !== undefined ? { label: String(input.label).trim() || current.label } : {}),
       ...(input.tags !== undefined ? { tags: unique(input.tags.map(String)) } : {}),
       ...(input.category !== undefined ? { category: String(input.category).trim() || current.category } : {}),
+      ...(input.lineageQa && current.lineage ? { lineage: { ...current.lineage, qa: input.lineageQa } } : {}),
     };
     return this.append(productionId, "asset.updated", { asset }, actor, commandKey ?? `asset:update:${assetId}:${asset.category}:${JSON.stringify(asset.tags)}:${asset.label}`);
   }
@@ -1100,7 +1105,9 @@ export class ProductionStore {
       id, productionId, kind: input.kind, label: String(input.label ?? id),
       ...(input.sourceRunId ? { sourceRunId: input.sourceRunId } : {}), path: canonical,
       hash, category: String(input.category ?? "references").trim() || "references",
-      tags: unique((input.tags ?? []).map(String)), createdAt: nowIso(), createdBy: actor.id ?? actor.kind,
+      tags: unique((input.tags ?? []).map(String)),
+      ...(input.lineage ? { lineage: input.lineage } : {}),
+      createdAt: nowIso(), createdBy: actor.id ?? actor.kind,
     };
     return this.append(productionId, "asset.indexed", { asset }, actor, commandKey ?? `asset:index:${id}`);
   }

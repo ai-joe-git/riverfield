@@ -138,10 +138,14 @@ export function evaluateObservationReport(report: ObservationReport | undefined,
   if (!comparison) missingChecks.push("Comparison pass did not run; expected-vs-observed findings are unavailable.");
   if (!dialogueFree && !alignment) missingChecks.push("Dialogue alignment did not run; hallucinations and timing are unverified.");
   for (const stage of report.stages ?? []) {
-    if (dialogueFree && stage.name === "asr" && stage.status === "skipped") continue;
+    // A dialogue-free production skips alignment by design, but ASR must actually run to verify
+    // that no unintended speech exists. An ASR failure/skip leaves the silence unverified.
+    if (dialogueFree && stage.name === "alignment") continue;
     if (["asr", "visual", "comparison", "alignment"].includes(stage.name) && ["failed", "skipped"].includes(stage.status))
       if (!missingChecks.some((check) => check.includes(stage.name))) missingChecks.push(`${stage.name} stage ${stage.status}${stage.error ? `: ${stage.error}` : ""}.`);
   }
+  if (dialogueFree && !(report.stages ?? []).some((stage) => stage.name === "asr" && stage.status === "succeeded"))
+    if (!missingChecks.some((check) => /dialogue-free|ASR/i.test(check))) missingChecks.push("Dialogue-free compliance was not audio-verified: ASR did not run.");
 
   const expectedNames = new Set([...expectations.characters, ...expectations.speakers].map(identityName).filter(Boolean));
   const observedCharacters = visual?.characters ?? [];

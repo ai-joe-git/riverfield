@@ -12,7 +12,7 @@ export const productionAssetInput = z.object({
 });
 
 export type ProductionAssetScope = z.infer<typeof productionAssetInput>;
-export type RenderProductionScope = { productionId: string; episodeId?: string; sceneId?: string; asset?: ProductionAssetScope };
+export type RenderProductionScope = { productionId: string; episodeId?: string; sceneId?: string; asset?: ProductionAssetScope; lineage?: import("./production-types.ts").AssetLineage };
 
 export function checkedProductionScope(snapshot: ProductionSnapshot, scope: RenderProductionScope): RenderProductionScope {
   const scene = scope.sceneId && snapshot.scenes.find(item => item.id === scope.sceneId);

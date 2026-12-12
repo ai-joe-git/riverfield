@@ -85,3 +85,37 @@ test("more than nine mandatory references is a blocking capacity error", () => {
   const refs = sceneReferences(snapshot, identity, scene({ characters: many }) as any);
   assert.ok(refs.missing.some((item) => /reference capacity/.test(item)));
 });
+
+test("a generic word never selects a character or a prop by partial name", () => {
+  const { snapshot, identity } = fixture();
+  snapshot.lockedBlocks["lb-mark"] = block("lb-mark", "CHARACTER", "MARK_STRONG", "Mark Strong", "A stern man in a coat.", ["asset-mark"]);
+  snapshot.assets["asset-mark"] = asset("asset-mark", "Mark Strong", "characters");
+  identity.cast.push({ key: "MARK_STRONG", name: "Mark Strong", description: "man", recurring: true, source: "design", blockId: "lb-mark" });
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Position", synopsis: "Mark the exact position of the hatch.", action: "A strong wind rattles the glass.",
+    shots: [{ id: "sh1", description: "Mark the position, then brace against the strong wind.", camera: "wide", cast: [] }],
+  }) as any);
+  assert.ok(!refs.pictures?.some((picture) => picture.label === "Mark Strong"), "ordinary verbs and adjectives are not identities");
+});
+
+test("a distinctive creature word still resolves its canonical identity", () => {
+  const { snapshot, identity } = fixture();
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Wing", synopsis: "The moth flutters behind the glass.", action: "A tiny wing peeks out.",
+    shots: [{ id: "sh1", description: "The moth watches from the jar.", camera: "close", cast: [] }],
+  }) as any);
+  assert.ok(refs.pictures?.some((picture) => picture.label === "Luna Moth"));
+});
+
+test("a required story prop that cannot fit the Picture slots is a blocking capacity error", () => {
+  const { snapshot, identity } = fixture();
+  snapshot.lockedBlocks["lb-key"].critical = true;
+  for (let index = 0; index < 9; index += 1) {
+    const key = `BOT_${index}`;
+    snapshot.lockedBlocks[`lb-${key}`] = block(`lb-${key}`, "CHARACTER", key, key, `Robot ${key}.`, [`asset-${key}`]);
+    snapshot.assets[`asset-${key}`] = asset(`asset-${key}`, key, "characters");
+    identity.cast.push({ key, name: key, description: "robot", recurring: true, source: "design", blockId: `lb-${key}` });
+  }
+  const refs = sceneReferences(snapshot, identity, scene({ characters: Array.from({ length: 9 }, (_, index) => `BOT_${index}`), synopsis: "They use the copper key." }) as any);
+  assert.ok(refs.missing.some((item) => /reference capacity: required prop/.test(item)));
+});

@@ -2,6 +2,8 @@ import { checkedProductionScope, productionAssetInput, productionImageValues, ty
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
+import { verifyReferenceExecution } from "./studio-references.ts";
+import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
 import { resolutionFor } from "../web/js/render-profile.js";
@@ -703,6 +705,11 @@ Return ONLY one JSON object:
 {"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"evidence":"visible evidence","reasons":["short reason", ...]}
 Judge only what is visible. Reject when the entity type is wrong (a robot rendered as a human, a plant as a person), when the described materials, colours or anatomy are missing, when the wrong subject is shown, when a style plate contains characters, or when a character sheet contains scenery or other characters. Be strict about type and identity; tolerate harmless framing differences.`;
 
+const REFERENCE_DERIVATIVE_QA_SYSTEM = `You are Riverfield's derivative reference inspector. You receive the accepted canonical parent image(s) first and the generated derivative last.
+Return ONLY one JSON object:
+{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"parent_match":true|false,"evidence":"visible evidence","reasons":["short reason", ...]}
+The derivative must preserve the parent's physical geography, architecture, spatial relationships, doors, windows, fixture positions, furniture, materials, proportions and object identity. It may change only what the permitted transformation asks for. A different camera angle, lens, framing, depth of field or intended lighting change is NOT identity drift. A different room, a moved door, a vanished window, a changed fixture layout or an unrelated building IS drift. Reject unintended additions or removals. If you cannot compare the two images, set parent_match to false and explain.`;
+
 function referenceJson(text: string): Record<string, unknown> | null {
   const body = String(text ?? "").replace(/```[\s\S]*?```/g, (match) => match.replace(/```(?:json)?/gi, "")).trim();
   const start = body.indexOf("{");
@@ -711,10 +718,13 @@ function referenceJson(text: string): Record<string, unknown> | null {
   try { return JSON.parse(body.slice(start, end + 1)) as Record<string, unknown>; } catch { return null; }
 }
 
-async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string): Promise<{ accept: boolean; reasons: string[]; observed: string }> {
+async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string,
+  parents: Array<{ path: string; label: string }> = []): Promise<{ accept: boolean; reasons: string[]; observed: string }> {
   if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "" };
-  const file = { bytes: new Uint8Array(readFileSync(assetPath)), name: basename(assetPath),
-    type: assetPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" };
+  const file = (path: string) => ({ bytes: new Uint8Array(readFileSync(path)), name: basename(path),
+    type: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" });
+  const derived = job.mode === "i2i" && parents.length > 0;
+  const parentFiles = parents.filter((parent) => parent.path && existsSync(parent.path)).slice(0, 8).map((parent) => file(parent.path));
   const expectedType = job.kind === "STYLE" ? "environment or world" : job.kind === "SETTING" ? "empty environment" : job.entityKind ?? job.kind.toLowerCase();
   const categoryRule = job.kind === "STYLE"
     ? "The image must establish the production's visual style and world. It must contain no characters, creatures, people or story props."
@@ -723,22 +733,24 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
       : job.kind === "PROP"
         ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
         : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
-  const prompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  if (derived && parentFiles.length !== parents.length)
+    return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "" };
+  const derivativeRule = derived
+    ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
+    : "";
+  const prompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nPRODUCTION STYLE:\n${cleanText(styleText)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const images: Record<string, unknown> = {};
+  parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
+  images[`frame${parentFiles.length + 1}`] = file(assetPath);
   const { outputs } = await getRunner().runTexts(createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID)), {
-    system_prompt: REFERENCE_QA_SYSTEM, prompt, temperature: 0.1, max_output_tokens: 800, top_k: 0, top_p: 0.9, seed: 0, thinking: false, frame1: file,
+    system_prompt: derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM, prompt,
+    temperature: 0.1, max_output_tokens: 800, top_k: 0, top_p: 0.9, seed: 0, thinking: false, ...images,
   });
   const text = outputs[0]?.text ?? "";
   const verdict = referenceJson(text);
   if (!verdict) return { accept: false, reasons: [`the reference inspector returned no JSON verdict: ${cleanText(text).slice(0, 200)}`], observed: "" };
-  const observedType = cleanText(verdict.observed_type);
-  const reasons = (Array.isArray(verdict.reasons) ? verdict.reasons : []).map((reason) => cleanText(reason)).filter(Boolean);
-  const typeMismatch = job.kind === "CHARACTER" && job.entityKind && observedType
-    && !observedType.toLowerCase().includes(String(job.entityKind).toLowerCase())
-    && !(job.entityKind === "robot" && /machine|android|mechanical/i.test(observedType))
-    && !(job.entityKind === "plant" && /botan|flower|tree|seedling/i.test(observedType));
-  const accept = verdict.accept === true && verdict.matches_description !== false && !typeMismatch;
-  if (typeMismatch) reasons.unshift(`expected a ${job.entityKind}, observed ${observedType}`);
-  return { accept, reasons: reasons.length ? reasons : ["not accepted"], observed: cleanText(verdict.observed_subject) };
+  const check = referenceQaAcceptance({ job, verdict, derived });
+  return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject) };
 }
 
 function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
@@ -769,6 +781,20 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         const block = current.lockedBlocks[job.blockId];
         if (!block) throw new Error(`The block for ${job.label} disappeared.`);
         if (!options.force && block.source?.assetIds?.length) { progress.done += 1; continue; }
+        // Resolve the I2I parents from the live snapshot OR from a job already accepted in this
+        // same bootstrap. Never silently fall back to T2I when a canonical parent is missing.
+        const parentAssets: Array<{ id: string; path: string; label: string; hash?: string }> = [];
+        if (job.mode === "i2i") {
+          for (const parentId of job.parentBlockIds ?? []) {
+            const parent = current.lockedBlocks[parentId] ?? Object.values(current.lockedBlocks).find((row) => row.key === parentId);
+            const audited = progress.audit.filter((row) => row.blockId === parent?.id && row.accepted && row.assetId).at(-1)?.assetId;
+            const assetId = parent?.source?.assetIds?.find((id) => current.assets[id]) ?? audited;
+            const asset = assetId ? current.assets[assetId] : undefined;
+            if (!asset?.path || !existsSync(asset.path))
+              throw new Error(job.blockedReason ?? `REFERENCE_PARENT_MISSING: ${job.label} needs an accepted canonical parent before it can be derived.`);
+            parentAssets.push({ id: asset.id, path: asset.path, label: asset.label, ...(asset.hash ? { hash: asset.hash } : {}) });
+          }
+        }
         const app = byId.get(job.app);
         if (!app) throw new Error(`The image app ${job.app} is not installed.`);
         let prompt = job.prompt;
@@ -777,10 +803,28 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         let entryId: string | undefined;
         let assetId: string | undefined;
         for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
-          const values: Record<string, unknown> = { prompt, expand: false, resolution: 2, steps: 6,
-            aspect: job.kind === "CHARACTER" || job.kind === "PROP" ? "1:1 (Square)" : "16:9 (Widescreen)" };
+          const values: Record<string, unknown> = job.mode === "i2i"
+            ? { prompt, expand: false, resize: false,
+                ...Object.fromEntries(parentAssets.slice(0, 16).map((parent, index) => [index === 0 ? "image" : `image_${index + 1}`,
+                  { bytes: new Uint8Array(readFileSync(parent.path)), name: basename(parent.path),
+                    type: parent.path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }])) }
+            : { prompt, expand: false, resolution: 2, steps: 6,
+                aspect: job.kind === "CHARACTER" || job.kind === "PROP" ? "1:1 (Square)" : "16:9 (Widescreen)" };
+          const lineage = {
+            canonicalBlockId: job.blockId, canonicalKey: job.key,
+            ...(parentAssets.length ? { canonicalAssetId: parentAssets[0].id } : {}),
+            parentAssetIds: parentAssets.map((parent) => parent.id),
+            parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])),
+            derivation: job.mode === "i2i" ? (job.kind === "SETTING" ? "angle" as const : "variant" as const) : "t2i" as const,
+            ...(job.app !== "h3-image" ? { editApp: job.app } : {}),
+            prompt, promptVersion: job.promptVersion,
+            qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
+            scope: { productionId, ...(state.episodeId ? { episodeId: state.episodeId } : {}) },
+            derivedAt: new Date().toISOString(),
+          };
           const entry = startRun(app, values, undefined, `studio-ref:${studioId}:${job.blockId}:${attempt}:${Date.now()}`, undefined,
-            { production: { productionId, asset: { productionId, label: job.label, category: job.category } } });
+            { production: { productionId, ...(state.episodeId ? { episodeId: state.episodeId } : {}),
+              asset: { productionId, label: job.label, category: job.category }, lineage } });
           entryId = entry.id;
           let finished = history.get(entry.id);
           for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 600; i += 1) {
@@ -792,8 +836,12 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           assetId = indexed.production_assets?.[0]?.id;
           if (!assetId) throw new Error(`${job.label} rendered, but its file was not archived (${indexed.asset_registration_error ?? "no asset id"}).`);
           const asset = productions.snapshot(productionId).assets[assetId];
-          const verdict = await inspectReference(job, asset?.path ?? "", styleText);
+          const verdict = await inspectReference(job, asset?.path ?? "", styleText,
+            parentAssets.map((parent) => ({ path: parent.path, label: parent.label })));
           progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept, reasons: verdict.reasons });
+          if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
+            status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
+          } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
           if (verdict.accept) { accepted = true; break; }
           reasons = verdict.reasons;
           if (attempt === 0) prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the inspector: ${reasons.join("; ")}. Depict strictly the intended ${job.kind}${job.entityKind ? ` (${job.entityKind})` : ""} from the canonical description.`;
@@ -802,10 +850,22 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         const asset = productions.snapshot(productionId).assets[assetId!];
         if (!asset) throw new Error(`${job.label}: the accepted asset disappeared.`);
         const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
+        const previousAsset = after.source?.assetIds?.[0];
         productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
           source: { ...after.source, method: "text", assetIds: [asset.id], ...(asset.hash ? { assetHashes: { [asset.id]: asset.hash } } : {}),
-            model: app.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16) } },
+            model: app.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16),
+            ...(parentAssets.length ? { parentAssetIds: parentAssets.map((parent) => parent.id),
+              parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])), derivation: job.mode } : {}) } },
           { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${asset.id}`);
+        // A changed canonical parent invalidates every descendant variant: they must be re-derived,
+        // never silently kept as if the parent had not changed.
+        if (previousAsset && previousAsset !== asset.id) {
+          for (const variant of Object.values(productions.snapshot(productionId).lockedBlocks).filter((row) => row.variantOf === after.id)) {
+            productions.recordLockedBlock(productionId, { id: variant.id, kind: variant.kind, key: variant.key, label: variant.label,
+              text: variant.text, status: "stale", source: { ...variant.source, assetIds: [], assetHashes: {} } },
+              { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${variant.id}:parent-changed:${asset.id}`);
+          }
+        }
         progress.done += 1;
       }
       await studio().control(studioId, productionId, "resume");
@@ -1256,6 +1316,11 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         const prompt = String(window.prompt ?? "").trim();
         if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
         const files = values.pure_t2v === true || values.pure_t2v === "true" ? {} : dwdWindowFiles(window, values);
+        if (values.pure_t2v !== true && values.pure_t2v !== "true") {
+          const manifest = (meta?.render?.referenceManifest ?? []) as Array<{ picture: number; assetId: string; label?: string }>;
+          const preflight = verifyReferenceExecution(manifest, window, Object.keys(files));
+          if (preflight.length) throw new Error(`REFERENCE_PREFLIGHT: window ${index + 1}: ${preflight.join("; ")}`);
+        }
         const target = Object.keys(files).length ? referenceApp : textApp;
         if (!target) throw new Error("Neither h3-dwd-ultraframe nor h3-dwd-t2v is installed");
         const framesTotal = Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window)));
@@ -1285,7 +1350,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
             { lineage: { parentEntry: entry.id, requestKey: requestKey ?? entry.id, window: index + 1, part },
               // Every window carries the same authoritative manifest so its History record and
               // inspector show the exact ordered pictures that conditioning used.
-              ...(meta?.render ? { render: { ...meta.render, window: index + 1, part } } : {}) });
+              ...(meta?.render ? { render: { ...meta.render, window: index + 1, part,
+                submittedPictures: Object.keys(files).filter((slot) => /^image\d+$/.test(slot)) } } : {}) });
           for (;;) {
             if (history.canceled(entry.id)) {
               runControllers.get(child.id)?.abort();

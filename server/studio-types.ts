@@ -75,6 +75,10 @@ export type StudioScenePlan = {
   act: number;
   title: string;
   location: string;
+  /** Canonical environment key resolved from the Production Design (never a free-text guess). */
+  environmentKey?: string;
+  /** Named area inside that environment, when the scene is staged in a zone. */
+  environmentZone?: string;
   characters: string[];
   synopsis: string;
   action: string;
@@ -132,7 +136,7 @@ export type StudioIdentityState = {
   productionTitle: string;
   style: string;
   cast: StudioIdentityCast[];
-  settings: Array<{ key: string; name: string; description: string; blockId?: string }>;
+  settings: Array<{ key: string; name: string; description: string; blockId?: string; zone?: string }>;
   /** Human-readable note about draft (non-canonical) identity blocks used by the draft. */
   approval: "draft" | "partly-approved" | "approved";
 };
@@ -150,6 +154,8 @@ export type StudioDelivery = {
   verification?: "verified" | "unverified";
   /** completed_verified / completed_unverified; never a silent pass for incomplete QA. */
   verdict?: "completed_verified" | "completed_unverified";
+  /** The requested-duration criterion, measured on the assembled file. */
+  duration?: { requestedSeconds: number; actualSeconds: number; tolerance: number; criterion: "pass" | "fail" };
   megapixels: number;
   schedule?: string;
   steps: number;

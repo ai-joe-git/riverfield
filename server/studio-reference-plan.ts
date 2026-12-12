@@ -1,33 +1,51 @@
 // The reference set a new production must own before its first render: one style plate, one
-// sheet per cast entity, one empty plate per environment and one sheet per prop. The studio builds
-// this plan from its own locked blocks so a harness never has to invent the images (or their
-// prompts) in the chat.
+// sheet per cast entity, one empty master plate per physical environment and one sheet per prop.
+// The studio builds this plan from its own locked blocks so a harness never has to invent the
+// images (or their prompts) in the chat.
 //
-// Every job is a text-to-image render from the canonical description plus the canonical style.
-// A previous version chained every sheet through the style plate with h3-image-edit: a wrong style
-// plate then contaminated every character and environment, and a human turnaround template turned a
-// robot into a man in jeans. The chain is now the shared canonical text, not pixels.
+// T2I creates a new canonical identity. I2I derives a variant (angle, zone view, state, outfit,
+// damage) from the accepted canonical parent; it must never be used to seed an unrelated identity.
+// A previous version chained every sheet through the style plate: a wrong style plate contaminated
+// every character and environment. That blanket chain is deliberately not coming back.
 import type { ProductionSnapshot } from "./production-types.ts";
 import type { StudioIdentityState } from "./studio-types.ts";
 import type { StudioDesign, StudioEntityKind } from "./studio-design.ts";
 import { entityKindFrom } from "./studio-design.ts";
+
+export type ReferenceMode = "t2i" | "i2i";
+export type ReferenceEditApp = "h3-image" | "h3-image-edit" | "h3-image-edit-minimax";
 
 export type ReferenceJob = {
   blockId: string;
   kind: "STYLE" | "CHARACTER" | "SETTING" | "PROP";
   key: string;
   label: string;
-  app: "h3-image";
+  /** T2I creates the canonical identity; I2I derives from an accepted canonical parent. */
+  mode: ReferenceMode;
+  app: ReferenceEditApp;
   category: "references" | "characters" | "environments" | "props";
   prompt: string;
+  promptVersion: string;
   /** Entity type drives the sheet template and the semantic QA. */
   entityKind?: StudioEntityKind;
+  /** The canonical parent(s) for an I2I job, by block id. */
+  parentBlockIds?: string[];
+  /** Parent assets known at planning time; execution re-resolves from the live snapshot. */
+  parentAssetIds?: string[];
+  parentHashes?: Record<string, string>;
+  /** Ordered job dependency: these jobs must finish before this one. */
+  dependencies?: string[];
+  /** What the variant changes; everything else must stay canonically consistent. */
+  derivative?: { type: "angle" | "zone" | "state" | "variant" | "damage" | "outfit"; description: string };
+  /** Set when the job cannot run until a parent exists; the bootstrap fails with this message. */
+  blockedReason?: string;
 };
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clip = (value: string, max = 720) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 const NO_TEXT = "No text, no letters, no logo, no watermark.";
 const NO_CHARACTERS = "No characters, no people, no robots, no machines, no creatures, no story props.";
+export const REFERENCE_PROMPT_VERSION = "reference-v3";
 
 /** The image prompts keep the visible craft only: acting, dialogue, sound and story direction
  *  belong in the video prompts, not in a style plate where the model turns them into subjects. */
@@ -90,40 +108,94 @@ function propPrompt(label: string, text: string, styleText: string) {
   return clip(`Prop reference sheet on a plain pale background: ${description}. Four views of the SAME object — front, three-quarter, profile and top — one identical scale, material and colour in every view. No characters, no scenery. ${visualStyle(styleText)} ${NO_TEXT}`);
 }
 
+/** A derived view/state preserves the parent's geography and unrelated features. */
+function derivativePrompt(parentLabel: string, label: string, text: string, styleText: string, variation: string, kind: "SETTING" | "CHARACTER" | "PROP") {
+  const description = kind === "SETTING" ? worldText(text) : appearanceText(text);
+  const subject = kind === "SETTING" ? "environment" : kind === "CHARACTER" ? "character" : "object";
+  return clip(`Derive one new ${subject} reference of ${parentLabel} from the supplied canonical image: ${variation}. `
+    + `Keep the same physical geography, architecture, materials, colours, proportions, fixture positions, doors, windows and lighting logic as the parent. `
+    + `Change only what the variation asks for. This is ${label}. ${description}. ${visualStyle(styleText)} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`);
+}
+
+/** Canonical setting keys the design owns. Without a design, every registered SETTING is canonical. */
+function canonicalSettingKeys(snapshot: ProductionSnapshot, design?: StudioDesign): Set<string> | undefined {
+  if (!design?.settings.length) return undefined;
+  return new Set(design.settings.map((setting) => setting.key));
+}
+
 /**
  * Ordered jobs for the production's missing references. The style plate comes first because it is
- * the visual anchor of the production; every job carries the canonical description and style.
+ * the visual anchor of the production; every canonical job carries the canonical description and
+ * style. Variants depend on their accepted parent and never fall back to T2I.
  */
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
-  options: { force?: boolean; style?: string; design?: StudioDesign } = {}): ReferenceJob[] {
+  options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image"> } = {}): ReferenceJob[] {
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
   const style = blocks.find((block) => block.kind === "STYLE" && clean(block.text));
   // A transcribed plate describes one image, not the production: the authored medium wins.
   const styleText = clean(options.style) || (style ? clean(style.text) : "") || clean(options.design?.style);
   const stylePlate = !options.force && style?.source?.assetIds?.[0] && snapshot.assets[style.source.assetIds[0]] ? style.source.assetIds[0] : undefined;
+  const canonicalSettings = canonicalSettingKeys(snapshot, options.design);
+  const byId = new Map(blocks.map((block) => [block.id, block]));
+  const byKey = new Map(blocks.map((block) => [block.key, block]));
+  const masterSetting = blocks.find((block) => block.kind === "SETTING" && clean(block.text) && !block.variantOf);
   const jobs: ReferenceJob[] = [];
-  const world = blocks.find((block) => block.kind === "SETTING" && clean(block.text));
+  const accepted = (block: typeof blocks[number]) => !options.force && block.source?.assetIds?.some((id) => snapshot.assets[id]);
+
   if (style && !stylePlate) {
-    jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, app: "h3-image",
-      category: "references", prompt: stylePrompt(styleText, world?.text) });
+    jobs.push({ blockId: style.id, kind: "STYLE", key: style.key, label: style.label, mode: "t2i", app: "h3-image",
+      category: "references", promptVersion: REFERENCE_PROMPT_VERSION, prompt: stylePrompt(styleText, masterSetting?.text) });
   }
-  for (const block of blocks) {
-    if (!options.force && block.source?.assetIds?.length) continue;
-    if (block.kind === "CHARACTER") {
-      if (!castBlocks.has(block.id)) continue;
-      const configured = options.design?.entities.find((entity) => entity.key === block.key)?.kind;
-      const kind = (block.entityKind as StudioEntityKind | undefined) ?? configured ?? entityKindFrom("", block.label, block.text);
-      jobs.push({ blockId: block.id, kind: "CHARACTER", key: block.key, label: block.label, app: "h3-image",
-        category: "characters", entityKind: kind, prompt: characterPrompt(block.label, block.text, styleText, kind) });
-    } else if (block.kind === "PROP") {
-      jobs.push({ blockId: block.id, kind: "PROP", key: block.key, label: block.label, app: "h3-image",
-        category: "props", entityKind: "object", prompt: propPrompt(block.label, block.text, styleText) });
-    } else if (block.kind === "SETTING") {
-      jobs.push({ blockId: block.id, kind: "SETTING", key: block.key, label: block.label, app: "h3-image",
-        category: "environments", prompt: settingPrompt(block.label, block.text, styleText) });
+
+  const parentFor = (block: typeof blocks[number]) => block.variantOf ? byId.get(block.variantOf) ?? byKey.get(block.variantOf) : undefined;
+  const editApp = options.editApp ?? "h3-image-edit";
+  const make = (block: typeof blocks[number]): ReferenceJob | undefined => {
+    if (accepted(block)) return undefined;
+    if (block.kind !== "CHARACTER" && block.kind !== "PROP" && block.kind !== "SETTING") return undefined;
+    const canonicalKind = block.kind;
+    const parent = parentFor(block);
+    if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
+    if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
+    const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", variation?: string) => {
+      if (kind === "SETTING") return variation ? derivativePrompt(parent?.label ?? "the canonical environment", block.label, block.text, styleText, variation, "SETTING") : settingPrompt(block.label, block.text, styleText);
+      if (kind === "PROP") return variation ? derivativePrompt(parent?.label ?? "the canonical prop", block.label, block.text, styleText, variation, "PROP") : propPrompt(block.label, block.text, styleText);
+      return variation ? derivativePrompt(parent?.label ?? "the canonical character", block.label, block.text, styleText, variation, "CHARACTER")
+        : characterPrompt(block.label, block.text, styleText, kind);
+    };
+    if (parent) {
+      const parentAssets = parent.source?.assetIds?.filter((id) => snapshot.assets[id]) ?? [];
+      const parentHashes = Object.fromEntries(parentAssets.map((id) => [id, snapshot.assets[id]?.hash ?? ""]));
+      const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation
+        ?? options.design?.entities.find((entity) => entity.key === block.key)?.variation
+        ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
+      const kind = block.kind === "CHARACTER"
+        ? (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text)
+        : block.kind;
+      return { blockId: block.id, kind: canonicalKind, key: block.key, label: block.label, mode: "i2i" as const, app: editApp,
+        category: canonicalKind === "CHARACTER" ? "characters" : canonicalKind === "SETTING" ? "environments" : "props",
+        promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind as StudioEntityKind | "SETTING" | "PROP", variation),
+        parentBlockIds: [parent.id], parentAssetIds: parentAssets, parentHashes,
+        dependencies: [parent.key], derivative: { type: "variant", description: variation },
+        ...(parentAssets.length ? {} : { blockedReason: `${block.label} is a variant of ${parent.label}, but ${parent.label} has no accepted canonical asset yet.` }) };
     }
-    if (jobs.length >= 12) break;
+    if (block.kind === "CHARACTER") {
+      const kind = (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text);
+      return { blockId: block.id, kind: "CHARACTER", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
+        category: "characters", entityKind: kind, promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind) };
+    }
+    if (block.kind === "PROP") return { blockId: block.id, kind: "PROP", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
+      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, styleText) };
+    if (block.kind === "SETTING") return { blockId: block.id, kind: "SETTING", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
+      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, styleText) };
+    return undefined;
+  };
+
+  // Canonical masters first, then variants, so a variant's parent is already in the plan.
+  const ordered = [...blocks].sort((a, b) => Number(Boolean(a.variantOf)) - Number(Boolean(b.variantOf)));
+  for (const block of ordered) {
+    const job = make(block);
+    if (job) jobs.push(job);
   }
   return jobs;
 }

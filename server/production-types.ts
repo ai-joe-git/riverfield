@@ -554,6 +554,10 @@ export type LockedBlockSource = {
   model?: string;
   observationId?: string;
   promptVersion?: string;
+  /** Visual parents for a derived reference/variant. */
+  parentAssetIds?: string[];
+  parentHashes?: Record<string, string>;
+  derivation?: string;
   /** A newly introduced identity belongs to the scene (or episode) that introduced it. */
   sceneId?: string;
   episodeId?: string;
@@ -584,6 +588,10 @@ export type LockedBlock = {
   entityKind?: string;
   /** Named areas of one physical environment (SETTING). */
   zones?: string[];
+  /** Fixed environmental installations inside one SETTING (control panel, beacon, bench). */
+  fixtures?: string[];
+  /** A story-critical PROP must resolve before Ref2VA rendering. */
+  critical?: boolean;
   text: string;
   /** SHA-256 of `text`; the value validated in every composed prompt. */
   hash: string;
@@ -602,6 +610,24 @@ export type LockedBlock = {
   updatedAt: string;
 };
 
+export type AssetLineage = {
+  canonicalBlockId: string;
+  canonicalKey: string;
+  /** The canonical asset this image embodies; for a derived image, the parent's identity. */
+  canonicalAssetId?: string;
+  parentAssetIds: string[];
+  parentHashes: Record<string, string>;
+  /** t2i creates an identity; i2i/variant derives from a canonical parent. */
+  derivation: "t2i" | "i2i" | "angle" | "zone" | "state" | "damage" | "outfit" | "variant";
+  editApp?: string;
+  prompt: string;
+  promptVersion: string;
+  sourceRunId?: string;
+  qa?: { status: "accepted" | "rejected" | "unverified" | "stale"; reasons?: string[]; checkedAt?: string };
+  scope?: { productionId: string; episodeId?: string; sceneIds?: string[] };
+  derivedAt: string;
+};
+
 export type Asset = {
   id: string;
   productionId: string;
@@ -612,6 +638,8 @@ export type Asset = {
   hash?: string;
   category: string;
   tags: string[];
+  /** Durable visual provenance for canonical references and their derivatives. */
+  lineage?: AssetLineage;
   createdAt: string;
   createdBy: string;
 };

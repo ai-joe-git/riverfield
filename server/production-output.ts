@@ -37,6 +37,9 @@ export function archiveProductionOutputs(store: ProductionStore, outDir: string,
       category: scope.asset?.category || build?.category || (output.type === "video" ? "renders" : "references"),
       tags: [app, ...(scope.episodeId ? [`episode:${scope.episodeId}`] : []), ...(scope.sceneId ? [`scene:${scope.sceneId}`] : []),
         ...(scope.asset?.frameRole ? [`frame:${scope.asset.frameRole}`] : [])],
+      ...(scope.lineage ? { lineage: { ...scope.lineage, sourceRunId: scope.lineage.sourceRunId ?? runId,
+        scope: { productionId: scope.productionId, ...(scope.episodeId ? { episodeId: scope.episodeId } : {}),
+          ...(scope.sceneId ? { sceneIds: [scope.sceneId] } : {}) } } } : {}),
     }, actor, `asset:history:${runId}:${index}`);
     if (snapshot.assets[id]) indexed.push(snapshot.assets[id]);
   }

@@ -18,7 +18,7 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
-import { PRODUCTION_DESIGN_SYSTEM, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
+import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
@@ -520,7 +520,7 @@ export class StudioService {
     const next = this.run(run.productionId, run.id);
     if (next.status !== "running") return;
     const refs = sceneReferences(this.deps.store.snapshot(run.productionId), withCast.identity, compiled,
-      withCast.options.pureT2V ? [] : withCast.options.references);
+      withCast.options.pureT2V ? [] : withCast.options.references, withCast.design);
     const runScene = this.runScene(run.productionId, compiled, withCast.options, withCast.identity, refs.assets);
     const revisionIndex = next.scenePlan.findIndex(row => row.sceneId === sceneId);
     this.deps.store.updateProductionRun(run.productionId, run.id, {
@@ -540,6 +540,38 @@ export class StudioService {
     }, { kind: "agent", id: "studio" }, `studio:${run.id}:revision-ready:${sceneId}:${next.revision}`);
   }
 
+  /** A compiled scene that is materially shorter than its own target is underwritten, not padded.
+   *  Ask the writer for real visible beats, recompile, and stop after a bounded budget. */
+  private async repairDurations(studio: StudioState, compiled: StudioScenePlan[]): Promise<StudioScenePlan[]> {
+    const requested = studio.requestedDurationSeconds;
+    const floor = requested * 0.95;
+    const secondsOf = (rows: StudioScenePlan[]) => rows.reduce((sum, scene) =>
+      sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0);
+    let rows = compiled;
+    for (let round = 0; round < 2 && secondsOf(rows) < floor; round += 1) {
+      const deficits = rows.map((scene, index) => ({
+        index,
+        compiled: scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds,
+        target: scene.targetSeconds,
+      })).filter((row) => row.target - row.compiled > 0.75)
+        .sort((a, b) => (b.target - b.compiled) - (a.target - a.compiled)).slice(0, 2);
+      if (!deficits.length) break;
+      for (const deficit of deficits) {
+        const scene = rows[deficit.index];
+        const target = Math.max(scene.targetSeconds, Math.round((deficit.compiled + (deficit.target - deficit.compiled)) * 100) / 100);
+        const notes = `DURATION REPAIR: the compiled scene measures ${deficit.compiled.toFixed(2)}s but must fill about ${deficit.target.toFixed(2)}s. `
+          + `Add real visible storytelling — physical action, reactions, camera movement, environmental interaction, prop use and additional narrative beats — so the scene naturally reaches ${target.toFixed(2)}s. `
+          + `Keep the same story outcome, cast and environment. Never slow footage, duplicate frames, add silence or write filler.`;
+        this.log(`studio: duration repair ${scene.title} (${deficit.compiled.toFixed(2)}s -> ${target.toFixed(2)}s, round ${round + 1})`);
+        const revised = await this.reviseScene(scene, notes, studio);
+        revised.targetSeconds = target;
+        const recompiled = await this.compileStudioScene(studio, revised);
+        rows = rows.map((row, index) => index === deficit.index ? recompiled : row);
+      }
+    }
+    return rows;
+  }
+
   private async compileStudioScene(studio: StudioState, scene: StudioScenePlan): Promise<StudioScenePlan> {
     const enhancer = this.deps.apps.get(this.deps.enhancerApp ?? "prompt-enhancer");
     const directorApp = this.deps.apps.get(studio.options.app);
@@ -553,16 +585,13 @@ export class StudioService {
       scene = { ...scene, shots: bindStudioShots(scene, identity) };
     }
     const compileRefs = studio.options.pureT2V ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
-      : sceneReferences(this.deps.store.snapshot(studio.productionId), identity, scene, studio.options.references);
+      : sceneReferences(this.deps.store.snapshot(studio.productionId), identity, scene, studio.options.references, studio.design);
     const compileExplicit = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => compileRefs.assets.includes(id)).length;
     const unreferenced = compileRefs.missing.filter((item) => item.startsWith("character reference:"));
     const unplated = compileRefs.missing.filter((item) => item.startsWith("SETTING:") || item.startsWith("environment plate:"));
-    // A brand-new visual universe has no plate at all: rendering a scene before its place exists
-    // makes H3 invent a different background in every window. The studio pauses for references.
-    const referenceSnapshot = this.deps.store.snapshot(studio.productionId);
-    const hasAnyPlate = Object.values(referenceSnapshot.lockedBlocks ?? {})
-      .some((block) => block.kind === "SETTING" && (block.source?.assetIds?.length ?? 0) > 0);
-    const blockers = [...unreferenced, ...(!hasAnyPlate && !studio.identity.franchise ? unplated : [])];
+    // Every scene's own environment must exist before it renders. A plate for a different room
+    // never authorizes rendering an unreferenced one.
+    const blockers = [...unreferenced, ...unplated];
     if (!studio.options.pureT2V && blockers.length)
       throw new Error(`Ref2VA cannot render unreferenced subjects: ${blockers.join(", ")}. This production has no approved reference for them yet. Create the references first: one STYLE plate with h3-image from the canonical STYLE block, then each character sheet, empty environment plate (label it with the scene's location text) and prop with h3-image-edit from that plate; transcribe each image into its locked block with locked_blocks analyze and the blockId; then call studio_control resume. One call does all of it: studio_control { action: "references" } generates the STYLE plate, every sheet and every empty plate from the locked blocks, attaches them and resumes; progress is in studio_status.references. Approval is not required: a draft block with its reference image is enough. Pass production_asset {productionId} on every image job so the asset is registered. The studio will not invent a text-only character or an unreferenced place.`);
     const result = await compileScene({
@@ -661,6 +690,8 @@ export class StudioService {
       const row = parsed.scenes[0] as any;
       if (!row) return scene;
       return { ...scene, title: row.title || scene.title, location: row.location || scene.location, action: row.action || scene.action,
+        ...(row.environmentKey ? { environmentKey: row.environmentKey } : scene.environmentKey ? { environmentKey: scene.environmentKey } : {}),
+        ...(row.environmentZone ? { environmentZone: row.environmentZone } : scene.environmentZone ? { environmentZone: scene.environmentZone } : {}),
         synopsis: row.synopsis || scene.synopsis, characters: row.characters.length ? row.characters : scene.characters,
         dialogue: studio.shotContract || row.dialogue.length ? row.dialogue : scene.dialogue,
         targetSeconds: studio.shotContract ? row.seconds : scene.targetSeconds, shots: row.shots.length ? row.shots : scene.shots,
@@ -704,7 +735,7 @@ export class StudioService {
     const blockFor = (kind: string, key: string) => blocks().find((block) => block.kind === kind
       && (block.key === key || block.aliases.some((alias) => alias.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === key)));
     const write = (kind: "STYLE" | "CHARACTER" | "SETTING" | "PROP", key: string, label: string, text: string,
-      extra: { entityKind?: string; zones?: string[]; isDefault?: boolean } = {}) => {
+      extra: { entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; isDefault?: boolean; variantOf?: string; variation?: string } = {}) => {
       const existing = blockFor(kind, key);
       if (existing?.status === "approved" && existing.text?.trim()) {
         // Canonical approved blocks are never silently rewritten; only fill missing kind metadata.
@@ -719,7 +750,10 @@ export class StudioService {
         ...(existing ? { id: existing.id } : {}), kind, key, label, text,
         ...(extra.entityKind ? { entityKind: extra.entityKind } : {}),
         ...(extra.zones?.length ? { zones: extra.zones } : {}),
+        ...(extra.fixtures?.length ? { fixtures: extra.fixtures } : {}),
+        ...(extra.critical ? { critical: true } : {}),
         ...(extra.isDefault ? { isDefault: true } : {}),
+        ...(extra.variantOf ? { variantOf: extra.variantOf } : {}),
         // A rewritten canonical text invalidates its old reference: evidence stays in the asset
         // library, but the block must be regenerated against the new description.
         source: { method: "text", episodeId: studio.episodeId, ...(textChanged ? { assetIds: [], assetHashes: {} } : {}) },
@@ -729,17 +763,24 @@ export class StudioService {
     const styleId = write("STYLE", "STUDIO_STYLE", "production style", design.style, { isDefault: true });
     const cast: StudioState["identity"]["cast"] = [];
     for (const entity of design.entities) {
-      const blockId = write("CHARACTER", entity.key, entity.label, entity.description, { entityKind: entity.kind });
+      const base = entity.variantOf ? blockFor("CHARACTER", entity.variantOf) : undefined;
+      const blockId = write("CHARACTER", entity.key, entity.label, entity.description, { entityKind: entity.kind,
+        ...(base ? { variantOf: base.id } : {}) });
       cast.push({ key: entity.key, name: entity.label, description: entity.description, blockId, recurring: true, source: "design" });
     }
     const settings: StudioState["identity"]["settings"] = [];
     for (const setting of design.settings) {
       const text = `${setting.label}. ${setting.description}${setting.zones.length ? ` Areas: ${setting.zones.join(", ")}.` : ""}`;
-      const blockId = write("SETTING", setting.key, setting.label, text, { zones: setting.zones, isDefault: settings.length === 0 });
+      const base = setting.variantOf ? blockFor("SETTING", setting.variantOf) : undefined;
+      const blockId = write("SETTING", setting.key, setting.label, text, { zones: setting.zones, fixtures: setting.fixtures,
+        isDefault: settings.length === 0 && !setting.variantOf, ...(base ? { variantOf: base.id } : {}) });
       settings.push({ key: setting.key, name: setting.label, description: text, blockId });
     }
-    for (const prop of design.props)
-      write("PROP", prop.key, prop.label, prop.description, { entityKind: "object" });
+    for (const prop of design.props) {
+      const base = prop.variantOf ? blockFor("PROP", prop.variantOf) : undefined;
+      write("PROP", prop.key, prop.label, prop.description, { entityKind: "object",
+        ...(prop.critical ? { critical: true } : {}), ...(base ? { variantOf: base.id } : {}) });
+    }
     return { style: design.style, cast, settings } as StudioState["identity"] & { style: string };
   }
 
@@ -792,38 +833,50 @@ export class StudioService {
   }
 
   /** Ensure every unique location in the written screenplay has a SETTING block. */
-  private ensureSettings(studio: StudioState): StudioState["identity"] {
+  private ensureSettings(studio: StudioState): { identity: StudioState["identity"]; scenes: StudioScenePlan[] } {
     const snapshot = this.deps.store.snapshot(studio.productionId);
     const existing = new Set(Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING").map((block) => block.key));
     const settings: StudioState["identity"]["settings"] = [...studio.identity.settings];
-    const normPlace = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "");
-    for (const scene of studio.scenes) {
+    const scenes = studio.scenes.map((scene) => {
       const name = clean(scene.location);
-      if (!name || settings.some((row) => clean(row.name).toLowerCase() === name.toLowerCase())) continue;
-      // A design environment owns its zones: a scene in the Main Bay, the Bench or by the Window
-      // stays inside the one greenhouse and must not spawn a parallel set.
-      const designed = studio.design?.settings.find((setting) => settingMatchesLocation(setting, name));
+      if (!name) return { ...scene, environmentKey: undefined, environmentZone: undefined };
+      // The writer's explicit canonical environment key wins when it names a real design block.
+      if (scene.environmentKey) {
+        const explicit = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
+        if (explicit) {
+          if (!settings.some((row) => row.blockId === explicit.id)) settings.push({ key: explicit.key, name,
+            description: explicit.text, blockId: explicit.id, ...(scene.environmentZone ? { zone: scene.environmentZone } : {}) });
+          return scene;
+        }
+      }
+      // The Production Design is the authority. A zone, fixture or camera position inside a
+      // designed environment binds to that one master; it never becomes a second SETTING.
+      const designed = studio.design ? bindSetting(studio.design.settings, name) : undefined;
       if (designed) {
-        const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === designed.key);
-        if (block) { settings.push({ key: block.key, name, description: block.text, blockId: block.id }); continue; }
+        const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === designed.setting.key);
+        if (block) {
+          if (!settings.some((row) => row.blockId === block.id)) settings.push({ key: block.key, name, description: block.text, blockId: block.id,
+            ...(designed.zone ? { zone: designed.zone } : {}) });
+          return { ...scene, environmentKey: block.key, ...(designed.zone ? { environmentZone: designed.zone } : {}) };
+        }
+      }
+      const already = settings.find((row) => clean(row.name).toLowerCase() === name.toLowerCase());
+      if (already) return { ...scene, environmentKey: already.key, ...(already.zone ? { environmentZone: already.zone } : {}) };
+      // A designed block with zones is a canonical environment even before its plate exists;
+      // an ad-hoc duplicate without zones must not outrank it.
+      const plate = matchingSettingBlock(snapshot, name);
+      if (plate && ((plate.source?.assetIds?.length ?? 0) > 0 || (plate.zones?.length ?? 0) > 0)) {
+        if (!settings.some((row) => row.blockId === plate.id)) settings.push({ key: plate.key, name, description: plate.text, blockId: plate.id });
+        return { ...scene, environmentKey: plate.key };
       }
       const key = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48) || "SETTING";
-      // A place that already owns a drawn plate is reused even when the writer paraphrases its
-      // label: the shot must keep the environment reference, not gain a text-only twin.
-      const plate = matchingSettingBlock(snapshot, name);
-      if (plate && (plate.source?.assetIds?.length ?? 0) > 0) {
-        settings.push({ key: plate.key, name, description: plate.text, blockId: plate.id });
-        continue;
-      }
       if (existing.has(key)) {
         const block = Object.values(snapshot.lockedBlocks).find((row) => row.kind === "SETTING" && row.key === key)!;
-        settings.push({ key, name, description: block.text, blockId: block.id });
-        continue;
+        if (!settings.some((row) => row.blockId === block.id)) settings.push({ key, name, description: block.text, blockId: block.id });
+        return { ...scene, environmentKey: key };
       }
       const detail = clean(scene.action || scene.synopsis).split(/(?<=[.!?])\s+/)[0] ?? "";
-      const description = `${name}.${detail && detail.length > 40 && normPlace(detail).includes(normPlace(name.split(" ").slice(-1)[0])) ? ` ${detail}` : ""} The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
-      // Never make the first written location a production-wide default: a later scene in an
-      // unregistered place must keep its own description instead of inheriting this room.
+      const description = `${name}.${detail && detail.length > 40 ? ` ${detail}` : ""} The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.`;
       const created = this.deps.store.recordLockedBlock(studio.productionId, {
         kind: "SETTING", key, label: name, text: description,
         isDefault: settings.length === 0 && studio.scenes.length === 1,
@@ -831,8 +884,9 @@ export class StudioService {
       }, { kind: "agent", id: "studio-identity" }, `studio:setting:${key}`).lockedBlocks;
       const block = Object.values(created).find((row) => row.kind === "SETTING" && row.key === key)!;
       settings.push({ key, name, description, blockId: block.id });
-    }
-    return { ...studio.identity, settings };
+      return { ...scene, environmentKey: key };
+    });
+    return { identity: { ...studio.identity, settings }, scenes };
   }
 
   /** Write the screenplay, compile every scene, then leave a durable prepared run. */
@@ -919,8 +973,9 @@ export class StudioService {
       for (const scene of scenes) {
         try { this.deps.store.updateScene(productionId, scene.id, { title: scene.title, summary: scene.synopsis, characterIds: scene.characters }, { kind: "agent", id: "studio" }, `studio:scene:${scene.id}:${scene.title}`); } catch { /* a removed scene stays a run defect */ }
       }
-      const identity = this.ensureSettings({ ...studio, scenes });
-      studio = this.patch({ ...studio, scenes, identity, scriptReview: {
+      const environment = this.ensureSettings({ ...studio, scenes });
+      const identity = environment.identity;
+      studio = this.patch({ ...studio, scenes: environment.scenes, identity, scriptReview: {
         performed: true, issues: validation.issues.map((issue) => `scene ${issue.scene}: ${issue.message}`),
         repairs: result.writerNotes, acts: scaffold.acts.map((act) => ({ index: act.index, title: result.actTitles[act.index] ?? act.title, scenes: act.sceneCount, seconds: act.seconds })),
         totalSeconds: validation.totalSeconds,
@@ -934,14 +989,15 @@ export class StudioService {
       studio = run.studio!;
     }
     if (studio.progress.stage === "compile") {
-      const compiled: StudioScenePlan[] = [];
+      let compiled: StudioScenePlan[] = [];
       for (const [index, scene] of studio.scenes.entries()) {
         compiled.push(await this.compileStudioScene(studio, scene));
         this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
       }
+      compiled = await this.repairDurations(studio, compiled);
       const refsByScene = new Map(compiled.map((scene) => [scene.id, studio.options.pureT2V
         ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
-        : sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene, studio.options.references)]));
+        : sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene, studio.options.references, studio.design)]));
       const runScenes: ProductionRunScene[] = compiled.map((scene) => {
         const refs = refsByScene.get(scene.id)!;
         return this.runScene(productionId, scene, studio.options, studio.identity, refs.assets);
@@ -1325,8 +1381,14 @@ export class StudioService {
         label: `Episode — ${studio.title}`, category: "episodes" },
     }, output.id, "studio-assembly", [video]);
     const qa = this.aggregateQa(studio.scenes, studio.scenes.length);
+    const durationTolerance = 0.05;
+    const durationFloor = requested * (1 - durationTolerance);
+    const durationCeiling = requested * (1 + durationTolerance);
+    const durationCriterion = requestedDurationCriterion(requested, actual);
+    const verified = qa.status === "pass" && durationCriterion === "pass";
     const limitations = [...new Set([...studio.limitations,
-      ...(actual && Math.abs(actual - requested) > Math.max(2, requested * 0.1) ? [`The delivered cut is ${actual.toFixed(1)}s for a ${requested}s request; it was not padded.`] : []),
+      ...(durationCriterion === "fail" ? [`DURATION_CRITERION_FAILED: the delivered cut is ${actual.toFixed(2)}s for a ${requested}s request (allowed ${durationFloor.toFixed(2)}–${durationCeiling.toFixed(2)}s); it was not padded.`]
+        : actual && Math.abs(actual - requested) > Math.max(2, requested * 0.1) ? [`The delivered cut is ${actual.toFixed(1)}s for a ${requested}s request; it was not padded.`] : []),
       ...(qa.status !== "pass" ? [`QA verdict: ${qa.status}. Unperformed checks are listed and are not claimed as passes.`] : []),
     ])];
     const tier = studioRenderTier(studio.options);
@@ -1336,9 +1398,10 @@ export class StudioService {
         ...(asset?.[0] ? { assetId: asset[0].id, url: `/api/productions/${run.productionId}/media?assetId=${asset[0].id}` } : {}) },
       requestedDurationSeconds: requested, actualDurationSeconds: actual || Math.round(studio.scenes.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100,
       profile: studio.options.profile, app: studio.options.app,
-      verification: qa.status === "pass" ? "verified" as const : "unverified" as const,
+      verification: verified ? "verified" as const : "unverified" as const,
       // Delivery always distinguishes a verified episode from a playable but unverified draft.
-      verdict: qa.status === "pass" ? "completed_verified" as const : "completed_unverified" as const,
+      verdict: verified ? "completed_verified" as const : "completed_unverified" as const,
+      duration: { requestedSeconds: requested, actualSeconds: actual, tolerance: durationTolerance, criterion: durationCriterion },
       resolution: { width: tier.width, height: tier.height }, megapixels: tier.megapixels,
       schedule: tier.schedule, steps: tier.steps, upscale_steps: tier.upscale_steps,
       seed: studio.options.seed, scenes: studio.scenes.length,
@@ -1395,6 +1458,12 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
     target_frames: position,
     conditioning: "ref2va", t2v: false,
   };
+}
+
+/** The requested-duration criterion: within ±5 % unless a stricter constraint is supplied. */
+export function requestedDurationCriterion(requested: number, actual: number, tolerance = 0.05): "pass" | "fail" {
+  if (!(requested > 0) || !Number.isFinite(actual)) return "fail";
+  return actual >= requested * (1 - tolerance) && actual <= requested * (1 + tolerance) ? "pass" : "fail";
 }
 
 export { STUDIO_WRITER_SYSTEM, buildSegmentWindows, segmentIdentities };
