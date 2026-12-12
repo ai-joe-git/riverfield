@@ -1,0 +1,17 @@
+[
+ {
+  "arm": "A",
+  "bytes": 33451480,
+  "sha256": "f32d9148b6dcbfeb339d9b8b4ca27edaee9bd8eb76c4bf3bf64c4385c6704f42"
+ },
+ {
+  "arm": "B",
+  "bytes": 33451480,
+  "sha256": "95d93ba90d02ac8e567851ae9f4bc5992c4ac50fa1073da9db67bd83fa79ffc2"
+ },
+ {
+  "arm": "C",
+  "bytes": 33451480,
+  "sha256": "a6a0d09e8cf56b3fe5e6f1e68e11caa9112b861c2152a3aaa3f1f3a38ff2c518"
+ }
+]
