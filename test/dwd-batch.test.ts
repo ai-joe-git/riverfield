@@ -294,18 +294,17 @@ test("a frozen batch is not reused after its workflow changes", () => {
   assert.equal(childCompatibility(part({ frozenWorkflowHash: "old-workflow", workflowHash: "old-workflow" }), child()).compatible, true);
 });
 
-test("legacy migration records the frozen workflow identity of every recovered window", async () => {
-  const path = bytes("frozen-w1");
+test("legacy migration does not invent a workflow identity it never recorded", async () => {
+  bytes("frozen-w1");
   const legacy = child({ id: "frozen-w1", outputs: [{ file: "out-01.mp4", type: "video" }] });
   const manifest = await manifestFromChildren({
     parent: { id: "frozen-parent", app: "h3-dwd-director", values: {}, render: { referenceManifest: [] } },
     children: [legacy],
     deps: { ...deps, fileOf: (entry) => join(root, entry.id, "out-01.mp4") },
-    workflowHashForApp: (app) => app === "h3-dwd-ultraframe" ? "old-workflow" : undefined,
   });
-  assert.equal(manifest.frozenExecution?.source, "legacy");
-  assert.equal(manifest.frozenExecution?.workflows["h3-dwd-ultraframe"], "old-workflow");
-  assert.equal(manifest.parts[0].workflowHash, "old-workflow");
-  assert.equal(manifest.parts[0].frozenWorkflowHash, "old-workflow");
+  assert.equal(manifest.frozenExecution, undefined);
+  assert.equal(manifest.parts[0].workflowHash, undefined);
+  assert.equal(manifest.parts[0].frozenWorkflowHash, undefined);
   assert.equal(manifest.parts[0].state, "reused");
+  assert.match(manifest.parts[0].compatibility ?? "", /model\/workflow identity was not recorded/);
 });

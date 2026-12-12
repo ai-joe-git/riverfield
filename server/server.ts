@@ -3998,7 +3998,6 @@ async function migrateDwdBatches() {
         fileOf: (row, file) => history.file(row.id, file), hashFile,
         probe: async (path) => { const m = await probe(path); return { width: m.width, height: m.height, fps: m.fps, duration: m.duration, audio: m.audio, format: m.format }; } },
       ...(parent.requestKey ? { requestKey: parent.requestKey } : {}),
-      workflowHashForApp: (appId) => { const target = byId.get(appId); return target ? batchWorkflowHash(target) : undefined; },
     });
     const saved = writeManifest(directory, manifest);
     const row = history.entry(parent.id);
