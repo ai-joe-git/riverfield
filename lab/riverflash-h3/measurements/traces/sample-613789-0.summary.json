@@ -1,0 +1,128 @@
+{
+ "source": "sample-613789-0.json",
+ "sourceBytes": 149942625,
+ "sourceSha256": "7f40bec64b604c1295e41eca21b974eb586f8bde4a80ddd4b62271f121b7ae8b",
+ "traceUs": 2494631901.8260555,
+ "kernels": [
+  {
+   "name": "PyTorch Profiler (0)",
+   "calls": 1,
+   "us": 522496721.3,
+   "share": 0.2094
+  },
+  {
+   "name": "hipMemcpyWithStream",
+   "calls": 1330,
+   "us": 355565366.3,
+   "share": 0.1425
+  },
+  {
+   "name": "aten::index",
+   "calls": 3396,
+   "us": 338029277.1,
+   "share": 0.1355
+  },
+  {
+   "name": "aten::nonzero",
+   "calls": 6,
+   "us": 336527008.9,
+   "share": 0.1349
+  },
+  {
+   "name": "void comfy::hip_backend::gemm_wmma_kernel<comfy::hip_backend::MmaInt8, comfy::hip_backend::EpiRowwise, std::bfloat16_t, 128, 128, 128, 4, 2, 2, 4, unsigned char const*, false, false>(comfy::hip_backend::GemmOperandA<unsigned char const*>::type, unsigned char const*, std::bfloat16_t*, int, int, int, int, comfy::hip_backend::EpiRowwise) [clone .kd]",
+   "calls": 576,
+   "us": 201557555.8,
+   "share": 0.0808
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::sol_exact_kernel<std::bfloat16_t>(signed char const*, float const*, signed char const*, HIP_vector_type<float, 2u> const*, signed char const*, float const*, unsigned short const*, int const*, std::bfloat16_t const*, float const*, float const*, signed char const*, unsigned int const*, int const*, int, std::bfloat16_t*, int, int, int, int, float) [clone .kd]",
+   "calls": 100,
+   "us": 185517280.8,
+   "share": 0.0744
+  },
+  {
+   "name": "hipLaunchKernel",
+   "calls": 53754,
+   "us": 128873398.6,
+   "share": 0.0517
+  },
+  {
+   "name": "aten::copy_",
+   "calls": 20290,
+   "us": 54310576.6,
+   "share": 0.0218
+  },
+  {
+   "name": "comfy_kitchen::sol_attn",
+   "calls": 100,
+   "us": 36903821.0,
+   "share": 0.0148
+  },
+  {
+   "name": "aten::addcmul_",
+   "calls": 3600,
+   "us": 36071928.5,
+   "share": 0.0145
+  },
+  {
+   "name": "aten::add_",
+   "calls": 3899,
+   "us": 33955247.1,
+   "share": 0.0136
+  },
+  {
+   "name": "PythonSubclass",
+   "calls": 2278,
+   "us": 17629305.3,
+   "share": 0.0071
+  },
+  {
+   "name": "aten::to",
+   "calls": 23753,
+   "us": 14631904.1,
+   "share": 0.0059
+  },
+  {
+   "name": "aten::mul",
+   "calls": 1016,
+   "us": 13649830.5,
+   "share": 0.0055
+  },
+  {
+   "name": "aten::topk",
+   "calls": 100,
+   "us": 12327682.3,
+   "share": 0.0049
+  },
+  {
+   "name": "hipMemcpyAsync",
+   "calls": 1622,
+   "us": 11333214.1,
+   "share": 0.0045
+  },
+  {
+   "name": "aten::add",
+   "calls": 3683,
+   "us": 11063274.4,
+   "share": 0.0044
+  },
+  {
+   "name": "aten::sum",
+   "calls": 401,
+   "us": 10584484.7,
+   "share": 0.0042
+  },
+  {
+   "name": "hipMemCreate",
+   "calls": 1300,
+   "us": 9595037.5,
+   "share": 0.0038
+  },
+  {
+   "name": "aten::_to_copy",
+   "calls": 15107,
+   "us": 9568185.5,
+   "share": 0.0038
+  }
+ ]
+}

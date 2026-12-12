@@ -1,0 +1,6 @@
+{
+  "reference": "comfy-base/output/riverfield/h3-studio-director-flash_00001_.mp4",
+  "test": "comfy-base/output/riverfield/h3-studio-director-flash_00010_.mp4",
+  "psnr_average": null,
+  "ssim_all": null
+}

@@ -1,0 +1,272 @@
+{
+ "source": "final-ref2va-362-0.4mp-w6a8-8.json",
+ "sourceBytes": 423247394,
+ "sourceSha256": "fcc6034f0fc1570328bb177e6150f6aa71b5f0e320ce384d7cae6e8f29ee0eac",
+ "refNames": [
+  "canon-akari.png",
+  "canon-daichi.png",
+  "canon-reiko.png",
+  "canon-kuroda.png",
+  "canon-lobby.png"
+ ],
+ "valuesKeys": [
+  "advanced_timeline_json",
+  "aspect",
+  "audio_mode",
+  "clip_name",
+  "codec",
+  "detail",
+  "duration",
+  "enhancer_model",
+  "filename_prefix",
+  "flex_mode",
+  "format",
+  "global_prompt",
+  "image1",
+  "image2",
+  "image3",
+  "image4",
+  "image5",
+  "last_frame_export",
+  "megapixels",
+  "multiple",
+  "production_id",
+  "production_megapixels",
+  "production_scene_id",
+  "production_upscale",
+  "production_upscale_detail",
+  "prompt_enhancer",
+  "render_profile",
+  "seed",
+  "segment_count",
+  "segment_prompts",
+  "segment_windows",
+  "sla",
+  "start_seconds",
+  "steps",
+  "upscale",
+  "upscale_detail",
+  "vae_name",
+  "video_audio"
+ ],
+ "graph": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_ref2va_pruned_w6a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "p-h3-image_text_encoder_int8_convrot.safetensors",
+    "type": "minimax",
+    "device": "default"
+   },
+   "_meta": {
+    "title": "Load CLIP"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "8": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+   },
+   "_meta": {
+    "title": "Load VAE"
+   }
+  },
+  "11": {
+   "class_type": "MiniMaxH3TimelinePlanner",
+   "inputs": {
+    "width": [
+     "41",
+     0
+    ],
+    "height": [
+     "41",
+     1
+    ],
+    "generation_seconds": 7.3,
+    "timeline_data": [
+     "rfplan",
+     0
+    ]
+   },
+   "_meta": {
+    "title": "MiniMax H3 Material Planner"
+   }
+  },
+  "13": {
+   "class_type": "KSamplerSelect",
+   "inputs": {
+    "sampler_name": "euler"
+   },
+   "_meta": {
+    "title": "KSamplerSelect"
+   }
+  },
+  "29": {
+   "class_type": "SaveVideo",
+   "inputs": {
+    "video": [
+     "30",
+     1
+    ],
+    "filename_prefix": "riverfield/h3-studio-director-flash",
+    "format": "mp4",
+    "format.codec": "h264",
+    "format.codec.encoding": "auto",
+    "codec": "auto"
+   },
+   "_meta": {
+    "title": "Save Video"
+   }
+  },
+  "30": {
+   "class_type": "MiniMaxH3FiniteSegmentVideoSampler",
+   "inputs": {
+    "model": [
+     "42",
+     0
+    ],
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "audio_vae": [
+     "8",
+     0
+    ],
+    "finite_plan": [
+     "11",
+     2
+    ],
+    "sampler": [
+     "13",
+     0
+    ],
+    "sigmas": [
+     "50",
+     0
+    ],
+    "seed": 27385272322774,
+    "continue_audio_latent": true,
+    "ref_image_size": "match"
+   },
+   "_meta": {
+    "title": "MiniMax H3 \u6709\u9650\u5206\u6bb5\u91c7\u6837(\u4f4e\u5185\u5b58\u7248\u672c)"
+   }
+  },
+  "41": {
+   "class_type": "ResolutionSelector",
+   "inputs": {
+    "aspect_ratio": "16:9 (Widescreen)",
+    "megapixels": 0.4,
+    "multiple": 32
+   },
+   "_meta": {
+    "title": "Resolution Selector"
+   }
+  },
+  "42": {
+   "class_type": "H3SLAAttentionROCM",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "sparsity_ratio": 0.8,
+    "block_size": "64",
+    "min_seq_len": 8192,
+    "dense_last_steps": 0,
+    "protect_audio": true,
+    "enabled": true,
+    "dense_steps": "",
+    "dense_backend": "auto",
+    "disable_fp16_accum": true,
+    "stabilize_motion": false,
+    "h3_cache": false,
+    "reference_protection": false
+   },
+   "_meta": {
+    "title": "H3 SLA Attention - ROCM"
+   }
+  },
+  "50": {
+   "class_type": "BetaSamplingScheduler",
+   "inputs": {
+    "steps": 8,
+    "model": [
+     "42",
+     0
+    ],
+    "alpha": 0.5,
+    "beta": 0.7
+   }
+  },
+  "rfplan": {
+   "class_type": "RiverFieldH3Planner",
+   "_meta": {
+    "title": "RiverField H3 Material Planner"
+   },
+   "inputs": {
+    "advanced_timeline_json": "",
+    "global_prompt": [
+     "prompt_source",
+     0
+    ],
+    "generation_seconds": 7.3,
+    "start_seconds": 0,
+    "fps": 24,
+    "segment_count": 1,
+    "segment_prompts": "",
+    "audio_mode": "reference",
+    "video_audio": true,
+    "two_stage": false,
+    "upscaler": "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+    "high_steps": 2,
+    "image1": "canon-akari.png",
+    "image2": "canon-daichi.png",
+    "image3": "canon-reiko.png",
+    "image4": "canon-kuroda.png",
+    "image5": "canon-lobby.png",
+    "image6": "",
+    "image7": "",
+    "image8": "",
+    "image9": "",
+    "audio1": "",
+    "audio2": "",
+    "audio3": "",
+    "video1": "",
+    "video2": "",
+    "video3": "",
+    "segment_windows": "{\"windows\":[{\"start\":0,\"end\":362,\"prompt\":\"subject_definitions:\\n<Subject 1> is the woman in <Picture 1>, featuring long, flowing dark purple-black hair, warm brown eyes, and a maroon silk slip dress with lace detailing at the neckline, paired with a matching loose-fitting maroon robe.\\n<Subject 2> is the man in <Picture 2>, featuring short, slightly messy black hair, brown eyes, a white long-sleeved button-down shirt with sleeves rolled to the elbows, black trousers, and black leather shoes.\\n<Subject 3> is the hotel receptionist in <Picture 3>, featuring a neat black bob haircut, a maroon blazer over a cream-colored blouse, a gold name badge on her left lapel, a black skirt, and sheer black stockings.\\n<Subject 4> is the older hotel manager in <Picture 4>, featuring grey hair swept back, a thin mustache, a navy blue three-piece suit, a maroon vest, a red necktie, and a gold pocket square.\\n<Picture 5> is the first frame of [Shot 1], establishing the SUITE 404 lobby with pink walls, a checkered marble floor, two red velvet armchairs, and a large wooden reception desk with a wall of mailboxes behind it.\\n\\nsummary:\\n[reference generation] The target video is a 1990s-style animated scene set in a hotel lobby. It features <Subject 1> entering the room, meeting <Subject 2> at the desk, and interacting with staff <Subject 3> and <Subject 4>. The scene focuses on a double-booking situation for Suite 404, utilizing the character designs from <Picture 1>, <Picture 2>, <Picture 3>, and <Picture 4> within the environment of <Picture 5>.\\n\\nretention_analysis:\\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - the long dark hair, maroon silk dress, and facial features match <Picture 1>.\\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - the white shirt, black trousers, and hairstyle match <Picture 2>.\\n<Subject 3> (appears in [Shot 2], [Shot 3]): fully_preserved - the bob cut, maroon blazer, and receptionist uniform match <Picture 3>.\\n<Subject 4> (appears in [Shot 2], [Shot 3]): fully_preserved - the grey hair, mustache, and navy suit match <Picture 4>.\\n<Picture 5> ([Shot 1] first frame): fully_preserved - the lobby layout, reception desk, chairs, and lighting are used as the primary environmental anchor.\\n\\ndetailed_description:\\nThe target video uses a cinematic 1990s Japanese animation style with soft, saturated colors and clean line art.\\n[Shot 1] The scene opens on <Picture 5>, a wide shot of the hotel lobby. The room features pink walls, a black-and-white checkered marble floor, and a chandelier hanging from the ceiling. On the left, two red velvet armchairs sit near a small table. On the right, a large wooden reception desk with a red top stands before a wall of red mailboxes and a window showing a rainy night street. <Subject 1> enters from the left foreground, walking toward the desk. She wears a maroon silk dress and a matching open robe, carrying a single suitcase. Her expression is calm but focused. <Subject 2> stands behind the reception desk, leaning slightly forward with his hands on the counter. He wears a white shirt and black trousers. He holds a printed survey folder in one hand. The camera remains static, capturing the spatial relationship between the guest and the employee.\\n[Shot 2] At 00:05.000, the shot cuts to a medium two-shot framing <Subject 1> on the left and <Subject 3> on the right, with <Subject 4> standing behind <Subject 3>. <Subject 1> places her suitcase down and looks up at <Subject 3>. <Subject 3>, the receptionist with a black bob and maroon blazer, smiles professionally while looking at <Subject 1>. <Subject 4>, the manager in the navy suit, leans in with a delighted smile, his eyes narrowed in amusement. <Subject 1> speaks first, <d>[English] I booked the quiet room.</d> <Subject 2> steps forward slightly, interjecting, <d>[English] I booked the same quiet room.</d>\\n[Shot 4] At 00:09.000, the shot cuts to a medium close-up focusing on <Subject 3> and <Subject 4>. <Subject 3> looks down at the desk, then back up with a knowing smile. <Subject 4> claps his hands together gently, looking at <Subject 3> with satisfaction. <Subject 3> says clearly, <d>[English] Suite 404. One key. Two names.</d> <Subject 4> nods vigorously, adding, <d>[English] Then tonight, quiet is shared.</d> The shot holds on their expressions as they look toward the off-screen guests.\\n\\noverall_soundscape:\\nSoft ambient hotel room tone continues throughout, accompanied by the faint sound of rain against the glass windows and the subtle clatter of the suitcase being placed on the marble floor.\\n\\nnon_diegetic_music:\\nA gentle, nostalgic piano melody plays softly in the background, matching the romantic comedy atmosphere of the 1990s animation style.\",\"images\":[0,1,2,3,4],\"audios\":[]}],\"videos\":[],\"audios\":[]}",
+    "conditioning_mode": "ref2va"
+   }
+  },
+  "prompt_source": {
+   "class_type": "PrimitiveStringMultiline",
+   "inputs": {
+    "value": "subject_definitions:\n<Subject 1> is the woman in <Picture 1>, featuring long, flowing dark purple-black hair, warm brown eyes, and a maroon silk slip dress with lace detailing at the neckline, paired with a matching loose-fitting maroon robe.\n<Subject 2> is the man in <Picture 2>, featuring short, slightly messy black hair, brown eyes, a white long-sleeved button-down shirt with sleeves rolled to the elbows, black trousers, and black leather shoes.\n<Subject 3> is the hotel receptionist in <Picture 3>, featuring a neat black bob haircut, a maroon blazer over a cream-colored blouse, a gold name badge on her left lapel, a black skirt, and sheer black stockings.\n<Subject 4> is the older hotel manager in <Picture 4>, featuring grey hair swept back, a thin mustache, a navy blue three-piece suit, a maroon vest, a red necktie, and a gold pocket square.\n<Picture 5> is the first frame of [Shot 1], establishing the SUITE 404 lobby with pink walls, a checkered marble floor, two red velvet armchairs, and a large wooden reception desk with a wall of mailboxes behind it.\n\nsummary:\n[reference generation] The target video is a 1990s-style animated scene set in a hotel lobby. It features <Subject 1> entering the room, meeting <Subject 2> at the desk, and interacting with staff <Subject 3> and <Subject 4>. The scene focuses on a double-booking situation for Suite 404, utilizing the character designs from <Picture 1>, <Picture 2>, <Picture 3>, and <Picture 4> within the environment of <Picture 5>.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - the long dark hair, maroon silk dress, and facial features match <Picture 1>.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - the white shirt, black trousers, and hairstyle match <Picture 2>.\n<Subject 3> (appears in [Shot 2], [Shot 3]): fully_preserved - the bob cut, maroon blazer, and receptionist uniform match <Picture 3>.\n<Subject 4> (appears in [Shot 2], [Shot 3]): fully_preserved - the grey hair, mustache, and navy suit match <Picture 4>.\n<Picture 5> ([Shot 1] first frame): fully_preserved - the lobby layout, reception desk, chairs, and lighting are used as the primary environmental anchor.\n\ndetailed_description:\nThe target video uses a cinematic 1990s Japanese animation style with soft, saturated colors and clean line art.\n[Shot 1] The scene opens on <Picture 5>, a wide shot of the hotel lobby. The room features pink walls, a black-and-white checkered marble floor, and a chandelier hanging from the ceiling. On the left, two red velvet armchairs sit near a small table. On the right, a large wooden reception desk with a red top stands before a wall of red mailboxes and a window showing a rainy night street. <Subject 1> enters from the left foreground, walking toward the desk. She wears a maroon silk dress and a matching open robe, carrying a single suitcase. Her expression is calm but focused. <Subject 2> stands behind the reception desk, leaning slightly forward with his hands on the counter. He wears a white shirt and black trousers. He holds a printed survey folder in one hand. The camera remains static, capturing the spatial relationship between the guest and the employee.\n[Shot 2] At 00:05.000, the shot cuts to a medium two-shot framing <Subject 1> on the left and <Subject 3> on the right, with <Subject 4> standing behind <Subject 3>. <Subject 1> places her suitcase down and looks up at <Subject 3>. <Subject 3>, the receptionist with a black bob and maroon blazer, smiles professionally while looking at <Subject 1>. <Subject 4>, the manager in the navy suit, leans in with a delighted smile, his eyes narrowed in amusement. <Subject 1> speaks first, <d>[English] I booked the quiet room.</d> <Subject 2> steps forward slightly, interjecting, <d>[English] I booked the same quiet room.</d>\n[Shot 4] At 00:09.000, the shot cuts to a medium close-up focusing on <Subject 3> and <Subject 4>. <Subject 3> looks down at the desk, then back up with a knowing smile. <Subject 4> claps his hands together gently, looking at <Subject 3> with satisfaction. <Subject 3> says clearly, <d>[English] Suite 404. One key. Two names.</d> <Subject 4> nods vigorously, adding, <d>[English] Then tonight, quiet is shared.</d> The shot holds on their expressions as they look toward the off-screen guests.\n\noverall_soundscape:\nSoft ambient hotel room tone continues throughout, accompanied by the faint sound of rain against the glass windows and the subtle clatter of the suitcase being placed on the marble floor.\n\nnon_diegetic_music:\nA gentle, nostalgic piano melody plays softly in the background, matching the romantic comedy atmosphere of the 1990s animation style."
+   },
+   "_meta": {
+    "title": "Global prompt source"
+   }
+  }
+ }
+}

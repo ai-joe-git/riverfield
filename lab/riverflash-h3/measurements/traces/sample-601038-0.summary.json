@@ -1,0 +1,128 @@
+{
+ "source": "sample-601038-0.json",
+ "sourceBytes": 46870569,
+ "sourceSha256": "bc3f60827455b121c2c53c987a315b9a5f01b583f4217dcce6eea955b2ad5521",
+ "traceUs": 311754465.38299644,
+ "kernels": [
+  {
+   "name": "PyTorch Profiler (0)",
+   "calls": 1,
+   "us": 81222278.8,
+   "share": 0.2605
+  },
+  {
+   "name": "hipDeviceSynchronize",
+   "calls": 475,
+   "us": 51142120.3,
+   "share": 0.164
+  },
+  {
+   "name": "void comfy::hip_backend::gemm_wmma_kernel<comfy::hip_backend::MmaInt8, comfy::hip_backend::EpiRowwise, std::bfloat16_t, 128, 128, 128, 4, 2, 2, 4, unsigned char const*, false, false>(comfy::hip_backend::GemmOperandA<unsigned char const*>::type, unsigned char const*, std::bfloat16_t*, int, int, int, int, comfy::hip_backend::EpiRowwise) [clone .kd]",
+   "calls": 200,
+   "us": 40177576.8,
+   "share": 0.1289
+  },
+  {
+   "name": "aten::to",
+   "calls": 8889,
+   "us": 24426292.9,
+   "share": 0.0784
+  },
+  {
+   "name": "hipLaunchKernel",
+   "calls": 16156,
+   "us": 17318538.9,
+   "share": 0.0556
+  },
+  {
+   "name": "aten::_to_copy",
+   "calls": 6681,
+   "us": 14760131.0,
+   "share": 0.0473
+  },
+  {
+   "name": "aten::copy_",
+   "calls": 8083,
+   "us": 14320541.2,
+   "share": 0.0459
+  },
+  {
+   "name": "aten::mul_",
+   "calls": 1803,
+   "us": 10784842.3,
+   "share": 0.0346
+  },
+  {
+   "name": "hipMemcpyWithStream",
+   "calls": 1148,
+   "us": 10429582.8,
+   "share": 0.0335
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::sol_exact_kernel<std::bfloat16_t>(signed char const*, float const*, signed char const*, HIP_vector_type<float, 2u> const*, signed char const*, float const*, unsigned short const*, int const*, std::bfloat16_t const*, float const*, float const*, signed char const*, unsigned int const*, int const*, int, std::bfloat16_t*, int, int, int, int, float) [clone .kd]",
+   "calls": 50,
+   "us": 10032823.6,
+   "share": 0.0322
+  },
+  {
+   "name": "PythonSubclass",
+   "calls": 1100,
+   "us": 9863886.4,
+   "share": 0.0316
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_reduce_kv<std::bfloat16_t>(std::bfloat16_t const*, std::bfloat16_t const*, float*, std::bfloat16_t*, float*, int const*, int, int, int, int, long, long, long, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 2878629.1,
+   "share": 0.0092
+  },
+  {
+   "name": "aten::add_",
+   "calls": 1806,
+   "us": 2181355.8,
+   "share": 0.007
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_q<std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, float*, float*, signed char*, float*, float*, int const*, int, int, int, float, float, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 1994766.1,
+   "share": 0.0064
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_k<std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, HIP_vector_type<float, 2u>*, float const*, int const*, int, int, int, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 1867575.3,
+   "share": 0.006
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::vquant_transpose<256, std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, signed char*, int, int, int, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 1861423.0,
+   "share": 0.006
+  },
+  {
+   "name": "void at::native::elementwise_kernel_manual_unroll<128, 8, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int, bool)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int, bool)#1}) [clone .kd]",
+   "calls": 154,
+   "us": 1306591.6,
+   "share": 0.0042
+  },
+  {
+   "name": "void comfy::hip_backend::convrot_quant_fused_kernel<std::bfloat16_t, 1024, 2, false>(void const*, int, signed char*, float*, int, int, void const*, float) [clone .kd]",
+   "calls": 50,
+   "us": 1222484.9,
+   "share": 0.0039
+  },
+  {
+   "name": "void comfy::hip_backend::rms_rope_wave32_128_kernel<std::bfloat16_t, 8, false>(void const*, void const*, void const*, void const*, void const*, std::bfloat16_t*, std::bfloat16_t*, long, long, long, int, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, int, int, int, float, bool) [clone .kd]",
+   "calls": 50,
+   "us": 1191201.5,
+   "share": 0.0038
+  },
+  {
+   "name": "void at::native::elementwise_kernel_manual_unroll<128, 8, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel(at::TensorIteratorBase&, c10::Scalar const&)::{lambda()#2}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::BFloat16, c10::BFloat16, c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::addcmul_cuda_kernel(at::TensorIteratorBase&, c10::Scalar const&)::{lambda()#2}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::BFloat16, c10::BFloat16, c10::BFloat16)#1} const&)::{lambda(int, bool)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::addcmul_cuda_kernel(at::TensorIteratorBase&, c10::Scalar const&)::{lambda()#2}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::BFloat16, c10::BFloat16, c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::addcmul_cuda_kernel(at::TensorIteratorBase&, c10::Scalar const&)::{lambda()#2}::operator()() const::{lambda()#9}::operator()() const::{lambda(c10::BFloat16, c10::BFloat16, c10::BFloat16)#1} const&)::{lambda(int, bool)#1}) [clone .kd]",
+   "calls": 1800,
+   "us": 1020545.8,
+   "share": 0.0033
+  }
+ ]
+}

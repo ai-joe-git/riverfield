@@ -1,0 +1,128 @@
+{
+ "source": "sample-600107-0.json",
+ "sourceBytes": 45718205,
+ "sourceSha256": "9c7613df60cfc3aab54b190ae1d3576eb43cde76f61f9d90aa25fb623737ee46",
+ "traceUs": 277431139.8710021,
+ "kernels": [
+  {
+   "name": "PyTorch Profiler (0)",
+   "calls": 1,
+   "us": 67519847.0,
+   "share": 0.2434
+  },
+  {
+   "name": "hipDeviceSynchronize",
+   "calls": 475,
+   "us": 39657618.6,
+   "share": 0.1429
+  },
+  {
+   "name": "void comfy::hip_backend::gemm_wmma_kernel<comfy::hip_backend::MmaInt8, comfy::hip_backend::EpiRowwise, std::bfloat16_t, 128, 128, 128, 4, 2, 2, 4, unsigned char const*, false, false>(comfy::hip_backend::GemmOperandA<unsigned char const*>::type, unsigned char const*, std::bfloat16_t*, int, int, int, int, comfy::hip_backend::EpiRowwise) [clone .kd]",
+   "calls": 208,
+   "us": 35079449.5,
+   "share": 0.1264
+  },
+  {
+   "name": "aten::to",
+   "calls": 8552,
+   "us": 30972929.7,
+   "share": 0.1116
+  },
+  {
+   "name": "aten::_to_copy",
+   "calls": 6490,
+   "us": 16836042.1,
+   "share": 0.0607
+  },
+  {
+   "name": "aten::copy_",
+   "calls": 7514,
+   "us": 16245646.5,
+   "share": 0.0586
+  },
+  {
+   "name": "PythonSubclass",
+   "calls": 1150,
+   "us": 14308544.1,
+   "share": 0.0516
+  },
+  {
+   "name": "hipMemcpyWithStream",
+   "calls": 958,
+   "us": 13578639.2,
+   "share": 0.0489
+  },
+  {
+   "name": "hipLaunchKernel",
+   "calls": 16170,
+   "us": 12033309.6,
+   "share": 0.0434
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::sol_exact_kernel<std::bfloat16_t>(signed char const*, float const*, signed char const*, HIP_vector_type<float, 2u> const*, signed char const*, float const*, unsigned short const*, int const*, std::bfloat16_t const*, float const*, float const*, signed char const*, unsigned int const*, int const*, int, std::bfloat16_t*, int, int, int, int, float) [clone .kd]",
+   "calls": 50,
+   "us": 8602315.4,
+   "share": 0.031
+  },
+  {
+   "name": "aten::mul_",
+   "calls": 1801,
+   "us": 7427476.8,
+   "share": 0.0268
+  },
+  {
+   "name": "aten::add_",
+   "calls": 1806,
+   "us": 1558763.9,
+   "share": 0.0056
+  },
+  {
+   "name": "void comfy::hip_backend::rms_rope_wave32_128_kernel<std::bfloat16_t, 8, false>(void const*, void const*, void const*, void const*, void const*, std::bfloat16_t*, std::bfloat16_t*, long, long, long, int, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, int, int, int, float, bool) [clone .kd]",
+   "calls": 50,
+   "us": 958355.1,
+   "share": 0.0035
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_reduce_kv<std::bfloat16_t>(std::bfloat16_t const*, std::bfloat16_t const*, float*, std::bfloat16_t*, float*, int const*, int, int, int, int, long, long, long, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 943595.1,
+   "share": 0.0034
+  },
+  {
+   "name": "void comfy::hip_backend::convrot_quant_fused_kernel<std::bfloat16_t, 1024, 0, false>(void const*, int, signed char*, float*, int, int, void const*, float) [clone .kd]",
+   "calls": 156,
+   "us": 811012.3,
+   "share": 0.0029
+  },
+  {
+   "name": "hipMemCreate",
+   "calls": 891,
+   "us": 764812.1,
+   "share": 0.0028
+  },
+  {
+   "name": "void comfy::hip_backend::convrot_quant_fused_kernel<std::bfloat16_t, 1024, 2, false>(void const*, int, signed char*, float*, int, int, void const*, float) [clone .kd]",
+   "calls": 52,
+   "us": 743740.0,
+   "share": 0.0027
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_q<std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, float*, float*, signed char*, float*, float*, int const*, int, int, int, float, float, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 672265.2,
+   "share": 0.0024
+  },
+  {
+   "name": "aten::empty_strided",
+   "calls": 7320,
+   "us": 634331.8,
+   "share": 0.0023
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::vquant_transpose<256, std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, signed char*, int, int, int, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 605317.9,
+   "share": 0.0022
+  }
+ ]
+}

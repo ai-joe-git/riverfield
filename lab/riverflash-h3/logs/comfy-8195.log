@@ -1,0 +1,138 @@
+[32m[INFO][0m setup plugin alembic.autogenerate.schemas
+[32m[INFO][0m setup plugin alembic.autogenerate.tables
+[32m[INFO][0m setup plugin alembic.autogenerate.types
+[32m[INFO][0m setup plugin alembic.autogenerate.constraints
+[32m[INFO][0m setup plugin alembic.autogenerate.defaults
+[32m[INFO][0m setup plugin alembic.autogenerate.comments
+[32m[INFO][0m setup plugin alembic.ext.checkconstraint_byname
+[32m[INFO][0m Setting base directory to: /home/zardoz/riverflash-h3-lab/comfy-base
+[32m[INFO][0m Found comfy_kitchen backend ascend: {'available': False, 'disabled': False, 'unavailable_reason': "torch-npu is not installed: No module named 'torch_npu'", 'capabilities': []}
+[32m[INFO][0m Found comfy_kitchen backend cuda: {'available': True, 'disabled': True, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'closest_hit_on_mesh', 'closest_point_on_mesh', 'connected_components', 'convrot_w4a4_linear', 'delaunay3d', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_simple', 'dequantize_int8_simple_dtype', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'edge_collapse_checks', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'mesh_bvh', 'min_cut', 'na3d', 'prepare_int4_weight_for_int8_linear', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'rotate_int8_convrot_weight', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'w4a8_packed_linear', 'window_attention']}
+[32m[INFO][0m Found comfy_kitchen backend eager: {'available': True, 'disabled': False, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'convrot_w4a4_linear', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_embedding', 'dequantize_int8_simple', 'dequantize_int8_simple_dtype', 'dequantize_mxfp8', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'int8_linear', 'int8_linear_modulated', 'int8_linear_rms_modulated', 'na3d', 'prepare_int4_weight_for_int8_linear', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_gated_residual', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'rotate_int8_convrot_weight', 'scaled_mm_mxfp8', 'scaled_mm_nvfp4', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'w4a8_packed_linear', 'window_attention']}
+[32m[INFO][0m Found comfy_kitchen backend triton: {'available': True, 'disabled': True, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'int8_linear', 'na3d', 'quantize_and_rotate_rowwise', 'quantize_int8_rowwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'rms_adaln', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'w4a8_int8_linear']}
+[32m[INFO][0m Found comfy_kitchen backend hip: {'available': True, 'disabled': False, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'closest_hit_on_mesh', 'closest_point_on_mesh', 'connected_components', 'convrot_w4a4_linear', 'delaunay3d', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_simple_dtype', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'edge_collapse_checks', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'int8_linear', 'int8_linear_modulated', 'int8_linear_rms_modulated', 'int8_linear_tiled_weight', 'mesh_bvh', 'min_cut', 'na3d', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_gated_residual', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'window_attention']}
+[32m[INFO][0m Checkpoint files will always be loaded safely.
+[32m[INFO][0m Total VRAM 114688 MB, total RAM 125766 MB
+[32m[INFO][0m pytorch version: 2.14.0+rocm10.1.0
+[32m[INFO][0m Set: torch.backends.cudnn.enabled = False for better AMD performance.
+[32m[INFO][0m AMD arch: gfx1151
+[32m[INFO][0m ROCm version: (7, 16)
+[32m[INFO][0m Set vram state to: NORMAL_VRAM
+[32m[INFO][0m Device: cuda:0 AMD Radeon 8060S Graphics : native
+[32m[INFO][0m Using async weight offloading with 2 streams
+[32m[INFO][0m Using pytorch attention
+[32m[INFO][0m Python version: 3.13.14 (main, Jul 23 2026, 14:44:45) [Clang 22.1.3 ]
+[32m[INFO][0m ComfyUI version: 0.46.0
+[32m[INFO][0m comfy-aimdo version: 0.6.0
+[32m[INFO][0m comfy-kitchen version: 0.2.42
+[1m[33m[WARNING][0m Dynamic vram disabled with argument. If you have any issues with dynamic vram enabled please give us a detailed reports as this argument will be removed soon. If you use gguf we recommend keeping dynamic vram enabled and using native ComfyUI model formats instead. ComfyUI native formats like fp8, int8 and w4a8 will be faster even if they are larger than your memory.
+[32m[INFO][0m comfyui-frontend-package version: 1.59.15
+[32m[INFO][0m comfyui-workflow-templates version: 0.11.118
+[32m[INFO][0m comfyui-embedded-docs version: 0.5.17
+[32m[INFO][0m comfy-aimdo version: 0.6.0
+[32m[INFO][0m comfy-kitchen version: 0.2.42
+[32m[INFO][0m [Prompt Server] web root: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/comfyui_frontend_package/static
+[32m[INFO][0m Asset seeder disabled
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[32m[INFO][0m No OpenGL_accelerate module loaded: No module named 'OpenGL_accelerate'
+[32m[INFO][0m [RiverField] gemma4 text encoder pinned to split attention (SDPA traps on ROCm)
+[38;2;246;103;68m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
+  [1;37mPixaroma[0m v1.4.265  |  [38;2;246;103;68m101 nodes[0m Loaded
+  [0;37mComfyUI Tutorials: https://www.youtube.com/@pixaroma[0m
+  [0;37mThis is a notice, not an error. All [38;2;246;103;68mPixaroma[0;37m nodes work in both Classic and Nodes 2.0 mode.[0m
+  [0;37mIf something looks off right after switching the Node UI mode, hard-refresh the page (Ctrl+Shift+R).[0m
+[38;2;246;103;68m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
+[riverflash-h3gemm] installed (swap=True log=False lib=/home/zardoz/riverflash-h3-lab/research/libh3gemm.so)
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/timm/models/helpers.py:7: FutureWarning: Importing from timm.models.helpers is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+[32m[INFO][0m torchcodec blocked (incompatible PyTorch build) — using soundfile fallback
+[OmniVoice] HuggingFace cache set to: /home/zardoz/riverflash-h3-lab/comfy-base/models/audio_encoders
+[OmniVoice] Models folder registered: /home/zardoz/riverflash-h3-lab/comfy-base/models/omnivoice
+[OmniVoice] Registered 5 nodes (v0.4.7): OmniVoice Whisper Loader, OmniVoice Longform TTS, OmniVoice Voice Clone TTS, OmniVoice Voice Design TTS, OmniVoice Multi-Speaker TTS
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[32m[INFO][0m ComfyUI-GGUF: Allowing full torch compile
+[32m[INFO][0m ComfyUI-GGUF: Allowing full torch compile
+[32m[INFO][0m 
+Import times for custom nodes:
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/websocket_image_save.py
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/riverfield-memory-bridge
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyLiterals
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui_memory_cleanup
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-artfat-resolution
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-SimpleMegapixels
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-Simple-LlamaCPP-Client
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-simple-prompt-batcher
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-hyperflow-flash
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-hyperflow-int8-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-whisper-large-v3-repack
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-h3-sla-attention-rocm
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ciru-image-accelerator
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-CrossViewWarp
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/riverflash-lab-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-h3-text-encoders
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/riverfield-comfy-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/LTX-2.5-Director
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-frame-interpolation
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-recavsr
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/fantastic-minimax-h3-prompt-builder
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-Chatterbox
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/plaguekind-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-RDNA35-Attention
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-kjnodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-piflow
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI_MiniMax_H3_Extender
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-MiniMaxH3-TimelineDirector
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-Pixaroma
+[32m[INFO][0m    0.0 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/comfyui-videohelpersuite
+[32m[INFO][0m    0.1 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-OmniVoice-TTS
+[32m[INFO][0m    0.1 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-GIMM-VFI
+[32m[INFO][0m    0.3 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-LTXVideo
+[32m[INFO][0m    0.5 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/ComfyUI-GGUF
+[32m[INFO][0m    0.7 seconds: /home/zardoz/riverflash-h3-lab/comfy-base/custom_nodes/seedvr2_videoupscaler
+[32m[INFO][0m 
+[32m[INFO][0m Disabling intermediate node cache.
+[32m[INFO][0m ComfyUI is developed by Comfy Org. We also offer commercial products to deploy ComfyUI as scalable cloud endpoints. Visit platform.comfy.org/ascii for more information.
+[32m[INFO][0m Starting server
+
+[32m[INFO][0m To see the GUI go to: http://127.0.0.1:8195
+[32m[INFO][0m got prompt
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/vae/minimax_h3_audio_vae_fp32.safetensors']
+[32m[INFO][0m VAE load device: cuda:0, offload device: cpu, dtype: torch.float32
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors']
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m VAE load device: cuda:0, offload device: cpu, dtype: torch.float16
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m Using MixedPrecisionOps for text encoder
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/text_encoders/p-h3-image_text_encoder_int8_convrot.safetensors']
+[32m[INFO][0m Requested to load MiniMaxH3TEModel_
+[32m[INFO][0m loaded completely;  4883.34 MB loaded, full load: True
+[32m[INFO][0m CLIP/text encoder model load device: cuda:0, offload device: cpu, current: cuda:0, dtype: torch.float16
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m Detected mixed precision quantization
+[32m[INFO][0m Using mixed precision operations
+[32m[INFO][0m Native ops: w6a8_int8, w3a8_int8, convrot_w4a4, asym_w4a8_int8, w5a8_int8, int8_tensorwise , emulated ops: nvfp4, float8_e5m2, mxfp8, float8_e4m3fn
+[32m[INFO][0m model weight dtype torch.bfloat16, manual cast: torch.bfloat16
+[32m[INFO][0m model_type FLOW_AV
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors']
+[32m[INFO][0m [H3Utils] SLA installed | sparsity=0.80 | BLK=64x64 | min_seq_len=8192 | dense_last_steps=0 | dense_steps=- | dense_backend=auto | protect_audio=True | reference_protection=off | disable_fp16_accum=True | stabilize_motion=False
+[32m[INFO][0m Encoding planned H3 refs at 864x480: 5 images, 0 videos, 0 paired audios, 0 standalone audios, 0 native guides; 124 output frames
+[32m[INFO][0m Requested to load MiniMaxH3VideoVAE
+[32m[INFO][0m loaded completely; 108028.29 MB usable, 2024.25 MB loaded, full load: True
+[32m[INFO][0m Requested to load MiniMaxH3
+[32m[INFO][0m loaded completely; 103265.12 MB usable, 19996.14 MB loaded, full load: True
+Failed to find comfy root automatically, please copy the folder /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyLiterals/web manually in the web/extensions folder of ComfyUI
+⚠️  SeedVR2 optimizations check: SageAttention ❌ | Flash Attention ❌ | Triton ✅
+💡 Optional: pip install sageattention flash-attn
+📊 Initial CUDA memory: 111.45GB free / 112.00GB total
+  0%|          | 0/1 [00:00<?, ?it/s][1m[33m[WARNING][0m [lab] attention probe: skip_reshape=True ndim=4 shape=(1, 56, 20687, 128) dtype=torch.bfloat16 mask=False head=128 min_seq_len=8192 options=['_h3sla_dense', '_h3sla_prefix', '_h3sla_protected_ranges', '_h3sla_reference_ranges', '_h3sla_stabilize_query_from', 'block_index', 'callbacks', 'cond_or_uncond', 'minimax_h3_layout', 'optimized_attention_override', 'prefetch_dynamic_vbars', 'sample_sigmas', 'sigmas', 'uuids', 'wrappers']
+[32m[INFO][0m [H3Utils] SLA: 50 calls | S=20687 | blocks 65/324 kept (79.9% sparse, asked 80%) | 32 pinned | BLK=64x64 | 0 dense fall-throughs (on ?) | displaced attention_pytorch
+100%|██████████| 1/1 [00:18<00:00, 18.09s/it]100%|██████████| 1/1 [00:18<00:00, 18.09s/it]
+[32m[INFO][0m Requested to load MiniMaxH3AudioVAE
+[32m[INFO][0m loaded completely; 85386.25 MB usable, 577.08 MB loaded, full load: True
+[32m[INFO][0m [32mPrompt executed in 215.53 seconds[0m

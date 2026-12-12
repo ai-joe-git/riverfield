@@ -1,0 +1,13 @@
+W1130 03:57:19.977063  470121 simple_timer.cpp:55] [rocprofv3] tool initialization ::     0.001022 sec
+W1130 03:57:19.977300  470121 simple_timer.cpp:55] [rocprofv3] '/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python -B main.py --base-directory /home/zardoz/riverflash-h3-lab/comfy-base --listen 127.0.0.1 --port 8195 --disable-auto-launch --dont-upcast-attention --cache-none --disable-dynamic-vram --disable-pinned-memory' ::     0.000000 sec
+[32m[INFO][0m setup plugin alembic.autogenerate.schemas
+[32m[INFO][0m setup plugin alembic.autogenerate.tables
+[32m[INFO][0m setup plugin alembic.autogenerate.types
+[32m[INFO][0m setup plugin alembic.autogenerate.constraints
+[32m[INFO][0m setup plugin alembic.autogenerate.defaults
+[32m[INFO][0m setup plugin alembic.autogenerate.comments
+[32m[INFO][0m setup plugin alembic.ext.checkconstraint_byname
+[32m[INFO][0m Setting base directory to: /home/zardoz/riverflash-h3-lab/comfy-base
+LLVM ERROR: support is already registered for analysis: AnalysisName(PointerFlowAnalysisResult)
+W1130 03:57:20.192031  470121 simple_timer.cpp:55] [rocprofv3] output generation ::     0.000632 sec
+W1130 03:57:20.192068  470121 simple_timer.cpp:55] [rocprofv3] tool finalization ::     0.001088 sec

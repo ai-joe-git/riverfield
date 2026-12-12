@@ -1,0 +1,128 @@
+{
+ "source": "sample-596849-0.json",
+ "sourceBytes": 45089591,
+ "sourceSha256": "e1078664cff8e751a8284ad5ee87d4088a459af7b3906d89e5fed46218efa301",
+ "traceUs": 753796032.433003,
+ "kernels": [
+  {
+   "name": "PyTorch Profiler (0)",
+   "calls": 1,
+   "us": 215652145.5,
+   "share": 0.2861
+  },
+  {
+   "name": "hipDeviceSynchronize",
+   "calls": 475,
+   "us": 146859578.2,
+   "share": 0.1948
+  },
+  {
+   "name": "void comfy::hip_backend::gemm_wmma_kernel<comfy::hip_backend::MmaInt8, comfy::hip_backend::EpiRowwise, std::bfloat16_t, 128, 128, 128, 4, 2, 2, 4, unsigned char const*, false, false>(comfy::hip_backend::GemmOperandA<unsigned char const*>::type, unsigned char const*, std::bfloat16_t*, int, int, int, int, comfy::hip_backend::EpiRowwise) [clone .kd]",
+   "calls": 200,
+   "us": 101181942.4,
+   "share": 0.1342
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::sol_exact_kernel<std::bfloat16_t>(signed char const*, float const*, signed char const*, HIP_vector_type<float, 2u> const*, signed char const*, float const*, unsigned short const*, int const*, std::bfloat16_t const*, float const*, float const*, signed char const*, unsigned int const*, int const*, int, std::bfloat16_t*, int, int, int, int, float) [clone .kd]",
+   "calls": 50,
+   "us": 65615961.2,
+   "share": 0.087
+  },
+  {
+   "name": "hipLaunchKernel",
+   "calls": 16406,
+   "us": 60187593.1,
+   "share": 0.0798
+  },
+  {
+   "name": "aten::add_",
+   "calls": 1806,
+   "us": 21660294.0,
+   "share": 0.0287
+  },
+  {
+   "name": "comfy_kitchen::sol_attn",
+   "calls": 50,
+   "us": 21049947.6,
+   "share": 0.0279
+  },
+  {
+   "name": "aten::to",
+   "calls": 8089,
+   "us": 12020522.2,
+   "share": 0.0159
+  },
+  {
+   "name": "aten::topk",
+   "calls": 50,
+   "us": 11578405.5,
+   "share": 0.0154
+  },
+  {
+   "name": "aten::mul_",
+   "calls": 1803,
+   "us": 9448651.5,
+   "share": 0.0125
+  },
+  {
+   "name": "aten::sum",
+   "calls": 201,
+   "us": 9225151.0,
+   "share": 0.0122
+  },
+  {
+   "name": "aten::addcmul_",
+   "calls": 1800,
+   "us": 8001794.0,
+   "share": 0.0106
+  },
+  {
+   "name": "aten::_to_copy",
+   "calls": 6281,
+   "us": 6318229.1,
+   "share": 0.0084
+  },
+  {
+   "name": "PythonSubclass",
+   "calls": 1100,
+   "us": 5940277.3,
+   "share": 0.0079
+  },
+  {
+   "name": "aten::copy_",
+   "calls": 6883,
+   "us": 5460042.6,
+   "share": 0.0072
+  },
+  {
+   "name": "hipMemcpyWithStream",
+   "calls": 748,
+   "us": 5335275.3,
+   "share": 0.0071
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_reduce_kv<std::bfloat16_t>(std::bfloat16_t const*, std::bfloat16_t const*, float*, std::bfloat16_t*, float*, int const*, int, int, int, int, long, long, long, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 4844600.2,
+   "share": 0.0064
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::sol_token_kernel<2>(signed char const*, float const*, signed char const*, HIP_vector_type<float, 2u> const*, signed char const*, unsigned int const*, unsigned short const*, int const*, float const*, unsigned int*, unsigned int*, int*, std::bfloat16_t*, float*, float*, int, int, int, int, int, int, int, int, float) [clone .kd]",
+   "calls": 50,
+   "us": 3228332.5,
+   "share": 0.0043
+  },
+  {
+   "name": "void comfy::hip_backend::sol::(anonymous namespace)::prep_q<std::bfloat16_t>(std::bfloat16_t const*, float const*, signed char*, float*, float*, signed char*, float*, float*, int const*, int, int, int, float, float, long, long, long) [clone .kd]",
+   "calls": 50,
+   "us": 3188711.3,
+   "share": 0.0042
+  },
+  {
+   "name": "void at::native::elementwise_kernel_manual_unroll<128, 8, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int, bool)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int, bool)#1}) [clone .kd]",
+   "calls": 154,
+   "us": 3056635.8,
+   "share": 0.0041
+  }
+ ]
+}

@@ -1,0 +1,467 @@
+{
+  "graph": {
+    "1": {
+      "inputs": {
+        "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      },
+      "class_type": "UNETLoader",
+      "_meta": {
+        "title": "Load Diffusion Model",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "3": {
+      "inputs": {
+        "clip_name": "qwen3.5_9b_uncensored_w4a8.safetensors",
+        "type": "minimax",
+        "device": "default"
+      },
+      "class_type": "CLIPLoader",
+      "_meta": {
+        "title": "Load CLIP",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "4": {
+      "inputs": {
+        "vae_name": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "Load VAE (video)",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "5": {
+      "inputs": {
+        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+      },
+      "class_type": "VAELoader",
+      "_meta": {
+        "title": "Load VAE (audio)",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "6": {
+      "inputs": {
+        "prompt": "integrated_multimodal_description: [Shot 1] Stylized 3D animation, Pixar-inspired cartoon rendering with a C4D and Octane look, warm subsurface scattering through ears and fingertips and exaggerated squash-and-stretch acting; a three-head-tall cook with a round face, a tall white toque that flops to one side and a flour-dusted apron stands at a stainless counter in a small warm kitchen, rolling dumplings by hand. The counter is dusted white, a bamboo steamer steams on the right, and a shallow pot of broth sits at the burner behind him with visible heat shimmer. The camera holds a static shot at counter height for the first second while he sets one finished dumpling down on a tray in the foreground, presses the seam with two fingers, then turns away to reach for a rolling pin on the shelf behind him, the toque tipping as he turns. At about one and a half seconds the dumpling on the tray presses itself upward, its pleated top gathering like a brow, and two stubby legs of dough push out of its base. It walks to the tray edge in three quick shuffling steps, the tray ringing slightly under each step, and jumps off toward the pot. At about two and a half seconds the cook whips around and lunges, both arms out, and misses clean over the top of it as the dumpling arcs into the broth with a plop. He freezes half-bent over the pot, arms still out. At about three and a half seconds the surface breaks and the dumpling floats back up, cooked, glossy and steaming, bobbing once against the side of the pot. The last second holds completely still on the cook's face as he straightens up slowly, flour on his cheek, the toque now fully flopped over one eye, one eyebrow rising while his mouth stays flat; a single bubble pops on the broth behind him.\n",
+        "width": [
+          "30",
+          0
+        ],
+        "height": [
+          "30",
+          1
+        ],
+        "length": [
+          "40:32",
+          1
+        ],
+        "clip": [
+          "41",
+          0
+        ],
+        "vae": [
+          "4",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3ImageToVideo",
+      "_meta": {
+        "title": "MiniMax H3 Image to Video",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "7": {
+      "inputs": {
+        "sampler_name": "euler"
+      },
+      "class_type": "KSamplerSelect",
+      "_meta": {
+        "title": "KSamplerSelect",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "8": {
+      "inputs": {
+        "steps": [
+          "39:36",
+          0
+        ],
+        "min_raw_t": 0.0,
+        "max_raw_t": [
+          "39:38",
+          0
+        ],
+        "final_step_size_scale": 0.6,
+        "model": [
+          "20",
+          0
+        ]
+      },
+      "class_type": "pi-Flow Scheduler",
+      "_meta": {
+        "title": "pi-Flow Scheduler",
+        "cnr_id": "comfyui-piflow",
+        "ver": "4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1"
+      }
+    },
+    "9": {
+      "inputs": {
+        "model": [
+          "20",
+          0
+        ],
+        "conditioning": [
+          "6",
+          0
+        ]
+      },
+      "class_type": "BasicGuider",
+      "_meta": {
+        "title": "Basic Guider",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "10": {
+      "inputs": {
+        "noise_seed": 42
+      },
+      "class_type": "RandomNoise",
+      "_meta": {
+        "title": "RandomNoise",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "11": {
+      "inputs": {
+        "noise": [
+          "10",
+          0
+        ],
+        "guider": [
+          "9",
+          0
+        ],
+        "sampler": [
+          "7",
+          0
+        ],
+        "sigmas": [
+          "8",
+          0
+        ],
+        "latent_image": [
+          "6",
+          1
+        ]
+      },
+      "class_type": "SamplerCustomAdvanced",
+      "_meta": {
+        "title": "SamplerCustomAdvanced",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "12": {
+      "inputs": {
+        "samples": [
+          "11",
+          0
+        ]
+      },
+      "class_type": "DWD Decode",
+      "_meta": {
+        "title": "DWD Decode",
+        "cnr_id": "comfyui-piflow",
+        "ver": "4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1"
+      }
+    },
+    "13": {
+      "inputs": {
+        "samples": [
+          "11",
+          0
+        ],
+        "vae": [
+          "5",
+          0
+        ]
+      },
+      "class_type": "VAEDecodeAudio",
+      "_meta": {
+        "title": "VAE Decode Audio",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "14": {
+      "inputs": {
+        "fps": 24.0,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none",
+        "images": [
+          "12",
+          0
+        ],
+        "audio": [
+          "13",
+          0
+        ]
+      },
+      "class_type": "CreateVideo",
+      "_meta": {
+        "title": "Create Video",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "15": {
+      "inputs": {
+        "filename_prefix": "video/pi-H3-DWD",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto",
+        "video": [
+          "14",
+          0
+        ]
+      },
+      "class_type": "SaveVideo",
+      "_meta": {
+        "title": "Save Video",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "19": {
+      "inputs": {
+        "shift_video": 12.0,
+        "shift_audio": 3.0,
+        "model": [
+          "42",
+          0
+        ]
+      },
+      "class_type": "MiniMaxH3SigmaShift",
+      "_meta": {
+        "title": "ModelSamplingMiniMaxH3",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "20": {
+      "inputs": {
+        "selection": "sol-attn",
+        "selection.tau": 1.0,
+        "start_percent": 0.0,
+        "end_percent": 1.0,
+        "dense_blocks": "0, 1",
+        "min_tokens": 12288,
+        "extra_tokens": 256,
+        "sink_conditioning": "exact_kv_and_rows",
+        "verbose": false,
+        "model": [
+          "19",
+          0
+        ]
+      },
+      "class_type": "BlockSparseAttention",
+      "_meta": {
+        "title": "Model Sparse Attention",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "30": {
+      "inputs": {
+        "aspect_ratio": "16:9 (Widescreen)",
+        "megapixels": 0.97,
+        "multiple": 32
+      },
+      "class_type": "ResolutionSelector",
+      "_meta": {
+        "title": "Resolution Selector",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "41": {
+      "inputs": {
+        "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors",
+        "strength": 1.0,
+        "key_path_override": "",
+        "apply_to_pooled": false,
+        "inject_token0_sink": true,
+        "clip": [
+          "3",
+          0
+        ]
+      },
+      "class_type": "PlatosKeyPatchCLIP",
+      "_meta": {
+        "title": "Plato's Key Patch CLIP (H3 Plug & Play)",
+        "cnr_id": "comfyui-h3-text-encoders",
+        "ver": "f48530f5b198c353e4a6c4af1ac6b0f5487649da"
+      }
+    },
+    "42": {
+      "inputs": {
+        "sparsity_ratio": 0.8,
+        "block_size": "64",
+        "min_seq_len": 8192,
+        "dense_last_steps": 0,
+        "protect_audio": true,
+        "enabled": true,
+        "dense_steps": "",
+        "dense_backend": "auto",
+        "disable_fp16_accum": true,
+        "stabilize_motion": false,
+        "h3_cache": false,
+        "reference_protection": false,
+        "model": [
+          "39:35",
+          0
+        ]
+      },
+      "class_type": "H3SLAAttentionROCM",
+      "_meta": {
+        "title": "H3 SLA Attention - ROCM",
+        "aux_id": "patientx/comfyui-h3-sla-attention-rocm",
+        "ver": "dc6d7785a76fc047aba3471fc10c4dce8e22df44"
+      }
+    },
+    "40:31": {
+      "inputs": {
+        "value": 5.0
+      },
+      "class_type": "PrimitiveFloat",
+      "_meta": {
+        "title": "Duration (seconds)",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "40:32": {
+      "inputs": {
+        "expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17",
+        "values.a": [
+          "40:31",
+          0
+        ]
+      },
+      "class_type": "ComfyMathExpression",
+      "_meta": {
+        "title": "Frame count",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "39:36": {
+      "inputs": {
+        "value": 4
+      },
+      "class_type": "PrimitiveInt",
+      "_meta": {
+        "title": "Steps (2 or 4)",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "39:37": {
+      "inputs": {
+        "expression": "a > 2",
+        "values.a": [
+          "39:36",
+          0
+        ]
+      },
+      "class_type": "ComfyMathExpression",
+      "_meta": {
+        "title": "4-step adapter?",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "39:38": {
+      "inputs": {
+        "expression": "0.96 if a > 2 else 0.93",
+        "values.a": [
+          "39:36",
+          0
+        ]
+      },
+      "class_type": "ComfyMathExpression",
+      "_meta": {
+        "title": "max_raw_t",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    },
+    "39:2": {
+      "inputs": {
+        "adapter_name": "pi_h3_2step_dwd_adapter_int8_convrot.safetensors",
+        "adapter_strength": 1.0,
+        "model": [
+          "1",
+          0
+        ]
+      },
+      "class_type": "Load LakonLab Adapter",
+      "_meta": {
+        "title": "Load 2-step adapter",
+        "cnr_id": "comfyui-piflow",
+        "ver": "4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1"
+      }
+    },
+    "39:34": {
+      "inputs": {
+        "adapter_name": "pi_h3_4step_dwd_adapter_int8_convrot.safetensors",
+        "adapter_strength": 1.0,
+        "model": [
+          "1",
+          0
+        ]
+      },
+      "class_type": "Load LakonLab Adapter",
+      "_meta": {
+        "title": "Load 4-step adapter",
+        "cnr_id": "comfyui-piflow",
+        "ver": "4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1"
+      }
+    },
+    "39:35": {
+      "inputs": {
+        "switch": [
+          "39:37",
+          2
+        ],
+        "on_false": [
+          "39:2",
+          0
+        ],
+        "on_true": [
+          "39:34",
+          0
+        ]
+      },
+      "class_type": "ComfySwitchNode",
+      "_meta": {
+        "title": "Adapter for the steps",
+        "cnr_id": "comfy-core",
+        "ver": "0.46.0"
+      }
+    }
+  }
+}
