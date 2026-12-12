@@ -101,6 +101,11 @@ wait_http() {  # url, timeout
 
 if [[ "$COMFY_EXTERNAL" == "1" ]]; then
   echo "== ComfyUI :$COMFY_PORT (instance existante attachée, aucun second worker)"
+  # An external worker was not launched by Riverfield: inspect its effective
+  # configuration read-only. We never stop, restart or modify it.
+  if ! bash "$RIVERFIELD_DIR/local/audit-external-comfy.sh" --port "$COMFY_PORT" >&2; then
+    echo "WARNING: the attached ComfyUI is missing historical gfx1151 protections; long H3 runs are not protected." >&2
+  fi
 else
   echo "== ComfyUI :$COMFY_PORT (ROCm 10.1, starts on demand)"
 fi
