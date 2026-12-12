@@ -1,0 +1,74 @@
+{
+ "command": "blocks",
+ "index": 3,
+ "reps": 5,
+ "kind": "block",
+ "seq": 1643,
+ "cases": [
+  {
+   "wallMs": 59.81,
+   "wallMin": 59.44,
+   "wallMax": 61.13,
+   "eventMs": 59.75,
+   "eventMin": 59.37,
+   "eventMax": 61.04,
+   "peakAllocMB": 452.2,
+   "allocEvents": 57,
+   "castEntries": 7,
+   "n": 5,
+   "ramFreeMB": 115217,
+   "gttMB": 1631
+  }
+ ],
+ "plato": {
+  "hooks": "installed",
+  "teModules": 7,
+  "withHooks": {
+   "wallMs": 64.53,
+   "eventMs": 64.47,
+   "deltaEventMs": 4.72,
+   "peakAllocMB": 554.7,
+   "n": 5
+  }
+ },
+ "loadMs": 195.6,
+ "audit": {
+  "assigned": 11,
+  "quantised": 7,
+  "plain": 4,
+  "uncoveredModules": [],
+  "unconsumed": []
+ },
+ "dispatch": {
+  "quantisedModules": 7,
+  "notQuantized": [],
+  "weightBytesMB": 710.0
+ },
+ "finite": true,
+ "stats": {
+  "mean": 0.004127,
+  "std": 1.153426
+ },
+ "resourceSamples": [
+  {
+   "t": 1797108526.651,
+   "ramFreeMB": 116526,
+   "gttMB": 741
+  },
+  {
+   "t": 1797108527.666,
+   "ramFreeMB": 116137,
+   "gttMB": 898
+  },
+  {
+   "t": 1797108528.667,
+   "ramFreeMB": 115788,
+   "gttMB": 1156
+  },
+  {
+   "t": 1797108529.799,
+   "ramFreeMB": 115017,
+   "gttMB": 1740
+  }
+ ]
+}

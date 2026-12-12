@@ -1,0 +1,65 @@
+--- a/comfy/text_encoders/qwen35.py
++++ b/comfy/text_encoders/qwen35.py
+@@ -15,6 +15,11 @@
+ from comfy_kitchen.int8_decode import is_available as int8_decode_is_available
+ from comfy.quant_ops import QuantizedTensor
+ from comfy.ldm.modules.attention import AttentionTensorContainer, ComfyAttention, optimized_attention_for_device
++
++# ---- RiverField layer-boundary timing (opt-in, bounded: 64 + 2 events) ----
++import os as _rf_os
++_RF_TIMING = _rf_os.environ.get("RIVERFIELD_TE_LAYER_TIMING") == "1"
++_RF_EVENTS = {"layer": {}, "vision": [], "merge": []}
+ from comfy import sd1_clip
+ import comfy.text_encoders.qwen_vl
+ 
+@@ -563,6 +568,7 @@
+     def __init__(self, config, index, device=None, dtype=None, ops=None):
+         super().__init__()
+         self.layer_type = config.layer_types[index]
++        self.rf_index = index
+         if self.layer_type == "linear_attention":
+             self.linear_attn = GatedDeltaNet(config, device=device, dtype=dtype, ops=ops)
+         else:
+@@ -572,6 +578,9 @@
+         self.post_attention_layernorm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps, add=config.rms_norm_add, device=device, dtype=dtype)
+ 
+     def forward(self, x, attention_mask=None, freqs_cis=None, optimized_attention=None, past_key_value=None):
++        if _RF_TIMING:
++            _e = torch.cuda.Event(True); _e.record()
++            _RF_EVENTS["layer"].setdefault(self.rf_index, {})["start"] = _e
+         output = x
+         if self.layer_type == "linear_attention":
+             h, present_key_value = self.linear_attn(self.input_layernorm(x), attention_mask=attention_mask, past_key_value=past_key_value)
+@@ -581,6 +590,9 @@
+         # in-place into the input buffer so CUDA-graph replays land in the static x
+         x = torch.add(x, h, out=output)
+         x = torch.add(x, self.mlp(x, norm=self.post_attention_layernorm), out=output)
++        if _RF_TIMING:
++            _e = torch.cuda.Event(True); _e.record()
++            _RF_EVENTS["layer"][self.rf_index]["end"] = _e
+         return x, present_key_value
+ 
+ 
+@@ -909,10 +921,22 @@
+         if embed["type"] == "image":
+             # Qwen3.5 normalizes to [-1, 1] (mean/std 0.5), same as Qwen3-VL.
+             image, grid = comfy.text_encoders.qwen_vl.process_qwen2vl_images(embed["data"], patch_size=16, image_mean=[0.5, 0.5, 0.5], image_std=[0.5, 0.5, 0.5])
++            if _RF_TIMING:
++                _s, _e = torch.cuda.Event(True), torch.cuda.Event(True); _s.record()
++                _out = self.visual(image.to(device, dtype=torch.float32), grid)
++                _e.record()
++                _RF_EVENTS["vision"].append((_s, _e))
++                return _out, grid
+             return self.visual(image.to(device, dtype=torch.float32), grid), grid
+         if embed["type"] == "video":
+             height, width = embed["size"]
+             video, grid = comfy.text_encoders.qwen_vl.process_qwen2vl_video(embed["data"], height, width, patch_size=16, image_mean=[0.5, 0.5, 0.5], image_std=[0.5, 0.5, 0.5])
++            if _RF_TIMING:
++                _s, _e = torch.cuda.Event(True), torch.cuda.Event(True); _s.record()
++                _out = self.visual(video.to(device, dtype=torch.float32), grid)
++                _e.record()
++                _RF_EVENTS["vision"].append((_s, _e))
++                return _out, grid
+             return self.visual(video.to(device, dtype=torch.float32), grid), grid
+         return None, None
+ 

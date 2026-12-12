@@ -1,0 +1,17 @@
+{
+ "cmd": [
+  "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python",
+  "/home/zardoz/freefield/local/bench-te-components.py",
+  "blocks",
+  "--index",
+  "3",
+  "--execute",
+  "--heartbeat",
+  "out/bench/te-components.heartbeat"
+ ],
+ "pid": 543868,
+ "elapsed": 6.0,
+ "killed": false,
+ "reason": null,
+ "exit": 0
+}

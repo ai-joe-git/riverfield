@@ -1,0 +1,6 @@
+/home/zardoz/freefield/local/bench-te-components.py:207: UserWarning: The given NumPy array is not writable, and PyTorch does not support non-writable tensors. This means writing to this tensor will result in undefined behavior. You may want to copy the array to protect its data or make it writable before converting it to a tensor. This type of warning will be suppressed for the rest of this program. (Triggered internally at /__w/rockrel/rockrel/external-builds/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:213.)
+  tensor = torch.from_numpy(img).to(device=device, dtype=torch.float32).div_(255.0)[None]
+component vision reps=5
+  evidence out/bench/te-component-vision.json  samples 79  exit 0
+watchdog: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python /home/zardoz/freefield/local/bench-te-components.py vision --execute --heartbeat out/bench/te-components.heartbeat
+watchdog: child exited 0 after 81.0s

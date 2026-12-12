@@ -1,0 +1,27 @@
+--- a/custom_nodes/comfyui-h3-text-encoders/nodes.py
++++ b/custom_nodes/comfyui-h3-text-encoders/nodes.py
+@@ -1192,6 +1192,24 @@
+                     vl_pairs = vis_lora_pairs if last_vision_active[0] else {}
+                     with _override_extraction(), _apply_te_lora_hooks(csm, te_lora_pairs, te_lora_scale), _apply_vis_lora_hooks(csm, vl_pairs, vis_lora_scale), _capture_vision_embeds_info(csm):
+                         cond = _profile_encode(lambda: orig_sched(*args, **kwargs))
++                    if os.environ.get("RIVERFIELD_TE_LAYER_TIMING") == "1":
++                        try:
++                            import torch as _rf_t
++                            from comfy.text_encoders import qwen35 as _rf_q35
++                            _rf_t.cuda.synchronize()
++                            _ev = _rf_q35._RF_EVENTS
++                            _layers = {i: v["start"].elapsed_time(v["end"])
++                                       for i, v in _ev["layer"].items() if "end" in v}
++                            _vision = [s.elapsed_time(e) for s, e in _ev["vision"]]
++                            _per = {str(i): round(ms, 2) for i, ms in sorted(_layers.items())}
++                            print("[RiverField][layer-timing] layers=%d layer_sum_ms=%.1f "
++                                  "vision_calls=%d vision_ms=[%s] per_layer=%s"
++                                  % (len(_layers), sum(_layers.values()), len(_vision),
++                                     ", ".join("%.1f" % v for v in _vision), _per))
++                            _ev["layer"].clear()
++                            _ev["vision"].clear()
++                        except Exception as _rf_exc:  # noqa: BLE001
++                            print(f"[RiverField][layer-timing] failed: {_rf_exc}")
+                     cond = _strip_bos_cond(cond)
+                     if last_vision_active[0] and vision_proj is not None and captured_embeds_info[0]:
+                         v_R, v_dm, v_tm = vision_proj
