@@ -6,7 +6,7 @@
 // the state machine; this module is the controller that advances it.
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import type { App } from "./registry.ts";
 import { currentVideoApp } from "./retired-apps.ts";
 import type { ProductionRun, ProductionRunScene, ProductionSnapshot } from "./production-types.ts";
@@ -1395,14 +1395,19 @@ export class StudioService {
     const delivery = {
       productionId: run.productionId, episodeId: studio.episodeId, runId: run.id,
       video: { file: video.file, path: video.path, url: `/api/media/${output.id}/files/${encodeURIComponent(basename(video.file))}`,
-        ...(asset?.[0] ? { assetId: asset[0].id, url: `/api/productions/${run.productionId}/media?assetId=${asset[0].id}` } : {}) },
+        ...(asset?.[0] ? { assetId: asset[0].id, url: `/api/productions/${run.productionId}/media?assetId=${asset[0].id}`,
+          ...(asset[0].hash ? { sha256: asset[0].hash } : {}) } : {}),
+        ...(video.path && existsSync(video.path) ? { bytes: statSync(video.path).size } : {}) },
       requestedDurationSeconds: requested, actualDurationSeconds: actual || Math.round(studio.scenes.reduce((sum, scene) => sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0) * 100) / 100,
       profile: studio.options.profile, app: studio.options.app,
       verification: verified ? "verified" as const : "unverified" as const,
       // Delivery always distinguishes a verified episode from a playable but unverified draft.
       verdict: verified ? "completed_verified" as const : "completed_unverified" as const,
       duration: { requestedSeconds: requested, actualSeconds: actual, tolerance: durationTolerance, criterion: durationCriterion },
-      resolution: { width: tier.width, height: tier.height }, megapixels: tier.megapixels,
+      resolution: { width: Number(video.metadata?.width ?? tier.width), height: Number(video.metadata?.height ?? tier.height) },
+      fps: Number(video.metadata?.fps ?? 24), megapixels: tier.megapixels,
+      media: { width: Number(video.metadata?.width ?? 0), height: Number(video.metadata?.height ?? 0),
+        fps: Number(video.metadata?.fps ?? 0), duration: actual, audio: Boolean(video.metadata?.audio) },
       schedule: tier.schedule, steps: tier.steps, upscale_steps: tier.upscale_steps,
       seed: studio.options.seed, scenes: studio.scenes.length,
       segments: studio.scenes.reduce((sum, scene) => sum + (scene.prompts?.length ?? 0), 0),

@@ -45,7 +45,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, extname, join, normalize } from "node:path";
+import { basename, dirname, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
@@ -753,6 +753,14 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject) };
 }
 
+function referenceProgressPath(productionId: string, studioId: string) {
+  return join(outDir, "productions", productionId, `reference-bootstrap-${studioId}.json`);
+}
+function saveReferenceProgress(productionId: string, studioId: string, progress: unknown) {
+  try { mkdirSync(dirname(referenceProgressPath(productionId, studioId)), { recursive: true });
+    writeFileSync(referenceProgressPath(productionId, studioId), JSON.stringify(progress, null, 2)); } catch { /* best effort */ }
+}
+
 function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
   const status = studio().status(studioId);
   const productionId = String(status.productionId ?? "");
@@ -839,6 +847,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           const verdict = await inspectReference(job, asset?.path ?? "", styleText,
             parentAssets.map((parent) => ({ path: parent.path, label: parent.label })));
           progress.audit.push({ label: job.label, blockId: job.blockId, historyId: entry.id, assetId, accepted: verdict.accept, reasons: verdict.reasons });
+          saveReferenceProgress(productionId, studioId, progress);
           if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
             status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
           } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
@@ -867,12 +876,15 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           }
         }
         progress.done += 1;
+        saveReferenceProgress(productionId, studioId, progress);
       }
       await studio().control(studioId, productionId, "resume");
       progress.finishedAt = new Date().toISOString();
+      saveReferenceProgress(productionId, studioId, progress);
     } catch (error) {
       progress.error = (error as Error).message;
       progress.finishedAt = new Date().toISOString();
+      saveReferenceProgress(productionId, studioId, progress);
       console.error(`[studio references] ${studioId}: ${progress.error}`);
     }
   })();
@@ -1657,7 +1669,13 @@ const server = createServer(async (req, res) => {
           const status = studio().status(id);
           const task = studioTextTasks.status(String(status.productionId ?? ""), id, status.next ?? []);
           const renderPermit = studioTextTasks.renderWaiting(id);
-          const refs = referenceBootstraps.get(id);
+          let refs = referenceBootstraps.get(id);
+          if (!refs) {
+            try {
+              const saved = JSON.parse(readFileSync(referenceProgressPath(String(status.productionId ?? ""), id), "utf8"));
+              if (saved && typeof saved === "object") refs = saved;
+            } catch { /* no saved bootstrap */ }
+          }
           const refsActive = Boolean(refs && !refs.finishedAt);
           const refsFailed = Boolean(refs?.error);
           // Reference generation is active work, not a parked defect: report the real stage and

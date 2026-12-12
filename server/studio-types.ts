@@ -162,6 +162,9 @@ export type StudioDelivery = {
   upscale_steps?: number;
   seed: number;
   resolution?: { width: number; height: number };
+  /** Measured from the assembled file, not the planned tier. */
+  fps?: number;
+  media?: { width: number; height: number; fps: number; duration: number; audio: boolean };
   scenes: number;
   segments: number;
   qa: StudioQaSummary;
