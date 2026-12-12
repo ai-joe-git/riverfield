@@ -1821,16 +1821,19 @@ const server = createServer(async (req, res) => {
             if (planState) {
               const plan = referencePlan(planSnapshot, planState.identity, { force: false, style: planState.options.style,
                 design: planState.design, brief: planState.brief, references: planState.options.references });
-              referencePlanPreview = { total: plan.length, jobs: plan.map((job) => ({ kind: job.kind, key: job.key, label: job.label,
+              referencePlanPreview = { total: plan.length, jobs: plan.map((job) => ({ blockId: job.blockId, kind: job.kind, key: job.key, label: job.label,
                 mode: job.mode, app: job.app, ...(job.optional ? { optional: true } : {}), ...(job.parentBlockIds ? { parentBlockIds: job.parentBlockIds } : {}),
                 ...(job.blockedReason ? { blockedReason: job.blockedReason } : {}) })) };
             }
           } catch { /* plan preview is best effort */ }
-          const referenceBlocker = refs?.error ?? (latestFailure
-            ? `Reference QA ${latestFailure.incomplete || (Array.isArray(latestFailure.unsupportedDefects) && latestFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${latestFailure.label}${latestFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(latestFailure.defects) && latestFailure.defects.some((defect: any) => defect.grounded !== false)
-              ? latestFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
-              : (latestFailure.reasons ?? []).join("; "))}`
-            : undefined);
+          // Prefer the latest structured audit failure; refs.error may be an older style attempt.
+          const plannedBlockIds = new Set((referencePlanPreview?.jobs ?? []).map((job) => job.blockId).filter(Boolean));
+          const plannedFailure = latestFailure && (!plannedBlockIds.size || plannedBlockIds.has(latestFailure.blockId)) ? latestFailure : undefined;
+          const referenceBlocker = plannedFailure
+            ? `Reference QA ${plannedFailure.incomplete || (Array.isArray(plannedFailure.unsupportedDefects) && plannedFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${plannedFailure.label}${plannedFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(plannedFailure.defects) && plannedFailure.defects.some((defect: any) => defect.grounded !== false)
+              ? plannedFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
+              : (plannedFailure.reasons ?? []).join("; "))}`
+            : undefined;
           // Reference generation is active work, not a parked defect: report the real stage and
           // progress, and keep the historical parked reason separate from the current blocker.
           const referenceView = refsActive && refs ? {
