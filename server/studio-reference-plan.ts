@@ -47,6 +47,11 @@ export type ReferenceJob = {
   variantKey?: string;
   /** Set when the job cannot run until a parent exists; the bootstrap fails with this message. */
   blockedReason?: string;
+  /** "structural" is permanent (unknown/archived/cycle/self/kind); "missing-parent" is re-evaluated
+   *  at execution time because an earlier job in the same bootstrap may generate it. */
+  blockedCode?: "structural" | "missing-parent";
+  /** An optional view may be skipped and fall back to the canonical environment. */
+  optional?: boolean;
 };
 
 export type ReferenceEligibility = { accepted: boolean; asset?: Asset; reason?: string };
@@ -265,8 +270,12 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
       const kind = block.kind === "CHARACTER"
         ? (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text)
         : block.kind;
+      const structural = Boolean(chain.error);
       const blockedReason = chain.error
         ?? (!parentCheck.accepted ? `${block.label} is a variant of ${parent?.label ?? block.variantOf}, but ${parent?.label ?? block.variantOf} has no eligible canonical asset (${parentCheck.reason ?? "unknown reason"}).` : undefined);
+      const optional = options.design?.settings.find((setting) => setting.key === block.key)?.optional === true
+        || options.design?.entities.find((entity) => entity.key === block.key)?.optional === true
+        || options.design?.props.find((prop) => prop.key === block.key)?.optional === true;
       return { blockId: block.id, kind: canonicalKind, key: block.key, label: block.label, mode: "i2i" as const, app: editApp,
         category: canonicalKind === "CHARACTER" ? "characters" : canonicalKind === "SETTING" ? "environments" : "props",
         promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind as StudioEntityKind | "SETTING" | "PROP", parent?.label ?? root.label, true),
@@ -274,7 +283,8 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
         parentAssetIds: parentAssets.map((asset) => asset.id), parentHashes,
         canonicalBlockId: root.id, canonicalKey: root.key, variantBlockId: block.id, variantKey: block.key,
         derivative: { type: "variant", description: variation },
-        ...(blockedReason ? { blockedReason } : {}) };
+        ...(optional ? { optional: true } : {}),
+        ...(blockedReason ? { blockedReason, blockedCode: structural ? "structural" as const : "missing-parent" as const } : {}) };
     }
     if (block.kind === "CHARACTER") {
       const kind = (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text);

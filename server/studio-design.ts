@@ -18,6 +18,7 @@ export type StudioDesignEntity = {
   /** A deliberate visual variant of another canonical entity ("winter outfit", "damaged"). */
   variantOf?: string;
   variation?: string;
+  optional?: boolean;
 };
 
 export type StudioDesignSetting = {
@@ -32,6 +33,8 @@ export type StudioDesignSetting = {
   variantOf?: string;
   /** What the variant changes ("reverse angle", "lights off", "day to night"). */
   variation?: string;
+  /** An optional view may fall back to the canonical environment; a mandatory one must resolve. */
+  optional?: boolean;
 };
 
 export type StudioDesignProp = { key: string; label: string; description: string;
@@ -40,6 +43,7 @@ export type StudioDesignProp = { key: string; label: string; description: string
   /** A deliberate variant of another canonical prop ("opened fuse", "broken key"). */
   variantOf?: string;
   variation?: string;
+  optional?: boolean;
 };
 
 export type StudioDesign = {
@@ -191,7 +195,8 @@ export function parseProductionDesign(text: string, brief: string, title: string
     entities.push({ key, label, kind: entityKindFrom(row.kind, label, description), description: clip(description, 1200),
       ...(clean(row.voice) ? { voice: clip(clean(row.voice), 400) } : {}),
       ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
-      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}),
+      ...(row.optional === true || row.optional === "true" ? { optional: true } : {}) });
   }
   const settings: StudioDesignSetting[] = [];
   for (const row of rows(raw.settings)) {
@@ -202,7 +207,8 @@ export function parseProductionDesign(text: string, brief: string, title: string
       zones: (Array.isArray(row.zones) ? row.zones : []).map((zone) => clean(zone)).filter(Boolean).slice(0, 12),
       fixtures: (Array.isArray(row.fixtures) ? row.fixtures : []).map((fixture) => clean(fixture)).filter(Boolean).slice(0, 12),
       ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
-      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}),
+      ...(row.optional === true || row.optional === "true" ? { optional: true } : {}) });
   }
   const props: StudioDesignProp[] = [];
   for (const row of rows(raw.props)) {
@@ -212,7 +218,8 @@ export function parseProductionDesign(text: string, brief: string, title: string
     props.push({ key: normalizeEntityKey(clean(row.key) || label), label, description: clip(description, 900),
       ...(row.critical === true || row.critical === "true" ? { critical: true } : {}),
       ...(clean(row.variantOf) ? { variantOf: normalizeEntityKey(clean(row.variantOf)) } : {}),
-      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}) });
+      ...(clean(row.variation) ? { variation: clip(clean(row.variation), 300) } : {}),
+      ...(row.optional === true || row.optional === "true" ? { optional: true } : {}) });
   }
   const constraints = (Array.isArray(raw.constraints) ? raw.constraints : []).map((item) => clean(item)).filter(Boolean).slice(0, 24);
   const fallback = fallbackDesign(brief, title);

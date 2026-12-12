@@ -193,7 +193,8 @@ export type ParsedChunk = {
   logline?: string;
   actTitle?: string;
   scenes: Array<{
-    title: string; location: string; characters: string[]; synopsis: string; action: string;
+    title: string; location: string; environmentKey?: string; environmentZone?: string; characters: string[]; propIds?: string[];
+    synopsis: string; action: string;
     seconds: number; soundscape: string; music: string; shots: StudioShot[]; dialogue: StudioDialogue[];
   }>;
 };

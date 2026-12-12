@@ -2,6 +2,7 @@ import { checkedProductionScope, productionAssetInput, productionImageValues, ty
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, type ReferenceJob } from "./studio-reference-plan.ts";
+import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
@@ -776,7 +777,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design });
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
-    audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[] }> } =
+    audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[]; skipped?: boolean }> } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
@@ -789,31 +790,35 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         const block = current.lockedBlocks[job.blockId];
         if (!block) throw new Error(`The block for ${job.label} disappeared.`);
         if (!options.force && referenceEligibility(current, block).accepted) { progress.done += 1; continue; }
-        if (job.blockedReason) throw new Error(`REFERENCE_PARENT_INVALID: ${job.blockedReason}`);
-        // Resolve the I2I parents from the live snapshot OR from a job already accepted in this
-        // same bootstrap. Never silently fall back to T2I when a canonical parent is missing.
-        const parentAssets: Array<{ id: string; path: string; label: string; hash?: string }> = [];
-        if (job.mode === "i2i") {
-          for (const parentId of job.parentBlockIds ?? []) {
-            const parent = current.lockedBlocks[parentId] ?? Object.values(current.lockedBlocks).find((row) => row.key === parentId);
-            const eligibility = referenceEligibility(current, parent);
-            const audited = progress.audit.filter((row) => row.blockId === parent?.id && row.accepted && row.assetId).at(-1)?.assetId;
-            const asset = eligibility.asset ?? (audited ? current.assets[audited] : undefined);
-            if (!asset?.path || !existsSync(asset.path))
-              throw new Error(job.blockedReason ?? `REFERENCE_PARENT_MISSING: ${job.label} needs an accepted canonical parent before it can be derived.`);
-            parentAssets.push({ id: asset.id, path: asset.path, label: asset.label, ...(asset.hash ? { hash: asset.hash } : {}) });
+        // Resolve parents at execution time. A planning-time "missing-parent" is not fatal when
+        // the canonical master was generated earlier in this same bootstrap.
+        const resolved = resolveReferenceParents({ job, snapshot: current, audit: progress.audit });
+        if (resolved.error) {
+          if (job.optional) {
+            progress.audit.push({ label: job.label, blockId: job.blockId, accepted: false, reasons: [resolved.error], skipped: true });
+            progress.done += 1;
+            saveReferenceProgress(productionId, studioId, progress);
+            continue;
           }
+          throw new Error(`REFERENCE_PARENT_INVALID: ${resolved.error}`);
         }
-        const app = byId.get(job.app);
-        if (!app) throw new Error(`The image app ${job.app} is not installed.`);
+        const parentAssets = resolved.parents.map((asset) => ({ id: asset.id, path: asset.path, label: asset.label, ...(asset.hash ? { hash: asset.hash } : {}) }));
+        const primaryApp = byId.get(job.app);
+        if (!primaryApp) throw new Error(`The image app ${job.app} is not installed.`);
+        const alternate = job.mode === "i2i" && job.app !== "h3-image-edit-minimax" && byId.get("h3-image-edit-minimax")
+          ? "h3-image-edit-minimax" : undefined;
+        const attemptApps = job.mode === "i2i" ? referenceAttemptPlan(job.app, alternate, 2) : [job.app];
         let prompt = job.prompt;
         let accepted = false;
         let reasons: string[] = [];
         let entryId: string | undefined;
         let assetId: string | undefined;
-        for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
+        let usedApp = primaryApp;
+        for (let attempt = 0; attempt < attemptApps.length && !accepted; attempt += 1) {
+          const app = byId.get(attemptApps[attempt]) ?? primaryApp;
+          usedApp = app;
           const values: Record<string, unknown> = job.mode === "i2i"
-            ? { prompt, expand: false, resize: false,
+            ? { prompt, expand: false, ...(app.inputs.some((input) => input.id === "resize") ? { resize: false } : {}),
                 ...Object.fromEntries(parentAssets.slice(0, Math.max(1, app.inputs.filter((input) => input.type === "image").length)).map((parent, index) => [index === 0 ? "image" : `image_${index + 1}`,
                   { bytes: new Uint8Array(readFileSync(parent.path)), name: basename(parent.path),
                     type: parent.path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }])) }
@@ -822,11 +827,11 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           const lineage = {
             canonicalBlockId: job.canonicalBlockId ?? job.blockId, canonicalKey: job.canonicalKey ?? job.key,
             ...(job.variantBlockId ? { variantBlockId: job.variantBlockId, variantKey: job.variantKey } : {}),
-            ...(parentAssets.length ? { canonicalAssetId: parentAssets[0].id } : {}),
+            ...(resolved.canonicalAssetId ? { canonicalAssetId: resolved.canonicalAssetId } : parentAssets[0] ? { canonicalAssetId: parentAssets[0].id } : {}),
             parentAssetIds: parentAssets.map((parent) => parent.id),
             parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])),
             derivation: job.mode === "i2i" ? (job.kind === "SETTING" ? "angle" as const : "variant" as const) : "t2i" as const,
-            ...(job.app !== "h3-image" ? { editApp: job.app } : {}),
+            ...(app.id !== "h3-image" ? { editApp: app.id } : {}),
             prompt, promptVersion: job.promptVersion,
             qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
             scope: { productionId, ...(state.episodeId ? { episodeId: state.episodeId } : {}) },
@@ -857,14 +862,22 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           reasons = verdict.reasons;
           if (attempt === 0) prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the inspector: ${reasons.join("; ")}. Depict strictly the intended ${job.kind}${job.entityKind ? ` (${job.entityKind})` : ""} from the canonical description.`;
         }
-        if (!accepted) throw new Error(`${job.label}: reference QA rejected the generated image after 2 attempts: ${reasons.join("; ")}`);
+        if (!accepted) {
+          if (job.optional) {
+            progress.audit.push({ label: job.label, blockId: job.blockId, accepted: false, reasons, skipped: true });
+            progress.done += 1;
+            saveReferenceProgress(productionId, studioId, progress);
+            continue;
+          }
+          throw new Error(`REFERENCE_VARIANT_UNRESOLVED: ${job.label}: reference QA rejected ${attemptApps.length} attempt(s): ${reasons.join("; ")}`);
+        }
         const asset = productions.snapshot(productionId).assets[assetId!];
         if (!asset) throw new Error(`${job.label}: the accepted asset disappeared.`);
         const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
         const previousAsset = after.source?.assetIds?.[0];
         productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
           source: { ...after.source, method: "text", assetIds: [asset.id], ...(asset.hash ? { assetHashes: { [asset.id]: asset.hash } } : {}),
-            model: app.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16),
+            model: usedApp.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16),
             ...(parentAssets.length ? { parentAssetIds: parentAssets.map((parent) => parent.id),
               parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])), derivation: job.mode } : {}) } },
           { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${asset.id}`);
@@ -2381,53 +2394,68 @@ const server = createServer(async (req, res) => {
           const styleBlock = Object.values(snapshot.lockedBlocks).find((block) => block.kind === "STYLE" && cleanText(block.text));
           const styleText = typeof body.style === "string" && body.style.trim() ? body.style.trim() : cleanText(styleBlock?.text);
           const category = derivativeKind === "SETTING" ? "environments" : derivativeKind === "CHARACTER" ? "characters" : "props";
-          const prompt = typeof body.prompt === "string" && body.prompt.trim()
+          const initialPrompt = typeof body.prompt === "string" && body.prompt.trim()
             ? body.prompt.trim()
             : `Derive the same ${parentBlock.kind.toLowerCase()} from the canonical parent image: ${variation}. Preserve the parent's geography, architecture, materials, fixtures, proportions, colours and object identity. Change only what the variation asks for. This is ${label}. No unrelated additions or removals.`;
           const job: ReferenceJob = { blockId: variantBlock.id, kind: derivativeKind, key: variantBlock.key, label: variantBlock.label,
-            mode: "i2i", app: "h3-image-edit", category, prompt, promptVersion: "reference-v3",
+            mode: "i2i", app: "h3-image-edit", category, prompt: initialPrompt, promptVersion: "reference-v3",
             ...(parentBlock.entityKind ? { entityKind: parentBlock.entityKind as any } : {}),
             parentBlockIds: [parentBlock.id], parentAssetIds: [parentAsset.id], dependencies: [parentBlock.key],
             parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" },
             canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key, variantBlockId: variantBlock.id, variantKey: variantBlock.key,
             derivative: { type: "angle", description: variation } };
-          const app = byId.get(job.app);
-          if (!app) throw new InputError("h3-image-edit is not installed");
-          const file = { bytes: new Uint8Array(readFileSync(parentAsset.path)), name: basename(parentAsset.path),
+          const primary = byId.get("h3-image-edit");
+          if (!primary) throw new InputError("h3-image-edit is not installed");
+          const alternate = byId.get("h3-image-edit-minimax") ? "h3-image-edit-minimax" : undefined;
+          const apps = referenceAttemptPlan("h3-image-edit", alternate, 2);
+          const optional = body.optional === true;
+          const parentFile = { bytes: new Uint8Array(readFileSync(parentAsset.path)), name: basename(parentAsset.path),
             type: parentAsset.path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" };
-          const lineage = { canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key, variantBlockId: variantBlock.id,
-            variantKey: variantBlock.key, canonicalAssetId: parentAsset.id, parentAssetIds: [parentAsset.id],
-            parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" }, derivation: "angle" as const, editApp: "h3-image-edit",
-            prompt, promptVersion: job.promptVersion, qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
-            scope: { productionId }, derivedAt: new Date().toISOString() };
-          const entry = startRun(app, { prompt, expand: false, resize: false, image: file }, undefined,
-            `reference-derive:${productionId}:${variantBlock.id}:${Date.now()}`, undefined,
-            { production: { productionId, asset: { productionId, label: variantBlock.label, category }, lineage } });
-          let finished = history.get(entry.id);
-          for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 900; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            finished = history.get(entry.id);
+          let prompt = initialPrompt;
+          let accepted = false; let reasons: string[] = []; let entry: any; let assetId: string | undefined; let usedApp = primary;
+          for (let attempt = 0; attempt < apps.length && !accepted; attempt += 1) {
+            const app = byId.get(apps[attempt]) ?? primary;
+            usedApp = app;
+            const values: Record<string, unknown> = { prompt, expand: false,
+              ...(app.inputs.some((input) => input.id === "resize") ? { resize: false } : {}), image: parentFile };
+            const lineage = { canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key, variantBlockId: variantBlock.id,
+              variantKey: variantBlock.key, canonicalAssetId: parentAsset.id, parentAssetIds: [parentAsset.id],
+              parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" }, derivation: "angle" as const, editApp: app.id,
+              prompt, promptVersion: job.promptVersion, qa: { status: "unverified" as const, checkedAt: new Date().toISOString() },
+              scope: { productionId }, derivedAt: new Date().toISOString() };
+            entry = startRun(app, values, undefined, `reference-derive:${productionId}:${variantBlock.id}:${attempt}:${Date.now()}`, undefined,
+              { production: { productionId, asset: { productionId, label: variantBlock.label, category }, lineage } });
+            let finished = history.get(entry.id);
+            for (let i = 0; finished && !REFERENCE_STATUS_DONE.has(finished.status) && i < 900; i += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+              finished = history.get(entry.id);
+            }
+            if (!finished || finished.status !== "succeeded") throw new InputError(`reference-derive render ${finished?.status ?? "lost"}: ${finished?.error?.message ?? ""}`);
+            const indexed = indexProductionRun(finished);
+            assetId = indexed.production_assets?.[0]?.id;
+            if (!assetId) throw new InputError(`reference-derive rendered but was not archived: ${indexed.asset_registration_error ?? "no asset id"}`);
+            const asset = productions.snapshot(productionId).assets[assetId];
+            const verdict = await inspectReference(job, asset?.path ?? "", styleText, [{ path: parentAsset.path, label: parentAsset.label }]);
+            productions.updateAsset(productionId, assetId, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
+              reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-derive" }, `reference-derive:qa:${assetId}:${attempt}`);
+            if (verdict.accept) { accepted = true; break; }
+            reasons = verdict.reasons;
+            prompt = `${job.prompt}\n\nCORRECTION: The previous attempt was rejected by the continuity inspector: ${reasons.join("; ")}. Keep the original canonical parent exactly; change only the requested camera angle, and do not add, duplicate or move any fixture.`;
           }
-          if (!finished || finished.status !== "succeeded") throw new InputError(`reference-derive render ${finished?.status ?? "lost"}: ${finished?.error?.message ?? ""}`);
-          const indexed = indexProductionRun(finished);
-          const assetId = indexed.production_assets?.[0]?.id;
-          if (!assetId) throw new InputError(`reference-derive rendered but was not archived: ${indexed.asset_registration_error ?? "no asset id"}`);
-          const asset = productions.snapshot(productionId).assets[assetId];
-          const verdict = await inspectReference(job, asset?.path ?? "", styleText, [{ path: parentAsset.path, label: parentAsset.label }]);
-          productions.updateAsset(productionId, assetId, { lineageQa: { status: verdict.accept ? "accepted" : "rejected",
-            reasons: verdict.reasons, checkedAt: new Date().toISOString() } }, { kind: "system", id: "reference-derive" }, `reference-derive:qa:${assetId}`);
-          if (verdict.accept) {
+          if (accepted && assetId) {
             productions.recordLockedBlock(productionId, { id: variantBlock.id, kind: variantBlock.kind, key: variantBlock.key,
               label: variantBlock.label, text: variantBlock.text, variantOf: parentBlock.id,
-              source: { ...variantBlock.source, method: "text", assetIds: [assetId], assetHashes: { [assetId]: asset?.hash ?? "" },
+              source: { ...variantBlock.source, method: "text", assetIds: [assetId], assetHashes: { [assetId]: productions.snapshot(productionId).assets[assetId]?.hash ?? "" },
                 parentAssetIds: [parentAsset.id], parentHashes: { [parentAsset.id]: parentAsset.hash ?? "" }, derivation: "i2i",
-                model: "h3-image-edit", promptVersion: job.promptVersion } },
+                model: usedApp.id, promptVersion: job.promptVersion } },
               { kind: "system", id: "reference-derive" }, `reference-derive:attach:${variantBlock.id}:${assetId}`);
           }
-          return send(res, 200, { jobId: entry.id, assetId, variantBlockId: variantBlock.id, variantKey: variantBlock.key,
+          return send(res, 200, { jobId: entry?.id, assetId, variantBlockId: variantBlock.id, variantKey: variantBlock.key,
             parentAssetId: parentAsset.id, parentBlockId: parentBlock.id, canonicalBlockId: parentBlock.id, canonicalKey: parentBlock.key,
-            qa: { accept: verdict.accept, reasons: verdict.reasons, observed: verdict.observed }, lineage,
-            asset: productions.snapshot(productionId).assets[assetId] });
+            accepted, optional, reuseCanonical: optional && !accepted, editApp: usedApp.id,
+            qa: { accept: accepted, reasons, observed: "" },
+            ...(assetId ? { lineage: productions.snapshot(productionId).assets[assetId]?.lineage,
+              asset: productions.snapshot(productionId).assets[assetId] } : {}) });
         }
         if (id && req.method === "POST" && sub === "assets") {
           const body = await jsonBody();

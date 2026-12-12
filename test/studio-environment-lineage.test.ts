@@ -298,3 +298,64 @@ test("equally plausible environments are ambiguous, not iteration order", () => 
   const explicit = { ...scene, environmentKey: "ROOM_B" };
   assert.equal(sceneSettingBlock(snap, explicit, ambiguousDesign)?.key ?? "missing", "missing", "explicit key needs its own block; no fallback guess");
 });
+
+test("a dependent variant resolves a master accepted earlier in the same bootstrap", async () => {
+  const { resolveReferenceParents, referenceAttemptPlan } = await import("../server/reference-execution.ts");
+  const { referenceEligibility } = await import("../server/studio-reference-plan.ts");
+  const snap = snapshot();
+  snap.lockedBlocks["lb-room"].source.assetIds = [];
+  snap.lockedBlocks["lb-room-reverse"] = block("lb-room-reverse", "SETTING", "LANTERN_ROOM_REVERSE", "Lantern Room Reverse",
+    "The same room.", [], { variantOf: "lb-room" });
+  const designWith: StudioDesign = { ...design, settings: [...design.settings,
+    { key: "LANTERN_ROOM_REVERSE", label: "Lantern Room Reverse", description: "Same room.", zones: [], fixtures: [],
+      variantOf: "LANTERN_ROOM", variation: "reverse angle" }] };
+  const job = referencePlan(snap, identity, { design: designWith, style: design.style, verifyFiles: false })
+    .find((row) => row.key === "LANTERN_ROOM_REVERSE")!;
+  // Planning time: the master has no asset yet, so the variant is a temporary missing-parent job.
+  assert.equal(job.blockedCode, "missing-parent");
+  // Execution time: the master was accepted earlier in the same bootstrap.
+  snap.assets["asset-room"] = { ...asset("asset-room", "room"), kind: "image", path: "/tmp/asset-room.png", hash: "sha-asset-room" };
+  snap.lockedBlocks["lb-room"].source = { method: "text", assetIds: ["asset-room"], assetHashes: { "asset-room": "sha-asset-room" } };
+  const resolved = resolveReferenceParents({ job, snapshot: snap, audit: [{ blockId: "lb-room", assetId: "asset-room", accepted: true }],
+    eligibility: (s, b) => referenceEligibility(s, b, { verifyFile: false }) });
+  assert.equal(resolved.error, undefined);
+  assert.deepEqual(resolved.parents.map((parent) => parent.id), ["asset-room"]);
+  assert.equal(resolved.canonicalAssetId, "asset-room");
+  // Bounded repair order: p-H3 twice, then MiniMax once, always from the original parent.
+  assert.deepEqual(referenceAttemptPlan("h3-image-edit", "h3-image-edit-minimax", 2),
+    ["h3-image-edit", "h3-image-edit", "h3-image-edit-minimax"]);
+});
+
+test("structural dependency errors still block at execution time", async () => {
+  const { resolveReferenceParents } = await import("../server/reference-execution.ts");
+  const snap = snapshot();
+  snap.lockedBlocks["lb-orphan"] = block("lb-orphan", "SETTING", "ORPHAN", "Orphan", "A room.", [], { variantOf: "MISSING" });
+  const designWith: StudioDesign = { ...design, settings: [...design.settings,
+    { key: "ORPHAN", label: "Orphan", description: "A room.", zones: [], fixtures: [], variantOf: "MISSING", variation: "angle" }] };
+  const job = referencePlan(snap, identity, { design: designWith, style: design.style, verifyFiles: false }).find((row) => row.key === "ORPHAN")!;
+  assert.equal(job.blockedCode, "structural");
+  const resolved = resolveReferenceParents({ job, snapshot: snap });
+  assert.equal(resolved.structural, true);
+  assert.match(resolved.error ?? "", /does not exist/);
+});
+
+test("a multi-level chain keeps the canonical root asset in lineage", async () => {
+  const { resolveReferenceParents } = await import("../server/reference-execution.ts");
+  const { referenceEligibility } = await import("../server/studio-reference-plan.ts");
+  const snap = snapshot();
+  snap.lockedBlocks["lb-room"].source.assetIds = ["asset-room"];
+  snap.assets["asset-room"] = { ...asset("asset-room", "room"), kind: "image", path: "/tmp/room.png", hash: "sha-asset-room" };
+  snap.lockedBlocks["lb-mid"] = block("lb-mid", "SETTING", "LANTERN_MID", "Mid", "The same room.", ["asset-mid"], { variantOf: "lb-room" });
+  snap.assets["asset-mid"] = { ...asset("asset-mid", "mid"), kind: "image", path: "/tmp/mid.png", hash: "sha-asset-mid" };
+  snap.lockedBlocks["lb-leaf"] = block("lb-leaf", "SETTING", "LANTERN_LEAF", "Leaf", "The same room.", [], { variantOf: "lb-mid" });
+  const designWith: StudioDesign = { ...design, settings: [...design.settings,
+    { key: "LANTERN_MID", label: "Mid", description: "Same room.", zones: [], fixtures: [], variantOf: "LANTERN_ROOM", variation: "mid" },
+    { key: "LANTERN_LEAF", label: "Leaf", description: "Same room.", zones: [], fixtures: [], variantOf: "LANTERN_MID", variation: "leaf" }] };
+  const job = referencePlan(snap, identity, { design: designWith, style: design.style, verifyFiles: false }).find((row) => row.key === "LANTERN_LEAF")!;
+  assert.equal(job.canonicalKey, "LANTERN_ROOM");
+  const resolved = resolveReferenceParents({ job, snapshot: snap,
+    eligibility: (s, b) => referenceEligibility(s, b, { verifyFile: false }) });
+  assert.equal(resolved.error, undefined);
+  assert.deepEqual(resolved.parents.map((parent) => parent.id), ["asset-mid"]);
+  assert.equal(resolved.canonicalAssetId, "asset-room");
+});
