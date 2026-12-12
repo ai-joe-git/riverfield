@@ -52,7 +52,7 @@ import { basename, dirname, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
-import { History } from "./history.ts";
+import { History, type Entry } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
 import { Flags } from "./flags.ts";
 import { DOOR_HTML, foreign, Guard, plainHttpToIp } from "./guard.ts";
@@ -88,6 +88,9 @@ import { WorkspaceProduction, workspaceFingerprint, verifyWorkspaceGraph, verify
 import { planProductionRun } from "./production-run-plan.ts";
 import { StudioService } from "./studio.ts";
 import { ObservationError } from "./observation-evidence.ts";
+import { applyChild, batchSummary, batchWorkflowHash, manifestFromChildren, memoryPressure, partCompatibilityKey,
+  readManifest, reconcileManifest, sampleResources, summarizeResources, writeManifest, type DwdBatchManifest, type DwdBatchPart,
+  type DwdBatchReference, type DwdChildEntry, type DwdMedia, type ResourceSample } from "./dwd-batch.ts";
 import { DEFAULT_OBSERVER_MODEL_ID, discoverObserverModels, observerModel } from "./observer-models.ts";
 import { createObserverApp } from "./observer-app.ts";
 import { LOCKED_BLOCK_ANALYSIS_PROMPT_VERSION, LOCKED_BLOCK_ANALYSIS_VERSION, analysisAssetKind, analysisCacheMatches, analyzeAsset, analyzeAssetsIntoStore, blockIdentityFor, type AnalysisComplete, type AnalysableKind } from "./locked-block-analysis.ts";
@@ -1363,10 +1366,20 @@ function dwdWindows(values: Values): DwdWindow[] {
   return windows as DwdWindow[];
 }
 
+function dwdChildEntry(row: Entry): DwdChildEntry {
+  return { id: row.id, app: row.app, status: row.status, created: row.created, started: row.started, finished: row.finished,
+    total: row.total, seconds: row.seconds, values: row.values as Record<string, unknown>, render: row.render as Record<string, unknown> | undefined,
+    inputs: row.inputs, outputs: row.outputs, ...(row.lineage ? { lineage: row.lineage } : {}), error: row.error };
+}
+
 /**
- * Start a multi-window DWD run and return its history entry at once. The windows render one at
- * a time through h3-dwd-ultraframe (or h3-dwd-t2v when a window has no reference), then assemble
- * losslessly. It is the per-window layer the Director panel and the Studio both call.
+ * Start (or durably resume) a multi-window DWD run and return its history entry at once.
+ *
+ * A parent History entry owns the full segment_windows and the ordered reference manifest; each
+ * window/part is a child History entry. Every completed part is written to `dwd-batch.json` before
+ * the next one starts, so a GPU reset, a web restart or an operating-system crash never discards a
+ * valid window. A retry with the same requestKey reopens the same parent and reuses only children
+ * whose prompt, seed, frames, mode, resolution, references and output bytes still verify.
  */
 function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string,
   meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown> }) {
@@ -1378,7 +1391,12 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   const windows = dwdWindows(values);
   if (!windows.length) throw new InputError("The timeline has no windows to render");
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
-  const entry = history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
+  // One durable parent per request key. A failed parent is reopened instead of creating a second
+  // batch that would duplicate every window still on the GPU queue.
+  const previous = requestKey ? history.findRequest(requestKey, owner) : undefined;
+  if (previous && previous.app !== app.id) throw new InputError("This idempotency key belongs to another app");
+  if (previous && !["failed", "canceled", "lost"].includes(previous.status)) return history.view(previous);
+  const entry = previous ? history.reopen(previous.id)! : history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
   // The Library must describe the real render, not just the form: the profile, the working size,
   // the window count, and (after the assembly) the measured output.
   history.setRender(entry, { profile: options.profile,
@@ -1388,89 +1406,226 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   // The card says "In queue" until the first window is actually submitted, then mirrors that
   // window's progress; between windows it returns to the queue instead of showing a stale bar.
   history.setQueue(entry.id, 1);
+
+  const referenceManifest: DwdBatchReference[] = ((meta?.render?.referenceManifest ?? []) as Array<Record<string, unknown>>)
+    .map((row) => ({ picture: Number(row.picture), assetId: String(row.assetId),
+      ...(row.label ? { label: String(row.label) } : {}), ...(row.kind ? { kind: String(row.kind) } : {}),
+      ...(row.key ? { key: String(row.key) } : {}), ...(row.blockId ? { blockId: String(row.blockId) } : {}),
+      ...(typeof row.hash === "string" ? { hash: row.hash } : {}) }));
+  // Hash the actual submitted bytes, not a label: the manifest must detect a replaced reference.
+  const submittedHash = (slot: string): string | null => {
+    const value = (values as Record<string, unknown>)[slot];
+    return value && typeof value === "object" && (value as { bytes?: Uint8Array }).bytes instanceof Uint8Array
+      ? createHash("sha256").update((value as { bytes: Uint8Array }).bytes).digest("hex") : null;
+  };
+  const baseSeed = Number(values.seed ?? 4015) || 4015;
+  // Build the exact part topology before touching the GPU. A prompt/seed/reference change only
+  // invalidates the parts whose compatibility key changed.
+  const planned: DwdBatchPart[] = [];
+  for (const [index, window] of windows.entries()) {
+    const prompt = String(window.prompt ?? "").trim();
+    if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
+    const files = values.pure_t2v === true || values.pure_t2v === "true" ? {} : dwdWindowFiles(window, values);
+    if (values.pure_t2v !== true && values.pure_t2v !== "true") {
+      const manifest = (meta?.render?.referenceManifest ?? []) as Array<{ picture: number; assetId: string; label?: string }>;
+      const preflight = verifyReferenceExecution(manifest, window, Object.keys(files));
+      if (preflight.length) throw new Error(`REFERENCE_PREFLIGHT: window ${index + 1}: ${preflight.join("; ")}`);
+    }
+    const target = Object.keys(files).length ? referenceApp : textApp;
+    if (!target) throw new Error("Neither h3-dwd-ultraframe nor h3-dwd-t2v is installed");
+    const framesTotal = Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window)));
+    const submittedPictures = Object.keys(files).filter((slot) => /^image\d+$/.test(slot))
+      .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)));
+    const references = submittedPictures.length
+      ? referenceManifest.map((reference) => ({ ...reference, hash: submittedHash(`image${reference.picture}`) }))
+      : [];
+    const resolution = buildTier
+      ? { width: options.low!.width, height: options.low!.height }
+      : { ...(options.low ? { width: options.low.width, height: options.low.height } : {}),
+          ...(options.high ? { highWidth: options.high.width, highHeight: options.high.height } : {}) };
+    const workflowHash = batchWorkflowHash(target);
+    const modelIdentity = [values.model, values.checkpoint, values.unet_name, values.dit_model]
+      .filter((value) => typeof value === "string" && value.trim()).join("|") || undefined;
+    let part = 0;
+    for (let left = framesTotal; left > 0; left -= DWD_MAX_FRAMES) {
+      part += 1;
+      const frames = dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left));
+      const seed = (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656;
+      const compatibilityKey = partCompatibilityKey({ prompt, seed, frames, app: target.id, workflowHash,
+        ...(modelIdentity ? { modelIdentity } : {}), mode: options.mode, preset: options.preset, resolution, references });
+      planned.push({ index: index + 1, part, label: `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`,
+        prompt, promptHash: createHash("sha256").update(prompt).digest("hex"), seed, frames, app: target.id,
+        ...(workflowHash ? { workflowHash } : {}), ...(modelIdentity ? { modelIdentity } : {}),
+        mode: options.mode, ...(options.preset ? { preset: options.preset } : {}), resolution, references,
+        submittedPictures, compatibilityKey, state: "pending", attempt: 0 });
+    }
+  }
+
+  const directory = history.directory(entry.id)!;
+  let manifest = readManifest(directory);
+  if (!manifest) {
+    manifest = { version: 1, batchId: entry.id,
+      ...(typeof values.production_id === "string" ? { productionId: values.production_id } : {}),
+      ...(typeof values.production_episode_id === "string" ? { episodeId: values.production_episode_id } : {}),
+      ...(typeof values.production_scene_id === "string" ? { sceneId: values.production_scene_id } : {}),
+      ...(requestKey ? { requestKey } : {}), app: app.id, mode: options.mode, ...(options.preset ? { preset: options.preset } : {}),
+      resolution: planned[0]?.resolution ?? {}, referenceManifest, parts: planned, assembly: { state: "pending" },
+      createdAt: entry.created, updatedAt: entry.created };
+  } else {
+    const prior = new Map(manifest.parts.map((part) => [`${part.index}:${part.part}`, part]));
+    manifest = { ...manifest, app: app.id, mode: options.mode, ...(options.preset ? { preset: options.preset } : {}),
+      resolution: planned[0]?.resolution ?? manifest.resolution, referenceManifest,
+      parts: planned.map((part) => {
+        const old = prior.get(`${part.index}:${part.part}`);
+        if (!old || old.compatibilityKey !== part.compatibilityKey) return part;
+        return { ...part, state: old.state, attempt: old.attempt, historyId: old.historyId, outputPath: old.outputPath,
+          outputSha256: old.outputSha256, media: old.media, durationSeconds: old.durationSeconds, completedAt: old.completedAt,
+          compatibility: old.compatibility, resources: old.resources };
+      }) };
+  }
+  manifest = writeManifest(directory, manifest);
+
+  const childEntry = (id: string): DwdChildEntry | null => { const row = history.entry(id); return row ? dwdChildEntry(row) : null; };
+  const deps = { entryFor: childEntry, fileOf: (row: DwdChildEntry, file: string) => history.file(row.id, file),
+    hashFile, probe: async (path: string) => { const measured = await probe(path); return { width: measured.width, height: measured.height, fps: measured.fps,
+      duration: measured.duration, audio: measured.audio, format: measured.format } satisfies DwdMedia; } };
+
+  // Diagnostic profiling is opt-in: normal production pays only the cheap 2 s /proc sample.
+  const profiling = process.env.RIVERFIELD_DWD_PROFILE === "1";
+  const profileData: Record<string, ResourceSample[]> = {};
+  const writeProfile = () => {
+    if (!profiling) return;
+    try { writeFileSync(join(directory, "dwd-batch-profile.json"), JSON.stringify({ batchId: entry.id, parts: profileData }, null, 2)); }
+    catch (error) { console.warn(`[dwd] profile write failed: ${(error as Error).message}`); }
+  };
   void (async () => {
     const clips: string[] = [];
-    const partsTotal = windows.reduce((sum, window) => sum
-      + Math.max(1, Math.ceil(Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window))) / DWD_MAX_FRAMES)), 0);
+    const partsTotal = manifest!.parts.length;
     let partsDone = 0;
+    const persist = (next: DwdBatchManifest) => { manifest = writeManifest(directory, next); history.setRender(entry, { dwdBatch: batchSummary(manifest) }); };
     try {
-      const baseSeed = Number(values.seed ?? 4015) || 4015;
-      for (const [index, window] of windows.entries()) {
-        const prompt = String(window.prompt ?? "").trim();
-        if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
+      // Recover every valid child before submitting anything: this also covers a crash between a
+      // child success and the manifest write, a web restart and the pre-checkpoint IT#006 runs.
+      const children = history.children(entry.id).map((row) => childEntry(row.id)).filter((row): row is DwdChildEntry => Boolean(row));
+      const reconciled = await reconcileManifest(manifest!, children, deps);
+      persist(reconciled.manifest);
+      for (const part of reconciled.manifest.parts) if (part.state === "succeeded" || part.state === "reused") {
+        clips.push(part.outputPath!); partsDone += 1;
+      }
+      for (const part of reconciled.manifest.parts) {
+        if (part.state === "succeeded" || part.state === "reused") continue;
+        if (history.canceled(entry.id)) { const canceled = new Error("canceled"); canceled.name = "Canceled"; throw canceled; }
+        const target = byId.get(part.app);
+        if (!target) throw new Error(`The ${part.app} window app is no longer installed`);
+        // A fatal GPU/context error quarantines the worker. Do not submit another window into the
+        // same failed device; the queue's message says what must be restarted.
+        const blocked = inference.snapshot().blocked;
+        if (blocked) throw new Error(blocked);
+        // Protect the OS and the desktop: the "GPU" memory on this machine is the same physical
+        // RAM. This is a cheap check, not a device synchronization.
+        const pressure = memoryPressure();
+        if (pressure) throw new Error(pressure);
+        const window = windows[part.index - 1];
         const files = values.pure_t2v === true || values.pure_t2v === "true" ? {} : dwdWindowFiles(window, values);
-        if (values.pure_t2v !== true && values.pure_t2v !== "true") {
-          const manifest = (meta?.render?.referenceManifest ?? []) as Array<{ picture: number; assetId: string; label?: string }>;
-          const preflight = verifyReferenceExecution(manifest, window, Object.keys(files));
-          if (preflight.length) throw new Error(`REFERENCE_PREFLIGHT: window ${index + 1}: ${preflight.join("; ")}`);
-        }
-        const target = Object.keys(files).length ? referenceApp : textApp;
-        if (!target) throw new Error("Neither h3-dwd-ultraframe nor h3-dwd-t2v is installed");
-        const framesTotal = Math.max(22, Math.min(DWD_MAX_FRAMES * 16, dwdWindowFrames(window)));
-        let part = 0;
-        for (let left = framesTotal; left > 0; left -= DWD_MAX_FRAMES) {
-          part += 1;
-          if (history.canceled(entry.id)) {
-            const canceled = new Error("canceled");
-            canceled.name = "Canceled";
-            throw canceled;
-          }
-          // Build & Test: one direct two-step pass at the working size, no upscale stage.
-          const childValues: Values = buildTier
-            ? { prompt, frames: dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left)),
-                seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
-                width: options.low!.width, height: options.low!.height,
-                ...(Object.keys(files).length ? files : {}) }
-            : { prompt, frames: dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left)), mode: options.mode,
-                seed: (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656,
-                resolution_preset: options.preset,
-                ...(options.low && options.high ? { low_res_width: options.low.width, low_res_height: options.low.height,
-                  high_res_width: options.high.width, high_res_height: options.high.height } : {}),
-                ...(Object.keys(files).length ? files : {}) };
-          const label = `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`;
-          history.begin(entry);
-          const child = startRun(target, childValues, undefined, `${requestKey ?? entry.id}-w${index + 1}p${part}`, owner,
-            { lineage: { parentEntry: entry.id, requestKey: requestKey ?? entry.id, window: index + 1, part },
-              // Every window carries the same authoritative manifest so its History record and
-              // inspector show the exact ordered pictures that conditioning used.
-              ...(meta?.render ? { render: { ...meta.render, window: index + 1, part,
-                submittedPictures: Object.keys(files).filter((slot) => /^image\d+$/.test(slot)) } } : {}) });
+        // A fatal GPU reset must not turn into an infinite retry loop. After the configured number
+        // of attempts the part stays failed and the batch requires a human decision.
+        const maxAttempts = Number(process.env.RIVERFIELD_DWD_MAX_ATTEMPTS || 3);
+        if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) throw new Error("RIVERFIELD_DWD_MAX_ATTEMPTS must be a positive integer");
+        if (part.attempt >= maxAttempts) throw new Error(`DWD_RETRY_LIMIT: ${part.label} already failed ${part.attempt} time(s); restart the worker and inspect it before another attempt.`);
+        const attempt = part.attempt + 1;
+        history.begin(entry);
+        const running: DwdBatchPart = { ...part, state: "running", attempt, submittedAt: new Date().toISOString(), error: undefined };
+        persist({ ...manifest!, parts: manifest!.parts.map((row) => row.index === part.index && row.part === part.part ? running : row) });
+        const baseKey = `${requestKey ?? entry.id}-w${part.index}p${part.part}`;
+        // Never overwrite a failed/incompatible child: a retry gets its own request key so the old
+        // attempt stays as inspectable forensic evidence.
+        const occupied = history.findRequest(baseKey, owner);
+        const childKey = occupied ? `${baseKey}-r${attempt}` : baseKey;
+        // Build & Test: one direct two-step pass at the working size, no upscale stage.
+        const childValues: Values = buildTier
+          ? { prompt: part.prompt, frames: part.frames, seed: part.seed, width: part.resolution.width, height: part.resolution.height,
+              ...(Object.keys(files).length ? files : {}) }
+          : { prompt: part.prompt, frames: part.frames, mode: options.mode, seed: part.seed,
+              resolution_preset: options.preset,
+              ...(options.low && options.high ? { low_res_width: options.low.width, low_res_height: options.low.height,
+                high_res_width: options.high.width, high_res_height: options.high.height } : {}),
+              ...(Object.keys(files).length ? files : {}) };
+        const child = startRun(target, childValues, undefined, childKey, owner,
+          { lineage: { parentEntry: entry.id, requestKey: requestKey ?? entry.id, window: part.index, part: part.part, ...(attempt > 1 ? { attempt } : {}) },
+            // Every window carries the same authoritative manifest so its History record and
+            // inspector show the exact ordered pictures that conditioning used. The dwdPart block
+            // is the durable checkpoint key, recorded even when the caller supplied no render meta.
+            render: { ...(meta?.render ?? {}), referenceManifest: part.references, window: part.index, part: part.part,
+              submittedPictures: Object.keys(files).filter((slot) => /^image\d+$/.test(slot)),
+              dwdPart: { compatibilityKey: part.compatibilityKey, attempt, promptHash: part.promptHash, app: part.app } } });
+        // Sample the machine while the child runs. Cheap /proc and sysfs reads; no GPU sync.
+        const resourceSamples: ResourceSample[] = [];
+        const sampler = setInterval(() => { resourceSamples.push(sampleResources()); if (resourceSamples.length > 900) resourceSamples.shift(); }, profiling ? 500 : 2000);
+        try {
           for (;;) {
             if (history.canceled(entry.id)) {
               runControllers.get(child.id)?.abort();
-              const canceled = new Error("canceled");
-              canceled.name = "Canceled";
-              throw canceled;
+              const canceled = new Error("canceled"); canceled.name = "Canceled"; throw canceled;
             }
             const done = history.get(child.id);
             history.mirrorProgress(entry.id, child.id);
-            if (!done) throw new Error(`${label}: the render record disappeared`);
+            if (!done) throw new Error(`${part.label}: the render record disappeared`);
             if (DWD_TERMINAL.has(done.status)) {
-              if (done.status !== "succeeded") throw new Error(`${label}: ${done.error?.message ?? done.status}`);
-              const video = done.outputs.find((output) => output.type === "video");
-              const path = video ? history.file(done.id, video.file) : undefined;
-              if (!path) throw new Error(`${label}: no video output`);
-              clips.push(path);
+              if (done.status !== "succeeded") throw new Error(`${part.label}: ${done.error?.message ?? done.status}`);
+              const row = childEntry(child.id);
+              if (!row) throw new Error(`${part.label}: the child record is unreadable`);
+              const applied = await applyChild(running, row, deps, "succeeded");
+              if (applied.state === "failed") throw new Error(`${part.label}: ${applied.error}`);
+              applied.resources = summarizeResources(resourceSamples);
+              profileData[`${part.index}:${part.part}`] = resourceSamples.slice();
+              writeProfile();
+              persist({ ...manifest!, parts: manifest!.parts.map((item) => item.index === part.index && item.part === part.part ? applied : item) });
+              clips.push(applied.outputPath!);
               partsDone += 1;
               if (partsDone < partsTotal) history.setQueue(entry.id, 1);
               break;
             }
             await new Promise((resolve) => setTimeout(resolve, 2000));
           }
-        }
+        } catch (error) {
+          const message = (error as Error).message;
+          const failed = { ...running, state: "failed" as const, error: message, historyId: child.id, completedAt: new Date().toISOString(),
+            resources: summarizeResources(resourceSamples) };
+          profileData[`${part.index}:${part.part}`] = resourceSamples.slice();
+          writeProfile();
+          persist({ ...manifest!, parts: manifest!.parts.map((item) => item.index === part.index && item.part === part.part ? failed : item),
+            failure: { message, at: new Date().toISOString() } });
+          throw error;
+        } finally { clearInterval(sampler); }
       }
-      const output = clips.length === 1 ? { path: clips[0] }
-        : (await media.concatMany(clips)).outputs[0];
-      if (!output?.path) throw new Error("The assembled run produced no video");
-      const measured = await probe(output.path).catch(() => null);
+      // Assemble only after every part is available; persist the assembly state so a crash during
+      // concat is retried, not mistaken for a completed scene.
+      let output: { path?: string } | undefined;
+      if (manifest!.assembly.state === "succeeded" && manifest!.assembly.outputPath && existsSync(manifest!.assembly.outputPath)) {
+        output = { path: manifest!.assembly.outputPath };
+      } else {
+        persist({ ...manifest!, assembly: { state: "running" } });
+        const assembled = clips.length === 1 ? { path: clips[0] } : (await media.concatMany(clips)).outputs[0];
+        output = assembled;
+        if (!output?.path) throw new Error("The assembled run produced no video");
+        const measured = await probe(output.path).catch(() => null);
+        persist({ ...manifest!, assembly: { state: "succeeded", outputPath: output.path,
+          outputSha256: hashFile(output.path), ...(measured ? { media: { width: measured.width, height: measured.height, fps: measured.fps,
+            duration: measured.duration, audio: measured.audio, format: measured.format } } : {}),
+          durationSeconds: measured?.duration, completedAt: new Date().toISOString() } });
+      }
+      const measured = await probe(output!.path!).catch(() => null);
       history.setRender(entry, { ...(measured ? { output: { width: measured.width, height: measured.height,
         megapixels: Math.round(measured.width * measured.height / 1048576 * 100) / 100, duration: measured.duration, audio: measured.audio } } : {}),
         ...(!options.dims && measured ? { generation: { width: measured.width, height: measured.height,
-          megapixels: Math.round(measured.width * measured.height / 1048576 * 100) / 100 } } : {}) });
-      history.finishWith(entry, [output.path]);
+          megapixels: Math.round(measured.width * measured.height / 1048576 * 100) / 100 } } : {}),
+        dwdBatch: batchSummary(manifest!) });
+      history.finishWith(entry, [output!.path!]);
       contact();
     } catch (error) {
       const message = (error as Error).message;
+      manifest = writeManifest(directory, { ...manifest!, failure: { message, at: new Date().toISOString() } });
+      history.setRender(entry, { dwdBatch: batchSummary(manifest) });
       if ((error as Error).name === "Canceled" || history.canceled(entry.id)) history.fail(entry, "Canceled", "canceled");
       else history.fail(entry, message);
       contact();
@@ -3496,6 +3651,40 @@ const server = createServer(async (req, res) => {
           const e = history.get(id, me);
           return e ? send(res, 200, { ...e, ...indexProductionRun(e, me) }) : send(res, 404, { error: "unknown run" });
         }
+        if (req.method === "GET" && id && (sub === "media-metadata" || sub === "frame" || sub === "contact-sheet")) {
+          // Direct inspection of one run, including a DWD window/part child of a failed parent.
+          const e = history.get(id, me);
+          if (!e) return send(res, 404, { error: "unknown run" });
+          const output = e.outputs.find((row: { type: string; node?: string }) => row.type === "video" && !row.node?.startsWith("post:"))
+            ?? e.outputs.find((row: { type: string }) => row.type !== "image");
+          const path = output ? history.file(id, output.file, me) : null;
+          if (!path) return send(res, 404, { error: "this run has no media output" });
+          const measured = await probe(path).catch(() => null);
+          if (sub === "media-metadata") return send(res, 200, { runId: id, app: e.app, status: e.status,
+            file: output!.file, path, bytes: statSync(path).size, ...(measured ?? {}),
+            lineage: e.lineage ?? null, timings: e.timings ?? null, render: e.render ?? null, error: e.error ?? null });
+          if (!measured?.width) return send(res, 415, { error: "This output has no visual track to inspect." });
+          const cacheDir = join(outDir, "media", ".inspect");
+          mkdirSync(cacheDir, { recursive: true });
+          const key = createHash("sha256").update(`${path}:${measured.duration}`).digest("hex").slice(0, 16);
+          if (sub === "frame") {
+            const seconds = Math.max(0, Math.min(Math.max(0, measured.duration - 0.001), Number(url.searchParams.get("t")) || 0));
+            const file = join(cacheDir, `${key}-${seconds.toFixed(3)}.jpg`);
+            if (!existsSync(file)) await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-ss", seconds.toFixed(3), "-i", path,
+              "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", file]);
+            return sendFile(req, res, file, "private, max-age=86400");
+          }
+          const count = Math.max(2, Math.min(12, Number(url.searchParams.get("frames")) || 6));
+          const columns = Math.min(4, count);
+          const rows = Math.ceil(count / columns);
+          const file = join(cacheDir, `${key}-sheet-${count}.jpg`);
+          if (!existsSync(file)) {
+            const duration = measured.duration > 0 ? measured.duration : count;
+            await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-i", path,
+              "-vf", `fps=${(count / duration).toFixed(6)},scale=480:-2,tile=${columns}x${rows}`, "-frames:v", "1", "-q:v", "3", file]);
+          }
+          return sendFile(req, res, file, "private, max-age=86400");
+        }
         if ((req.method === "GET" || req.method === "POST") && id && sub === "quality-assurance") {
           localAccess(req);
           const e = history.get(id, me);
@@ -3708,6 +3897,37 @@ const server = createServer(async (req, res) => {
   }
 });
 
+/**
+ * Migrate pre-checkpoint DWD batches into durable manifests without touching the GPU. IT#006 is
+ * the motivating case: its parent entry and three child windows already exist, but the old code
+ * kept the completed clips in memory only. Nothing is invented and no window is re-rendered.
+ */
+async function migrateDwdBatches() {
+  const parents = history.list(undefined, 1000).filter((entry) => !entry.lineage?.parentEntry &&
+    /^h3-dwd-/.test(entry.app) && history.children(entry.id).length);
+  for (const parent of parents) {
+    const directory = history.directory(parent.id);
+    if (!directory || readManifest(directory)) continue;
+    const children = history.children(parent.id).map((row) => dwdChildEntry(row));
+    if (!children.length) continue;
+    const manifest = await manifestFromChildren({
+      parent: { id: parent.id, app: parent.app, created: parent.created, finished: parent.finished ?? undefined,
+        status: parent.status, values: parent.values as Record<string, unknown>, render: parent.render as Record<string, unknown> | undefined,
+        ...(parent.lineage ? { lineage: parent.lineage } : {}), outputs: parent.outputs as Array<{ file: string; type: string; node?: string }> },
+      children,
+      deps: { entryFor: (id) => { const row = history.entry(id); return row ? dwdChildEntry(row) : null; },
+        fileOf: (row, file) => history.file(row.id, file), hashFile,
+        probe: async (path) => { const m = await probe(path); return { width: m.width, height: m.height, fps: m.fps, duration: m.duration, audio: m.audio, format: m.format }; } },
+      ...(parent.requestKey ? { requestKey: parent.requestKey } : {}),
+    });
+    const saved = writeManifest(directory, manifest);
+    const row = history.entry(parent.id);
+    if (row) history.setRender(row, { dwdBatch: batchSummary(saved) });
+    const verified = saved.parts.filter((part) => part.state === "succeeded" || part.state === "reused").length;
+    console.log(`[dwd] migrated batch ${parent.id}: ${verified}/${saved.parts.length} verified part(s)`);
+  }
+}
+
 // runs that were still going when the server stopped are followed again
 void inference.run("Recover existing backend jobs", () => history.resume(
   (jobId) => getRunner().jobs().get(jobId),
@@ -3721,6 +3941,9 @@ void inference.run("Recover existing backend jobs", () => history.resume(
     }
   } catch (error) { console.error("[studio] reconcile", error); }
 });
+
+// Pre-checkpoint batches get a durable manifest before anyone inspects or resumes them.
+void migrateDwdBatches().catch((error) => console.error("[dwd] migration", error));
 
 // A durable run must never be left abandoned: a drive that died with a restart, a lost task or a
 // frozen process is picked up again within a minute. reconcile() only starts runs that are not

@@ -77,6 +77,7 @@ export function openViewer(items, startKey) {
       render.generation?.width ? [t("view.native"), `${render.generation.width} × ${render.generation.height} · ${Number(render.generation.megapixels).toFixed(2)} MP`] : null,
       render.output ? [t("view.final"), `${render.output.width} × ${render.output.height} · ${Number(render.output.megapixels).toFixed(2)} MP`] : null,
       render.upscale ? [t("view.upscale"), render.upscale === "off" ? t("view.upscale.off") : `${render.upscale.toUpperCase()} · ${render.upscale_linear_factor}× linear · ${render.upscale_pixel_area_factor}× pixels`] : null,
+      item.timings?.nodes?.length ? [t("view.timings"), `${item.timings.nodes.length} nodes · ${fmtSeconds((item.timings.totalMs ?? 0) / 1000)}`] : null,
       item.lineage?.preview ? [t("view.lineage.preview"), item.lineage.preview] : null,
     ].filter(Boolean) : [];
     const stats = [

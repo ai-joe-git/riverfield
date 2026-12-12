@@ -23,7 +23,7 @@ import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, d
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
-import { matchingSettingBlock, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
+import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -1577,7 +1577,8 @@ function buildSegmentWindows(scene: StudioScenePlan, lengths: number[], identity
     position = start + length;
     // Same rule as the compiler: a place is bound only when a block names it. Falling back to
     // the first registered room put the hotel elevator inside an apartment or a pachinko parlor.
-    const selection = segmentIdentities(scene, identity);
+    const textSelection = segmentIdentities(scene, identity);
+    const selection = referenceSelection(refs, { characters: textSelection.characters, ...(textSelection.setting ? { setting: textSelection.setting } : {}) });
     const cast = scene.shots[index]?.cast;
     if (cast) selection.characters = cast.map(member => member.id);
     // Ref2VA uses the scene's full ordered reference list for every window, exactly like the

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sceneReferences } from "../server/studio-references.ts";
+import { referenceSelection, sceneReferences, sceneSettingBlock } from "../server/studio-references.ts";
 
 const asset = (id: string, label: string, category: string) => ({ id, productionId: "p", kind: "image", label, category, tags: [], path: `/tmp/${id}.png` });
 const block = (id: string, kind: string, key: string, label: string, text: string, assets: string[] = [], extra: Record<string, unknown> = {}) => ({
@@ -142,4 +142,57 @@ test("a multi-word identity is not assembled from words distributed across a sen
     shots: [{ id: "sh1", description: "The nova fades; the lane is empty.", camera: "wide", cast: [] }],
   }) as any);
   assert.ok(!refs.pictures?.some((picture) => picture.label === "Nova Lane"));
+});
+
+test("an accepted optional variant is used instead of its canonical parent", () => {
+  const { snapshot } = fixture();
+  snapshot.lockedBlocks["lb-variant"] = block("lb-variant", "SETTING", "BENCH_VIEW", "Bench View", "A closer bench view.",
+    ["asset-variant"], { zones: ["Bench Surface"], variantOf: "lb-room", optional: true });
+  snapshot.assets["asset-variant"] = asset("asset-variant", "Bench View", "environments");
+  const scene = { environmentKey: "BENCH_VIEW", location: "Maintenance Workbench", shots: [] } as any;
+  assert.equal(sceneSettingBlock(snapshot, scene)?.id, "lb-variant");
+});
+
+test("a rejected optional variant falls back to its eligible canonical parent", () => {
+  const { snapshot } = fixture();
+  snapshot.lockedBlocks["lb-variant"] = block("lb-variant", "SETTING", "BENCH_VIEW", "Bench View", "A closer bench view.",
+    ["asset-variant"], { zones: ["Bench Surface"], variantOf: "lb-room", optional: true });
+  snapshot.assets["asset-variant"] = { ...asset("asset-variant", "Bench View", "environments"),
+    lineage: { qa: { status: "rejected" } } };
+  const scene = { environmentKey: "BENCH_VIEW", location: "Maintenance Workbench", shots: [] } as any;
+  assert.equal(sceneSettingBlock(snapshot, scene)?.id, "lb-room");
+});
+
+test("a plant standing in a named planter still receives its canonical reference", () => {
+  const { snapshot, identity } = fixture();
+  snapshot.lockedBlocks["lb-seedling"] = block("lb-seedling", "CHARACTER", "SEEDLING", "Wilted Seedling",
+    "A small green seedling planted in a small round terracotta planter.", ["asset-seedling"], { entityKind: "plant" });
+  snapshot.assets["asset-seedling"] = asset("asset-seedling", "Wilted Seedling", "characters");
+  identity.cast.push({ key: "SEEDLING", name: "Wilted Seedling", recurring: true, source: "design", blockId: "lb-seedling",
+    description: "A small green seedling planted in a small round terracotta planter." });
+  const design = {
+    style: "Photorealistic practical miniature.",
+    entities: [{ key: "SEEDLING", label: "Wilted Seedling", kind: "plant", description: "Planted in a terracotta planter." }],
+    settings: [{ key: "OBSERVATORY_ROOM", label: "Underwater Observatory Room", description: "room",
+      zones: ["Ocean Observation Window"], fixtures: ["Small Round Terracotta Planter", "Maintenance Workbench"] }],
+    props: [], constraints: [], dialogueFree: false,
+  } as any;
+  const refs = sceneReferences(snapshot, identity, scene({
+    title: "The Discovery", synopsis: "TIK-7 inspects the dry soil near the planter.",
+    action: "The robot rolls to the planter and the moth watches.", characters: ["TIK_7", "LUNA_MOTH"],
+    shots: [{ id: "sh1", description: "TIK-7 nudges the planter.", camera: "medium", cast: [] }],
+  }) as any, [], design);
+  assert.ok(refs.pictures?.some((picture) => picture.label === "Wilted Seedling"), "the seedling is visible through its planter");
+  const selection = referenceSelection(refs, { characters: ["TIK_7", "LUNA_MOTH"] });
+  assert.ok(selection.characters.includes("SEEDLING"));
+});
+
+test("the compiled window selection follows the reference manifest, not the writer's omissions", () => {
+  const selection = referenceSelection({
+    assets: ["asset-tik", "asset-room"], byBlock: new Map(), missing: [],
+    pictures: [{ assetId: "asset-tik", picture: 1, label: "TIK-7", kind: "character", key: "TIK_7" },
+      { assetId: "asset-room", picture: 2, label: "Room", kind: "setting", key: "OBSERVATORY_ROOM" }],
+  }, { characters: [] });
+  assert.deepEqual(selection.characters, ["TIK_7"]);
+  assert.equal(selection.setting, "OBSERVATORY_ROOM");
 });

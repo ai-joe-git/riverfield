@@ -137,6 +137,8 @@ test("a job is followed through the raw event stream when the history has one", 
     const ended = await withFrames.follow(entry, fakeJob("succeeded"));
     assert.equal(ended.status, "succeeded");
     assert.deepEqual(seen, [-1, 0.1, 0.125], "1/1 reads as one node of ten, then the sampler's 2/8 adds a quarter node");
+    // The observed node's wall time is kept from the same stream; no device synchronization is added.
+    assert.deepEqual(ended.timings?.nodes.map((node) => [node.id, node.class]), [["3", "KSampler"]]);
   } finally { done(); }
 });
 

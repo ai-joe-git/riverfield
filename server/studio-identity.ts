@@ -358,10 +358,17 @@ function studioCharacterTraits(libraryId?: string): import("./production-types.t
   return libraryId ? traits[libraryId] : undefined;
 }
 
-export function segmentIdentities(scene: { characters: string[]; location?: string }, identity: StudioIdentityState, explicit?: { key: string }) {
+export function segmentIdentities(scene: { characters: string[]; location?: string; environmentKey?: string; environmentZone?: string },
+  identity: StudioIdentityState, explicit?: { key: string }) {
   const castKeys = new Set(identity.cast.map((row) => row.key));
   const characters = [...new Set(scene.characters.map((key) => key.toUpperCase()))].filter((key) => castKeys.has(key));
+  // A structured environmentKey is authoritative: the scene was already bound to one designed
+  // SETTING (possibly an accepted optional variant/zone). Text matching is only the fallback for
+  // legacy scenes that carry no structured binding.
   const setting = explicit
+    ?? (scene.environmentKey
+      ? identity.settings.find((row) => row.key === scene.environmentKey || row.blockId === scene.environmentKey)
+      : undefined)
     ?? identity.settings.find((row) => scene.location && row.name.toLowerCase() === scene.location.toLowerCase())
     ?? (identity.settings.length === 1 ? identity.settings[0] : undefined);
   return {

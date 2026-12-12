@@ -266,7 +266,17 @@ export class LiveProductionRunAdapters implements RunAdapters {
     if (existing) return { candidateId: existing.id };
     if (this.workerRunLost && await this.workerRunLost(jobId)) throw new Error("WORKER_CRASHED: ComfyUI exited during this render.");
     const history = await this.waitJob("HISTORY", jobId);
-    if (history.status !== "succeeded") return null;
+    if (history.status !== "succeeded") {
+      // A multi-window DWD batch that failed after some windows succeeded is durable. Resubmit
+      // the SAME request key: the server reopens the parent, reuses only verified windows and
+      // renders the missing/failed ones. A batch with no recoverable window is not retried here.
+      const batch = history.render?.dwdBatch;
+      if (batch && batch.state === "partial" && Number(batch.completed) > 0 && Number(batch.failed) > 0) {
+        const retry = await this.startRender(context);
+        return retry.wait();
+      }
+      return null;
+    }
     return this.registerCandidate(context, jobId);
   }
   async startObservation(context: RunContext): Promise<RunHandle<ObservationResult>> {

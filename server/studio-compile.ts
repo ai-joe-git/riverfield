@@ -10,7 +10,7 @@ import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
 import { allocateWindows } from "./pacing.ts";
 import { groupShotsIntoWindows } from "./studio-plan.ts";
 import { ref2vaShotPrompt } from "./studio-ref2va-prompt.ts";
-import type { SceneReferences } from "./studio-references.ts";
+import { referenceSelection, type SceneReferences } from "./studio-references.ts";
 import { segmentIdentities } from "./studio-identity.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
 import type { App } from "./registry.ts";
@@ -297,7 +297,11 @@ export async function compileScene(input: {
   // A canonical SETTING is injected only when it actually names the scene's location. Falling
   // back to the first registry entry pins an unrelated room (a hotel elevator) into every scene
   // and contradicts the written geography, so a location with no block keeps its own description.
-  const selection = segmentIdentities(input.scene, input.identity);
+  const textSelection = segmentIdentities(input.scene, input.identity);
+  // The reference manifest is the authority for what the window actually conditions on. A scene
+  // bound by environmentKey, or a plant added through its planter, must not warn about a missing
+  // SETTING while its execution manifest already carries that place and subject.
+  const selection = referenceSelection(input.refs, { characters: textSelection.characters, ...(textSelection.setting ? { setting: textSelection.setting } : {}) });
   if (!selection.setting && input.identity.settings.length)
     warnings.push(`${input.scene.title}: no canonical SETTING block matches "${input.scene.location}"; the scene keeps its written location and its geography is not pinned.`);
   const identities = windows.map(window => input.shotContract ? { ...selection,

@@ -5,7 +5,7 @@
 // of asking a text prompt to reinvent a known character. Missing environments and props are
 // reported so the harness can create them, never silently rendered as T2V.
 import type { ProductionSnapshot } from "./production-types.ts";
-import { bindSetting, type StudioDesign } from "./studio-design.ts";
+import { bindSetting, entityKindFrom, type StudioDesign } from "./studio-design.ts";
 import { referenceEligibility } from "./studio-reference-plan.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
 
@@ -57,24 +57,36 @@ export function matchingSettingBlock(snapshot: ProductionSnapshot, location: str
   return scored.sort((a, b) => Number(b.designed) - Number(a.designed) || b.score - a.score || Number(b.plate) - Number(a.plate))[0].block;
 }
 
-/** The SETTING block that names this scene's place. Structured design bindings win over text. */
+/** The SETTING block that names this scene's place. Structured design bindings win over text.
+ *
+ *  Resolution priority for an explicit environmentKey:
+ *  1. the requested block itself, when it is eligible (an accepted optional derivative must not
+ *     be silently replaced by its parent);
+ *  2. the nearest eligible canonical ancestor, only when the requested optional variant is
+ *     unavailable or rejected;
+ *  3. the requested mandatory block itself, so the preflight reports the unresolved defect.
+ */
 export function sceneSettingBlock(snapshot: ProductionSnapshot, scene: StudioScenePlan, design?: StudioDesign) {
   if (scene.environmentKey) {
-    let block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
-    // An optional variant that failed derivation falls back to its canonical environment; a
-    // mandatory variant stays unresolved so the preflight reports the blocking defect.
-    if (block?.variantOf && block.optional) {
-      let current = block;
-      const seen = new Set<string>();
-      while (current?.variantOf && !seen.has(current.id)) {
-        seen.add(current.id);
-        const parent = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && (row.id === current.variantOf || row.key === current.variantOf));
-        if (!parent) break;
-        if (referenceEligibility(snapshot, parent, { verifyFile: false }).accepted) return parent;
-        current = parent;
+    const block = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && row.key === scene.environmentKey);
+    if (block) {
+      if (referenceEligibility(snapshot, block, { verifyFile: false }).accepted) return block;
+      // A canonical parent is a substitute only for an optional derivative. A mandatory variant
+      // stays unresolved so the preflight reports the blocking defect instead of silently
+      // rendering the wrong room.
+      if (block.variantOf && block.optional) {
+        let current = block;
+        const seen = new Set<string>();
+        while (current?.variantOf && !seen.has(current.id)) {
+          seen.add(current.id);
+          const parent = Object.values(snapshot.lockedBlocks ?? {}).find((row) => row.kind === "SETTING" && (row.id === current.variantOf || row.key === current.variantOf));
+          if (!parent) break;
+          if (referenceEligibility(snapshot, parent, { verifyFile: false }).accepted) return parent;
+          current = parent;
+        }
       }
+      return block;
     }
-    if (block) return block;
   }
   if (design) {
     const binding = bindSetting(design.settings, scene.environmentZone || scene.location);
@@ -193,6 +205,31 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
     seenCharacters.add(keyOf(row.key));
     addCast(row.key);
   }
+  // A non-human subject that is physically present through a named setting fixture must keep its
+  // canonical reference even when the writer forgot it in `characters`. A seedling planted in the
+  // terracotta planter is on screen whenever the planter is; a traditional character-name match
+  // can never find it. Only a distinctive fixture word shared by the design and the scene text
+  // qualifies, so an unrelated room or a generic material never drags an identity in.
+  const fixtureText = design
+    ? normalizeAlias(design.settings.flatMap((setting) => [...(setting.zones ?? []), ...(setting.fixtures ?? [])]).join(" "))
+    : "";
+  if (fixtureText) {
+    const designKind = new Map((design?.entities ?? []).map((entity) => [entity.key, entity.kind]));
+    for (const row of identity.cast) {
+      if (seenCharacters.has(keyOf(row.key)) || row.recurring === false) continue;
+      const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
+      const kind = entityKindFrom(block?.entityKind ?? designKind.get(row.key), row.name ?? row.key,
+        `${row.description ?? ""} ${block?.text ?? ""}`);
+      // Humans keep the stricter alias rule; objects are props with their own binding pass.
+      if (kind === "human" || kind === "object") continue;
+      const description = normalizeAlias(`${row.description ?? ""} ${block?.text ?? ""}`);
+      const shared = words(description).filter((word) => word.length >= 4 && !GENERIC_NAME_WORDS.has(word)
+        && hasWord(fixtureText, word) && hasWord(sceneText, word));
+      if (!shared.length) continue;
+      seenCharacters.add(keyOf(row.key));
+      addCast(row.key);
+    }
+  }
   const setting = sceneSettingBlock(snapshot, scene, design);
   const settingIndex = setting?.source?.assetIds?.[0]
     ? add(setting.source.assetIds[0], { label: setting.label, kind: "setting", key: setting.key, blockId: setting.id }) : -1;
@@ -240,6 +277,19 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
     missing.push(`reference capacity: ${assets.length} mandatory references exceed the nine Picture slots`);
   }
   return { assets, byBlock, ...(settingIndex >= 0 ? { settingIndex } : {}), missing, pictures, omitted };
+}
+
+/** The per-window identity selection implied by the actual reference manifest. The compiler and
+ *  the window builder must declare the same on-screen identities, so a reference that execution
+ *  attaches (for example a plant bound through the planter it stands in) is never invisible to
+ *  the prompt composer just because the writer's `characters` array omitted it. */
+export function referenceSelection(refs: SceneReferences | undefined, fallback: { characters: string[]; setting?: string }) {
+  const pictures = refs?.pictures ?? [];
+  if (!pictures.length)
+    return { characters: [...fallback.characters], ...(fallback.setting ? { setting: fallback.setting } : {}), style: "STUDIO_STYLE" as const };
+  const characters = [...new Set(pictures.filter((picture) => picture.kind === "character" && picture.key).map((picture) => String(picture.key)))];
+  const setting = pictures.find((picture) => picture.kind === "setting" && picture.key)?.key;
+  return { characters, ...(setting ? { setting } : {}), style: "STUDIO_STYLE" as const };
 }
 
 /** The Picture slots for one shot: its cast, the scene setting and the explicit reference assets. */

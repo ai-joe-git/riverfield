@@ -75,6 +75,10 @@ export type Entry = {
   production?: RenderProductionScope;
   productionAssetIds?: string[];
   error: { message: string; class_type?: string | null; node?: string | null } | null;
+  /** Per-node wall time observed from the backend's own progress stream. Cheap: it never asks
+   *  the device to synchronize. The class names distinguish a model load from a sampler or a
+   *  decoder without pretending to split one node's internal work. */
+  timings?: { nodes: Array<{ id: string; class: string | null; startedAt: string; endedAt?: string; ms?: number; cached?: boolean }>; totalMs?: number };
   /** the visitor who started it, on a hosted demo; never sent to the browser */
   owner?: string;
 };
@@ -458,6 +462,20 @@ export class History {
     };
     const info = this.appInfo(entry.app);
     const meter = new Meter(info?.nodes ?? 0, info?.classOf);
+    // Node wall-clock timings, from the stream the backend already sends. A change of
+    // `current_node` closes the previous node; an explicit executing/executed event is used when
+    // the backend provides one. Nothing is added to the GPU path itself.
+    const nodeRows = new Map<string, { id: string; class: string | null; startMs: number; endMs?: number }>();
+    let currentNode: string | null = null;
+    const noteNode = (id: string | null | undefined) => {
+      if (!id || id === currentNode) return;
+      const at = Date.now();
+      if (currentNode) { const row = nodeRows.get(currentNode); if (row && row.endMs === undefined) row.endMs = at; }
+      currentNode = id;
+      const row = nodeRows.get(id);
+      if (row) { row.startMs = Math.min(row.startMs, at); row.endMs = undefined; }
+      else nodeRows.set(id, { id, class: info?.classOf(id) ?? null, startMs: at });
+    };
     const stop = new AbortController();
     // live progress from the event stream; the poll in wait() below stays the source of truth
     const stream = (async () => {
@@ -466,8 +484,13 @@ export class History {
           for await (const f of this.frames(job.id, stop.signal)) {
             this.onContact();
             if (f.event === "progress") {
+              noteNode(typeof f.data.current_node === "string" ? f.data.current_node : undefined);
               live.progress = meter.feed(f.data);
               setStatus("running");
+            } else if (f.event === "executing" || f.event === "executed") {
+              const node = typeof f.data.node === "string" ? f.data.node : typeof f.data.node_id === "string" ? f.data.node_id : undefined;
+              if (f.event === "executing" && node === undefined) currentNode = null;
+              else noteNode(node);
             } else if (f.event === "preview" && typeof f.data.data_base64 === "string") {
               live.preview = { bytes: Buffer.from(f.data.data_base64, "base64"), type: String(f.data.content_type || "image/jpeg"), n: (live.preview?.n ?? 0) + 1 };
             } else if (f.event === "status") {
@@ -479,6 +502,7 @@ export class History {
           for await (const ev of job.events(stop.signal)) {
             this.onContact();
             if (ev.kind === "progress") {
+              noteNode(ev.currentNode);
               live.progress = meter.feed({ nodes_done: ev.nodesDone, nodes_total: ev.nodesTotal, step: ev.step, steps: ev.steps, current_node: ev.currentNode });
               if (ev.currentNodeClass) live.progress.node = ev.currentNodeClass;
               setStatus("running");
@@ -530,6 +554,14 @@ export class History {
     // backends that do not report timings: fall back to when this server saw it start running
     entry.seconds = secondsBetween(job.startedAt, job.completedAt) ?? (entry.started ? secondsBetween(entry.started, entry.finished) : null);
     entry.total = secondsBetween(entry.created, entry.finished);
+    if (currentNode) { const row = nodeRows.get(currentNode); if (row && row.endMs === undefined) row.endMs = Date.now(); }
+    if (nodeRows.size) {
+      entry.timings = {
+        nodes: [...nodeRows.values()].map((row) => ({ id: row.id, class: row.class, startedAt: new Date(row.startMs).toISOString(),
+          ...(row.endMs !== undefined ? { endedAt: new Date(row.endMs).toISOString(), ms: Math.max(0, row.endMs - row.startMs) } : {}) })),
+        ...(entry.total !== null ? { totalMs: Math.round(entry.total * 1000) } : {}),
+      };
+    }
     if (this.removed.has(entry.id)) {
       this.live.delete(entry.id);
       return entry;
@@ -646,6 +678,33 @@ export class History {
       .slice(0, limit).map((e) => this.view(e));
   }
   findRequest(key: string, owner?: string) { return this.entries(owner).find((e) => e.requestKey === key && owns(e, owner)); }
+
+  /** Child records (DWD windows and parts) of one parent batch, oldest first. */
+  children(parentId: string): Entry[] {
+    return this.entries().filter((entry) => String(entry.lineage?.parentEntry ?? "") === parentId)
+      .sort((a, b) => String(a.created ?? a.id).localeCompare(String(b.created ?? b.id)));
+  }
+
+  /** The entry's own directory, where its durable batch manifest lives. */
+  directory(id: string): string | null {
+    return ID.test(id) && existsSync(join(this.dir, id)) ? join(this.dir, id) : null;
+  }
+
+  /** The stored record (not the UI view), for durable internal reconciliation. */
+  entry(id: string): Entry | null { return this.read(id); }
+
+  /** Reopen an interrupted/failed batch parent for a durable resume. Child evidence is untouched. */
+  reopen(id: string): Entry | null {
+    const entry = this.read(id);
+    if (!entry || entry.status === "succeeded") return entry;
+    entry.status = "queued";
+    entry.error = null;
+    entry.finished = null;
+    entry.seconds = null;
+    this.live.set(id, { progress: null, queue: null, preview: null });
+    this.save(entry);
+    return entry;
+  }
 
   /** Record both directions of a preview -> production relationship. Both runs stay in the history. */
   linkProduction(previewId: string, productionId: string, owner?: string): boolean {

@@ -598,10 +598,11 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
 
   registerTool("media_inspect", {
     title: "Inspect production media",
-    description: "Read the actual visual evidence instead of trusting a text report: a reference image, one sampled video frame at an exact timestamp, a contact sheet of evenly sampled frames, media metadata, or the delivered episode's poster frame. Everything is resolved inside one production or studio and returned as MCP image content (bounded: <=6 MB). No filesystem paths are accepted. Use kind=episode with studio_id to inspect the assembled final cut, and kind=frame with candidate_id (or asset_id) to inspect a scene render.",
+    description: "Read the actual visual evidence instead of trusting a text report: a reference image, one sampled video frame at an exact timestamp, a contact sheet of evenly sampled frames, media metadata, or the delivered episode's poster frame. Everything is resolved inside one production, studio or History run and returned as MCP image content (bounded: <=6 MB). No filesystem paths are accepted. Use kind=episode with studio_id to inspect the assembled final cut, kind=frame with candidate_id (or asset_id) for a scene render, and history_id for a partial DWD window/part that a failed parent never assembled.",
     inputSchema: {
       studio_id: z.string().max(160).optional().describe("Studio id; resolves its delivered episode."),
       production_id: z.string().max(160).optional().describe("Production id that owns the asset or candidate."),
+      history_id: z.string().max(160).optional().describe("A History run id, including a DWD window/part child of a failed batch. Supports kind=frame, contact_sheet and metadata."),
       asset_id: z.string().max(160).optional().describe("A production asset id (reference sheet, setting plate, prop, scene render or episode)."),
       candidate_id: z.string().max(160).optional().describe("A registered scene-render candidate id."),
       index: z.number().int().min(0).max(16).optional().describe("Candidate output index; defaults to 0."),
@@ -610,8 +611,23 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
       frames: z.number().int().min(2).max(12).optional().describe("Samples in a contact sheet; default 6."),
     },
     annotations: { readOnlyHint: true },
-  }, async ({ studio_id, production_id, asset_id, candidate_id, index, kind, timestamp, frames }) => {
+  }, async ({ studio_id, production_id, history_id, asset_id, candidate_id, index, kind, timestamp, frames }) => {
     try {
+      // A DWD batch is one parent History entry plus child window/part entries. A failed parent
+      // keeps the valid children; inspect them directly instead of treating the scene as absent.
+      if (history_id) {
+        const route = `/api/history/${encodeURIComponent(history_id)}`;
+        if (kind === "metadata") {
+          const meta = await call(`${route}/media-metadata`);
+          return text({ historyId: history_id, ...meta }, true);
+        }
+        if (kind === "reference" || kind === "episode")
+          throw new InputError("history_id supports kind=frame, contact_sheet or metadata.");
+        const query = kind === "frame" ? `?t=${encodeURIComponent(String(timestamp ?? 0))}` : `?frames=${encodeURIComponent(String(frames ?? 6))}`;
+        const evidence = await imageEvidence(`${route}/${kind === "frame" ? "frame" : "contact-sheet"}${query}`);
+        return { content: [...evidence.content, { type: "text" as const, text: JSON.stringify({
+          historyId: history_id, kind, ...(kind === "frame" ? { timestampSeconds: timestamp ?? 0 } : { samples: frames ?? 6 }) }) }] };
+      }
       let production = production_id;
       let asset = asset_id;
       let delivery: Any | undefined;
@@ -1017,6 +1033,7 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
       return text({ id: v.id, app: v.app, status: v.status, error: v.error ?? null,
         progress: v.progress ?? null, queue: v.queue ?? null,
         render: v.render ?? null, lineage: v.lineage ?? null,
+        ...(v.timings ? { timings: v.timings } : {}),
         ...(v.production_assets ? { production_assets: v.production_assets } : {}),
         ...(v.asset_registration_error ? { asset_registration_error: v.asset_registration_error } : {}),
         ...(String(v.app ?? "").startsWith("h3-image") ? {
@@ -1163,12 +1180,14 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
       app: z.string().optional().describe("only this app"),
       limit: z.number().int().min(1).max(100).optional().describe("how many (default 20)"),
       request_id:z.string().max(200).optional().describe("recover a specific idempotent submission without resubmitting it"),
+      include_windows: z.boolean().optional().describe("include each DWD batch's child window/part records (default false)"),
     },
-  }, async ({ app, limit,request_id }) => {
+  }, async ({ app, limit,request_id,include_windows }) => {
     try {
       const q = new URLSearchParams();
       if (app) q.set("app", app);
       if(request_id)q.set("request_id",request_id);
+      if(include_windows)q.set("windows","1");
       const raw = await call(`/api/history${q.size ? `?${q}` : ""}`);
       const list = (Array.isArray(raw) ? raw : (raw?.entries ?? [])) as Any[];
       const out = list.slice(0, limit ?? 20).map((e) => {

@@ -168,7 +168,9 @@ test("a text-only STYLE block is not a missing scene reference and does not bloc
     dialogue: [], shots: [], targetSeconds: 20, status: "written" } as any;
   const refs = sceneReferences(snap, identity, scene, [], design);
   assert.ok(!refs.missing.some((item) => /STYLE/i.test(item)));
-  assert.deepEqual(refs.pictures?.map((picture) => picture.label), ["VELA-6", "MOSS", "Desert Greenhouse", "Water Capsule"]);
+  // The action names the planter, so the seedling planted in it is visible and keeps its canonical
+  // reference even though the writer's `characters` array omitted it.
+  assert.deepEqual(refs.pictures?.map((picture) => picture.label), ["VELA-6", "MOSS", "Wilted Seedling", "Desert Greenhouse", "Water Capsule"]);
   const plan = referencePlan(snap, identity, { design, verifyFiles: false });
   assert.ok(plan.every((job) => job.kind !== "STYLE"));
 });
