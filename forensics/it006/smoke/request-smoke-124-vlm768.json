@@ -1,14 +1,24 @@
 {
- "purpose": "Single optimized smoke test: 124 frames, 640x352 -> 1280x704, W4A8 + forced-cast + selective donor, VLM short edge 768. Conditioning-first? no. One request only.",
+ "purpose": "Single conditioning-first smoke test: 124 frames, 640x352 -> 1280x704, W4A8 + forced-cast + selective donor, VLM short edge 768, reference VAE at max.",
  "app": "h3-dwd-ultraframe",
- "promptChars": 3222,
+ "promptChars": 4101,
  "expected": {
   "expectedSequenceTokens": 3473,
   "frames": 124,
   "stage1": "640x352",
-  "stage2": "1280x704"
+  "stage2": "1280x704",
+  "derivedDitSequence": 39564,
+  "firstSamplerAfterRelease": false
  },
- "workerEnv": {},
+ "workerEnv": {
+  "RIVERFIELD_H3_COND_SYNC": "0",
+  "RIVERFIELD_TE_LORA_CACHE": "0",
+  "RIVERFIELD_H3_CONDITION_DIAG": "1",
+  "RIVERFIELD_SLA_DIAG": "1",
+  "RIVERFIELD_TE_QUANTIZED_MM": "1",
+  "RIVERFIELD_TE_W4A8_PREFILL": "1",
+  "RIVERFIELD_TE_SELECTIVE_DONOR": "1"
+ },
  "references": [
   {
    "slot": 1,
@@ -98,11 +108,7 @@
     "high_res_width": 1280,
     "high_res_height": 704,
     "frames": 124,
-    "snap_valid_frames": true,
-    "model": [
-     "sla",
-     0
-    ]
+    "snap_valid_frames": true
    }
   },
   "9": {
@@ -424,30 +430,19 @@
    "inputs": {
     "image": "te-baseline/ref4.png"
    }
+  },
+  "nonce": {
+   "class_type": "RiverFieldRunNonce",
+   "inputs": {}
   }
  },
- "request_id": "it006-video-c",
+ "request_id": "it006-smoke-124-vlm768",
  "preset": {
   "resolution_preset": "Custom (use Low-Res & High-Res below)",
   "equivalentNamedPreset": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
   "low": "640x352",
   "high": "1280x704",
-  "frames": 56
+  "frames": 124
  },
- "smoke": {
-  "frames": 124,
-  "durationSeconds": 5.17,
-  "derivedDitSequence": 39564,
-  "vlm_ref_size": "768",
-  "policies": [
-   "RIVERFIELD_TE_QUANTIZED_MM",
-   "RIVERFIELD_TE_W4A8_PREFILL",
-   "RIVERFIELD_TE_SELECTIVE_DONOR"
-  ],
-  "safety": {
-   "ramFreeMinMB": 20000,
-   "gttMaxMB": 55000,
-   "stopOn": "new ring gfx line in journalctl -k"
-  }
- }
+ "promptSha256": "f43c16dd95356cf4694815a624487bace6009d8707aa9194c1c83fa74f0278a4"
 }

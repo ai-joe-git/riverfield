@@ -121,3 +121,69 @@ Safety controls to apply when authorized:
 Nothing running, no lease, production worker without diagnostic switches, patches installed and
 inert, MCP tunnel answering, IT#006 untouched. The per-reference megapixel budget is committed
 in the repository pack, not installed in the registry pack.
+
+## 8. Conditioning-first barrier, implemented
+
+`comfy-nodes/riverfield-comfy-nodes/nodes/h3_barrier.py`, registered in the pack:
+
+| node | role |
+|---|---|
+| `RiverFieldRunNonce` | one unique nonce per prompt execution, so neither barrier can be served from a previous run's cache |
+| `RiverFieldConditioningGuard` | sits between node 8 and nodes 13/14; unloads anything resident, refuses if a diffusion model survives, passes the four dimensions and the length through |
+| `RiverFieldConditioningRelease` | consumes both conditionings and the LR latent, unloads every model, empties the allocator cache, refuses if a diffusion model, text encoder or VAE is still resident or if allocated bytes exceed the cap, then returns the same objects |
+
+Dependency wiring in `request-smoke-124-vlm768-cf.json`:
+
+- node 8 (`DWDUltraFrameConfig`) is called **without `model`**, so it resolves the preset and both
+  sigma schedules from the analytical flux fallback (`shift_video = 12.0`) instead of
+  materialising the DiT — the schedules are not routed through the barrier and are unchanged;
+- 13 and 14 take their dimensions and length **only from the guard**, so they cannot run before it;
+- 17 and 21 take their conditioning **only from the release**, and 18 takes its latent from the
+  release, so no sampler can start before it;
+- `sla` and the guiders are therefore reached only after the release.
+
+Residency is verified, not assumed: the guard inspects `comfy.model_management.current_loaded_models`
+and classifies each entry as diffusion / text encoder / VAE; the release re-checks after the unload
+and raises with the exact list if anything is left or the allocation is above the cap. Both
+barriers raise, never warn quietly, so a cancellation or a failed release stops the prompt.
+
+`local/test-h3-barrier.py`: 13/13 — classification, guard refusal with a surviving DiT, unload-first
+behaviour, dimension pass-through, nonce enforcement, release refusal on cap and on a resident text
+encoder, pass-through identity of conditioning and latent, cache emptying, failure propagation, and
+nonce uniqueness. The CPU test cannot load the DiT; the model-based sigma path is verified by the
+code reading above and will be checked at run time by the presence of the same sigma tensors in the
+sampler's log.
+
+## 9. Corrected smoke request
+
+| field | old | corrected |
+|---|---|---|
+| preset frames | 56 | **124** |
+| `workerEnv` | `{}` | the three TE switches plus conditioning and SLA diagnostics |
+| `request_id` | reused from video arm C | `it006-smoke-cf-124-vlm768` |
+| node 8 `model` | connected (loads the DiT) | **absent** |
+| prompt | — | `promptSha256` recorded, 4 504 chars, 30 nodes |
+
+`forensics/it006/smoke/request-smoke-124-vlm768-cf.json` is the conditioning-first variant;
+`request-smoke-124-vlm768.json` is the same request without the barrier, kept for comparison.
+No dangling node reference in either.
+
+## 10. Independent watchdog
+
+`local/watch-h3-run.py`, started with `setsid nohup`, independent of the terminal and of the agent:
+
+- samples every 10 s: `MemAvailable`, GTT, worker RSS, ComfyUI queue;
+- streams the kernel journal for `ring gfx`, `device wedged` and amdgpu resets **during** the run;
+- on a ring event or two consecutive breaches (20 GB free RAM / 55 GB GTT) it posts `/interrupt`
+  and exits with a distinct code;
+- writes one JSON line per event to its own log; `--once` gives a one-shot state sample.
+
+A GPU ring timeout is a stop, not a retry. The RAM/GTT thresholds are hygiene, not protection
+against a wedge — the kernel event is the authority.
+
+## 11. Remaining risk, stated
+
+The freeze was a `ring gfx_0.0.0` timeout with a successful ring reset and no OOM evidence. Nothing
+in this plan proves which command hung it. Conditioning-first removes the *coexistence* that the
+freeze happened in (DiT + text encoder + four max-resolution references) and the watchdog stops a
+repetition early; it does not make a hang impossible.
