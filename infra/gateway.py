@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import ipaddress
+import json
 import logging
 import os
 from pathlib import Path
@@ -51,6 +52,31 @@ H3_UMA_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_UMA_FLOOR_MB", "101417"))
 # Build & Test (0.4 MP, 2 steps) measured about 48 GiB of GTT; keep 64 GiB of host RAM free for
 # the worker plus the host. Production keeps the 101 GiB class above unless explicitly overridden.
 H3_BUILD_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_BUILD_FLOOR_MB", "65536"))
+
+# A diagnostic run holds this lease so the app cannot submit or unload models under it.
+# The file is owned by the diagnostic process (one atomic write), the gateway only reads
+# it, so a crashed monitor cannot leave the scheduler locked: a dead owner is ignored.
+DIAGNOSTIC_LEASE = Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield")) / "diagnostics/lease.json"
+DIAGNOSTIC_LEASE_DEFAULT_TTL = 3600
+
+
+def diagnostic_lease() -> dict | None:
+    try:
+        body = json.loads(DIAGNOSTIC_LEASE.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict):
+        return None
+    pid = body.get("owner_pid")
+    if not isinstance(pid, int) or pid <= 1 or not Path(f"/proc/{pid}").is_dir():
+        return None
+    try:
+        expires = float(body.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        expires = 0.0
+    if expires and time.time() > expires:
+        return None
+    return body
 
 
 def host_memory() -> dict:
@@ -273,6 +299,9 @@ class Pantry:
             return state
 
     async def prepare(self, app: str, models: str) -> dict:
+        lease = diagnostic_lease()
+        if lease is not None:
+            raise web.HTTPConflict(text=f"DIAGNOSTIC_LEASE: a diagnostic owns the GPU (pid {lease.get('owner_pid')})")
         async with self.lock:
             await self.ensure_worker()
             # ComfyUI serializes prompts, but /free must not race a running or pending prompt.
@@ -415,8 +444,19 @@ async def check_admission(pantry: Pantry, app: str, profile: str | None = None) 
     return None
 
 
+async def diagnostic_status(request: web.Request) -> web.Response:
+    """The diagnostic lease the scheduler is honouring, or none. Read-only."""
+    lease = diagnostic_lease()
+    return web.json_response({"lease": lease, "active": lease is not None,
+                              "file": str(DIAGNOSTIC_LEASE)})
+
+
 async def admission(request: web.Request) -> web.Response:
     pantry = request.app["pantry"]
+    lease = diagnostic_lease()
+    if lease is not None:
+        log.warning("admission refused: diagnostic lease held by pid %s (%s)", lease.get("owner_pid"), lease.get("label"))
+        return web.json_response({"code": "DIAGNOSTIC_LEASE", "error": f"DIAGNOSTIC_LEASE: {lease.get('label') or 'a diagnostic'} owns the GPU (pid {lease.get('owner_pid')})."}, status=409)
     async with pantry.lock:
         if pantry.text_reserved():
             log.warning("admission refused: text phase owned by %s (pid %s)", (pantry.text_owner or ("", 0))[0][:8], (pantry.text_owner or ("", 0))[1])
@@ -566,6 +606,7 @@ def make_app() -> web.Application:
     app.router.add_post("/riverfield/workspace-comfy", workspace_comfy)
     app.router.add_post("/riverfield/workspace-comfy/wake", wake_workspace_comfy)
     app.router.add_get("/riverfield/status", status)
+    app.router.add_get("/riverfield/diagnostic", diagnostic_status)
     app.router.add_route("*", "/{tail:.*}", forward)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

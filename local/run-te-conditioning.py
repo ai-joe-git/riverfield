@@ -6,32 +6,32 @@ MiniMaxH3ReferenceToVideo on the four original W3 references at
 ref_image_size=max, with the exact W3 prompt, no DiT, no sampler, no upscaler,
 no decode, and writes the latent so the graph has an output.
 
-Nothing runs without --execute. The script verifies the references by SHA-256,
-takes the Riverfield lifecycle lock, checks the gateway and the worker, then
-monitors RAM/GTT every 2 s and cancels on sustained pressure or timeout. It
-always leaves a durable run directory behind, and it cancels the prompt on
-SIGINT/SIGTERM so a monitor that dies does not leave a job running.
+Ownership. The run takes a **diagnostic lease** before it touches ComfyUI. The
+gateway reads that lease in `/riverfield/admission` and `/riverfield/prepare`, so
+the app cannot submit a render or unload models while it is held; a dead owner is
+ignored, so a crashed monitor cannot lock the scheduler. The lease carries the
+prompt id, which is what makes an orphan recoverable
+(`local/diagnostic-lease.py reconcile`).
+
+Cancellation. ComfyUI's `/interrupt` is global, so it is only called after
+`/queue` says the running prompt is ours. A queued prompt is removed by id. With
+the lease held, no other work can be admitted in between; a manual submission
+outside Riverfield would still be a race, and is reported if seen.
+
+Honesty. A cancellation that the worker does not acknowledge is never recorded as
+"cancelled": the run ends `unreconciled` with `requestedCancel: true` and
+`terminalConfirmed: false`.
+
+Nothing runs without --execute.
 
     python3 local/run-te-conditioning.py --plan
     python3 local/run-te-conditioning.py --execute
-
-Worker environment this run is designed for (read at import time, so the worker
-must be started with it):
-
-    RIVERFIELD_H3_COND_SYNC=0        enqueue-only stage timings
-    RIVERFIELD_H3_CONDITION_DIAG=1   [cond] lines
-    RIVERFIELD_TE_LORA_CACHE=0       do NOT enable the proposed LoRA cache
-
-Timing: with sync=0 the `encode_ms` line is enqueue-only. The authoritative
-duration is the job wall time, because the process cannot report completion
-until the GPU has drained. Do not present `encode_ms` as GPU time.
 """
 from __future__ import annotations
 
 import argparse
 import atexit
 import csv
-import fcntl
 import hashlib
 import json
 import os
@@ -40,6 +40,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,21 +48,20 @@ REQUEST = ROOT / "forensics/it006/te-baseline/request.json"
 COMFY_DIR = Path("/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI")
 COMFY = "http://127.0.0.1:8189"
 GATEWAY = "http://127.0.0.1:8000"
-LOCK = Path("/tmp/opencode/riverfield/services.lock")
-BACKEND_LOG = Path("/tmp/opencode/riverfield/backend.log")
-GTT = Path("/sys/class/drm/card1/device/mem_info_gtt_used")
+LOG_DIR = Path("/tmp/opencode/riverfield")
+LEASE = LOG_DIR / "diagnostics/lease.json"
+BACKEND_LOG = LOG_DIR / "backend.log"
+GTT_GLOB = "/sys/class/drm/card*/device/mem_info_gtt_used"
 EVIDENCE = ROOT / "out/diagnostics"
 
 REQUIRED_ENV = {
     "RIVERFIELD_H3_COND_SYNC": "0",
     "RIVERFIELD_TE_LORA_CACHE": "0",
 }
-PRESSURE = {
-    "ramFreeMinMB": 15_000,
-    "gttMaxMB": 70_000,
-    "sustainedSamples": 3,       # cancel only after this many consecutive samples
-}
+PRESSURE = {"ramFreeMinMB": 15_000, "gttMaxMB": 70_000, "sustainedSamples": 3}
 SAMPLE_SECONDS = 2.0
+MONITOR_GRACE_SAMPLES = 3      # consecutive unreadable samples before treating monitoring as lost
+LEASE_TTL = 2 * 3600
 
 
 # ---------------------------------------------------------------- environment
@@ -107,33 +107,86 @@ def worker() -> tuple[str | None, dict]:
     return None, {}
 
 
-def proc_rss_mb(pid: str | None) -> int:
+def pid_alive(pid) -> bool:
+    try:
+        return isinstance(pid, int) and pid > 1 and Path(f"/proc/{pid}").is_dir()
+    except Exception:
+        return False
+
+
+def proc_rss_mb(pid: str | None) -> int | None:
     if not pid:
-        return 0
+        return None
     try:
         for line in Path(f"/proc/{pid}/status").read_text().splitlines():
             if line.startswith("VmRSS:"):
                 return int(line.split()[1]) // 1024
     except Exception:
-        pass
-    return 0
+        return None
+    return None
 
 
-def ram_free_mb() -> int:
+def ram_free_mb() -> int | None:
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) // 1024
     except Exception:
-        pass
-    return 0
+        return None
+    return None
 
 
-def gtt_mb() -> int:
+def gtt_mb() -> int | None:
+    total = 0
+    see = False
+    for field in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
+        try:
+            total += int(field.read_text().split()[0]) // 1024 // 1024
+            see = True
+        except Exception:
+            continue
+    return total if see else None
+
+
+# ---------------------------------------------------------------- lease
+
+def lease_write(owner: str, label: str, prompt_id: str | None = None) -> dict:
+    body = {
+        "owner": owner,
+        "owner_pid": os.getpid(),
+        "label": label,
+        "started_at": time.time(),
+        "expires_at": time.time() + LEASE_TTL,
+        "prompt_id": prompt_id,
+        "evidence": str(EVIDENCE),
+    }
+    LEASE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LEASE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(body, indent=1) + "\n")
+    os.replace(tmp, LEASE)
+    return body
+
+
+def lease_read() -> dict | None:
     try:
-        return int(GTT.read_text().split()[0]) // 1024 // 1024
-    except Exception:
-        return 0
+        body = json.loads(LEASE.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(body, dict) or not pid_alive(body.get("owner_pid")):
+        return None
+    try:
+        if float(body.get("expires_at") or 0) and time.time() > float(body["expires_at"]):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return body
+
+
+def lease_clear() -> None:
+    try:
+        LEASE.unlink()
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------- preflight
@@ -151,13 +204,25 @@ def preflight(spec: dict) -> tuple[list[str], dict]:
     info: dict = {}
     token = gateway_token()
 
-    # 1. gateway health and admission
+    # 1. gateway health, admission and any lease already held
     try:
         info["gateway_admission"] = http_json(f"{GATEWAY}/riverfield/admission", token, timeout=5)
         if not info["gateway_admission"].get("admitted"):
             problems.append("the gateway is not admitting work")
+    except urllib.error.HTTPError as exc:
+        body = {}
+        try:
+            body = json.loads(exc.read() or b"{}")
+        except Exception:
+            pass
+        info["gateway_admission_error"] = body or {"http": exc.code}
+        problems.append(f"gateway admission refused: {body.get('code') or exc.code} {body.get('error', '')}".strip())
     except Exception as exc:  # noqa: BLE001
         problems.append(f"gateway admission unavailable: {exc}")
+
+    held = lease_read()
+    if held is not None:
+        problems.append(f"a diagnostic lease is already held by pid {held.get('owner_pid')} ({held.get('label')})")
 
     # 2. worker identity, environment and queue
     pid, env = worker()
@@ -180,9 +245,8 @@ def preflight(spec: dict) -> tuple[list[str], dict]:
         problems.append(f"ComfyUI queue unavailable: {exc}")
 
     # 3. references: real content check, not just presence
-    refs = spec["references"]
     hashes = []
-    for ref in refs:
+    for ref in spec["references"]:
         path = ROOT / ref["source"]
         if not path.is_file():
             problems.append(f"missing reference {path}")
@@ -198,31 +262,13 @@ def preflight(spec: dict) -> tuple[list[str], dict]:
 # ---------------------------------------------------------------- evidence
 
 class Run:
-    def __init__(self, spec: dict, info: dict):
+    def __init__(self, spec: dict, info: dict, owner: str):
         stamp = time.strftime("%Y%m%d-%H%M%S")
         self.dir = EVIDENCE / f"te-baseline-{stamp}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.spec = spec
-        self.info = info
+        self.spec, self.info, self.owner = spec, info, owner
         self.samples: list[dict] = []
         self.prompt_id: str | None = None
-        self.lock = None
-
-    def take_lock(self) -> None:
-        self.lock = LOCK.open("w")
-        try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise SystemExit(f"another Riverfield lifecycle operation holds {LOCK}: {exc}")
-
-    def release(self) -> None:
-        if self.lock is not None:
-            try:
-                fcntl.flock(self.lock, fcntl.LOCK_UN)
-                self.lock.close()
-            except Exception:
-                pass
-            self.lock = None
 
     def sample(self, note: str = "") -> dict:
         row = {
@@ -242,13 +288,14 @@ class Run:
             w.writerows(self.samples)
         report = {
             "request": str(REQUEST),
+            "owner": self.owner,
             "promptId": self.prompt_id,
             "preflight": self.info,
             "verdict": verdict,
             "condLines": cond_lines,
             "samples": len(self.samples),
-            "minRamFreeMB": min((s["ramFreeMB"] for s in self.samples), default=None),
-            "maxGttMB": max((s["gttMB"] for s in self.samples), default=None),
+            "minRamFreeMB": min((s["ramFreeMB"] for s in self.samples if s["ramFreeMB"]), default=None),
+            "maxGttMB": max((s["gttMB"] for s in self.samples if s["gttMB"]), default=None),
         }
         (self.dir / "run.json").write_text(json.dumps(report, indent=1) + "\n")
         return self.dir
@@ -267,22 +314,43 @@ def submit(spec: dict) -> str:
     return res["prompt_id"]
 
 
-def cancel(prompt_id: str) -> None:
-    """Interrupt the running prompt or delete it if it is still queued."""
+def queue_state() -> tuple[list, list]:
+    q = http_json(f"{COMFY}/queue")
+    return q.get("queue_running", []), q.get("queue_pending", [])
+
+
+def cancel_targeted(prompt_id: str) -> dict:
+    """Remove our prompt. Never interrupts work that is not ours."""
+    out = {"deleted": False, "interrupted": False, "reason": None}
     try:
-        http_json(f"{COMFY}/queue", body={"delete": [prompt_id]})
-    except Exception:
-        pass
-    try:
-        http_json(f"{COMFY}/interrupt", body={})
-    except Exception:
-        pass
+        running, pending = queue_state()
+    except Exception as exc:  # noqa: BLE001
+        out["reason"] = f"queue unreadable: {exc}"
+        return out
+    if any(entry[1] == prompt_id for entry in pending):
+        try:
+            http_json(f"{COMFY}/queue", body={"delete": [prompt_id]})
+            out["deleted"] = True
+        except Exception as exc:  # noqa: BLE001
+            out["reason"] = f"delete failed: {exc}"
+        return out
+    if running and running[0][1] == prompt_id:
+        try:
+            http_json(f"{COMFY}/interrupt", body={})
+            out["interrupted"] = True
+        except Exception as exc:  # noqa: BLE001
+            out["reason"] = f"interrupt failed: {exc}"
+        return out
+    if running:
+        out["reason"] = f"running prompt {running[0][1]} is not ours; not interrupting"
+    else:
+        out["reason"] = "prompt is neither queued nor running"
+    return out
 
 
 def history(prompt_id: str) -> dict | None:
     try:
-        h = http_json(f"{COMFY}/history/{prompt_id}")
-        return h.get(prompt_id)
+        return http_json(f"{COMFY}/history/{prompt_id}").get(prompt_id)
     except Exception:
         return None
 
@@ -318,7 +386,7 @@ def main() -> int:
         for p in problems:
             print(f"  - {p}")
     else:
-        print(f"preflight: gateway admitting, queue empty, worker {info.get('worker_pid')} "
+        print(f"preflight: gateway admitting, no lease held, queue empty, worker {info.get('worker_pid')} "
               f"in diagnostic mode, four references hash-verified")
 
     if not args.execute:
@@ -328,81 +396,102 @@ def main() -> int:
         print("\nrefusing to execute with a failing preflight", file=sys.stderr)
         return 1
 
-    run = Run(spec, info)
-    run.take_lock()
-    atexit.register(run.release)
-    cancelled = {"reason": None}
+    owner = str(uuid.uuid4())
+    lease_write(owner, "IT#006 high-resolution conditioning baseline")
+    atexit.register(lease_clear)
+    run = Run(spec, info, owner)
+    cancel_requested = {"reason": None}
+    cancel_result: dict = {}
 
     def on_signal(signum, _frame):
-        cancelled["reason"] = f"signal {signum}"
+        cancel_requested["reason"] = f"signal {signum}"
         if run.prompt_id:
-            cancel(run.prompt_id)
-            # give the interrupt a moment, then stop; evidence is written below
-            time.sleep(2)
-        run.sample("cancelled by signal")
+            cancel_result.update(cancel_targeted(run.prompt_id))
+        run.sample("cancel requested by signal")
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
 
     offset = log_offset()
     started = time.time()
-    run.prompt_id = submit(spec)
+    try:
+        run.prompt_id = submit(spec)
+    except Exception as exc:  # noqa: BLE001
+        lease_clear()
+        print(f"submit failed: {exc}", file=sys.stderr)
+        return 1
+    lease_write(owner, "IT#006 high-resolution conditioning baseline", run.prompt_id)
     (run.dir / "prompt-id.txt").write_text(run.prompt_id + "\n")
-    print(f"submitted {run.prompt_id}  evidence {run.dir}")
+    print(f"submitted {run.prompt_id}  lease {LEASE}  evidence {run.dir}")
 
-    streak = 0
-    verdict: dict = {}
+    verdict: dict = {"requestedCancel": False, "terminalConfirmed": False}
     entry = None
+    pressure = blind = 0
     try:
         while time.time() - started < args.timeout:
             time.sleep(SAMPLE_SECONDS)
             row = run.sample()
-            if cancelled["reason"]:
-                verdict = {"status": "cancelled", "reason": cancelled["reason"]}
+            if cancel_requested["reason"]:
+                verdict.update({"requestedCancel": True, "reason": cancel_requested["reason"]})
                 break
-            if row["ramFreeMB"] < PRESSURE["ramFreeMinMB"] or row["gttMB"] > PRESSURE["gttMaxMB"]:
-                streak += 1
-                if streak >= PRESSURE["sustainedSamples"]:
-                    print(f"resource pressure for {streak} samples "
-                          f"(ramFree {row['ramFreeMB']} MB, gtt {row['gttMB']} MB): cancelling")
-                    cancel(run.prompt_id)
-                    verdict = {"status": "cancelled", "reason": "sustained resource pressure", "at": row}
+            # a sample we cannot read is not evidence of safety; three in a row stops the run
+            if row["ramFreeMB"] is None or row["gttMB"] is None or row["rssMB"] is None:
+                blind += 1
+                if blind >= MONITOR_GRACE_SAMPLES:
+                    verdict.update({"requestedCancel": True, "reason": "resource monitoring unavailable"})
+                    cancel_result.update(cancel_targeted(run.prompt_id))
                     break
             else:
-                streak = 0
+                blind = 0
+                over = (row["ramFreeMB"] < PRESSURE["ramFreeMinMB"]
+                        or row["gttMB"] > PRESSURE["gttMaxMB"])
+                pressure = pressure + 1 if over else 0
+                if pressure >= PRESSURE["sustainedSamples"]:
+                    print(f"resource pressure for {pressure} samples "
+                          f"(ramFree {row['ramFreeMB']} MB, gtt {row['gttMB']} MB): cancelling")
+                    verdict.update({"requestedCancel": True, "reason": "sustained resource pressure", "at": row})
+                    cancel_result.update(cancel_targeted(run.prompt_id))
+                    break
             entry = history(run.prompt_id)
             if entry is not None:
                 break
         else:
             print("timeout: cancelling the prompt")
-            cancel(run.prompt_id)
-            verdict = {"status": "cancelled", "reason": f"timeout after {args.timeout}s"}
+            verdict.update({"requestedCancel": True, "reason": f"timeout after {args.timeout}s"})
+            cancel_result.update(cancel_targeted(run.prompt_id))
 
-        # reconcile the terminal state, with a bounded wait after a cancel
-        deadline = time.time() + 60
+        # reconcile the terminal state; a cancel is only "confirmed" if the worker says so
+        deadline = time.time() + 90
         while entry is None and time.time() < deadline:
+            if cancel_requested["reason"] and not cancel_result:
+                break
             time.sleep(2)
             entry = history(run.prompt_id)
         wall = time.time() - started
         if entry is None:
-            verdict.update({"status": verdict.get("status") or "unreconciled",
-                            "reason": verdict.get("reason") or "no history entry after the wait"})
+            verdict.update({"status": "unreconciled", "terminalConfirmed": False,
+                            "reason": verdict.get("reason") or "no history entry after the wait",
+                            "cancel": cancel_result or None, "wallSeconds": round(wall, 1)})
         else:
-            verdict.setdefault("status", (entry.get("status") or {}).get("status_str"))
-            verdict["wallSeconds"] = round(wall, 1)
-            verdict["outputs"] = len(entry.get("outputs") or [])
+            st = entry.get("status") or {}
+            verdict.update({"status": str(st.get("status_str")), "terminalConfirmed": bool(st.get("completed")),
+                            "cancel": cancel_result or None, "wallSeconds": round(wall, 1),
+                            "outputs": len(entry.get("outputs") or [])})
     finally:
         lines = cond_lines_since(offset)
         path = run.finish(verdict, lines)
-        run.release()
+        lease_clear()
 
-    print(f"status {verdict.get('status')}  wall {verdict.get('wallSeconds', '?')}s")
+    print(f"status {verdict.get('status')}  terminalConfirmed {verdict.get('terminalConfirmed')}  "
+          f"wall {verdict.get('wallSeconds', '?')}s")
+    if verdict.get("cancel"):
+        print(f"cancel: {verdict['cancel']}")
     for line in lines:
         print("  " + line)
     print(f"evidence: {path}")
     print("Reminder: with RIVERFIELD_H3_COND_SYNC=0 the encode_ms figure is enqueue time; "
           "the wall time is the completed GPU duration.")
-    return 0 if verdict.get("status") == "success" else 1
+    return 0 if verdict.get("status") == "success" and verdict.get("terminalConfirmed") else 1
 
 
 if __name__ == "__main__":
