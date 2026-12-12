@@ -1,0 +1,22 @@
+{
+  "app": "h3-dwd-ultraframe",
+  "request_id": "it006-w3-diag-comfy-kitchen",
+  "values": {
+    "prompt": "subject_definitions: <Subject 1> is the VELA-6 robot in <Picture 1>, featuring a sleek metallic chassis, articulated mechanical arms with fine metal fingers, and a cyan optical eye. <Subject 2> is the MOSS frog in <Picture 2>, featuring translucent green skin, large golden eyes, and a small, delicate body. <Picture 3> is the Desert Greenhouse environment, serving as an empty backdrop with weathered pale terracotta brick walls, a central stone aisle, and a curved glass roof. <Picture 4> is the Water Capsule, a transparent spherical container holding water, featuring smooth wet glass texture and matte rubber base. summary: [reference generation] The target video presents a premium photorealistic miniature scene in <Picture 3>. <Subject 1> and <Subject 2> inspect <Picture 4> on the North Wall Workbench. The shot focuses on the tactile interaction between <Subject 1>'s metal fingers and the glass of the capsule, capturing minute physical actions with macro cinematography. retention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - the VELA-6's mechanical arm, metal fingers, and cyan optical eye are retained. <Subject 2> (appears in [Shot 1]): fully_preserved - the MOSS frog's translucent green skin and golden eyes are retained. <Picture 3> ([Shot 1] background): fully_preserved - the desert greenhouse setting with terracotta bricks, stone aisle, and glass roof lighting is retained as an empty backdrop. <Picture 4> ([Shot 1] object): fully_preserved - the Water Capsule's shape, glass texture, and contents are retained. detailed_description: The target video uses a premium photorealistic practical miniature style, utilizing macro lenses and shallow depth of field to capture tactile details under warm desert sunlight. [Shot 1] A medium close-up insert focuses tightly on the interaction between metal fingers and glass. In the background, the empty backdrop of <Picture 3> is visible, showing weathered pale terracotta brick walls and a central stone aisle illuminated by warm light filtering through a curved glass roof. On the North Wall Workbench, <Picture 4>, the Water Capsule, sits centrally, its smooth wet glass surface reflecting the ambient light. <Subject 1>, the VELA-6 robot, extends a mechanical arm into the frame from the left. Its fine metal fingers gently nudge the side of the Water Capsule, causing a subtle shift in the water inside. Simultaneously, <Subject 2>, the MOSS frog, is positioned near the capsule, pausing to inspect it. The camera executes a deliberate, slow pan to follow the movement of the metal fingers, maintaining a static hold on the tactile contact point between the matte metal and the translucent glass. High contrast highlights shine on <Subject 1>'s cyan optical eye, while <Subject 2>'s large golden eyes reflect the warm sunlight. The scene emphasizes realistic materials: dry cracked soil on the workbench edge, smooth wet glass of the capsule, and the translucent texture of the frog's skin. No dialogue is spoken; the focus remains on the silent, precise physical inspection. overall_soundscape: Quiet indoor room tone with subtle ambient hum of the greenhouse ventilation system continues throughout the video. non_diegetic_music: N/A",
+    "mode": "2+1 Fast (3 steps \u2014 Recommended)",
+    "resolution_preset": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
+    "low_res_width": 640,
+    "low_res_height": 352,
+    "high_res_width": 1280,
+    "high_res_height": 704,
+    "frames": 209,
+    "seed": 4210
+  },
+  "files": {
+    "image1": "out/productions/the-last-drop-fidelity-retest/generated-assets/asset-20261212-134126687-9db5-1.png",
+    "image2": "out/productions/the-last-drop-fidelity-retest/generated-assets/asset-20261212-134356325-6054-1.png",
+    "image3": "out/productions/the-last-drop-fidelity-retest/generated-assets/asset-20261212-134853583-92c6-1.png",
+    "image4": "out/productions/the-last-drop-fidelity-retest/generated-assets/asset-20261212-135142048-d1e2-1.png"
+  },
+  "note": "Prepared only; do not submit without explicit authorization. New History entry; never append to IT#006."
+}

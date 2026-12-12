@@ -274,5 +274,5 @@ whether the visual-embedding cache is worth its invalidation surface.
 - Whether the vision tower's per-image SDPA sequences are a material share; the
   model says 6 %, which the profile must confirm.
 
-The isolated run in `out/forensics/it006/te-baseline/` exists to answer exactly
+The isolated run in `forensics/it006/te-baseline/` exists to answer exactly
 these, with the exact W3 prompt and references, no DiT, no upscaler, no decode.

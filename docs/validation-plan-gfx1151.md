@@ -21,6 +21,21 @@ Sol-Attn dtype change and `token_aug` are three independent variables.
 
 ## Step 1 — original high-resolution text encoder, in isolation
 
+Prepared artefacts: `forensics/it006/te-baseline/` (graph, references, expected
+token budget, runbook) and `local/run-te-conditioning.py` (plan-only submitter with
+a preflight that refuses a wrong worker environment).
+
+Exact expected token budget, from `local/te-token-math.py`: 8 115 merged visual
+tokens, 32 460 pre-merge vision-tower tokens, 8 863 total sequence tokens. A run
+whose `resized=` lines differ is not this workload.
+
+The stage lines are enqueue-only under `RIVERFIELD_H3_COND_SYNC=0`; the job wall
+time is the completed duration. Attribution needs a separate profiled run (same
+graph, `torch.profiler`, one warmup + one recorded iteration) that separates the
+48 gated-delta-net prefill layers, the W4A8 projections, the 16 full-attention
+layers and the vision tower. Do not tune any of them before that trace exists.
+
+
 Purpose: measure the workload that the canceled run was executing, without the DiT
 or the sampler competing for memory.
 

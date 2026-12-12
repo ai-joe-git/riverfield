@@ -1,0 +1,196 @@
+2026-12-12 15:10:07,046 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:07 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+2026-12-12 15:10:07,617 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:07 +0000] "GET /api/v2/jobs/6ed1fb9d-7738-43a1-90d1-385769d48c5a HTTP/1.1" 200 785 "-" "comfy-sdk-typescript/0.5.0 (node v24.20.0) app/riverfield"
+2026-12-12 15:10:07,898 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:07 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+2026-12-12 15:10:08,749 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:08 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+2026-12-12 15:10:09,599 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:09 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+2026-12-12 15:10:09,914 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:09 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+2026-12-12 15:10:10,449 aiohttp.access 127.0.0.1 [12/Dec/2026:15:10:10 +0000] "GET /riverfield/status HTTP/1.1" 200 2006 "-" "node"
+/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-h3-text-encoders/nodes.py:242: UserWarning: uncheckedSetDevice() ignoring error: CUDA error: unspecified launch failure
+Search for `hipErrorLaunchFailure' in https://rocm.docs.amd.com/projects/HIP/en/latest/index.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing AMD_SERIALIZE_KERNEL=3
+Device-side assertion tracking was not enabled by user.
+Exception raised from SetDevice at /__w/rockrel/rockrel/external-builds/pytorch/pytorch/c10/hip/HIPFunctions.cpp:334 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x76274277560d in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libc10.so)
+frame #1: <unknown function> + 0x12cd2 (0x76278f298cd2 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libc10_hip.so)
+frame #2: c10::cuda::SetDevice(signed char, bool) + 0x65 (0x76278f2df9e5 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libc10_hip.so)
+frame #3: <unknown function> + 0xe455fb (0x7627436455fb in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_hip.so)
+frame #4: <unknown function> + 0x1c8e74c (0x76274448e74c in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_hip.so)
+frame #5: <unknown function> + 0x1ae7dee (0x76275eee7dee in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #6: at::native::copy_(at::Tensor&, at::Tensor const&, bool) + 0x30 (0x76275eeea390 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #7: at::_ops::copy_::call(at::Tensor&, at::Tensor const&, bool) + 0x142 (0x76275fdc3da2 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #8: <unknown function> + 0x1c8e1da (0x76274448e1da in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_hip.so)
+frame #9: <unknown function> + 0x1ae7dee (0x76275eee7dee in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #10: at::native::copy_(at::Tensor&, at::Tensor const&, bool) + 0x30 (0x76275eeea390 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #11: at::_ops::copy_::call(at::Tensor&, at::Tensor const&, bool) + 0x142 (0x76275fdc3da2 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #12: at::native::_to_copy(at::Tensor const&, std::optional<c10::ScalarType>, std::optional<c10::Layout>, std::optional<c10::Device>, std::optional<bool>, bool, std::optional<c10::MemoryFormat>) + 0x16ca (0x76275f2cd49a in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #13: <unknown function> + 0x2e63d4c (0x762760263d4c in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #14: at::_ops::_to_copy::redispatch(c10::DispatchKeySet, at::Tensor const&, std::optional<c10::ScalarType>, std::optional<c10::Layout>, std::optional<c10::Device>, std::optional<bool>, bool, std::optional<c10::MemoryFormat>) + 0xe2 (0x76275f871ce2 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #15: <unknown function> + 0x2bd3d3b (0x76275ffd3d3b in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #16: at::_ops::_to_copy::call(at::Tensor const&, std::optional<c10::ScalarType>, std::optional<c10::Layout>, std::optional<c10::Device>, std::optional<bool>, bool, std::optional<c10::MemoryFormat>) + 0x1e4 (0x76275f922bf4 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #17: at::native::to(at::Tensor const&, c10::Device, c10::ScalarType, bool, bool, std::optional<c10::MemoryFormat>) + 0x9a (0x76275f2b572a in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #18: <unknown function> + 0x2faebb8 (0x7627603aebb8 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #19: at::_ops::to_device::call(at::Tensor const&, c10::Device, c10::ScalarType, bool, bool, std::optional<c10::MemoryFormat>) + 0x183 (0x76275fad1393 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_cpu.so)
+frame #20: <unknown function> + 0x4b8539 (0x76276bcb8539 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/lib/libtorch_python.so)
+frame #21: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1889514]
+frame #22: _PyEval_EvalFrameDefault + 0x10032 (0x18280d0 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #23: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816c2b]
+frame #24: _PyEval_EvalFrameDefault + 0xb1b3 (0x1823251 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #25: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7f99]
+frame #26: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #27: _PyEval_EvalFrameDefault + 0x503a (0x181d0d8 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #28: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #29: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #30: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #31: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #32: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e802a]
+frame #33: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #34: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1aa597e]
+frame #35: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #36: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #37: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #38: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #39: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e802a]
+frame #40: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #41: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1aa597e]
+frame #42: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #43: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #44: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #45: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #46: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e802a]
+frame #47: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #48: _PyEval_EvalFrameDefault + 0xb14c (0x18231ea in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #49: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #50: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #51: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816b8e]
+frame #52: _PyEval_EvalFrameDefault + 0xb039 (0x18230d7 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #53: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e802a]
+frame #54: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #55: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1aa597e]
+frame #56: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816c2b]
+frame #57: _PyEval_EvalFrameDefault + 0xb1b3 (0x1823251 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #58: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x1816c2b]
+frame #59: _PyEval_EvalFrameDefault + 0xb1b3 (0x1823251 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+frame #60: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7f99]
+frame #61: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python() [0x18e7ec8]
+frame #62: _PyEval_EvalFrameDefault + 0x503a (0x181d0d8 in /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python)
+ (Triggered internally at /__w/rockrel/rockrel/external-builds/pytorch/pytorch/c10/hip/impl/HIPGuardImpl.h:70.)
+  a_dev = a_t.to(device=x.device, dtype=x.dtype)
+[ERROR] !!! Exception during processing !!! CUDA error: unspecified launch failure
+Search for `hipErrorLaunchFailure' in https://rocm.docs.amd.com/projects/HIP/en/latest/index.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing AMD_SERIALIZE_KERNEL=3
+Device-side assertion tracking was not enabled by user.
+[ERROR] Traceback (most recent call last):
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/execution.py", line 571, in execute
+    output_data, output_ui, has_subgraph, has_pending_tasks = await get_output_data(prompt_id, unique_id, obj, input_data_all, execution_block_cb=execution_block_cb, pre_execute_cb=pre_execute_cb, v3_data=v3_data)
+                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/execution.py", line 354, in get_output_data
+    return_values = await _async_map_node_over_list(prompt_id, unique_id, obj, input_data_all, obj.FUNCTION, allow_interrupt=True, execution_block_cb=execution_block_cb, pre_execute_cb=pre_execute_cb, v3_data=v3_data)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/execution.py", line 328, in _async_map_node_over_list
+    await process_inputs(input_dict, i)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/execution.py", line 316, in process_inputs
+    result = f(**inputs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy_api/internal/__init__.py", line 149, in wrapped_func
+    return method(locked_class, **inputs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy_api/latest/_io.py", line 2226, in EXECUTE_NORMALIZED
+    to_return = cls.execute(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy_extras/nodes_minimax_h3.py", line 378, in execute
+    cond = clip.encode_from_tokens_scheduled(tokens)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-h3-text-encoders/nodes.py", line 1130, in _wrapped_sched
+    cond = orig_sched(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd.py", line 357, in encode_from_tokens_scheduled
+    pooled_dict = self.encode_from_tokens(tokens, return_pooled=return_pooled, return_dict=True)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-h3-text-encoders/nodes.py", line 1249, in _wrapped_enc
+    return orig_enc(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd.py", line 428, in encode_from_tokens
+    o = self.cond_stage_model.encode_token_weights(tokens)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd1_clip.py", line 751, in encode_token_weights
+    out = getattr(self, self.clip).encode_token_weights(token_weight_pairs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd1_clip.py", line 46, in encode_token_weights
+    o = self.encode(to_encode)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd1_clip.py", line 310, in encode
+    return self(tokens)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/sd1_clip.py", line 283, in forward
+    outputs = self.transformer(None, attention_mask_model, embeds=embeds, num_tokens=num_tokens, intermediate_output=intermediate_output, final_layer_norm_intermediate=self.layer_norm_hidden_state, dtype=torch.float32, embeds_info=embeds_info)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1889, in _call_impl
+    return inner()
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1837, in inner
+    result = forward_call(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/qwen35.py", line 921, in forward
+    return super().forward(x, attention_mask=attention_mask, embeds=embeds, num_tokens=num_tokens, intermediate_output=intermediate_output, final_layer_norm_intermediate=final_layer_norm_intermediate, dtype=dtype, position_ids=position_ids, past_key_values=past_key_values)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/llama.py", line 1249, in forward
+    return self.model(input_ids, *args, **kwargs)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/llama.py", line 1169, in forward
+    comfy.model_prefetch.prefetch_queue_pop(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        prefetch_queue, x.device, layer, x.dtype, core=core, enable_graph=enable_graph,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        malloc_scope="block"
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/model_prefetch.py", line 253, in prefetch_queue_pop
+    core()
+    ~~~~^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/llama.py", line 1155, in core
+    output, current_kv = layer(
+                         ~~~~~^
+        x=x,
+        ^^^^
+    ...<3 lines>...
+        past_key_value=past_kv,
+        ^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/qwen35.py", line 583, in forward
+    x = torch.add(x, self.mlp(x, norm=self.post_attention_layernorm), out=output)
+                     ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1794, in _call_impl
+    return forward_call(*args, **kwargs)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/comfy/text_encoders/llama.py", line 890, in forward
+    return self.down_proj(self.activation(self.gate_proj(x)) * self.up_proj(x))
+                                                               ~~~~~~~~~~~~^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1783, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1889, in _call_impl
+    return inner()
+  File "/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/nn/modules/module.py", line 1850, in inner
+    hook_result = hook(self, args, result)
+  File "/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-h3-text-encoders/nodes.py", line 242, in _hook
+    a_dev = a_t.to(device=x.device, dtype=x.dtype)
+torch.AcceleratorError: CUDA error: unspecified launch failure
+Search for `hipErrorLaunchFailure' in https://rocm.docs.amd.com/projects/HIP/en/latest/index.html for more information.
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing AMD_SERIALIZE_KERNEL=3
+Device-side assertion tracking was not enabled by user.
+
+[INFO] Prompt executed in 00:10:20
+2026-12-12 15:10:15,272 aiohttp.access 127.0.0.1 [12/Dec/2026:14:59:54 +0000] "GET /api/v2/jobs/6ed1fb9d-7738-43a1-90d1-385769d48c5a/events HTTP/1.1" 200 2044 "-" "node"
+Exception in thread Thread-2 (prompt_worker):
+Traceback (most recent call last):
