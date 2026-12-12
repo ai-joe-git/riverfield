@@ -1829,6 +1829,9 @@ const server = createServer(async (req, res) => {
           // Prefer the latest structured audit failure; refs.error may be an older style attempt.
           const plannedBlockIds = new Set((referencePlanPreview?.jobs ?? []).map((job) => job.blockId).filter(Boolean));
           const plannedFailure = latestFailure && (!plannedBlockIds.size || plannedBlockIds.has(latestFailure.blockId)) ? latestFailure : undefined;
+          const pendingBlocker = !plannedFailure && referencePlanPreview?.total
+            ? `References pending: ${referencePlanPreview.total} visual job(s) — ${referencePlanPreview.jobs.map((job) => job.label).join(", ")}. The STYLE block is text-only and does not require an image.`
+            : undefined;
           const referenceBlocker = plannedFailure
             ? `Reference QA ${plannedFailure.incomplete || (Array.isArray(plannedFailure.unsupportedDefects) && plannedFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${plannedFailure.label}${plannedFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(plannedFailure.defects) && plannedFailure.defects.some((defect: any) => defect.grounded !== false)
               ? plannedFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
@@ -1844,7 +1847,8 @@ const server = createServer(async (req, res) => {
             next: ["Reference generation is running; poll studio_status."],
           } : {};
           return send(res, 200, { ...status, ...task, ...referenceView,
-            ...(referenceBlocker ? { activeBlockers: [referenceBlocker], blocking: referenceBlocker, last_error: referenceBlocker } : {}),
+            ...((referenceBlocker ?? pendingBlocker) ? { activeBlockers: [referenceBlocker ?? pendingBlocker], blocking: referenceBlocker ?? pendingBlocker,
+              last_error: referenceBlocker ?? pendingBlocker } : {}),
             ...(refs ? { references: refs } : {}),
             ...(referencePlanPreview ? { reference_plan: referencePlanPreview } : {}),
             ...(refsFailed && refs?.error ? { last_error: refs.error, blocking: refs.error } : {}),
