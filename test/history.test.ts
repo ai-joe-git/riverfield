@@ -43,6 +43,27 @@ function tempHistory() {
   return { dir, history: new History(dir), done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
+/** A job that stays running until the test cancels it, to exercise interruption boundaries. */
+function cancelableJob(): JobLike & { cancelNow: () => void } {
+  let status = "running";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Date();
+  const cancel = async () => { status = "canceled"; release(); };
+  return {
+    id: "job-cancel",
+    get status() { return status; },
+    get outputs() { return []; },
+    get error() { return null; },
+    get startedAt() { return started; },
+    get completedAt() { return status === "canceled" ? new Date() : null; },
+    async *events() {},
+    async wait() { await gate; },
+    cancel,
+    cancelNow: () => { void cancel(); },
+  };
+}
+
 test("a run is recorded before it is submitted, with its inputs and the seed that was picked", () => {
   const { dir, history, done } = tempHistory();
   try {
@@ -137,8 +158,11 @@ test("a job is followed through the raw event stream when the history has one", 
     const ended = await withFrames.follow(entry, fakeJob("succeeded"));
     assert.equal(ended.status, "succeeded");
     assert.deepEqual(seen, [-1, 0.1, 0.125], "1/1 reads as one node of ten, then the sampler's 2/8 adds a quarter node");
-    // The observed node's wall time is kept from the same stream; no device synchronization is added.
+    // A progress transition proves only that the node made progress; it is not a measured duration.
     assert.deepEqual(ended.timings?.nodes.map((node) => [node.id, node.class]), [["3", "KSampler"]]);
+    assert.equal(ended.timings?.nodes[0].state, "last-known");
+    assert.equal(ended.timings?.nodes[0].ms, undefined);
+    assert.ok((ended.timings?.nodes[0].lastKnownMs ?? -1) >= 0);
   } finally { done(); }
 });
 
@@ -285,5 +309,77 @@ test("on a hosted demo each visitor sees, opens, cancels and deletes only their 
     assert.equal(history.remove(bob.id, A), false);
     assert.ok(history.get(bob.id, B), "still there for its owner");
     assert.ok(history.remove(bob.id, B));
+  } finally { done(); }
+});
+
+test("a completed node keeps its measured duration when a later node is interrupted", async () => {
+  const { dir, done } = tempHistory();
+  const job = cancelableJob();
+  const frames = async function* () {
+    yield { event: "status", data: { status: "running" } };
+    yield { event: "progress", data: { value: 0.25, nodes_done: 0, nodes_total: 0, step: 1, steps: 2, current_node: "3" } };
+    await new Promise((r) => setTimeout(r, 25));
+    yield { event: "executed", data: { node: "3" } };
+    yield { event: "progress", data: { value: 0.5, nodes_done: 0, nodes_total: 0, step: 2, steps: 2, current_node: "4" } };
+    await new Promise((r) => setTimeout(r, 25));
+  };
+  const withFrames = new History(dir, {
+    appInfo: () => ({ outputs: [], nodes: 10, classOf: () => "KSampler" }),
+    frames,
+  });
+  try {
+    const app = byId("z-image");
+    const entry = withFrames.start(app, resolveValues(app, { prompt: "x" }));
+    const following = withFrames.follow(entry, job);
+    await new Promise((r) => setTimeout(r, 80));
+    await withFrames.cancel(entry.id);
+    const ended = await following;
+    assert.equal(ended.status, "canceled");
+    const nodes = ended.timings?.nodes ?? [];
+    const completed = nodes.find((node) => node.id === "3");
+    const interrupted = nodes.find((node) => node.id === "4");
+    assert.equal(completed?.state, "measured");
+    assert.ok((completed?.ms ?? -1) >= 0 && (completed?.ms ?? Infinity) < 5000);
+    assert.equal(interrupted?.state, "interrupted");
+    assert.equal(interrupted?.ms, undefined);
+    assert.ok(interrupted?.interruptedAt);
+    assert.equal(ended.timings?.terminalStatus, "canceled");
+    assert.ok(!nodes.some((node) => (node.ms ?? 0) > 5000), "a cancellation never becomes a measured node duration");
+  } finally { done(); }
+});
+
+test("a progress-only stream never reports a measured duration", async () => {
+  // comfy-api-proxy 0.1.6 translates only progress/progress_state to SSE frames:
+  // ComfyUI's `executing`/`executed` never reach this process. The timing model must
+  // therefore degrade to last-known, never invent a measured node duration.
+  const { dir, done } = tempHistory();
+  const job = cancelableJob();
+  const frames = async function* () {
+    yield { event: "status", data: { status: "running" } };
+    yield { event: "progress", data: { value: 0.1, nodes_done: 0, nodes_total: 0, step: 1, steps: 2, current_node: "3" } };
+    await new Promise((r) => setTimeout(r, 25));
+    yield { event: "progress", data: { value: 0.5, nodes_done: 2, nodes_total: 4, step: 1, steps: 2, current_node: "4" } };
+    await new Promise((r) => setTimeout(r, 25));
+  };
+  const withFrames = new History(dir, {
+    appInfo: () => ({ outputs: [], nodes: 10, classOf: () => "KSampler" }),
+    frames,
+  });
+  try {
+    const app = byId("z-image");
+    const entry = withFrames.start(app, resolveValues(app, { prompt: "x" }));
+    const following = withFrames.follow(entry, job);
+    await new Promise((r) => setTimeout(r, 80));
+    await withFrames.cancel(entry.id);
+    const ended = await following;
+    const nodes = ended.timings?.nodes ?? [];
+    assert.ok(nodes.length >= 1);
+    assert.ok(!nodes.some((node) => node.state === "measured"), "no executed event means no measured duration");
+    const first = nodes.find((node) => node.id === "3");
+    assert.equal(first?.state, "last-known");
+    assert.ok((first?.ms ?? -1) < 0, "last-known time is never exposed as ms");
+    assert.ok((first?.lastKnownMs ?? 0) >= 0);
+    assert.equal(ended.timings?.measuredNodes, 0);
+    assert.equal(ended.timings?.terminalStatus, "canceled");
   } finally { done(); }
 });

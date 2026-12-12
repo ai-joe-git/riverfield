@@ -30,6 +30,9 @@ MARKER = "# ---- RiverField conditioning diagnostics (opt-in) ----"
 HELPER = MARKER + '''
 _H3_COND_DIAG = (os.environ.get("RIVERFIELD_H3_CONDITION_DIAG") == "1"
                  or os.environ.get("RIVERFIELD_SLA_DIAG") == "1")
+# Accurate per-reference completion requires a synchronize. Set this to 0 for the lightweight
+# mode: metadata and enqueue boundaries are still logged, but encode_ms is enqueue-only.
+_H3_COND_SYNC = os.environ.get("RIVERFIELD_H3_COND_SYNC", "1") != "0"
 _H3_COND_LOG = logging.getLogger("H3Utils")
 
 
@@ -45,7 +48,7 @@ def _h3_cond_mem():
 
 
 def _h3_cond_sync():
-    if torch.cuda.is_available():
+    if _H3_COND_SYNC and torch.cuda.is_available():
         try:
             torch.cuda.synchronize()
         except Exception:
@@ -70,7 +73,9 @@ def _h3_cond_shape(value):
 def _h3_cond_line(stage, **fields):
     if not _H3_COND_DIAG:
         return
-    tokens = ["[H3Utils][cond]", "stage=%s" % stage]
+    tokens = ["[H3Utils][cond]", "stage=%s" % stage,
+              "sync=%s" % ("on" if _H3_COND_SYNC else "off"),
+              "timing=%s" % ("blocking" if _H3_COND_SYNC else "enqueue_only")]
     for key, value in fields.items():
         if value is None:
             continue

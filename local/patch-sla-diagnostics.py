@@ -37,7 +37,8 @@ def _riverfield_diag(state, q, k, v, mode, reason, backend, min_seq_len,
         return
     if q is None or q.ndim != 4 or q.shape[-1] != _H3_HEAD_DIM:
         return
-    seq = int(q.shape[2])
+    # Sparse q is B,T,H,D; dense q is B,H,T,D. The token axis is not always shape[2].
+    seq = int(q.shape[1]) if mode == "sparse" else int(q.shape[2])
     def _dt(t):
         return "-" if t is None else str(t.dtype).replace("torch.", "")
     dtypes = (_dt(q), _dt(k), _dt(v))

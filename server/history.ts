@@ -76,9 +76,32 @@ export type Entry = {
   productionAssetIds?: string[];
   error: { message: string; class_type?: string | null; node?: string | null } | null;
   /** Per-node wall time observed from the backend's own progress stream. Cheap: it never asks
-   *  the device to synchronize. The class names distinguish a model load from a sampler or a
-   *  decoder without pretending to split one node's internal work. */
-  timings?: { nodes: Array<{ id: string; class: string | null; startedAt: string; endedAt?: string; ms?: number; cached?: boolean }>; totalMs?: number };
+   *  the device to synchronize. `ms` is set only when an actual ComfyUI execution boundary
+   *  (`executed`) closed the node. A progress transition gives `lastKnownMs`, never a measured
+   *  duration; a cancellation or lost stream gives `interrupted`/`unknown` and never closes a
+   *  previously completed node at the cancellation timestamp. */
+  timings?: {
+    nodes: Array<{
+      id: string;
+      class: string | null;
+      startedAt: string;
+      /** Only for a node closed by an actual execution boundary. */
+      endedAt?: string;
+      /** Only a measured node duration, from an executed event. */
+      ms?: number;
+      /** Last progress observed for this node; a lower bound, not a measured duration. */
+      lastKnownMs?: number;
+      lastProgressAt?: string;
+      state: "measured" | "last-known" | "unknown" | "interrupted";
+      source: "executed-event" | "progress-transition" | "job-end" | "cancel";
+      interruptedAt?: string;
+    }>;
+    totalMs?: number;
+    terminalStatus?: Status;
+    measuredNodes?: number;
+    interruptedNodes?: number;
+    unknownNodes?: number;
+  };
   /** the visitor who started it, on a hosted demo; never sent to the browser */
   owner?: string;
 };
@@ -462,19 +485,38 @@ export class History {
     };
     const info = this.appInfo(entry.app);
     const meter = new Meter(info?.nodes ?? 0, info?.classOf);
-    // Node wall-clock timings, from the stream the backend already sends. A change of
-    // `current_node` closes the previous node; an explicit executing/executed event is used when
-    // the backend provides one. Nothing is added to the GPU path itself.
-    const nodeRows = new Map<string, { id: string; class: string | null; startMs: number; endMs?: number }>();
+    // Node wall-clock timings, from the stream the backend already sends. An explicit
+    // executing/executed pair gives a measured duration. A progress change of `current_node`
+    // only proves that the previous node made progress up to that point: it yields
+    // `lastKnownMs`, never a measured duration. A cancellation or lost stream is
+    // `interrupted`, not an execution boundary. No GPU synchronization is added.
+    type TimingRow = { id: string; class: string | null; startMs: number; lastProgressMs?: number;
+      lastProgressAt?: number; executedMs?: number; executedAt?: number };
+    const nodeRows = new Map<string, TimingRow>();
     let currentNode: string | null = null;
-    const noteNode = (id: string | null | undefined) => {
-      if (!id || id === currentNode) return;
-      const at = Date.now();
-      if (currentNode) { const row = nodeRows.get(currentNode); if (row && row.endMs === undefined) row.endMs = at; }
+    const rowFor = (id: string, at: number) => {
+      const existing = nodeRows.get(id);
+      if (existing) { existing.startMs = Math.min(existing.startMs, at); return existing; }
+      const row: TimingRow = { id, class: info?.classOf(id) ?? null, startMs: at };
+      nodeRows.set(id, row);
+      return row;
+    };
+    const noteProgress = (id: string, at = Date.now()) => {
+      const row = rowFor(id, at);
+      row.lastProgressMs = at;
+      row.lastProgressAt = at;
       currentNode = id;
+    };
+    const noteExecuting = (id: string, at = Date.now()) => {
+      rowFor(id, at);
+      currentNode = id;
+    };
+    const noteExecuted = (id: string, at = Date.now()) => {
       const row = nodeRows.get(id);
-      if (row) { row.startMs = Math.min(row.startMs, at); row.endMs = undefined; }
-      else nodeRows.set(id, { id, class: info?.classOf(id) ?? null, startMs: at });
+      if (!row) return; // no start boundary was observed: never invent a measured duration
+      row.executedAt = at;
+      row.executedMs = Math.max(0, at - row.startMs);
+      if (currentNode === id) currentNode = null;
     };
     const stop = new AbortController();
     // live progress from the event stream; the poll in wait() below stays the source of truth
@@ -484,13 +526,18 @@ export class History {
           for await (const f of this.frames(job.id, stop.signal)) {
             this.onContact();
             if (f.event === "progress") {
-              noteNode(typeof f.data.current_node === "string" ? f.data.current_node : undefined);
+              const node = typeof f.data.current_node === "string" ? f.data.current_node : undefined;
+              if (node) noteProgress(node);
+              else if (currentNode) noteProgress(currentNode);
               live.progress = meter.feed(f.data);
               setStatus("running");
-            } else if (f.event === "executing" || f.event === "executed") {
+            } else if (f.event === "executing") {
               const node = typeof f.data.node === "string" ? f.data.node : typeof f.data.node_id === "string" ? f.data.node_id : undefined;
-              if (f.event === "executing" && node === undefined) currentNode = null;
-              else noteNode(node);
+              if (node) noteExecuting(node);
+              else currentNode = null; // ComfyUI signals the end of execution with a null node
+            } else if (f.event === "executed") {
+              const node = typeof f.data.node === "string" ? f.data.node : typeof f.data.node_id === "string" ? f.data.node_id : undefined;
+              if (node) noteExecuted(node);
             } else if (f.event === "preview" && typeof f.data.data_base64 === "string") {
               live.preview = { bytes: Buffer.from(f.data.data_base64, "base64"), type: String(f.data.content_type || "image/jpeg"), n: (live.preview?.n ?? 0) + 1 };
             } else if (f.event === "status") {
@@ -502,7 +549,8 @@ export class History {
           for await (const ev of job.events(stop.signal)) {
             this.onContact();
             if (ev.kind === "progress") {
-              noteNode(ev.currentNode);
+              if (ev.currentNode) noteProgress(ev.currentNode);
+              else if (currentNode) noteProgress(currentNode);
               live.progress = meter.feed({ nodes_done: ev.nodesDone, nodes_total: ev.nodesTotal, step: ev.step, steps: ev.steps, current_node: ev.currentNode });
               if (ev.currentNodeClass) live.progress.node = ev.currentNodeClass;
               setStatus("running");
@@ -554,12 +602,31 @@ export class History {
     // backends that do not report timings: fall back to when this server saw it start running
     entry.seconds = secondsBetween(job.startedAt, job.completedAt) ?? (entry.started ? secondsBetween(entry.started, entry.finished) : null);
     entry.total = secondsBetween(entry.created, entry.finished);
-    if (currentNode) { const row = nodeRows.get(currentNode); if (row && row.endMs === undefined) row.endMs = Date.now(); }
+    const terminal: Status = waitError ? "lost" : normStatus(job.status);
+    const interruptedAt = entry.finished ?? new Date().toISOString();
     if (nodeRows.size) {
+      const nodes = [...nodeRows.values()].map((row) => {
+        const base = { id: row.id, class: row.class, startedAt: new Date(row.startMs).toISOString() };
+        if (row.executedMs !== undefined) return { ...base, endedAt: new Date(row.executedAt!).toISOString(),
+          ms: row.executedMs, state: "measured" as const, source: "executed-event" as const };
+        const lastKnownMs = row.lastProgressMs !== undefined ? Math.max(0, row.lastProgressMs - row.startMs) : undefined;
+        const lastProgressAt = row.lastProgressAt !== undefined ? new Date(row.lastProgressAt).toISOString() : undefined;
+        if (terminal !== "succeeded" && currentNode === row.id)
+          return { ...base, ...(lastKnownMs !== undefined ? { lastKnownMs } : {}), ...(lastProgressAt ? { lastProgressAt } : {}),
+            state: "interrupted" as const, source: terminal === "canceled" ? "cancel" as const : "job-end" as const,
+            interruptedAt };
+        if (lastKnownMs !== undefined)
+          return { ...base, lastKnownMs, ...(lastProgressAt ? { lastProgressAt } : {}),
+            state: "last-known" as const, source: "progress-transition" as const };
+        return { ...base, state: "unknown" as const, source: "job-end" as const };
+      });
       entry.timings = {
-        nodes: [...nodeRows.values()].map((row) => ({ id: row.id, class: row.class, startedAt: new Date(row.startMs).toISOString(),
-          ...(row.endMs !== undefined ? { endedAt: new Date(row.endMs).toISOString(), ms: Math.max(0, row.endMs - row.startMs) } : {}) })),
+        nodes,
         ...(entry.total !== null ? { totalMs: Math.round(entry.total * 1000) } : {}),
+        terminalStatus: terminal,
+        measuredNodes: nodes.filter((node) => node.state === "measured").length,
+        interruptedNodes: nodes.filter((node) => node.state === "interrupted").length,
+        unknownNodes: nodes.filter((node) => node.state === "unknown").length,
       };
     }
     if (this.removed.has(entry.id)) {
