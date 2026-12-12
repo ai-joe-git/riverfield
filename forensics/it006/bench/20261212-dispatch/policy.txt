@@ -1,0 +1,1 @@
+[RiverField][te-policy] full_precision_mm=False, model=Qwen35_/qwen35_27b, activations=fp32

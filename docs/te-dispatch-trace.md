@@ -91,6 +91,12 @@ fire.
 
 ## 5. What the reproduction does not reach
 
+> Measured answer (2026-12-12, `docs/te-dispatch-evidence.md`): the forced-cast flag, not
+> any of the mechanisms below. `comfy_force_cast_weights=true`, stamped by the CLIP
+> patcher after loading, disables the quantized dispatch and makes `cast_bias_weight`
+> dequantize the bf16-layout weight into the fp32 activation dtype. This section is kept
+> as the reasoning that led to the probe; the conclusion is superseded.
+
 The running encoder does not call `Linear.forward` on a module holding `weight`. Four
 mechanisms sit between the loader and the kernel:
 
