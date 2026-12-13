@@ -31,6 +31,20 @@ Return ONE JSON object and nothing else:
 {
   "title": "episode or clip-set title",
   "logline": "one sentence",
+  "style": "the visual medium, palette, light and rendering language for this production; for an existing production keep its canonical style",
+  "identities": [
+    {
+      "key": "STABLE_UPPERCASE_KEY",
+      "kind": "character | setting | prop",
+      "label": "human-readable name",
+      "description": "complete physical visual description: shape, proportions, materials, colours, wardrobe, facial features, geography, light, distinguishing marks",
+      "aliases": ["optional alternate names"],
+      "entityKind": "human",
+      "zones": ["optional setting areas"],
+      "fixtures": ["optional fixed setting fixtures"],
+      "critical": false
+    }
+  ],
   "clips": [
     {
       "title": "short natural title",
@@ -45,6 +59,11 @@ Return ONE JSON object and nothing else:
 }
 
 Rules:
+- Establish the visual universe BEFORE the clips. For a new original production, or whenever the supplied canonical catalog is empty, identities must define every named character, every environment, and only the significant props that need a consistent visual reference. Do not list incidental objects (a cup, a chair, a phone that is merely handled and never needs continuity) as identities; the native prompt generator can stage those without a reference.
+- For an existing production or franchise, reuse the catalog keys. Add a new identity only when the story genuinely needs a recurring character, a new environment or a significant prop. Never invent a replacement identity for an existing canonical one.
+- Identity kind is exactly character, setting or prop; entityKind is exactly human, robot, plant, animal, creature, object, vehicle or other.
+- Identity keys are stable uppercase identifiers. The clip characters, location and props must use the catalog keys or the keys defined in identities. A key is never renumbered or renamed between the plan and the clips.
+- style defines the production's visual medium and light. For an existing production, keep its canonical style; do not replace it with a new medium.
 - Each clip is ONE independently renderable multishot scene of 3-15 seconds. It may contain several shots and hard cuts. Never split a clip by camera shot.
 - Choose clip boundaries by story beats and natural pacing. Do not divide the requested duration into equal parts.
 - The brief is the creative instruction for a native Ref2VA prompt generator. The generator handles subject definitions, shot composition, camera movement, dialogue, timing, soundscape and music. Do not write the six-section H3 prompt, a shot list, camera directions, a screenplay JSON, or word-count/pacing targets.
@@ -54,6 +73,18 @@ Rules:
 - The requested total duration is a planning input, not a math problem. Keep the sum reasonably close without padding or truncating a good story.
 - Ground the characters and places in the attached reference images. The images are the visual truth; the catalog text is only an index.
 - Return only valid JSON, no markdown fences.`;
+
+export type NativeIdentityDefinition = {
+  key: string;
+  kind: "character" | "setting" | "prop";
+  label: string;
+  description: string;
+  aliases?: string[];
+  entityKind?: string;
+  zones?: string[];
+  fixtures?: string[];
+  critical?: boolean;
+};
 
 export type NativeClip = {
   title: string;
@@ -65,7 +96,7 @@ export type NativeClip = {
   continuity?: string;
 };
 
-export type NativePlan = { title: string; logline: string; clips: NativeClip[] };
+export type NativePlan = { title: string; logline: string; style?: string; identities: NativeIdentityDefinition[]; clips: NativeClip[] };
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const arrayOfStrings = (value: unknown) => Array.isArray(value) ? value.map(clean).filter(Boolean) : [];
@@ -79,6 +110,8 @@ export function nativePlanPrompt(input: {
   style?: string;
   previousEpisodes?: Array<{ title: string; logline?: string }>;
   attachedPictures?: Array<{ slot: number; label: string }>;
+  originalProduction?: boolean;
+  catalogEmpty?: boolean;
 }): string {
   const rows = (list: Array<{ key: string; name?: string; label?: string; description?: string }>) =>
     list.map((row) => `- ${row.key} — ${row.name ?? row.label ?? row.key}${row.description ? ` — ${row.description.slice(0, 500)}` : ""}`).join("\n") || "- (none)";
@@ -86,6 +119,7 @@ export function nativePlanPrompt(input: {
     "COMMISSION:", input.brief.trim(), "",
     `PRODUCTION: ${input.productionTitle}`,
     `REQUESTED TOTAL DURATION: ${input.requestedSeconds} seconds`,
+    `PRODUCTION KIND: ${input.originalProduction ? "new original production" : "existing production / franchise"}${input.catalogEmpty ? " (canonical catalog empty)" : ""}`,
     `CLIP LIMITS: ${NATIVE_CLIP_MIN_SECONDS}-${NATIVE_CLIP_MAX_SECONDS} seconds per clip; a clip is a multishot scene, not a camera shot.`,
     "",
     "CANONICAL CHARACTERS:", rows(input.cast),
@@ -101,6 +135,29 @@ export function nativePlanPrompt(input: {
       ...input.attachedPictures.map((picture) => `Picture ${picture.slot} = ${picture.label}`), ""] : []),
     "Write the clip plan now as one JSON object. Return only JSON.",
   ].join("\n");
+}
+
+const identityKey = (value: string) => clean(value).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 64);
+const IDENTITY_KINDS = new Set(["character", "setting", "prop"]);
+function parseIdentityRows(value: unknown): NativeIdentityDefinition[] {
+  const rows = Array.isArray(value) ? value : [];
+  const identities: NativeIdentityDefinition[] = [];
+  for (const [index, item] of rows.entries()) {
+    const row = (item ?? {}) as Record<string, unknown>;
+    const kind = clean(row.kind).toLowerCase();
+    if (!IDENTITY_KINDS.has(kind)) throw new Error(`NATIVE_PLAN_INVALID: identity ${index + 1} has kind "${kind || "(missing)"}"; use character, setting or prop.`);
+    const key = identityKey(clean(row.key) || clean(row.label));
+    const label = clean(row.label) || key;
+    const description = clean(row.description);
+    if (!key) throw new Error(`NATIVE_PLAN_INVALID: identity ${index + 1} has no stable key.`);
+    if (description.length < 20) throw new Error(`NATIVE_PLAN_INVALID: identity ${key} needs a complete visual description.`);
+    if (identities.some((identity) => identity.key === key)) continue;
+    identities.push({ key, kind: kind as NativeIdentityDefinition["kind"], label, description,
+      aliases: arrayOfStrings(row.aliases), ...(clean(row.entityKind) ? { entityKind: clean(row.entityKind) } : {}),
+      zones: arrayOfStrings(row.zones), fixtures: arrayOfStrings(row.fixtures),
+      ...(row.critical === true ? { critical: true } : {}) });
+  }
+  return identities;
 }
 
 /** Parse the planner's JSON without inventing a fallback plan. */
@@ -131,7 +188,62 @@ export function parseNativePlan(text: string, requestedSeconds: number): NativeP
   const total = clips.reduce((sum, clip) => sum + clip.seconds, 0);
   if (total < requestedSeconds * 0.5 || total > requestedSeconds * 1.3)
     throw new Error(`NATIVE_PLAN_INVALID: the clips total ${total.toFixed(2)}s for a ${requestedSeconds}s commission; the plan is outside the 50-130% planning window.`);
-  return { title: clean(raw.title) || "Studio Production", logline: clean(raw.logline), clips };
+  return { title: clean(raw.title) || "Studio Production", logline: clean(raw.logline),
+    ...(clean(raw.style) ? { style: clean(raw.style) } : {}),
+    identities: parseIdentityRows(raw.identities), clips };
+}
+
+/** Parse a one-shot identity bootstrap for an already-persisted clip plan. */
+export function parseNativeIdentities(text: string): { style?: string; identities: NativeIdentityDefinition[] } {
+  const body = String(text ?? "").replace(/```(?:json)?/gi, "").trim();
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("NATIVE_IDENTITIES_INVALID: the identity designer returned no JSON object.");
+  let raw: Record<string, unknown>;
+  try { raw = JSON.parse(body.slice(start, end + 1)) as Record<string, unknown>; }
+  catch (error) { throw new Error(`NATIVE_IDENTITIES_INVALID: ${(error as Error).message}`); }
+  return { ...(clean(raw.style) ? { style: clean(raw.style) } : {}), identities: parseIdentityRows(raw.identities) };
+}
+
+/** Identity bootstrap for an existing persisted plan (the initial plan response predates
+ *  the identity field). It never retells or changes the story. */
+export const NATIVE_IDENTITY_SYSTEM = `You are Riverfield's canonical identity designer. You receive an existing clip plan and the production's current canonical catalog. Define the minimal visual universe the plan requires, without changing the story, the clip order, the clip durations or the dialogue.
+
+Return ONE JSON object:
+{
+  "style": "the production's visual medium, palette, light and rendering language",
+  "identities": [
+    { "key": "STABLE_UPPERCASE_KEY", "kind": "character", "label": "name",
+      "description": "complete physical visual description: shape, proportions, materials, colours, wardrobe, face, geography, light, distinguishing marks",
+      "aliases": [], "entityKind": "human",
+      "zones": [], "fixtures": [], "critical": false }
+  ]
+}
+
+Rules:
+- Define every named character and every environment used by the plan.
+- Define every prop key the clip plan actually uses. Do not add incidental keys the plan does not reference; for a new plan, the planner already selected only significant props.
+- Reuse the catalog keys and descriptions for identities that already exist. Never replace a canonical identity.
+- Use stable uppercase keys and the same names/keys the plan uses for characters, locations and significant props.
+- kind is exactly character, setting or prop; entityKind is exactly human, robot, plant, animal, creature, object, vehicle or other.
+- Descriptions are visual only, never plot summaries. Return only JSON.`;
+
+export function nativeIdentityPrompt(input: { plan: NativePlan;
+  cast: Array<{ key: string; name: string; description?: string }>;
+  settings: Array<{ key: string; label: string; description?: string }>;
+  props: Array<{ key: string; label: string; description?: string }>; }): string {
+  return [
+    "EXISTING CLIP PLAN (do not change it):",
+    JSON.stringify({ title: input.plan.title, logline: input.plan.logline, style: input.plan.style, clips: input.plan.clips }, null, 2),
+    "",
+    "CURRENT CANONICAL CATALOG:",
+    "CHARACTERS:", ...input.cast.map((row) => `- ${row.key} — ${row.name}${row.description ? ` — ${row.description}` : ""}`),
+    "SETTINGS:", ...input.settings.map((row) => `- ${row.key} — ${row.label}${row.description ? ` — ${row.description}` : ""}`),
+    "PROPS:", ...input.props.map((row) => `- ${row.key} — ${row.label}${row.description ? ` — ${row.description}` : ""}`),
+    "",
+    "Every character, location and prop key referenced by the clip plan must have a definition. Do not add keys the plan does not use.",
+    "Return the style and the complete identity definitions the plan needs. Return only JSON.",
+  ].join("\n");
 }
 
 export function nativePromptKey(input: {

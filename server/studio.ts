@@ -26,7 +26,7 @@ import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
-import { NATIVE_CREATIVE_SYSTEM, NATIVE_PROMPT_GENERATOR, nativePlanPrompt, nativePromptKey, nativePromptProblems, parseNativePlan, type NativeClip, type NativePlan } from "./studio-native.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
@@ -347,6 +347,7 @@ export class StudioService {
       version: STUDIO_VERSION, ...(options.textTasks ? { shotContract: 1 as const } : {}), studioId: runId, productionId: identity.productionId,
       seasonId: identity.seasonId, episodeId: identity.episodeId, episodeTitle: identity.episodeTitle, episodeNumber: identity.episodeNumber,
       title: identity.title, logline: brief, brief, requestedDurationSeconds: durationSeconds,
+      provenance: franchise.franchise ? "franchise" : identity.created ? "original" : "existing",
       plannedDurationSeconds: scaffold.acts.reduce((sum, act) => sum + act.seconds, 0), options,
       identity: identityState, actCount: scaffold.actCount, scenes: scenePlans,
       scriptReview: { performed: false, issues: [], repairs: [], acts: scaffold.acts.map((act) => ({ index: act.index, title: act.title, scenes: act.sceneCount, seconds: act.seconds })), totalSeconds: 0 },
@@ -1276,18 +1277,25 @@ export class StudioService {
 
   /** Write the screenplay, compile every scene, then leave a durable prepared run. */
   private nativeCatalog(studio: StudioState, snapshot: ProductionSnapshot) {
-    const cast: Array<{ key: string; name: string; description: string; assetId: string; blockId?: string }> = [];
+    const cast: Array<{ key: string; name: string; description: string; assetId?: string; blockId?: string }> = [];
     for (const row of studio.identity.cast) {
       const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
       const assetId = block?.source?.assetIds?.[0];
-      if (!assetId || !snapshot.assets[assetId]) continue;
-      cast.push({ key: row.key, name: row.name, description: row.description || block?.text || "", assetId,
-        ...(row.blockId ? { blockId: row.blockId } : {}) });
+      cast.push({ key: row.key, name: row.name, description: row.description || block?.text || "",
+        ...(assetId && snapshot.assets[assetId] ? { assetId } : {}), ...(row.blockId ? { blockId: row.blockId } : {}) });
     }
-    const settings = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
-      .map((block) => ({ key: block.key, label: block.label, description: block.text, assetId: block.source.assetIds[0] }));
-    const props = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
-      .map((block) => ({ key: block.key, label: block.label, description: block.text, assetId: block.source.assetIds[0] }));
+    for (const block of Object.values(snapshot.lockedBlocks ?? {}).filter((entry) => entry.kind === "CHARACTER" && entry.status !== "archived")) {
+      if (cast.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === normalizeEntityKey(block.key))) continue;
+      const assetId = block.source?.assetIds?.[0];
+      cast.push({ key: block.key, name: block.label, description: block.text,
+        ...(assetId && snapshot.assets[assetId] ? { assetId } : {}), blockId: block.id });
+    }
+    const settings = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING" && block.status !== "archived")
+      .map((block) => ({ key: block.key, label: block.label, description: block.text,
+        ...(block.source?.assetIds?.[0] ? { assetId: block.source.assetIds[0] } : {}) }));
+    const props = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP" && block.status !== "archived")
+      .map((block) => ({ key: block.key, label: block.label, description: block.text,
+        ...(block.source?.assetIds?.[0] ? { assetId: block.source.assetIds[0] } : {}) }));
     return { cast, settings, props };
   }
 
@@ -1296,8 +1304,8 @@ export class StudioService {
     void studio;
     const roots = productionMediaRoots(this.deps.outDir);
     const pictures: Array<{ slot: number; label: string; path: string }> = [];
-    const add = (label: string, assetId: string) => {
-      if (pictures.length >= 6) return;
+    const add = (label: string, assetId?: string) => {
+      if (pictures.length >= 6 || !assetId) return;
       const asset = snapshot.assets[assetId];
       if (!asset) return;
       pictures.push({ slot: pictures.length + 1, label, path: resolveMediaPath(asset.path, roots) });
@@ -1439,10 +1447,123 @@ export class StudioService {
     });
   }
 
+  /** Persist the creative director's identity definitions into the existing Locked Block
+   *  registry before any strict reference validation. Existing canonical identities are reused
+   *  byte-for-byte; only genuinely new keys create blocks. */
+  private async bootNativeIdentities(studio: StudioState, plan: NativePlan, runId: string): Promise<StudioState> {
+    const productionId = studio.productionId;
+    const actor = { kind: "agent" as const, id: "studio-native" };
+    const definitions: NativeIdentityDefinition[] = plan.identities ?? [];
+    if (plan.style?.trim()) {
+      const existingStyle = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
+        .find((block) => block.kind === "STYLE" && block.text?.trim());
+      if (!existingStyle) {
+        this.deps.store.recordLockedBlock(productionId, {
+          kind: "STYLE", key: "NATIVE_STYLE", label: `${studio.title} style`, text: plan.style.trim(), isDefault: true,
+          source: { method: "text", episodeId: studio.episodeId },
+        }, actor, `native-style:${productionId}:${studio.episodeId}:${studio.title}`);
+      }
+    }
+    for (const definition of definitions) {
+      const kind = definition.kind === "character" ? "CHARACTER" : definition.kind === "setting" ? "SETTING" : "PROP";
+      const wanted = normalizeEntityKey(definition.key);
+      let snapshot = this.deps.store.snapshot(productionId);
+      const sameKey = Object.values(snapshot.lockedBlocks ?? {}).find((block) => normalizeEntityKey(block.key) === wanted && block.status !== "archived");
+      if (sameKey && sameKey.kind !== kind)
+        throw new Error(`NATIVE_IDENTITY_CONFLICT: key ${definition.key} is already a ${sameKey.kind} block, not a ${kind}. Use a stable distinct key.`);
+      let block = sameKey ?? Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === kind && entry.status !== "archived"
+        && (normalizeEntityKey(entry.label) === normalizeEntityKey(definition.label)
+          || entry.aliases.some((alias) => normalizeEntityKey(alias) === normalizeEntityKey(definition.label))));
+      if (!block) {
+        const created = this.deps.store.recordLockedBlock(productionId, {
+          kind, key: definition.key, label: definition.label, text: definition.description,
+          aliases: [...new Set([definition.label, ...(definition.aliases ?? [])].filter(Boolean))],
+          ...(kind === "CHARACTER" && definition.entityKind ? { entityKind: definition.entityKind } : {}),
+          ...(kind === "SETTING" && definition.zones?.length ? { zones: definition.zones } : {}),
+          ...(kind === "SETTING" && definition.fixtures?.length ? { fixtures: definition.fixtures } : {}),
+          ...(kind === "PROP" && definition.critical === true ? { critical: true } : {}),
+          source: { method: "text", episodeId: studio.episodeId },
+        }, actor, `native-identity:${productionId}:${kind}:${definition.key}:${studio.episodeId}`).lockedBlocks;
+        block = Object.values(created).find((entry) => normalizeEntityKey(entry.key) === wanted && entry.kind === kind);
+      }
+      if (!block) throw new Error(`NATIVE_IDENTITY_FAILED: ${kind} ${definition.key} was not persisted.`);
+    }
+    const snapshot = this.deps.store.snapshot(productionId);
+    const cast = [...studio.identity.cast];
+    for (const definition of definitions.filter((row) => row.kind === "character")) {
+      const wanted = normalizeEntityKey(definition.key);
+      const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "CHARACTER" && entry.status !== "archived" && normalizeEntityKey(entry.key) === wanted);
+      if (!block) continue;
+      if (cast.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted)) continue;
+      cast.push({ key: block.key, name: block.label, source: block.source?.assetIds?.length ? "production-asset" : "design",
+        description: block.text, recurring: true, blockId: block.id });
+    }
+    const settings = [...studio.identity.settings];
+    for (const definition of definitions.filter((row) => row.kind === "setting")) {
+      const wanted = normalizeEntityKey(definition.key);
+      const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "SETTING" && entry.status !== "archived" && normalizeEntityKey(entry.key) === wanted);
+      if (!block) continue;
+      if (settings.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted)) continue;
+      settings.push({ key: block.key, name: block.label, description: block.text, blockId: block.id });
+    }
+    const styleBlock = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "STYLE" && entry.text?.trim());
+    const identity = { ...studio.identity, cast, settings,
+      style: styleBlock?.text.trim() || plan.style?.trim() || studio.identity.style, approval: "draft" as const };
+    return this.patch(studio, runId, {
+      creativePlan: { ...plan, identities: definitions },
+      identity,
+      options: { ...studio.options, style: identity.style },
+      progress: this.progress(studio, this.run(productionId, runId), "plan",
+        `native identity registry: ${identity.cast.length} character(s), ${identity.settings.length} setting(s), ${definitions.filter((row) => row.kind === "prop").length} prop(s)`),
+    }, "native-identities");
+  }
+
+  /** One-time identity bootstrap for an already-persisted clip plan whose response predates the
+   *  identity field. It defines the universe; it never retells or changes the clip plan. */
+  private async bootstrapNativeIdentities(studio: StudioState, plan: NativePlan, runId: string): Promise<NativePlan> {
+    const snapshot = this.deps.store.snapshot(studio.productionId);
+    const catalog = this.nativeCatalog(studio, snapshot);
+    const text = await this.intelligenceText(studio, {
+      task: "identity_bootstrap", system: NATIVE_IDENTITY_SYSTEM,
+      prompt: nativeIdentityPrompt({ plan, cast: catalog.cast, settings: catalog.settings, props: catalog.props }),
+      maxTokens: 4000,
+    });
+    const parsed = parseNativeIdentities(text);
+    if (!parsed.identities.length)
+      throw new Error("NATIVE_IDENTITIES_INVALID: the identity designer returned no usable identities; the persisted clip plan was not changed.");
+    const next: NativePlan = { ...plan, ...(parsed.style ? { style: parsed.style } : {}), identities: parsed.identities };
+    this.patch(studio, runId, { creativePlan: next,
+      progress: this.progress(studio, this.run(studio.productionId, runId), "plan", "identity bootstrap for the persisted clip plan") },
+      "native-identities-ready");
+    return this.run(studio.productionId, runId).studio!.creativePlan ?? next;
+  }
+
+  /** Add only the canonical characters actually used by the plan to the Studio cast. The
+   *  catalog may list every production character, but reference generation follows the plan. */
+  private ensureNativeCastFromClips(studio: StudioState, plan: NativePlan, runId: string): StudioState {
+    const snapshot = this.deps.store.snapshot(studio.productionId);
+    const cast = [...studio.identity.cast];
+    let changed = false;
+    for (const key of new Set(plan.clips.flatMap((clip) => clip.characters))) {
+      const wanted = normalizeEntityKey(key);
+      if (cast.some((row) => normalizeEntityKey(row.key) === wanted || (!!row.blockId && normalizeEntityKey(row.blockId) === wanted))) continue;
+      const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "CHARACTER" && entry.status !== "archived"
+        && (normalizeEntityKey(entry.key) === wanted || normalizeEntityKey(entry.label) === wanted
+          || entry.aliases.some((alias) => normalizeEntityKey(alias) === wanted)));
+      if (!block) continue;
+      cast.push({ key: block.key, name: block.label, source: block.source?.assetIds?.length ? "production-asset" : "design",
+        description: block.text, recurring: true, blockId: block.id });
+      changed = true;
+    }
+    if (!changed) return studio;
+    return this.patch(studio, runId, { identity: { ...studio.identity, cast } }, "native-cast");
+  }
+
   private async prepareNative(productionId: string, runId: string, studio: StudioState) {
     let current = studio;
     const run = this.run(productionId, runId);
-    const plan = current.creativePlan ?? await (async () => {
+    let plan = current.creativePlan;
+    if (!plan) {
       const snapshot = this.deps.store.snapshot(productionId);
       const catalog = this.nativeCatalog(current, snapshot);
       const pictures = this.nativePictures(current, snapshot, catalog);
@@ -1458,16 +1579,28 @@ export class StudioService {
           style: current.identity.style || current.options.style,
           previousEpisodes: snapshot.episodes.filter((episode) => episode.id !== current.episodeId).slice(-6).map((episode) => ({ title: episode.title })),
           attachedPictures: pictures.map((picture) => ({ slot: picture.slot, label: picture.label })),
+          originalProduction: current.provenance === "original",
+          catalogEmpty: catalog.cast.length === 0 && catalog.settings.length === 0 && catalog.props.length === 0,
         }),
         images: pictures.map((picture) => picture.path),
         maxTokens: 4096,
       });
-      const parsed = parseNativePlan(text, current.requestedDurationSeconds);
-      current = this.patch(current, runId, { creativePlan: parsed,
-        progress: this.progress(current, run, "plan", `planned ${parsed.clips.length} natural clips`),
+      plan = parseNativePlan(text, current.requestedDurationSeconds);
+      current = this.patch(current, runId, { creativePlan: plan,
+        progress: this.progress(current, run, "plan", `planned ${plan.clips.length} natural clips`),
       }, "native-plan-ready");
-      return parsed;
-    })();
+    }
+    // A persisted plan that predates the identity field has no way to resolve its own keys.
+    // Establish the universe once, without retelling or changing the clip plan.
+    const currentCatalog = this.nativeCatalog(current, this.deps.store.snapshot(productionId));
+    if (!plan.identities?.length && (!currentCatalog.cast.length || !currentCatalog.settings.length)) {
+      plan = await this.bootstrapNativeIdentities(current, plan, runId);
+      current = this.run(productionId, runId).studio!;
+    }
+    // Persist the creative identities before strict reference validation. Existing canonical
+    // blocks are reused; only genuinely new keys create blocks.
+    current = await this.bootNativeIdentities(current, plan, runId);
+    current = this.ensureNativeCastFromClips(current, plan, runId);
 
     const snapshot = this.deps.store.snapshot(productionId);
     const compiled: StudioScenePlan[] = [];

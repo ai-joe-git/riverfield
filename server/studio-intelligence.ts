@@ -3,7 +3,7 @@
 // receipt is durable in StudioState.intelligence.
 export type StudioIntelligenceTask =
   | "style_direction" | "production_design" | "production_design_qa" | "design_adjudicate"
-  | "design_patch" | "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "creative_plan"
+  | "design_patch" | "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "creative_plan" | "identity_bootstrap"
   | "h3_prompt" | "asset_analysis" | "qa_observation" | "reference_qa" | "comparison" | "continuity";
 
 export type StudioIntelligenceReceipt = {

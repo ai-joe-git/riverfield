@@ -984,6 +984,8 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
   const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references });
+  if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
+    throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
     audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];

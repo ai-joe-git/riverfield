@@ -159,3 +159,87 @@ Passing tests are not evidence of filmmaking quality. The acceptance test remain
 - The legacy creative code remains in the tree for the preserved production and comparison. Once the native path passes the media acceptance test, it can be deleted rather than maintained.
 - The supplied working workflow uses `max_length=2048`; the app now uses that exact value. If a future story needs a longer native prompt, the controlled comparison should test it rather than raising the budget by default.
 - The obsolete 20-second Studio floor was removed from the MCP schema, the HTTP/Studio service (`durationOf`), and the commission form. The floor is now 3 seconds; the native clip planner handles 3-15 second clips and longer requests by natural story boundaries.
+
+## 9. Native identity bootstrap (original productions and new identities)
+
+### Provenance
+
+Each native commission records its provenance:
+
+- **original** — a new production with no existing universe. The creative director must establish the visual universe.
+- **franchise** — a production based on a known franchise/library. Existing canonical characters are reused; missing sheets can be generated.
+- **existing** — a new episode of an existing production. Its cast, environments, props and assets are reused; a genuinely new identity may be introduced when the story needs one.
+
+### One structured creative response
+
+The native plan response now carries both the identity catalog and the clip plan:
+
+```json
+{
+  "title": "...",
+  "logline": "...",
+  "style": "visual medium, palette, light and rendering language",
+  "identities": [
+    { "key": "JAKE", "kind": "character", "label": "Jake", "entityKind": "human", "description": "complete physical visual description" },
+    { "key": "APARTMENT", "kind": "setting", "label": "Apartment", "description": "geography, architecture, light", "zones": [], "fixtures": [] },
+    { "key": "SMARTPHONE", "kind": "prop", "label": "Smartphone", "description": "physical object description" }
+  ],
+  "clips": [
+    { "title": "...", "seconds": 8, "brief": "...", "characters": ["JAKE"], "location": "Apartment", "props": ["SMARTPHONE"] }
+  ]
+}
+```
+
+For an original production the director establishes the identities. For an existing production/franchise it reuses catalog keys and adds only genuinely new identities. Only significant, continuity-bearing props are identities; incidental objects can be staged by the native prompt generator without references.
+
+### Persist before strict validation
+
+`bootNativeIdentities` writes the definitions into the existing Production Engine and Locked Block registry **before** any strict reference check:
+
+- new CHARACTER/SETTING/PROP blocks, with stable keys and `source.method = "text"`;
+- the canonical STYLE block when the production has none;
+- cast and setting rows in the Studio identity state;
+- stable command keys (`native-identity:<production>:<kind>:<key>:<episode>`) so a restart cannot duplicate a block.
+
+Existing reference-bearing canonical blocks win. The creative plan never overwrites their text or assets.
+
+If an already-persisted plan predates the `identities` field (the failed `studio-we-need-to-talk-mxmbyw8e` case), one `identity_bootstrap` call defines the universe from the persisted clips. It does not retell the story, change clip boundaries or rerun the creative planning call.
+
+### Reference plan and resume
+
+Missing-reference validation is unchanged and strict:
+
+- every character and environment used by a clip must have a reference;
+- every prop key used by a clip must have a canonical block, and a selected prop must have an asset;
+- unknown keys are still rejected after bootstrap.
+
+The existing `referencePlan` then builds the complete missing set from the persisted blocks and cast. `studio_control(action="references")` generates the sheets, empty plates and props with the existing native reference-generation machinery, attaches each asset to its block and resumes the same production. The external MCP client never creates an image, a locked block or a duplicate identity.
+
+### Failed production recovery evidence
+
+`studio-we-need-to-talk-mxmbyw8e` persisted:
+
+- four clips of 8 + 7 + 7 + 8 = 30 seconds;
+- characters JAKE and MIA, location APARTMENT, props SMARTPHONE, TAKEOUT_BOXES, BEER_BOTTLE, COUCH, DISH_TOWEL;
+- no identities, 0 blocks, 0 assets;
+- `NATIVE_PLAN_UNKNOWN_CHARACTER: "JAKE"`.
+
+A dry run on a copy of that persisted production (mocked identity inference, no live resume) confirmed the repaired path:
+
+- `creative_plan` calls: **0** (the persisted clips are reused);
+- `identity_bootstrap` calls: **1**;
+- native prompt generator calls: **0** before references exist;
+- 8 canonical blocks created (2 characters, 1 setting, 5 props) plus a STYLE block;
+- the run pauses with `Ref2VA cannot render unreferenced subjects...`, not an unknown character;
+- `referencePlan` returns exactly 8 jobs (JAKE, MIA, APARTMENT, SMARTPHONE, TAKEOUT_BOXES, BEER_BOTTLE, COUCH, DISH_TOWEL).
+
+The live production was left untouched and paused. An explicit resume will perform the identity bootstrap, then `studio_control(action="references")` will generate and resume it.
+
+### MCP contract
+
+The native and legacy surfaces are now explicitly separated in the MCP descriptions:
+
+- `studio_produce` describes native clips, native identity establishment and the native prompt generator; it is the high-level path.
+- `studio_status` states that native runs carry technical media validation, not the legacy artistic QA fields.
+- `studio_control(action="references")` states that it generates the missing references from the newly established identities and resumes; the client does not create blocks or images.
+- `run_app` is prefixed **LEGACY ENGINEERING SURFACE**: its pacing, locked-block text injection and systematic artistic review apply only to explicit single-app/Director engineering, never to a native Studio commission.

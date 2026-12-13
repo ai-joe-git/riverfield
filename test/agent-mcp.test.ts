@@ -50,6 +50,11 @@ function studio(received: any[] = []) {
     const url = new URL(request.url);
     const send = (body: unknown) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
     if (url.pathname === "/api/apps") return send({ apps: catalog });
+    if (url.pathname === "/api/studio/studio-13/control" && req.method === "POST") {
+      const body = await request.json() as any;
+      received.push({ control: body });
+      return send({ accepted: true, action: body.action });
+    }
     if (url.pathname === "/api/studio" && req.method === "POST") {
       const body = await request.json() as any;
       received.push({ studio: body });
@@ -302,5 +307,20 @@ test("the MCP studio commission accepts a standalone 13-second native clip", asy
     const receipt = resultData(result);
     assert.equal(receipt.requestedDurationSeconds, 13);
     assert.equal(receipt.progress.scenesTotal, 1);
+  } finally { await client.close(); http.close(); api.close(); }
+});
+
+test("the MCP client can trigger the native reference bootstrap without manual identity work", async () => {
+  const { server: api, received } = studio();
+  api.listen(0, "127.0.0.1"); await once(api, "listening");
+  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const result = await client.call("studio_control", { studio_id: "studio-13", action: "references" });
+    assert.equal(Boolean(result.isError), false, JSON.stringify(result));
+    const body = received.find((row) => row.control)?.control;
+    assert.equal(body.action, "references", "the external client only asks the Studio to bootstrap references");
+    assert.equal(body.production_id, undefined, "the client does not orchestrate identities or blocks");
   } finally { await client.close(); http.close(); api.close(); }
 });

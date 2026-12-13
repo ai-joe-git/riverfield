@@ -263,6 +263,9 @@ export type StudioState = {
   progress: StudioProgress;
   /** Native creative clip plan, when this run uses the simplified pipeline. */
   creativePlan?: import("./studio-native.ts").NativePlan;
+  /** How this production came to exist: a new original universe, a franchise adaptation, or a
+   *  new episode of an existing production. Used only to decide who establishes identity. */
+  provenance?: "original" | "franchise" | "existing";
   /** Live per-scene/per-window compilation checkpoints, independent of render progress. */
   compile?: StudioCompileProgress;
   /** Window-allocation policy version used by the persisted render plan. A mismatch forces a

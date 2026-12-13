@@ -202,3 +202,186 @@ test("a 13-second native commission is exactly one multishot clip, not a legacy 
     assert.equal(calls, 1, "the native prompt generator was called once");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+function originalPlan(withIdentities = true) {
+  return JSON.stringify({
+    title: "The Apology Agent", logline: "A couple discovers their AI agents have already resolved the argument.",
+    style: "2D animated contemporary relationship comedy, warm practical lamps against cool dusk, clean line work and flat cel shading.",
+    ...(withIdentities ? { identities: [
+      { key: "JAKE", kind: "character", label: "Jake", entityKind: "human",
+        description: "A tall man in his late twenties with short dark hair, a charcoal hoodie, a dark t-shirt and grey sweatpants." },
+      { key: "MIA", kind: "character", label: "Mia", entityKind: "human",
+        description: "A woman in her late twenties with shoulder-length dark hair, a cream knit sweater, black leggings and no makeup." },
+      { key: "APARTMENT", kind: "setting", label: "Apartment",
+        description: "A small contemporary apartment with a kitchen island, a low couch, a coffee table and a wide window at dusk.", zones: ["Kitchen", "Living Room"], fixtures: ["Kitchen island", "Couch", "Coffee table"] },
+      { key: "SMARTPHONE", kind: "prop", label: "Smartphone",
+        description: "A black rectangular smartphone with a dark screen and a small camera notch, held in one hand." },
+    ] } : {}),
+    clips: [{ title: "Forty-Page Love Letter", seconds: 13,
+      brief: "Jake and Mia stand on opposite sides of the apartment kitchen island. Mia tells Jake someone wrote her a forty-page love letter; Jake takes pride in it. Their AI agents have already handled the fight. Jake: \"It's forty pages because it's thorough.\" Mia: \"You forgot our anniversary.\"",
+      characters: ["JAKE", "MIA"], location: "Apartment", props: ["SMARTPHONE"], continuity: "Same evening, same wardrobe." }],
+  });
+}
+
+function failedPlan(withIdentities = true) {
+  const identities = [
+    { key: "JAKE", kind: "character", label: "Jake", entityKind: "human", description: "A tall man in his late twenties with short dark hair, a charcoal hoodie and grey sweatpants." },
+    { key: "MIA", kind: "character", label: "Mia", entityKind: "human", description: "A woman in her late twenties with dark hair, a cream knit sweater and black leggings." },
+    { key: "APARTMENT", kind: "setting", label: "Apartment", description: "A small contemporary apartment with a kitchen island, a low couch, a coffee table and a wide window at dusk.", zones: ["Kitchen", "Living Room"], fixtures: ["Kitchen island", "Couch", "Coffee table"] },
+    { key: "SMARTPHONE", kind: "prop", label: "Smartphone", description: "A black rectangular smartphone with a dark screen and a small camera notch." },
+    { key: "TAKEOUT_BOXES", kind: "prop", label: "Takeout Boxes", description: "Two white paper takeout boxes with red chopsticks resting on the coffee table." },
+    { key: "BEER_BOTTLE", kind: "prop", label: "Beer Bottle", description: "A brown glass beer bottle with a wet label and a small condensation ring." },
+    { key: "COUCH", kind: "prop", label: "Couch", description: "A low grey fabric sofa with two loose cushions and a visible seam." },
+    { key: "DISH_TOWEL", kind: "prop", label: "Dish Towel", description: "A folded blue-and-white striped cotton dish towel." },
+  ];
+  const clips = [
+    { title: "Forty-Page Love Letter", seconds: 8, brief: "Jake and Mia stand on opposite sides of the apartment kitchen island. Mia mentions the forty-page love letter; Jake takes pride in it.",
+      characters: ["JAKE", "MIA"], location: "Apartment", props: ["SMARTPHONE", "TAKEOUT_BOXES", "BEER_BOTTLE"], continuity: "Same evening, same wardrobe." },
+    { title: "Second Opinion", seconds: 7, brief: "On the couch, Mia says her agent read Jake's apology and scored it; Jake catches the phrase and turns it into a hopeful question.",
+      characters: ["JAKE", "MIA"], location: "Apartment", props: ["SMARTPHONE", "TAKEOUT_BOXES", "COUCH"], continuity: "Same evening, same wardrobe." },
+    { title: "Already Resolved", seconds: 7, brief: "Jake takes credit for a conflict resolution he did not perform; Mia stays cold and unamused.",
+      characters: ["JAKE", "MIA"], location: "Apartment", props: ["SMARTPHONE", "TAKEOUT_BOXES", "COUCH"], continuity: "Same evening, same wardrobe." },
+    { title: "The Paid Plan", seconds: 8, brief: "A small domestic gesture lands wrong; the couple realizes the agents have planned their future too.",
+      characters: ["JAKE", "MIA"], location: "Apartment", props: ["SMARTPHONE", "TAKEOUT_BOXES", "DISH_TOWEL", "COUCH"], continuity: "Same evening, same wardrobe." },
+  ];
+  return JSON.stringify({ title: "The Apology Agent", logline: "Their agents already handled the fight.",
+    style: "2D animated contemporary relationship comedy, warm practical light and flat cel shading.",
+    ...(withIdentities ? { identities } : {}), clips });
+}
+
+function emptyFixture() {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-native-original-"));
+  const store = new ProductionStore(out);
+  store.createProduction({ id: "original-test", title: "Original Test" }, actor, "p");
+  store.createSeason("original-test", { id: "original-test-s01", number: 1, title: "S01" }, actor, "s");
+  store.createEpisode("original-test", { id: "original-test-s01e01", seasonId: "original-test-s01", number: 1, title: "E01" }, actor, "e");
+  return { out, store };
+}
+
+test("an empty original production establishes its identities before reference validation", async () => {
+  const { out, store } = emptyFixture();
+  try {
+    let promptCalls = 0;
+    let planCalls = 0;
+    const runner = { async generateText() { promptCalls += 1; return prompt; } } as unknown as Runner;
+    const service = new StudioService({ store, runner, apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => { if (task === "creative_plan") planCalls += 1; return { text: originalPlan(), receipt: receipt(task) }; },
+      log: () => undefined });
+    const commission = service.commission({ brief: "Jake and Mia argue in their apartment about a forty-page love letter.",
+      durationSeconds: 13, productionId: "original-test", title: "The Apology Agent", options: { creative: "native" } });
+    await service.drive(commission.productionId, commission.runId);
+    const run = store.snapshot("original-test").productionRuns![commission.runId];
+    const studio = run.studio!;
+    const blocks = Object.values(store.snapshot("original-test").lockedBlocks);
+    assert.equal(planCalls, 1);
+    assert.equal(promptCalls, 0, "the prompt generator must not run before the references exist");
+    assert.equal(run.status, "paused");
+    assert.ok(studio.identity.cast.some((row) => row.key === "JAKE"));
+    assert.ok(studio.identity.cast.some((row) => row.key === "MIA"));
+    assert.ok(studio.identity.settings.some((row) => row.key === "APARTMENT"));
+    assert.ok(blocks.some((block) => block.kind === "CHARACTER" && block.key === "JAKE" && block.source.assetIds.length === 0));
+    assert.ok(blocks.some((block) => block.kind === "CHARACTER" && block.key === "MIA" && block.source.assetIds.length === 0));
+    assert.ok(blocks.some((block) => block.kind === "SETTING" && block.key === "APARTMENT"));
+    assert.ok(blocks.some((block) => block.kind === "PROP" && block.key === "SMARTPHONE"));
+    assert.ok(blocks.some((block) => block.kind === "STYLE" && /cel shading/.test(block.text)));
+    assert.match(run.errors.join(" "), /Ref2VA cannot render unreferenced subjects/);
+
+    // Simulate the existing reference-generation machinery producing the required plates.
+    const media = join(out, "media");
+    mkdirSync(media, { recursive: true });
+    for (const block of Object.values(store.snapshot("original-test").lockedBlocks).filter((row) => ["CHARACTER", "SETTING", "PROP"].includes(row.kind))) {
+      const assetId = `asset-${block.id}`;
+      const file = join(media, `${assetId}.png`);
+      writeFileSync(file, Buffer.from("89504e470d0a1a0a", "hex"));
+      store.indexAsset("original-test", { id: assetId, kind: "image", label: block.label, path: file,
+        category: block.kind === "CHARACTER" ? "characters" : block.kind === "SETTING" ? "environments" : "props" }, actor, `asset:${assetId}`);
+      store.recordLockedBlock("original-test", { id: block.id, kind: block.kind, key: block.key, label: block.label,
+        text: block.text, source: { ...block.source, assetIds: [assetId] } }, actor, `asset-block:${block.id}`);
+    }
+    await service.control(commission.studioId, commission.productionId, "resume");
+    await (service as any).active.get(commission.studioId);
+    const after = store.snapshot("original-test").productionRuns![commission.runId];
+    assert.equal(promptCalls, 1, "the native prompt generator runs after the references exist");
+    assert.equal(after.studio!.scenes[0].prompts?.length, 1);
+    assert.equal(after.studio!.scenes[0].prompts?.[0], prompt);
+    assert.equal(after.studio!.creativePlan?.clips.length, 1);
+    assert.equal(Object.values(store.snapshot("original-test").lockedBlocks).filter((block) => block.key === "JAKE").length, 1,
+      "the retry reuses the same identity block instead of duplicating it");
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a persisted clip plan with an empty identity registry gets one identity bootstrap and keeps its clips", async () => {
+  const { out, store } = emptyFixture();
+  try {
+    let creativePlanCalls = 0;
+    let identityCalls = 0;
+    const runner = { async generateText() { return prompt; } } as unknown as Runner;
+    const service = new StudioService({ store, runner, apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => {
+        if (task === "creative_plan") { creativePlanCalls += 1; return { text: originalPlan(), receipt: receipt(task) }; }
+        if (task === "identity_bootstrap") { identityCalls += 1; return { text: failedPlan(true), receipt: receipt(task) }; }
+        throw new Error(`unexpected task ${task}`);
+      }, log: () => undefined });
+    const commission = service.commission({ brief: "Jake and Mia argue in their apartment about a forty-page love letter.",
+      durationSeconds: 30, productionId: "original-test", title: "The Apology Agent", options: { creative: "native" } });
+    const created = store.snapshot("original-test").productionRuns![commission.runId];
+    const planWithoutIdentities = JSON.parse(failedPlan(false));
+    store.updateProductionRun("original-test", commission.runId, {
+      studio: { ...created.studio!, creativePlan: planWithoutIdentities },
+    }, actor, "test:persisted-old-plan");
+    await service.drive(commission.productionId, commission.runId);
+    assert.equal(creativePlanCalls, 0, "the persisted clip plan is not replanned");
+    assert.equal(identityCalls, 1, "one identity bootstrap defines the missing universe");
+    const after = store.snapshot("original-test").productionRuns![commission.runId];
+    assert.equal(planWithoutIdentities.clips.length, 4);
+    assert.deepEqual(after.studio!.creativePlan?.clips, planWithoutIdentities.clips);
+    assert.ok(after.studio!.creativePlan?.identities.length);
+    assert.ok(Object.values(store.snapshot("original-test").lockedBlocks).some((block) => block.key === "JAKE"));
+    assert.ok(Object.values(store.snapshot("original-test").lockedBlocks).some((block) => block.key === "DISH_TOWEL"));
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a new episode of an existing production may introduce a new character without replacing the old cast", async () => {
+  const { out, store } = fixture();
+  try {
+    const withNew = JSON.parse(plan);
+    withNew.identities = [
+      { key: "CARTOON_MAN", kind: "character", label: "Cartoon Man", entityKind: "human",
+        description: "A paper-cutout man with a blue hat and a red shirt, canonical to the existing production." },
+      { key: "NEW_PERSON", kind: "character", label: "New Person", entityKind: "human",
+        description: "A new paper-cutout neighbour with green trousers and a yellow scarf." },
+    ];
+    withNew.clips[0].characters = ["CARTOON_MAN", "NEW_PERSON"];
+    let promptCalls = 0;
+    const service = new StudioService({ store, runner: { async generateText() { promptCalls += 1; return prompt; } } as unknown as Runner,
+      apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => ({ text: JSON.stringify(withNew), receipt: receipt(task) }), log: () => undefined });
+    const commission = service.commission({ brief: "Cartoon Man argues with a talking sign in Room.",
+      durationSeconds: 20, productionId: "native-test", title: "The Sign", options: { creative: "native" } });
+    await service.drive(commission.productionId, commission.runId);
+    const run = store.snapshot("native-test").productionRuns![commission.runId];
+    const blocks = Object.values(store.snapshot("native-test").lockedBlocks);
+    assert.equal(blocks.filter((block) => block.key === "CARTOON_MAN").length, 1, "the existing character is reused");
+    assert.equal(blocks.filter((block) => block.key === "NEW_PERSON").length, 1, "the new character is persisted once");
+    assert.ok(run.studio!.identity.cast.some((row) => row.key === "CARTOON_MAN"));
+    assert.ok(run.studio!.identity.cast.some((row) => row.key === "NEW_PERSON"));
+    assert.equal(promptCalls, 0, "the missing new character blocks the prompt generator");
+    assert.match(run.errors.join(" "), /character reference: New Person/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a genuinely unknown reference is still rejected after identity initialization", async () => {
+  const { out, store } = fixture();
+  try {
+    const unknown = JSON.parse(plan);
+    unknown.clips[0].characters = ["GHOST"];
+    const service = new StudioService({ store, runner: { async generateText() { return prompt; } } as unknown as Runner,
+      apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => ({ text: JSON.stringify(unknown), receipt: receipt(task) }), log: () => undefined });
+    const commission = service.commission({ brief: "Cartoon Man argues with a talking sign in Room.",
+      durationSeconds: 20, productionId: "native-test", title: "The Sign", options: { creative: "native" } });
+    await service.drive(commission.productionId, commission.runId);
+    const run = store.snapshot("native-test").productionRuns![commission.runId];
+    assert.match(run.errors.join(" "), /NATIVE_PLAN_UNKNOWN_CHARACTER: "GHOST"/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
