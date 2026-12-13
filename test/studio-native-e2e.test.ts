@@ -155,6 +155,10 @@ test("a 30-second native production completes four clips, assembles and delivers
     assert.equal(receipt.progress!.percent, 100);
     assert.match(studio.delivery!.video.path, /\/media\/[0-9a-f-]+\/export\.mp4$/);
     assert.ok(existsSync(studio.delivery!.video.path), "the delivered media exists");
+    const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,nb_frames:format=duration",
+      "-of", "json", studio.delivery!.video.path], { encoding: "utf8" }));
+    assert.equal(probe.streams.find((stream: any) => stream.codec_type === "video").nb_frames, "720");
+    assert.ok(probe.streams.some((stream: any) => stream.codec_type === "audio"), "native audio survives assembly");
     const delivered = service.delivery(commission.studioId, commission.productionId);
     assert.ok(Math.abs(delivered.actualDurationSeconds - 30) <= 0.1);
     assert.equal(delivered.scenes, 4);
