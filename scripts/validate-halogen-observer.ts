@@ -16,13 +16,13 @@ import { hashFile } from "../server/production-media.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
 import type { Asset } from "../server/production-types.ts";
 
-process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
+process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
 const root = repoRoot();
 const runner = new Runner();
 const halogen = new HalogenRuntime();
 const model = observerModel(DEFAULT_OBSERVER_MODEL_ID);
 const observer = createObserverApp(model);
-const local = createLocalObserverComplete({ halogen, runner });
+const local = createLocalObserverComplete({ halogen, runner, capability: "asset" });
 if (!local) throw new Error("The native Halogen observer is not enabled.");
 const sha = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 

@@ -153,8 +153,9 @@ export type ObservationDeps = {
   comparator?: SceneComparator;
   asr?: AsrAdapter;
   evidence?: (input: Parameters<typeof extractObservationEvidence>[0]) => ObservationEvidenceBundle;
-  /** Native Halogen completion for the isolated visual/comparison prompts. */
+  /** Native Halogen completion for the isolated visual and comparison prompts. */
   localComplete?: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number }>;
+  localComparisonComplete?: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number }>;
   mediaRoots?: string[];
   now?: () => Date;
 };
@@ -335,6 +336,7 @@ export class ObservationManager {
   private readonly comparator?: SceneComparator;
   private readonly asr?: AsrAdapter;
   private readonly localComplete?: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number }>;
+  private readonly localComparisonComplete?: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number }>;
   private readonly evidence: (input: Parameters<typeof extractObservationEvidence>[0]) => ObservationEvidenceBundle;
   private readonly mediaRoots: string[];
   private readonly now: () => Date;
@@ -351,6 +353,7 @@ export class ObservationManager {
     this.asr = deps.asr ?? (deps.whisperApp ? new WhisperTurboAsr(deps.runner, deps.whisperApp) : undefined);
     this.evidence = deps.evidence ?? extractObservationEvidence;
     this.localComplete = deps.localComplete;
+    this.localComparisonComplete = deps.localComparisonComplete;
     this.mediaRoots = deps.mediaRoots ?? [];
     this.now = deps.now ?? (() => new Date());
   }
@@ -625,7 +628,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(brokerComplete ? { complete: brokerComplete } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : this.localComplete && !job.options.nativeVideo && !job.options.nativeAudio ? { complete: this.localComplete } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(brokerComplete ? { complete: brokerComplete } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : this.localComparisonComplete ? { complete: this.localComparisonComplete } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
 
       const nativeInputs: NonNullable<ObservationReport["observer"]["nativeInputs"]> = {};
@@ -1047,7 +1050,7 @@ export class ObservationManager {
           model: workspace?.chat.model ?? comparisonModel.file, clipType: comparisonModel.clipType, maxImages: 0,
           maxOutputTokens: job.options.maxOutputTokens, temperature: job.options.temperature,
           topK: job.options.topK, topP: job.options.topP, seed: job.options.seed, thinking: job.options.thinking,
-          ...(seniorBroker ? { complete: seniorBroker } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : this.localComplete && !job.options.nativeVideo && !job.options.nativeAudio ? { complete: this.localComplete } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
+          ...(seniorBroker ? { complete: seniorBroker } : workspace ? { complete: (values, signal) => observeWithWorkspace({ ...workspace.chat, reasoningNone: workspace.reasoningNone ?? workspace.chat.reasoningNone }, values, signal, fetch, retryTokenLimit) } : this.localComparisonComplete ? { complete: this.localComparisonComplete } : { checkpoint: { file: comparisonModel.file, quantization: comparisonModel.quantization, clipType: comparisonModel.clipType, family: comparisonModel.family } }),
         });
       const intendedBrief = extractCandidateBrief(candidate, bindings, scene.summary);
       const dialogueAlignment = alignDialogue(intendedBrief.utterances, sourceReport.dialogue);

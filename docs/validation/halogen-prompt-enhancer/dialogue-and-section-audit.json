@@ -1,0 +1,377 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T01:44:04.945Z",
+  "results": [
+    {
+      "fixture": "t2va",
+      "file": "A-t2va-cold.txt",
+      "requiredLines": [
+        {
+          "speaker": "Maya",
+          "text": "First one of the morning is yours."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "integrated_multimodal_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 1256,
+      "accepted": true
+    },
+    {
+      "fixture": "t2va",
+      "file": "A-t2va-warm.txt",
+      "requiredLines": [
+        {
+          "speaker": "Maya",
+          "text": "First one of the morning is yours."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "integrated_multimodal_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 1256,
+      "accepted": true
+    },
+    {
+      "fixture": "ref2va",
+      "file": "A-ref2va-cold.txt",
+      "requiredLines": [
+        {
+          "speaker": "Akari",
+          "text": "You actually came."
+        },
+        {
+          "speaker": "Daichi",
+          "text": "I said I would."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "subject_definitions",
+          "present": true
+        },
+        {
+          "name": "summary",
+          "present": true
+        },
+        {
+          "name": "retention_analysis",
+          "present": true
+        },
+        {
+          "name": "detailed_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 2493,
+      "accepted": true
+    },
+    {
+      "fixture": "ref2va",
+      "file": "A-ref2va-warm.txt",
+      "requiredLines": [
+        {
+          "speaker": "Akari",
+          "text": "You actually came."
+        },
+        {
+          "speaker": "Daichi",
+          "text": "I said I would."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "subject_definitions",
+          "present": true
+        },
+        {
+          "name": "summary",
+          "present": true
+        },
+        {
+          "name": "retention_analysis",
+          "present": true
+        },
+        {
+          "name": "detailed_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 2493,
+      "accepted": true
+    },
+    {
+      "fixture": "t2va",
+      "file": "B-t2va-cold.txt",
+      "requiredLines": [
+        {
+          "speaker": "Maya",
+          "text": "First one of the morning is yours."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "integrated_multimodal_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 1558,
+      "accepted": true
+    },
+    {
+      "fixture": "t2va",
+      "file": "B-t2va-warm.txt",
+      "requiredLines": [
+        {
+          "speaker": "Maya",
+          "text": "First one of the morning is yours."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "integrated_multimodal_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 1714,
+      "accepted": true
+    },
+    {
+      "fixture": "t2va",
+      "file": "B-t2va-warm-different-prompt.txt",
+      "requiredLines": [
+        {
+          "speaker": "Maya",
+          "text": "First one of the morning is yours."
+        }
+      ],
+      "dialogue": {
+        "ok": true,
+        "problems": []
+      },
+      "sections": [
+        {
+          "name": "integrated_multimodal_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": true,
+      "length": 2698,
+      "accepted": false
+    },
+    {
+      "fixture": "ref2va",
+      "file": "B-ref2va-warm.txt",
+      "requiredLines": [
+        {
+          "speaker": "Akari",
+          "text": "You actually came."
+        },
+        {
+          "speaker": "Daichi",
+          "text": "I said I would."
+        }
+      ],
+      "dialogue": {
+        "ok": false,
+        "problems": [
+          "expected 2 spoken line(s), found 1",
+          "spoken line 1 language is [Japanese], expected [en]",
+          "missing spoken line 2 (Daichi: I said I would.)"
+        ]
+      },
+      "sections": [
+        {
+          "name": "subject_definitions",
+          "present": true
+        },
+        {
+          "name": "summary",
+          "present": true
+        },
+        {
+          "name": "retention_analysis",
+          "present": true
+        },
+        {
+          "name": "detailed_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 3050,
+      "accepted": false
+    },
+    {
+      "fixture": "ref2va",
+      "file": "B-ref2va-warm-different-prompt.txt",
+      "requiredLines": [
+        {
+          "speaker": "Akari",
+          "text": "You actually came."
+        },
+        {
+          "speaker": "Daichi",
+          "text": "I said I would."
+        }
+      ],
+      "dialogue": {
+        "ok": false,
+        "problems": [
+          "expected 2 spoken line(s), found 1",
+          "spoken line 1 changed: expected \"You actually came.\", got \"Yakushita ne.\"",
+          "spoken line 1 language is [Japanese], expected [en]",
+          "spoken line 1 has no speaker ID",
+          "missing spoken line 2 (Daichi: I said I would.)"
+        ]
+      },
+      "sections": [
+        {
+          "name": "subject_definitions",
+          "present": true
+        },
+        {
+          "name": "summary",
+          "present": true
+        },
+        {
+          "name": "retention_analysis",
+          "present": true
+        },
+        {
+          "name": "detailed_description",
+          "present": true
+        },
+        {
+          "name": "overall_soundscape",
+          "present": true
+        },
+        {
+          "name": "non_diegetic_music",
+          "present": true
+        }
+      ],
+      "sectionProblems": [],
+      "preamble": false,
+      "fenced": false,
+      "length": 3330,
+      "accepted": false
+    }
+  ]
+}

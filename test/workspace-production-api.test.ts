@@ -24,7 +24,7 @@ async function stop(child: ChildProcess) {
 
 test("Workspace prepares, reviews and reconciles a production through HTTP and MCP", { timeout: 30_000 }, async () => {
   const out = mkdtempSync(join(tmpdir(), "riverfield-workspace-api-"));
-  const rewritten = "A steady camera tracks a paper boat across the pond.";
+  const rewritten = "integrated_multimodal_description: A steady camera tracks a paper boat across the pond.\nsubject_definitions: A paper boat.\nsummary: A steady camera follows the boat.\nretention_analysis: fully preserved.\ndetailed_description: A steady camera tracks a paper boat across the pond.\noverall_soundscape: Water laps softly against the bank.\nnon_diegetic_music: N/A.";
   let writes = 0;
   const writerRequests: any[] = [];
   let failWriterAt = 0;

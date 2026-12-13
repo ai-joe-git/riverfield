@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadRegistry, repoRoot } from "../server/registry.ts";
+import { extractRequiredDialogue, validateDialogueContract } from "../server/dialogue-contract.ts";
+import { validateWorkspaceWriter, writeWorkspacePrompt } from "../server/workspace-writer.ts";
+
+const app = loadRegistry(repoRoot()).apps.find((row) => row.id === "prompt-enhancer")!;
+const writer = validateWorkspaceWriter({
+  baseUrl: "http://127.0.0.1:8731/v1", model: "qwen4-35b-a3b-abliterated", vision: true, backend: "halogen",
+  sampling: ["temperature", "top_p", "top_k", "min_p", "seed", "presence_penalty", "repetition_penalty"],
+  reasoningNone: true, enableThinking: true, noStore: false, tokenCap: 1_048_576,
+});
+
+const brief = `Use the two supplied character references in a short scene.
+Dialogue: Akari: "You actually came." Daichi: "I said I would."`;
+const valid = `subject_definitions: Akari is <Subject 1>. Daichi is <Subject 2>.
+detailed_description: <Subject 1> (S1), the young woman, says: <d>[English] You actually came.</d> <Subject 2> (S2), the young man, replies: <d>[English] I said I would.</d>`;
+const badLanguageAndMissing = `subject_definitions: Akari is <Subject 1>.
+detailed_description: <Subject 1> (S1) says: <d>[Japanese] You actually came.</d>`;
+
+test("the required dialogue is extracted with speaker and language", () => {
+  assert.deepEqual(extractRequiredDialogue(brief), [
+    { speaker: "Akari", text: "You actually came." },
+    { speaker: "Daichi", text: "I said I would." },
+  ]);
+});
+
+test("a complete, correctly tagged, independently assigned dialogue passes", () => {
+  assert.deepEqual(validateDialogueContract(valid, extractRequiredDialogue(brief)), { ok: true, problems: [] });
+});
+
+test("a missing line and a wrong language tag are contract violations", () => {
+  const result = validateDialogueContract(badLanguageAndMissing, extractRequiredDialogue(brief));
+  assert.equal(result.ok, false);
+  assert.match(result.problems.join(" "), /expected 2 spoken line\(s\), found 1/);
+  assert.match(result.problems.join(" "), /language is \[Japanese\], expected \[en\]/);
+  assert.match(result.problems.join(" "), /missing spoken line 2/);
+});
+
+test("reordered lines, rewritten text and shared speaker IDs are rejected", () => {
+  const reordered = `subject_definitions: Akari is <Subject 1>. Daichi is <Subject 2>.
+detailed_description: <Subject 1> (S1) says: <d>[English] I said I would.</d> <Subject 2> (S2) replies: <d>[English] You actually came.</d>`;
+  assert.match(validateDialogueContract(reordered, extractRequiredDialogue(brief)).problems.join(" "), /spoken line 1 changed/);
+  const shared = valid.replace("<Subject 2> (S2)", "<Subject 2> (S1)");
+  assert.match(validateDialogueContract(shared, extractRequiredDialogue(brief)).problems.join(" "), /speaker ID S1 is used for both Akari and Daichi/);
+  const missingTag = valid.replace("[English] You actually came.", "You actually came.");
+  assert.match(validateDialogueContract(missingTag, extractRequiredDialogue(brief)).problems.join(" "), /no \[Language\] tag/);
+});
+
+test("the production writer rejects the invalid Ref2VA dialogue before downstream use", async () => {
+  await assert.rejects(writeWorkspacePrompt(writer, app, { mode: "ref2va", prompt: brief, media: {},
+    audit: { segment: 1, brief, references: [], save: () => undefined } }, async () =>
+    Response.json({ choices: [{ finish_reason: "stop", message: { content: badLanguageAndMissing } }] })), /spoken-dialogue contract/);
+});

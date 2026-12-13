@@ -18,6 +18,7 @@ import { archiveProductionOutputs } from "./production-output.ts";
 import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
+import type { LocalStudioComplete } from "./local-studio.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, designPatchPrompt, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, deterministicDesignPatches, mergeDesignFindings, parseDesignPatches, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
@@ -41,6 +42,8 @@ export type StudioDependencies = {
   outDir: string;
   /** Native writer app id (defaults to the dedicated studio writer). */
   writerApp?: string;
+  /** Native Halogen completion for the Studio writer family, when its validation gate is on. */
+  localComplete?: LocalStudioComplete;
   enhancerApp?: string;
   /** Installed H3 writer checkpoints, tried in order. */
   enhancerModels?: string[];
@@ -924,6 +927,14 @@ export class StudioService {
         system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
         ...(maxTokens ? { maxTokens } : {}), responseFormat: "json",
       });
+    }
+    const local = this.deps.localComplete;
+    if (local) {
+      return async (request) => {
+        const text = await local(request);
+        if (!text?.trim()) throw new Error("The native Studio writer returned no text.");
+        return text;
+      };
     }
     const appId = this.deps.writerApp ?? "studio-writer";
     const app = this.deps.apps.get(appId) ?? this.deps.apps.get("prompt-enhancer");

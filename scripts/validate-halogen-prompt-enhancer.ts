@@ -17,6 +17,7 @@ import { HalogenRuntime } from "../server/halogen-runtime.ts";
 import { localWriterCacheKey, resolveLocalWriter } from "../server/local-writer.ts";
 import { acquireTextPhase } from "../server/text-phase.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
+import { extractRequiredDialogue, validateDialogueContract } from "../server/dialogue-contract.ts";
 
 const root = repoRoot();
 const app = loadRegistry(root).apps.find((row) => row.id === "prompt-enhancer");
@@ -81,16 +82,26 @@ type Run = {
   validity: ReturnType<typeof validity>;
 };
 
-function validity(mode: string, text: string) {
-  const sections = mode === "ref2va"
+function validity(mode: string, text: string, brief: string) {
+  const names = mode === "ref2va"
     ? ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]
     : ["integrated_multimodal_description", "overall_soundscape", "non_diegetic_music"];
+  const positions = names.map((name) => ({ name, at: text.search(new RegExp(`(^|\\n)\\s*${name}\\s*:`, "i")) }));
+  const sectionProblems = positions.flatMap(({ name, at }, index) => {
+    const problems: string[] = [];
+    if (at < 0) problems.push(`missing ${name}`);
+    else if (!text.slice(at).replace(new RegExp(`^\\s*${name}\\s*:`, "i"), "").trim()) problems.push(`empty ${name}`);
+    if (index > 0 && at >= 0 && positions[index - 1].at >= 0 && at < positions[index - 1].at) problems.push(`${name} out of order`);
+    return problems;
+  });
+  const dialogue = validateDialogueContract(text, extractRequiredDialogue(brief));
+  const preamble = /^(sure|here|as an ai|i can)/i.test(text.trim());
+  const fenced = /```/.test(text);
   return {
     length: text.length,
-    sections: Object.fromEntries(sections.map((name) => [name, new RegExp(`(^|\\n)\\s*${name}\\s*:`, "i").test(text)])),
-    preamble: /^(sure|here|as an ai|i can)/i.test(text.trim()),
-    fenced: /```/.test(text),
-    empty: !text.trim(),
+    sections: Object.fromEntries(positions.map(({ name, at }) => [name, at >= 0])),
+    sectionProblems, dialogue, preamble, fenced, empty: !text.trim(),
+    accepted: dialogue.ok && sectionProblems.length === 0 && !preamble && !fenced && !!text.trim(),
   };
 }
 
@@ -124,7 +135,7 @@ async function runComfy(fixture: typeof fixtures[number], phase: "cold" | "warm"
     firstProgressMs, firstTokenMs, totalMs, text,
     promptTokens: null, completionTokens: null, cachedTokens: null, promptPerSecond: null, predictedPerSecond: null,
     timings: { jobStartedAt: job.startedAt?.toISOString() ?? null, jobCompletedAt: job.completedAt?.toISOString() ?? null },
-    usage: null, finishReason: text ? "stop" : null, errors: [], validity: validity(fixture.mode, text),
+    usage: null, finishReason: text ? "stop" : null, errors: [], validity: validity(fixture.mode, text, fixture.prompt),
   };
 }
 
@@ -186,7 +197,7 @@ async function runHalogen(fixture: typeof fixtures[number], phase: "cold" | "war
     promptPerSecond: Number(timings?.prompt_per_second ?? 0) || null,
     predictedPerSecond: Number(timings?.predicted_per_second ?? 0) || null,
     timings: { ...(timings ?? {}), differences }, usage,
-    finishReason, errors: [], validity: validity(fixture.mode, text),
+    finishReason, errors: [], validity: validity(fixture.mode, text, fixture.prompt),
   };
 }
 

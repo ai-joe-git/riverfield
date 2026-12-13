@@ -37,7 +37,7 @@ Raw results: `results.json`.
 
 ## Migration status
 
-The observer completion adapter is **opt-in** (`RIVERFIELD_HALOGEN_OBSERVER=1`) until the
+The observer completion adapter is **opt-in** (`RIVERFIELD_HALOGEN_OBSERVER_ASSET=1`) until the
 visual/comparison, reference-QA and senior-continuity contracts have their own A/B records.
 This asset-analysis run is the first observer-family validation; it does not by itself
 authorize the whole family.

@@ -47,7 +47,11 @@ import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt
 import { HalogenRuntime } from "./halogen-runtime.ts";
 import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localPromptFamilyEnabled, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
 import { acquireTextPhase } from "./text-phase.ts";
-import { createLocalObserverComplete } from "./local-observer.ts";
+import { createLocalObserverComplete, type ObserverCapability } from "./local-observer.ts";
+import { createLocalStudioComplete } from "./local-studio.ts";
+import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
+import { writerOutputProblems } from "./output-contracts.ts";
+import { extractRequiredDialogue, validateDialogueContract } from "./dialogue-contract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -162,11 +166,21 @@ const publicAnalysisJob = (job: LockedAnalysisJob) => ({
 });
 /** The observer's isolated completion: native Halogen when configured, otherwise the
  *  installed ComfyUI observer graph. A configured Halogen failure is reported, never hidden. */
-async function observerTextComplete(observer: App, values: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string }> {
-  const local = createLocalObserverComplete({ halogen, runner: getRunner() });
+async function observerTextComplete(observer: App, values: Record<string, unknown>, signal: AbortSignal | undefined, capability: ObserverCapability): Promise<{ text: string }> {
+  const local = createLocalObserverComplete({ halogen, runner: getRunner(), capability });
   if (local) return local(values, signal);
   const { outputs } = await getRunner().runTexts(observer, values, signal);
   return { text: outputs[0]?.text ?? "" };
+}
+
+/** The existing studio-writer app is the authority for every mode prompt. The local adapter
+ *  only replaces its backend when the Studio family's validation gate is enabled. */
+async function studioWriterText(mode: string, prompt: string, maxTokens?: number, model?: string): Promise<string> {
+  const app = byId.get("studio-writer");
+  if (!app) throw new InputError("studio-writer is not installed");
+  const local = createLocalStudioComplete({ halogen, runner: getRunner(), app });
+  if (local) return local({ mode: mode as import("./studio-writer.ts").StudioWriteMode, prompt, ...(maxTokens ? { maxTokens } : {}), ...(model ? { model } : {}) });
+  return getRunner().generateText(app, { mode, prompt, ...(model ? { model } : {}), ...(maxTokens ? { max_tokens: maxTokens } : {}) } as Record<string, unknown>);
 }
 
 function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; blockId?: string; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
@@ -188,7 +202,7 @@ function startLockedAnalysisJob(productionId: string, input: { assetIds: string[
     job.startedAt = new Date().toISOString();
     try {
       const observer = createObserverApp(model);
-      const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal);
+      const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal, "asset");
       const analysis = await analyzeAssetsIntoStore({
         productions, productionId, assetIds: job.assetIds, ...(input.kind ? { kind: input.kind } : {}),
         ...(input.blockId ? { blockId: input.blockId } : {}),
@@ -253,8 +267,13 @@ const observations = () => observationManager ??= new ObservationManager({
   outDir, productions, inference: inference.run, runner: getRunner(),
   mediaRoots: productionMediaRoots(outDir), whisperApp: byId.get("whisper-turbo"),
   localComplete: async (values, signal) => {
-    const complete = createLocalObserverComplete({ halogen, runner: getRunner() });
-    if (!complete) throw new Error("The native Halogen observer is disabled.");
+    const complete = createLocalObserverComplete({ halogen, runner: getRunner(), capability: "visual" });
+    if (!complete) throw new Error("The native Halogen visual observer is disabled.");
+    return complete(values, signal);
+  },
+  localComparisonComplete: async (values, signal) => {
+    const complete = createLocalObserverComplete({ halogen, runner: getRunner(), capability: "comparison" });
+    if (!complete) throw new Error("The native Halogen comparison observer is disabled.");
     return complete(values, signal);
   },
 });
@@ -285,6 +304,10 @@ let studioService: StudioService | null = null;
 const studioRenderPreflight = new Map<string, Awaited<ReturnType<typeof ensureLockedBlocksForRun>>>();
 const studio = () => studioService ??= new StudioService({
   store: productions, runner: getRunner(), apps: byId, outDir,
+  localComplete: (() => {
+    const app = byId.get("studio-writer");
+    return app ? createLocalStudioComplete({ halogen, runner: getRunner(), app }) : undefined;
+  })(),
   historyEntry: (id) => history.get(id),
   liveAdapters: (decide) => new LiveProductionRunAdapters({
     baseUrl: studioURL, apps: byId, decide,
@@ -614,6 +637,10 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
       const { system, ...workflow } = resolveNativeWriter(enhancer, mode);
       if (saved.userMessage !== prompt || saved.systemPrompt !== system || JSON.stringify(saved.workflow) !== JSON.stringify(workflow))
         throw new InputError("A saved segment no longer matches its native writer inputs. Start a new preparation.");
+      const savedDialogue = validateDialogueContract(saved.finalPrompt, extractRequiredDialogue(saved.brief));
+      const savedOutput = writerOutputProblems(enhancer.id, mode, saved.finalPrompt);
+      if (!savedDialogue.ok || savedOutput.length)
+        throw new InputError(`The saved prompt no longer satisfies the writer contract: ${[...savedDialogue.problems, ...savedOutput].join("; ")}. Start a new preparation.`);
     }
     const plannedDialogue = target.kind === "windows" ? target.spec.windows[i]?.dialogue : undefined;
     const h3Dialogue = simpleH3
@@ -621,6 +648,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
       : undefined;
     const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, { prompt, mode, media, signal, h3Dialogue,
       singleLine: target.kind === "lines", allowedPictures: pictures, allowedAudios: next.audio_mode === "locked" ? 0 : audios,
+      validateOutput: (value) => writerOutputProblems(enhancer.id, mode, value),
       ...(writerOptions ?? {}),
       ...(audit ? { audit: { segment: i + 1, brief: draft, references, save: (receipt: WriterReceipt) => {
         audit.segments.push(receipt);
@@ -782,21 +810,6 @@ const referenceBootstraps = new Map<string, { startedAt: string; total: number; 
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
  *  open while four images render. */
-const REFERENCE_QA_SYSTEM = `You are Riverfield's reference inspector. You inspect ONE generated reference image against the intended canonical description and the isolated reference contract.
-Return ONLY one JSON object:
-{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"background_isolated":true|false,"turnaround_consistent":true|false|null,"extra_subjects":["..."],"unauthorized_additions":["..."],"defects":[{"region":"where","expected":"what the contract requires","observed":"what is actually there","severity":"blocking|warning"}],"evidence":"visible evidence","reasons":["short reason", ...]}
-CONTRACT:
-- STYLE: only transferable medium, palette, lighting, surface and camera language. No characters, creatures, robots, props, furniture, specific architecture or environment geometry. Any wheels, robot parts, bench, planter, nozzle, greenhouse panel or room is an unauthorized addition.
-- CHARACTER: ONE subject only, four consistent turnaround views, plain neutral background. No environment panel, scenery, second subject or attribute belonging to another entity. A natural animal must have natural anatomy only; mechanical wheels or robot parts on it are blocking unauthorized additions. A robot may have its own described mechanical parts.
-- PROP: only the intended object, consistent views, plain neutral background. No scenery, characters, creatures or anatomy.
-- SETTING: only the canonical environment and its explicitly required fixed fixtures. No characters, creatures, robot parts or unrelated anatomy.
-- DERIVATIVE: the accepted parent's geography/identity must be preserved; only the permitted variation may change.
-Reject when the subject/type is wrong, a required attribute is missing, the background is not isolated, there is an extra subject or an unauthorized addition, the turnaround is inconsistent across views, or a fixture/geography is wrong. Every rejection needs at least one concrete blocking defect with region, expected and observed. If every requirement is visibly satisfied, accept. Never reject on exclusively positive reasons, speculation, or a preference; never invent a defect.`;
-
-const REFERENCE_DERIVATIVE_QA_SYSTEM = `You are Riverfield's derivative reference inspector. You receive the accepted canonical parent image(s) first and the generated derivative last.
-Return ONLY one JSON object:
-{"accept":true|false,"observed_subject":"what is actually visible","observed_type":"human|robot|plant|animal|creature|vehicle|object|environment|other","matches_description":true|false,"matches_style":true|false,"parent_match":true|false,"background_isolated":true|false,"turnaround_consistent":true|false|null,"extra_subjects":["..."],"unauthorized_additions":["..."],"defects":[{"region":"where","expected":"what the parent/contract requires","observed":"what is actually there","severity":"blocking|warning"}],"evidence":"visible evidence","reasons":["short reason", ...]}
-The derivative must preserve the parent's physical geography, architecture, spatial relationships, doors, windows, fixture positions, furniture, materials, proportions and object identity. It may change only what the permitted transformation asks for. A different camera angle, lens, framing, depth of field or intended lighting change is NOT identity drift. A different room, a moved door, a vanished window, a changed fixture layout, an added/duplicated fixture or an unrelated building IS drift. Reject unintended additions or removals. Every rejection needs a concrete blocking defect with region, expected and observed; never reject on positive reasons or speculation. If you cannot compare the two images, set parent_match to false and explain.`;
 
 function referenceJson(text: string): Record<string, unknown> | null {
   const body = String(text ?? "").replace(/```[\s\S]*?```/g, (match) => match.replace(/```(?:json)?/gi, "")).trim();
@@ -837,7 +850,7 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   const runInspection = async (prompt: string) => {
     const { text } = await observerTextComplete(observer, {
       system_prompt: system, prompt, temperature: 0.1, max_output_tokens: 900, top_k: 0, top_p: 0.9, seed: 0, thinking: false, ...images,
-    });
+    }, undefined, "reference-qa");
     return { text, verdict: referenceJson(text) };
   };
   const first = await runInspection(basePrompt);
@@ -1271,7 +1284,7 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
       });
       return { text };
     }
-    const local = createLocalObserverComplete({ halogen, runner: getRunner() });
+    const local = createLocalObserverComplete({ halogen, runner: getRunner(), capability: "asset" });
     if (local) return local(input, signal);
     let last: unknown;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1775,6 +1788,7 @@ async function runStandalonePromptEnhancer(app: App, values: Values, signal?: Ab
     const receipts: WriterReceipt[] = [];
     const text = await writeWorkspacePrompt(session.writer, app, {
       prompt, mode, media, imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey,
+      validateOutput: (value) => writerOutputProblems(app.id, mode, value),
       audit: { segment: 1, brief: prompt, references, save: (receipt) => receipts.push(receipt) },
     });
     return { text, writer: receipts.map(compactWriterReceipt) };
@@ -1824,9 +1838,22 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
         if (enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && values.prompt_enhancer === true) {
           history.setPreparationProgress(entry.id, 0, 0);
+          const mode = String(runValues.prompt_mode ?? (runValues.flex_mode === "ref2va" ? "ref2va" : "t2va"));
+          let session: NativeWriterSession | null = null;
+          if (!hasNativeVideo(runValues as Record<string, unknown>) && localPromptFamilyEnabled(enhancer.id)) {
+            session = await beginNativeWriter({ signal: controller.signal, appId: app.id, mode, system: resolveNativeWriter(enhancer, mode).system });
+            if ("fallbackReason" in session)
+              history.setRender(entry, { localWriter: { backend: "halogen", fallbackReason: session.fallbackReason } });
+          }
+          const active = session && "writer" in session ? session : null;
           const writerBlocks = lockedContext(String(values.production_id ?? ""))?.blocks;
-          runValues = await enhanceDirectorValues(app, values, getRunner(), enhancer, undefined,
-            (done, total) => history.setPreparationProgress(entry.id, done, total), undefined, controller.signal, undefined, writerBlocks);
+          try {
+            runValues = await enhanceDirectorValues(app, runValues, getRunner(), enhancer, undefined,
+              (done, total) => history.setPreparationProgress(entry.id, done, total), active?.writer, controller.signal, undefined, writerBlocks,
+              active ? nativeWriterOptions(active) : undefined);
+          } finally {
+            if (active) await active.release().catch(() => undefined);
+          }
           history.updateValues(entry, runValues);
         }
         // Riverfield owns the canonical identity bytes: enforce pure T2V, strip any copy an LLM
@@ -2053,20 +2080,20 @@ const server = createServer(async (req, res) => {
           // Generate (or accept) a design and run the same bounded review/repair loop used by the
           // studio, returning the complete history. No production or GPU work is touched.
           let current = (body.design && typeof body.design === "object") ? body.design as StudioDesign
-            : parseProductionDesign(await getRunner().generateText(app, { mode: "design", prompt: designPrompt(brief, title, typeof body.durationSeconds === "number" ? body.durationSeconds : 60), ...(model ? { model } : {}), max_tokens: 3400 } as any), brief, title);
+            : parseProductionDesign(await studioWriterText("design", designPrompt(brief, title, typeof body.durationSeconds === "number" ? body.durationSeconds : 60), 3400, model), brief, title);
           const proposed = current;
           const history: DesignReviewStep[] = [];
           let attempts = 0; let last: DesignReviewStep | undefined; let blocked = false;
           for (;;) {
             const deterministic = deterministicDesignFindings(brief, current);
-            const reviewText = await getRunner().generateText(app, { mode: "design_qa", prompt: designQaPrompt(brief, current, deterministic), ...(model ? { model } : {}), max_tokens: 3200 } as any);
+            const reviewText = await studioWriterText("design_qa", designQaPrompt(brief, current, deterministic), 3200, model);
             const parsed = parseDesignQa(reviewText);
             const regressions = last ? designRegressionFindings(last.design, current, brief) : [];
             const merged = mergeDesignFindings(deterministic, parsed.findings, regressions);
             const adjudicated = await adjudicateDesignFindings({ design: current, brief, findings: merged,
               deterministicIds: new Set([...deterministic, ...regressions].map((row) => row.id)),
               adjudicate: async (input) => {
-                const text = await getRunner().generateText(app, { mode: "design_adjudicate", prompt: `COMMISSION:\n${brief}\n\nEVIDENCE:\n${input.finding.evidence}\n\nREQUIREMENT:\n${input.finding.requirement}\n\nDESIGN FIELD: ${input.finding.field ?? "(none)"}\nACTUAL VALUE:\n${input.actualValue}\n\nFINDING:\n${input.finding.finding}\n\nReturn ONLY the JSON status now.`, ...(model ? { model } : {}), max_tokens: 300 } as any);
+                const text = await studioWriterText("design_adjudicate", `COMMISSION:\n${brief}\n\nEVIDENCE:\n${input.finding.evidence}\n\nREQUIREMENT:\n${input.finding.requirement}\n\nDESIGN FIELD: ${input.finding.field ?? "(none)"}\nACTUAL VALUE:\n${input.actualValue}\n\nFINDING:\n${input.finding.finding}\n\nReturn ONLY the JSON status now.`, 300, model);
                 const match = /\{[\s\S]*\}/.exec(String(text ?? ""));
                 if (!match) return "unverified";
                 try { const status = (JSON.parse(match[0]) as { status?: string }).status; return status === "confirmed" || status === "unsupported" ? status : "unverified"; } catch { return "unverified"; }
@@ -2079,7 +2106,7 @@ const server = createServer(async (req, res) => {
             const blocking = blockingDesignFindings(adjudicated);
             if (!blocking.length) { blocked = false; break; }
             if (attempts >= 2) { blocked = true; break; }
-            current = parseProductionDesign(await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, current, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any), brief, title);
+            current = parseProductionDesign(await studioWriterText("design", designRepairPrompt(brief, current, blocking), 3400, model), brief, title);
             attempts += 1;
           }
           return send(res, 200, { status: blocked ? "blocked" : last?.findings.some((row) => row.severity === "warning") ? "warning" : "pass",
@@ -2088,10 +2115,10 @@ const server = createServer(async (req, res) => {
         }
         if (body.action === "repair") {
           const blocking = Array.isArray(body.findings) && body.findings.length ? body.findings as any[] : blockingDesignFindings(mergeDesignFindings(deterministic, parseDesignQa(String(body.reviewText ?? "")).findings));
-          const text = await getRunner().generateText(app, { mode: "design", prompt: designRepairPrompt(brief, design, blocking), ...(model ? { model } : {}), max_tokens: 3400 } as any);
+          const text = await studioWriterText("design", designRepairPrompt(brief, design, blocking), 3400, model);
           return send(res, 200, { design: parseProductionDesign(text, brief, title), raw: text });
         }
-        const text = await getRunner().generateText(app, { mode: "design_qa", prompt: designQaPrompt(brief, design, deterministic), ...(model ? { model } : {}), max_tokens: 3200 } as any);
+        const text = await studioWriterText("design_qa", designQaPrompt(brief, design, deterministic), 3200, model);
         const parsed = parseDesignQa(text);
         const findings = mergeDesignFindings(deterministic, parsed.findings);
         return send(res, 200, { verdict: parsed.verdict, deterministic, llm: parsed.findings, findings,
@@ -2494,7 +2521,7 @@ const server = createServer(async (req, res) => {
           const modelId = typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_OBSERVER_MODEL_ID;
           const model = observerModel(modelId);
           const observer = createObserverApp(model);
-          const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal);
+          const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal, "asset");
           const force = body.force === true;
           const analysis = await analyzeAssetsIntoStore({
             productions, productionId: id, assetIds: requested,
@@ -2769,7 +2796,7 @@ const server = createServer(async (req, res) => {
           try {
             result = await runSeniorContinuityReview({
               store: productions, runner: getRunner(), outDir, productionId: id,
-              complete: createLocalObserverComplete({ halogen, runner: getRunner() }),
+              complete: createLocalObserverComplete({ halogen, runner: getRunner(), capability: "continuity" }),
               preparedReviewId: body.preparedReviewId, baselineReviewId: body.baselineReviewId,
               ...(typeof body.maxImages === "number" ? { maxImages: body.maxImages } : {}),
               ...(Array.isArray(body.humanAuditFindings) ? { humanAuditFindings: body.humanAuditFindings } : {}),
@@ -4089,7 +4116,11 @@ const server = createServer(async (req, res) => {
         }
         if (req.method === "POST" && id === "start") {
           if (!halogen.configured()) return send(res, 409, { error: "The BlackRiver Halogen launch selection is not available." });
-          const status = await inference.run("Start native Halogen writer", () => halogen.ensure());
+          const status = await inference.run("Start native Halogen writer", async () => {
+            const release = await acquireTextPhase(getRunner(), { staysResident: comfyWorkerStaysResident() });
+            try { return await halogen.ensure(); }
+            finally { await release().catch(() => undefined); }
+          });
           return send(res, 200, status);
         }
         if (req.method === "POST" && id === "stop") {

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadRegistry, repoRoot } from "../server/registry.ts";
-import { resolveNativeWriter, validateWorkspaceWriter, workspaceWriterParameters,
+import { resolveNativeWriter, validateWorkspaceWriter, workspaceWriterParameters, writerHash,
   writeWorkspaceCompletion, writeWorkspacePrompt, type WriterReceipt } from "../server/workspace-writer.ts";
-import { compactWriterReceipt, localPromptEnhancerEligible, workspaceWriterFromHalogen } from "../server/local-writer.ts";
+import { compactWriterReceipt, localPromptEnhancerEligible, localText, workspaceWriterFromHalogen } from "../server/local-writer.ts";
 import type { HalogenStatus } from "../server/halogen-runtime.ts";
 
 const app = loadRegistry(repoRoot()).apps.find((row) => row.id === "prompt-enhancer")!;
@@ -106,6 +106,13 @@ test("the default writer contract remains text-first with its 12,000-character b
   assert.equal(body.messages[1].content[1].type, "image_url");
   await assert.rejects(writeWorkspacePrompt(writer, app, { mode: "t2va", prompt: "Draft", media: {} }, async () =>
     Response.json({ choices: [{ finish_reason: "stop", message: { content: "x".repeat(12_001) } }] })), /12,000-character limit/);
+});
+
+test("multimodal receipts carry the ordered reference SHA-256 identities", async () => {
+  const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png", type: "image/png" };
+  const result = await localText(writer, { system: "system", prompt: "observe", images: [png], maxTokens: 16 }, async () =>
+    Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }));
+  assert.deepEqual(result.receipt.references, [{ slot: "image1", kind: "image", sha256: writerHash(png.bytes) }]);
 });
 
 test("MTP mode and cache policy are explicit, and every call is a fresh two-message context", async () => {

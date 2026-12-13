@@ -3,6 +3,7 @@ import { InputError } from "./input-error.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applyInputs, resolveValues, type FileValue } from "./runner.ts";
+import { extractRequiredDialogue, validateDialogueContract, type RequiredDialogueLine } from "./dialogue-contract.ts";
 
 export const writerSamplingKeys = ["temperature", "top_k", "top_p", "min_p", "repetition_penalty", "presence_penalty", "seed"] as const;
 type SamplingKey = typeof writerSamplingKeys[number];
@@ -49,13 +50,15 @@ export function validateWorkspaceWriter(value: unknown): WorkspaceWriter {
 
 /** Apply the same installed manifest defaults, mode option and graph bindings as Runner.submit. */
 export function resolveNativeWriter(app: App, mode: string): NativeWriter {
-  const modeInput = app.inputs.find(field => field.id === "prompt_mode");
+  const modeInput = app.inputs.find(field => field.id === "prompt_mode")
+    ?? app.inputs.find(field => field.type === "select"
+      && field.options?.some(option => (option.sets ?? []).some(set => set.field === "value" && /^(sys|system_prompt|enh_sys)$/.test(set.node))));
   if (!modeInput?.options?.some(option => option.value === mode))
     throw new InputError(`${app.id} does not have a native ${mode} prompt preset.`);
   const graph: NonNullable<App["graph"]> = app.workflowPath ? JSON.parse(readFileSync(app.workflowPath, "utf8")) : structuredClone(app.graph ?? {});
   if (Object.values(graph).filter(node => node.class_type === "TextGenerateV2").length !== 1)
     throw new InputError("Riverfield enhancer has no unambiguous system prompt binding.");
-  applyInputs(app, resolveValues(app, { prompt_mode: mode, prompt: "Workspace prompt" }), {
+  applyInputs(app, resolveValues(app, { [modeInput.id]: mode, prompt: "Workspace prompt" }), {
     json: graph,
     setInput(node, field, value) {
       if (!graph[node]?.inputs) throw new InputError(`Unknown enhancer node ${node}.`);
@@ -207,12 +210,20 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   imagesFirst?: boolean;
   /** Per-call completeness bound. The default keeps the existing writer contract at 12,000. */
   maxChars?: number;
+  /** Optional smaller output budget; never exceeds the native workflow's max_length. */
+  maxTokens?: number;
+  /** Deterministic family contract; returning problems rejects the prompt before downstream use. */
+  validateOutput?: (text: string) => string[];
   promptCacheKey?: string;
   /** Native H3 accepts its writer's scene formatting. Compare optional quoted words for the audit. */
   h3Dialogue?: string[];
 }, request = fetch): Promise<string> {
   const { system, ...workflow } = resolveNativeWriter(enhancer, input.mode);
   const { requestParameters, differences } = workspaceWriterParameters(writer, { system, ...workflow });
+  if (input.maxTokens !== undefined) {
+    if (!Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1) throw new InputError("Invalid native writer token budget.");
+    requestParameters.max_tokens = Math.min(Number(requestParameters.max_tokens ?? input.maxTokens), input.maxTokens);
+  }
   if (input.audit?.references.some(reference => reference.kind === "audio"))
     differences.push("The render carries standalone audio. The text writer does not receive audio bytes.");
   if (Object.keys(input.media).some(key => key.startsWith("video")))
@@ -230,22 +241,31 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   if (choice?.finish_reason === "length" || !text || text.length > maxChars)
     throw new Error(`BlackRiver's local writer did not return a complete prompt within Riverfield's ${maxChars.toLocaleString("en-US")}-character limit.`);
   validateWriterReferences(text, input.allowedPictures ?? images.length, input.allowedAudios);
-  const actual = nativeDialogueLines(text);
-  if (input.h3Dialogue) {
-    if (input.h3Dialogue.length && !hasDialogueInOrder(input.h3Dialogue, actual))
-      differences.push("The native writer's dialogue differs from the requested lines. Verify the rendered speech when reviewing this segment.");
-  } else {
-    const requiredDialogue = nativeDialogueLines(input.audit?.brief ?? "");
-    if (requiredDialogue.length && (actual.length !== requiredDialogue.length || requiredDialogue.some((line, i) =>
-      actual[i] !== line && actual[i].replace(leadingLanguage, "") !== line)))
-      throw new InputError("The writer changed explicitly supplied dialogue. No render was submitted.");
-  }
+  const requiredDialogue = requiredDialogueFor(input);
+  const dialogue = validateDialogueContract(text, requiredDialogue);
+  if (!dialogue.ok)
+    throw new InputError(`The writer violated the spoken-dialogue contract: ${dialogue.problems.join("; ")}. No render was submitted.`);
+  const outputProblems = input.validateOutput?.(text) ?? [];
+  if (outputProblems.length)
+    throw new InputError(`The writer violated its output contract: ${outputProblems.join("; ")}. No render was submitted.`);
   input.audit?.save({ segment: input.audit.segment, brief: input.audit.brief, systemPrompt: system, systemSha256: writerHash(system),
     userMessage: input.prompt, references: input.audit.references, model: writer.model, backend: writer.backend ?? "openai-compatible",
     runtimeVersion: writer.runtimeVersion, workflow, requestParameters,
     ...(input.promptCacheKey ? { promptCacheKey: input.promptCacheKey } : {}), differences, rawResponse,
     finalPrompt: text, finalPromptSha256: writerHash(text) });
   return text;
+}
+
+function requiredDialogueFor(input: { h3Dialogue?: string[]; audit?: { brief: string } }): RequiredDialogueLine[] {
+  if (input.h3Dialogue?.length) {
+    return input.h3Dialogue.flatMap((line) => {
+      const parsed = extractRequiredDialogue(`Dialogue:\n${line}`);
+      if (parsed.length) return parsed;
+      const match = /^(?:\[([^\]]+)\]\s*)?([\s\S]+)$/.exec(line.trim());
+      return match?.[2] ? [{ text: match[2].trim(), ...(match[1] ? { language: match[1].trim() } : {}) }] : [];
+    });
+  }
+  return extractRequiredDialogue(input.audit?.brief ?? "");
 }
 
 const leadingLanguage = /^\[[^\]\r\n]+\]\s*/;
@@ -258,21 +278,6 @@ export function nativeDialogueLines(text: string): string[] {
 /** Old saved plans wrapped even raw dialogue in native tags. Reopen them as ordinary prose. */
 export function plainDirectorDraft(text: string): string {
   return text.replace(dialogueTag, (_, dialogue: string) => `"${dialogue.trim().replace(leadingLanguage, "")}"`);
-}
-
-function hasDialogueInOrder(expected: string[], actual: string[]) {
-  const words = (text: string) => (text.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
-  const spoken = ` ${words(actual.map(line => line.replace(leadingLanguage, "")).join(" "))} `;
-  let next = 0;
-  for (const line of expected) {
-    const quoted = /:\s*["“'](.+)["”']\s*$/.exec(line)?.[1];
-    const phrase = words((quoted ?? line).replace(leadingLanguage, ""));
-    if (!phrase) continue;
-    const offset = spoken.indexOf(` ${phrase} `, next);
-    if (offset < 0) return false;
-    next = offset + phrase.length + 1;
-  }
-  return true;
 }
 
 export function validateWriterReferences(text: string, pictures: number, audios?: number) {

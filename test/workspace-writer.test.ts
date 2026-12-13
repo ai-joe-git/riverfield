@@ -158,31 +158,36 @@ test("the writer rejects changes to verbatim dialogue or impossible Picture numb
   const completion = (content: string): typeof fetch => async () => Response.json({ choices: [{ finish_reason:"stop", message:{content} }] });
   const input = { prompt:"Frame the scene.", mode:"t2va", media:{},
     audit:{segment:1,brief:"<d>Exactly this!</d>",references:[],save:()=>{}}, allowedPictures:0 };
-  await assert.rejects(writeWorkspacePrompt(writer,app,input,completion("<d>[English] Almost this!</d>")),/changed explicitly/);
-  await assert.rejects(writeWorkspacePrompt(writer,app,input,completion("<Picture 9> <d>[English] Exactly this!</d>")),/supplied segment/);
-  assert.equal(await writeWorkspacePrompt(writer,app,input,completion("<d>[English] Exactly this!</d>")),"<d>[English] Exactly this!</d>");
+  await assert.rejects(writeWorkspacePrompt(writer,app,input,completion("Narrator (S1) says: <d>[English] Almost this!</d>")),/spoken-dialogue contract/);
+  await assert.rejects(writeWorkspacePrompt(writer,app,input,completion("<Picture 9> Narrator (S1) says: <d>[English] Exactly this!</d>")),/supplied segment/);
+  assert.equal(await writeWorkspacePrompt(writer,app,input,completion("Narrator (S1) says: <d>[English] Exactly this!</d>")),"Narrator (S1) says: <d>[English] Exactly this!</d>");
 });
 
-test("native H3 owns dialogue formatting and reports altered words in the receipt", async () => {
+test("native H3 rejects merged, rewritten, retagged or reassigned dialogue", async () => {
   const dialogue = ['Momo: "Hello there."', 'Daichi: "Did it work?"'];
   const brief = "Momo opens the window.\nDialogue:\n" + dialogue.join("\n");
   const outputs = [
-    "<d>[English] Hello there! Did it work?</d>",
-    "<d>[English] Hello there! It worked.</d>",
+    "Momo (S1) says: <d>[English] Hello there! Did it work?</d>",
+    "Momo (S1) says: <d>[English] Hello there.</d> Daichi (S2) says: <d>[English] It worked.</d>",
+    "Momo (S1) says: <d>[Japanese] Hello there.</d> Daichi (S2) says: <d>[English] Did it work?</d>",
+    "Momo (S1) says: <d>[English] Hello there.</d> Daichi (S1) says: <d>[English] Did it work?</d>",
   ];
-  for (const [index, message] of outputs.entries()) {
-    let receipt: WriterReceipt | undefined;
-    const final = await writeWorkspacePrompt(writer,app,{prompt:brief,mode:"t2va",media:{},h3Dialogue:dialogue,
-      audit:{segment:1,brief,references:[],save:value=>{receipt=value;}}},async (_url, init) => {
+  for (const message of outputs) {
+    await assert.rejects(writeWorkspacePrompt(writer,app,{prompt:brief,mode:"t2va",media:{},h3Dialogue:dialogue,
+      audit:{segment:1,brief,references:[],save:()=>{}}},async (_url, init) => {
       const request = JSON.parse(String(init?.body));
       assert.deepEqual(request.messages, [
         {role:"system",content:workspaceSystemPrompt(app,"t2va")}, {role:"user",content:brief},
       ]);
       return Response.json({choices:[{finish_reason:"stop",message:{content:message}}]});
-    });
-    assert.equal(final,message);
-    assert.ok(receipt);
-    assert.equal(receipt.differences.some(note=>note.includes("native writer's dialogue differs")),index===1);
+    }), /spoken-dialogue contract/);
   }
+  const good = "Momo (S1) says: <d>[English] Hello there.</d> Daichi (S2) says: <d>[English] Did it work?</d>";
+  let receipt: WriterReceipt | undefined;
+  assert.equal(await writeWorkspacePrompt(writer,app,{prompt:brief,mode:"t2va",media:{},h3Dialogue:dialogue,
+    audit:{segment:1,brief,references:[],save:value=>{receipt=value;}}},async () =>
+    Response.json({choices:[{finish_reason:"stop",message:{content:good}}]})), good);
+  assert.ok(receipt);
+  assert.equal(receipt.differences.some(note=>note.includes("dialogue differs")), false);
   assert.equal(plainDirectorDraft('Momo says <d>[English] Hello there.</d>'),'Momo says "Hello there."');
 });

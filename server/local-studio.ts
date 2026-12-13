@@ -1,0 +1,41 @@
+// Native Halogen completion for the Studio writer family.
+//
+// The installed studio-writer app still owns every mode's exact system prompt, sampling and
+// output contract. This adapter only replaces the autoregressive backend. It is opt-in until
+// the screenplay/design JSON contracts have their own A/B.
+import type { App } from "./registry.ts";
+import type { Runner } from "./runner.ts";
+import { comfyWorkerStaysResident } from "./comfy-mode.ts";
+import { acquireTextPhase } from "./text-phase.ts";
+import { HalogenRuntime } from "./halogen-runtime.ts";
+import { localWriterEnabled, resolveLocalWriter } from "./local-writer.ts";
+import { writeWorkspacePrompt } from "./workspace-writer.ts";
+import type { StudioWriteMode } from "./studio-writer.ts";
+
+export type LocalStudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number; model?: string }) => Promise<string>;
+
+export function createLocalStudioComplete({ halogen, runner, app }: {
+  halogen: HalogenRuntime; runner: Runner; app: App;
+}): LocalStudioComplete | undefined {
+  if (!localWriterEnabled()) return undefined;
+  if (!["1", "true", "yes", "on"].includes(String(process.env.RIVERFIELD_HALOGEN_STUDIO ?? "0").toLowerCase()))
+    return undefined;
+  return async (request) => {
+    const release = await acquireTextPhase(runner, { staysResident: comfyWorkerStaysResident() });
+    try {
+      await halogen.ensure();
+      const writer = await resolveLocalWriter(halogen);
+      if (!writer) throw new Error("Halogen is not serving the target writer.");
+      const maxTokens = Number.isSafeInteger(request.maxTokens) && request.maxTokens! > 0 ? request.maxTokens : undefined;
+      return await writeWorkspacePrompt(writer, app, {
+        mode: request.mode,
+        prompt: request.prompt,
+        media: {},
+        ...(maxTokens ? { maxTokens } : {}),
+        maxChars: Math.max(12_000, (maxTokens ?? 3000) * 8),
+      });
+    } finally {
+      await release().catch(() => undefined);
+    }
+  };
+}

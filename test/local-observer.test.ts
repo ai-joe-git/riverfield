@@ -29,35 +29,35 @@ const capable = { async ensure() { return status; }, async status() { return sta
 const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png", type: "image/png" };
 
 test("the native observer is opt-in until its own contract validation is recorded", () => {
-  const previous = process.env.RIVERFIELD_HALOGEN_OBSERVER;
+  const previous = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   try {
-    delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    assert.equal(createLocalObserverComplete({ halogen: capable, runner }), undefined);
-    process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
-    assert.equal(typeof createLocalObserverComplete({ halogen: capable, runner }), "function");
+    delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    assert.equal(createLocalObserverComplete({ halogen: capable, runner, capability: "asset" }), undefined);
+    process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
+    assert.equal(typeof createLocalObserverComplete({ halogen: capable, runner, capability: "asset" }), "function");
   } finally {
-    if (previous === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    else process.env.RIVERFIELD_HALOGEN_OBSERVER = previous;
+    if (previous === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previous;
   }
 });
 
 test("native video or audio is refused instead of being silently omitted", async () => {
-  const previous = process.env.RIVERFIELD_HALOGEN_OBSERVER;
-  process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
+  const previous = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+  process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
   try {
-    const complete = createLocalObserverComplete({ halogen: unsupported, runner })!;
+    const complete = createLocalObserverComplete({ halogen: unsupported, runner, capability: "asset" })!;
     await assert.rejects(complete({ system_prompt: "system", prompt: "observe", video1: {} }), /does not accept native video or audio/);
     await assert.rejects(complete({ system_prompt: "system", prompt: "observe", audio1: {} }), /does not accept native video or audio/);
   } finally {
-    if (previous === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    else process.env.RIVERFIELD_HALOGEN_OBSERVER = previous;
+    if (previous === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previous;
   }
 });
 
 test("a truncated observer answer is retried once with a larger token budget", async () => {
-  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER;
+  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;
-  process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
+  process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
   const bodies: any[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
@@ -69,7 +69,7 @@ test("a truncated observer answer is retried once with a larger token budget", a
     });
   }) as typeof fetch;
   try {
-    const complete = createLocalObserverComplete({ halogen: capable, runner })!;
+    const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
     const result = await complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
       temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png });
     assert.equal(result.text, "A complete description.");
@@ -77,15 +77,15 @@ test("a truncated observer answer is retried once with a larger token budget", a
     assert.equal(result.receipt?.finishReason, "stop");
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    else process.env.RIVERFIELD_HALOGEN_OBSERVER = previousEnv;
+    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previousEnv;
   }
 });
 
 test("an unbalanced quoted phrase is retried, then rejected if it persists", async () => {
-  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER;
+  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;
-  process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
+  process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
   const bodies: any[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     bodies.push(JSON.parse(String(init.body)));
@@ -93,32 +93,32 @@ test("an unbalanced quoted phrase is retried, then rejected if it persists", asy
       usage: { prompt_tokens: 20, completion_tokens: 5 }, timings: { prompt_n: 20, predicted_n: 5 } });
   }) as typeof fetch;
   try {
-    const complete = createLocalObserverComplete({ halogen: capable, runner })!;
+    const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
     await assert.rejects(complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
       temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png }), /unbalanced/);
     assert.equal(bodies.length, 2);
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    else process.env.RIVERFIELD_HALOGEN_OBSERVER = previousEnv;
+    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previousEnv;
   }
 });
 
 test("a still-truncated observer answer is rejected, not returned as canonical text", async () => {
-  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER;
+  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;
-  process.env.RIVERFIELD_HALOGEN_OBSERVER = "1";
+  process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
   globalThis.fetch = (async () => Response.json({
     choices: [{ finish_reason: "length", message: { content: "still incomplete" } }],
     usage: { prompt_tokens: 20, completion_tokens: 2 }, timings: { prompt_n: 20, predicted_n: 2 },
   })) as typeof fetch;
   try {
-    const complete = createLocalObserverComplete({ halogen: capable, runner })!;
+    const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
     await assert.rejects(complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
       temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png }), /output token limit/);
   } finally {
     globalThis.fetch = previousFetch;
-    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER;
-    else process.env.RIVERFIELD_HALOGEN_OBSERVER = previousEnv;
+    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previousEnv;
   }
 });

@@ -62,6 +62,23 @@ Speedups over the installed ComfyUI path:
   empty think block. The authored system and user prompts are unchanged; the wrapper differs
   from the ComfyUI Qwen3.8 template. No native template patch was applied.
 
+## Strict dialogue and section audit
+
+The recorded outputs were re-audited with the production dialogue contract
+(`server/dialogue-contract.ts`), not merely for section presence:
+
+- `A-t2va-*`, `A-ref2va-*`, `B-t2va-cold/warm`: accepted.
+- `B-t2va-warm-different-prompt`: rejected because the raw output was wrapped in a complete
+  ` ```text ` fence. The production `normalizeWorkspaceText` strips that fence; the raw model
+  output is still an instruction-adherence defect.
+- `B-ref2va-warm`: rejected — only one of the two required lines is present, the line is tagged
+  `[Japanese]` for English text, and Daichi’s line is missing.
+- `B-ref2va-warm-different-prompt`: rejected — Akari’s line is rewritten (`Yakushita ne.`),
+  tagged `[Japanese]`, and Daichi’s line is missing.
+
+The production writer now throws `InputError` for every such violation before any render.
+See `dialogue-and-section-audit.json`.
+
 ## Raw files
 
 - `A-*.txt`, `B-*.txt`: exact outputs.

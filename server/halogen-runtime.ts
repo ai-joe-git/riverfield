@@ -295,6 +295,9 @@ type ContainerRow = { name: string; status: string; image: string };
 export class HalogenRuntime {
   private configCache: HalogenLaunchConfig | null = null;
   private starting: Promise<HalogenStatus> | null = null;
+  /** GTT in use before Riverfield created its container. Used to prove release, not just
+   *  that the HTTP endpoint stopped answering. */
+  private baselineGttMb: number | null = null;
   readonly root: string;
   readonly env: NodeJS.ProcessEnv;
   private exec: HalogenExec;
@@ -428,6 +431,7 @@ export class HalogenRuntime {
       throw new Error(`A Halogen container is already running but did not become ready (${waited.identity.reasons.join("; ") || "no identity answer"}). It will not be duplicated. Logs:\n${await this.logsOf(config, 80)}`);
     }
     this.preflight(config);
+    this.baselineGttMb = sampleResources().gttUsedMb ?? null;
     const ownState = await this.inspect(config.container, "{{.State.Status}}");
     if (ownState) {
       if (!await this.owned(config.container))
@@ -445,14 +449,25 @@ export class HalogenRuntime {
     throw new Error(`Halogen did not become ready with the target model (${waited.identity.reasons.join("; ") || "no identity answer"}). The failed Riverfield container was stopped. Logs:\n${logs}`);
   }
 
-  async stopOwned(): Promise<{ stopped: boolean; external: boolean }> {
+  private async waitContainerGone(config: HalogenLaunchConfig, timeoutMs = 30_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const state = await this.inspect(config.container, "{{.State.Status}}");
+      if (!state || !/^(running|up|restarting|paused)$/i.test(state)) return true;
+      if (Date.now() >= deadline) return false;
+      await this.sleep(500);
+    }
+  }
+
+  async stopOwned(): Promise<{ stopped: boolean; external: boolean; verifiedGone: boolean }> {
     const config = this.config();
     const state = await this.inspect(config.container, "{{.State.Status}}");
-    if (!state) return { stopped: false, external: false };
-    if (!await this.owned(config.container)) return { stopped: false, external: true };
+    if (!state) return { stopped: false, external: false, verifiedGone: true };
+    if (!await this.owned(config.container)) return { stopped: false, external: true, verifiedGone: false };
     await this.exec(config.engine, ["stop", "-t", "30", config.container], { timeout: 60000, allowFailure: true });
     await this.exec(config.engine, ["rm", "-f", config.container], { timeout: 30000, allowFailure: true });
-    return { stopped: true, external: false };
+    const verifiedGone = await this.waitContainerGone(config);
+    return { stopped: true, external: false, verifiedGone };
   }
 
   /** A heavy ComfyUI render must not share the GPU with a resident Halogen model. */
@@ -471,14 +486,26 @@ export class HalogenRuntime {
       if (this.env.RIVERFIELD_HALOGEN_ALLOW_COEXIST === "1") return { parked: false, external: true, coexisting: true };
       throw new Error(`Halogen answers on ${status.config.apiBase} but is not a Riverfield-owned container. Refusing to stop it.`);
     }
+    const beforeStopGtt = sampleResources().gttUsedMb ?? null;
     const stopped = await this.stopOwned();
-    const deadline = Date.now() + 30_000;
+    const deadline = Date.now() + 60_000;
+    let lastState = "";
+    let lastHealth = true;
+    let lastGtt = beforeStopGtt;
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
-      if (!(await this.health(1200))) return { parked: stopped.stopped, external: false, coexisting: false };
+      lastState = await this.inspect(status.config.container, "{{.State.Status}}");
+      lastHealth = !!(await this.health(1200));
+      lastGtt = sampleResources().gttUsedMb ?? lastGtt;
+      const containerGone = !lastState || !/^(running|up|restarting|paused)$/i.test(lastState);
+      const gttReleased = lastGtt === null || beforeStopGtt === null
+        || lastGtt <= beforeStopGtt - 4 * 1024
+        || (this.baselineGttMb !== null && lastGtt <= this.baselineGttMb + 4 * 1024);
+      if (stopped.verifiedGone && containerGone && !lastHealth && gttReleased)
+        return { parked: stopped.stopped, external: false, coexisting: false };
       await this.sleep(500);
     }
-    throw new Error("Halogen was stopped, but its API still answers. ComfyUI was not started.");
+    throw new Error(`Halogen did not release the GPU cleanly (container ${lastState || "gone"}, API ${lastHealth ? "answering" : "gone"}, GTT ${lastGtt ?? "unknown"} MB vs ${beforeStopGtt ?? "unknown"} MB before stop). ComfyUI was not started.`);
   }
 
   async logs(lines = 160): Promise<string> {

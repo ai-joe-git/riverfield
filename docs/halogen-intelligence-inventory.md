@@ -15,13 +15,14 @@ contract and output checks pass.
 | Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract; default enabled |
 | Director prompt jobs / `/prompts` / `prepare-prompts` | implemented through the same contract; external `workspace_writer` preserved |
 | LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; its own prompt A/B is pending |
-| Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER=1`; ComfyUI retained when native video/audio is requested |
-| Locked-block asset analysis | native completion adapter wired behind the same observer flag; small A/B recorded |
-| Reference QA and derivative QA | native completion adapter wired behind the same observer flag |
-| Senior continuity review | native completion adapter wired behind the same observer flag |
-| Studio writer / production design / screenplay | not migrated |
-| LTX prompt generator and Director inline enhancers | not migrated |
-| Image prompt expanders | not migrated; require per-model contract validation |
+| Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_VISUAL=1` and `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON=1`; ComfyUI retained when native video/audio is requested |
+| Locked-block asset analysis | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_ASSET=1`; small A/B recorded |
+| Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1` |
+| Senior continuity review | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY=1` |
+| Studio writer / production design / screenplay | native adapter wired behind `RIVERFIELD_HALOGEN_STUDIO=1`; design JSON A/B recorded, but the creative direction diverged and the flag stays off pending a quality gate |
+| LTX prompt generator and LTX Director | same writer adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; focused A/B pending |
+| H3/Director inline enhancers | the standard `prompt_enhancer:true` path now uses the validated native writer and prunes the inline `enh_gen` branch; the graph remains the fallback |
+| Image prompt expanders | not migrated; each is embedded in a diffusion workflow with a switch or template that must be pruned/re-bound, and several use model-specific upsamplers. See the technical blockers below. |
 | SFX/audio prompt writers | not migrated |
 | Context isolation probe (`scripts/verify-halogen-isolation.ts`) | implemented; run pending |
 | A/B prompt-enhancer validation (`scripts/validate-halogen-prompt-enhancer.ts`) | implemented; run in progress |
@@ -100,7 +101,13 @@ These are conditioning encoders, not autoregressive text generators:
 |---|---|---|
 | `RIVERFIELD_HALOGEN` | enabled | Master switch for the managed Halogen writer. Set `0` to keep all text work on ComfyUI. |
 | `RIVERFIELD_HALOGEN_LTX` | `0` | Enable the LTX prompt-writer family after its own prompt contract is validated. |
-| `RIVERFIELD_HALOGEN_OBSERVER` | `0` | Enable the observer/asset/reference/continuity family after its contract is validated. |
+| `RIVERFIELD_HALOGEN_OBSERVER_ASSET` | `0` | Enable native observer identity transcription for Locked Block asset analysis. |
+| `RIVERFIELD_HALOGEN_OBSERVER_VISUAL` | `0` | Enable the native visual observation pass. |
+| `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON` | `0` | Enable the native candidate-vs-intent comparison pass. |
+| `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA` | `0` | Enable native reference-image QA. |
+| `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY` | `0` | Enable the native senior continuity reviewer. |
+| `RIVERFIELD_HALOGEN_STUDIO` | `0` | Enable the Studio writer/design/screenplay family after its quality gate is approved. |
+| `RIVERFIELD_HALOGEN_IMAGE` | `0` | Reserved for the H3 image prompt-expansion adapters. |
 | `RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS` | `32000` | Per-prompt completeness bound for the prompt-writer family. |
 | `RIVERFIELD_HALOGEN_MIN_FREE_GIB` | `48` | Runtime preflight reservation. |
 | `RIVERFIELD_HALOGEN_START_TIMEOUT_MS` | `600000` | Maximum cold start wait. |
@@ -140,6 +147,26 @@ constrains the positions available to a request (the engine reserves prompt + ma
 separate Riverfield profile could therefore use the same checkpoint and vision tower with a
 262K or 128K pool for prompt/observer work; it must be measured independently and must not
 replace the validated 1M profile for long-context tasks.
+
+## Image and audio blockers
+
+These remain on ComfyUI because substituting the text generator alone would change the
+surrounding workflow, not just the backend:
+
+| Workflow | Technical blocker |
+|---|---|
+| `h3-image` | `TextGenerateV2` feeds `JsonExtractString` → `ComfySwitchNode`; the generator branch stays reachable when the switch is off unless the graph is pruned. A safe pre-expansion adapter must also remove the unused branch. |
+| `h3-image-edit` | The expander is a specialized `p-h3-image_prompt_upsampler_w4a8` checkpoint with a 1536-token edit contract and source-image ordering; Qwen4 has not been validated as a substitute for this upsampler. |
+| `h3-image-edit-minimax` | JSON expander plus a separate switch control; source images and edit instructions must remain ordered. Needs a dedicated rewire and A/B. |
+| `create-image` | The prompt input is a template (`{prompt} {look}`); pre-expansion must resolve the template without appending the look twice. |
+| `moss-image`, `moss-turbo`, `moss-turbo-jib-mix` | Prompt-rewrite switch plus model-specific Moss caption conventions; not validated with Qwen4. |
+| `styles`, `style-reference` | Qwen3VL 4B Krea2 style upsampler; the target Qwen4 may not preserve the style-transfer conventions. Needs a style-specific A/B. |
+| `qwen-image-2-1` | The prompt is hardcoded in the graph rather than an app input; migration requires a workflow redesign. |
+| `sfx` | T5Gemma/Qwen3.5 2B audio-prompt writer with a specialized sound-effect contract; not yet validated. |
+
+These are compatible autoregressive nodes in principle, but not safely substitutable without
+their own graph rewire, prompt-contract A/B and output-quality gate. They were not migrated in
+this pass.
 
 ## Receipt requirement
 

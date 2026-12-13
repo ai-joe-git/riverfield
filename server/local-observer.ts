@@ -10,7 +10,16 @@ import { acquireTextPhase } from "./text-phase.ts";
 import { HalogenRuntime } from "./halogen-runtime.ts";
 import { localText, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
 
+export type ObserverCapability = "asset" | "reference-qa" | "continuity" | "visual" | "comparison";
 export type LocalObserverComplete = (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number; receipt?: LocalWriterReceipt }>;
+
+const CAPABILITY_FLAGS: Record<ObserverCapability, string> = {
+  asset: "RIVERFIELD_HALOGEN_OBSERVER_ASSET",
+  "reference-qa": "RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA",
+  continuity: "RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY",
+  visual: "RIVERFIELD_HALOGEN_OBSERVER_VISUAL",
+  comparison: "RIVERFIELD_HALOGEN_OBSERVER_COMPARISON",
+};
 
 function observerTextProblem(text: string, finishReason?: string): string {
   const trimmed = text.trim();
@@ -26,11 +35,13 @@ function observerTextProblem(text: string, finishReason?: string): string {
   return "";
 }
 
-export function createLocalObserverComplete({ halogen, runner }: { halogen: HalogenRuntime; runner: Runner }): LocalObserverComplete | undefined {
+export function createLocalObserverComplete({ halogen, runner, capability }: {
+  halogen: HalogenRuntime; runner: Runner; capability: ObserverCapability;
+}): LocalObserverComplete | undefined {
   if (!localWriterEnabled()) return undefined;
-  // The observer family is migrated after the prompt-enhancer A/B. Until its own contract
-  // validation is recorded, keep the installed ComfyUI observer unless explicitly enabled.
-  if (!["1", "true", "yes", "on"].includes(String(process.env.RIVERFIELD_HALOGEN_OBSERVER ?? "0").toLowerCase()))
+  // Each observer capability has its own validation gate. An asset-transcription pass does not
+  // authorize reference QA, visual comparison or continuity review.
+  if (!["1", "true", "yes", "on"].includes(String(process.env[CAPABILITY_FLAGS[capability]] ?? "0").toLowerCase()))
     return undefined;
   return async (values, signal) => {
     // The target Halogen API has no native video/audio content path. Never silently drop a
