@@ -109,3 +109,102 @@ test("pause aborts the in-flight Studio task and prevents a checkpoint transitio
     assert.equal(calls, 1, "no task was submitted after the pause");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+const designText = JSON.stringify({
+  style: "SUITE 404 hand-drawn 2D Japanese anime, clean ink contours, two-tone cel shadows, painted backgrounds, warm tungsten practicals and subtle analog grain.",
+  entities: [{ key: "DAICHI", label: "Daichi", kind: "human", description: "A tall slender man with short spiky black hair, a white shirt, black trousers and brown shoes." }],
+  settings: [{ key: "KARAOKE_LOUNGE", label: "Karaoke Lounge", description: "A mauve and dusty-rose hotel karaoke room with a red-tiled floor, a small stage, a CRT television and a crimson sectional sofa." }],
+  props: [{ key: "MICROPHONE", label: "Karaoke Microphone", description: "A handheld microphone with a gold mesh grille, a maroon handle and a coiled cable." }],
+  constraints: ["no narration", "concise natural dialogue"],
+});
+
+const screenplayText = JSON.stringify({
+  title: "The Silent Karaoke",
+  logline: "Daichi's microphone dies, so he sings to Akari without it.",
+  actTitle: "The Silent Note",
+  scenes: [
+    { title: "The Grand Entrance", location: "Karaoke Lounge", characters: ["DAICHI"], props: ["MICROPHONE"],
+      synopsis: "Daichi takes the stage and starts a rehearsed song.", action: "Daichi raises the microphone and sings confidently.",
+      seconds: 15, soundscape: "Room tone and a backing track.", music: "N/A",
+      beats: [{ description: "Daichi raises the microphone to his lips.", camera: "wide" },
+        { description: "He sings the first line.", camera: "close-up", speaker: "DAICHI", line: "This one is for you." }] },
+    { title: "The Natural Note", location: "Karaoke Lounge", characters: ["DAICHI"],
+      synopsis: "He gives up on the equipment and sings honestly.", action: "Daichi lowers the dead microphone and sings to Akari.",
+      seconds: 15, soundscape: "Room tone and his unamplified voice.", music: "N/A",
+      beats: [{ description: "Daichi sets the microphone down and turns to Akari.", camera: "medium" },
+        { description: "He sings softly, off-mic.", camera: "close-up", speaker: "DAICHI", line: "No microphone needed." }] },
+  ],
+});
+
+test("pause, gateway restart and resume dispatch the real writer and record its receipt", async () => {
+  const { out, store } = fixture();
+  try {
+    let releaseWriter!: () => void;
+    const writerStarted = new Promise<void>((resolve) => { releaseWriter = resolve; });
+    let firstWriterCalls = 0;
+    const first = new StudioService({
+      store, runner: legacyRunner({ count: 0 }), apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localComplete: async ({ mode, signal }) => {
+        if (mode === "design") return { text: designText, receipt: receipt("production_design") };
+        if (mode === "design_qa") return { text: JSON.stringify({ verdict: "pass", findings: [] }), receipt: receipt("production_design_qa") };
+        firstWriterCalls += 1;
+        releaseWriter();
+        return await new Promise<StudioCompletion>((_, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("STUDIO_PAUSED"));
+          if (signal?.aborted) return abort();
+          signal?.addEventListener("abort", abort, { once: true });
+        });
+      },
+      localText: async ({ task }) => ({ text: "SUITE 404 anime style", receipt: receipt(task) }),
+    });
+    const commission = first.commission({
+      brief: "Create a 30-second SUITE 404 anime episode in the karaoke lounge where Daichi sings to Akari.",
+      durationSeconds: 30, productionId: "suite-404", title: "The Silent Karaoke",
+    });
+    const drive = first.drive(commission.productionId, commission.runId);
+    await writerStarted;
+    await first.control(commission.studioId, commission.productionId, "pause");
+    await drive;
+    const paused = store.snapshot("suite-404").productionRuns![commission.runId];
+    assert.equal(paused.status, "paused");
+    assert.equal(firstWriterCalls, 1, "the paused writer is not retried");
+    assert.ok(paused.studio!.scenes.every((scene) => scene.status !== "written"),
+      "a pause must not leave fictional fallback scenes marked written");
+    assert.equal(paused.studio!.scriptReview.performed, false);
+    assert.ok(!(paused.studio!.scriptReview.repairs ?? []).some((note) => /fallback/i.test(note)));
+
+    // A fresh service models the gateway restart: its pause set, abort controllers and adapter
+    // are new, while the store and the persisted run are the same.
+    let resumedWriterCalls = 0;
+    const restarted = new StudioService({
+      store, runner: legacyRunner({ count: 0 }), apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localComplete: async ({ mode }) => {
+        if (mode === "design") return { text: designText, receipt: receipt("production_design") };
+        if (mode === "design_qa") return { text: JSON.stringify({ verdict: "pass", findings: [] }), receipt: receipt("production_design_qa") };
+        resumedWriterCalls += 1;
+        if (mode === "outline" || mode === "outline_silent") return { text: screenplayText, receipt: receipt("screenplay_outline", "halogen-restarted") };
+        throw new Error(`unexpected writer mode ${mode}`);
+      },
+      localText: async ({ task }) => ({ text: "SUITE 404 anime style", receipt: receipt(task) }),
+    });
+    await restarted.control(commission.studioId, commission.productionId, "resume");
+    await (restarted as any).active.get(commission.studioId);
+
+    const resumed = store.snapshot("suite-404").productionRuns![commission.runId];
+    const studio = resumed.studio!;
+    assert.equal(resumed.status, "paused", "the run pauses on missing references, not on invented scenes");
+    assert.equal(resumedWriterCalls, 1, "resume must dispatch the writer exactly once");
+    assert.ok(studio.scenes.every((scene) => scene.status === "written"));
+    assert.ok(studio.scenes.every((scene) => scene.location === "Karaoke Lounge"));
+    assert.ok(studio.scenes.every((scene) => scene.location !== "the established setting"));
+    assert.ok(!studio.scenes.some((scene) => /established setting/.test(scene.id)),
+      "no fallback scene id survives the resume");
+    assert.ok(!resumed.jobs.some((job) => job.kind === "render"),
+      "the render engine must not be entered before the screenplay is written");
+    assert.equal(studio.design?.dialogueFree, false);
+    assert.equal(studio.scriptReview.performed, true);
+    const writerReceipt = (studio.intelligence ?? []).find((row) => row.task === "screenplay_outline");
+    assert.equal(writerReceipt?.backend, "halogen-restarted");
+    assert.match(resumed.errors.at(-1) ?? "", /Ref2VA cannot render unreferenced subjects/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

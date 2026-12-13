@@ -182,6 +182,9 @@ const receiptStatus = (run: ProductionRun): StudioReceipt["status"] => {
   return "running";
 };
 
+/** Stages that still need the Studio's own writing/design/compile work before rendering. */
+const PREPARE_STAGES = new Set(["design", "write", "plan", "compile"]);
+
 const episodeSlugOf = (studio: Pick<StudioState, "episodeId" | "episodeNumber">): string => {
   const fromId = /e(\d+)$/.exec(studio.episodeId ?? "")?.[1];
   const number = studio.episodeNumber ?? Number(fromId) ?? 1;
@@ -210,7 +213,12 @@ export class StudioService {
   private patch(studio: StudioState, runId: string, patch: Partial<StudioState>, reason: string) {
     const productionId = studio.productionId;
     const run = this.run(productionId, runId);
-    const next = { ...studio, ...patch, updatedAt: now() };
+    // Receipts are appended by recordIntelligence while a writer/observer call is in flight, so
+    // a checkpoint built from an older studio snapshot must not drop them.
+    const live = run.studio;
+    const next = { ...studio, ...patch,
+      ...(patch.intelligence ? {} : { intelligence: live?.intelligence ?? studio.intelligence }),
+      updatedAt: now() };
     this.deps.store.updateProductionRun(productionId, runId, { studio: next }, { kind: "agent", id: "studio" }, `studio:${runId}:${reason}:${run.revision}`);
     return next;
   }
@@ -498,11 +506,11 @@ export class StudioService {
           !TRANSIENT_STUDIO_ERROR.test(String((run.errors ?? []).at(-1) ?? "")))
         throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
       const resume = async () => {
-        if (["paused", "prepared", "awaiting_human", "failed"].includes(run.status) && run.studio?.progress.stage === "needs_attention" &&
-            !run.jobs.some(job => job.kind === "render") && !run.studio.pendingRevision) {
-          await this.active.get(studioId)?.catch(() => {});
-          const current = this.run(run.productionId, studioId);
-          const saved = current.studio!;
+        await this.active.get(studioId)?.catch(() => {});
+        let current = this.run(run.productionId, studioId);
+        let saved = current.studio!;
+        if (["paused", "prepared", "awaiting_human", "failed"].includes(current.status) && saved.progress.stage === "needs_attention" &&
+            !current.jobs.some(job => job.kind === "render") && !saved.pendingRevision) {
           const snapshot = this.deps.store.snapshot(current.productionId);
           const refreshed = saved.shotContract && saved.identity.cast.length > 12
             ? ensureIdentityBlocks(this.deps.store, { productionId: current.productionId, episodeId: saved.episodeId,
@@ -519,12 +527,25 @@ export class StudioService {
             status: "prepared", stage: "plan",
             studio: { ...studio, progress: { ...studio.progress, stage, message: "Rechecking the screenplay before GPU admission" } },
           }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-preflight:${current.revision}`);
-          await this.drive(run.productionId, studioId);
+          current = this.run(run.productionId, studioId);
+          saved = current.studio!;
+        }
+        // A pause issued while this resume waited for the previous task wins over the resume.
+        if (this.paused.has(studioId)) return;
+        // Writing/design/compile are not render work. Persist an active run before dispatching
+        // any intelligence task; entering the render engine here would render an unwritten plan.
+        if (PREPARE_STAGES.has(saved.progress.stage)) {
+          if (current.status === "paused") {
+            this.deps.store.updateProductionRun(current.productionId, current.id, {
+              status: "running", stage: "plan",
+              studio: { ...saved, progress: { ...saved.progress, message: "Resuming before writing the screenplay" } },
+            }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-active:${current.revision}`);
+            current = this.run(run.productionId, studioId);
+          }
+          await this.driveInner(run.productionId, studioId);
           return;
         }
-        if (run.status === "paused") {
-          await this.active.get(studioId)?.catch(() => {});
-          const current = this.run(run.productionId, studioId);
+        if (current.status === "paused") {
           const scene = current.scenePlan[current.currentSceneIndex];
           const observationId = scene?.observationIds.at(-1);
           const job = current.jobs.findLast(item => item.sceneId === scene?.sceneId && item.kind === "observation");
@@ -536,12 +557,17 @@ export class StudioService {
                 ? { ...item, status: "candidate_registered" as const, observationIds: [] } : item),
               jobs: current.jobs.map(item => item.requestKey === job.requestKey ? { ...item, status: "submitted" as const } : item),
             }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-observation:${current.revision}`);
+            current = this.run(run.productionId, studioId);
           }
           await engine.resume(run.productionId, studioId);
         }
-        await this.drive(run.productionId, studioId);
+        await this.driveInner(run.productionId, studioId);
       };
-      void resume().catch((error) => this.log(`studio resume failed: ${(error as Error).message}`));
+      // Register the resume as the run's active task so a concurrent studio_status/drive cannot
+      // start a second resume and re-enter the same paused run.
+      const task = resume().finally(() => { if (this.active.get(studioId) === task) this.active.delete(studioId); });
+      this.active.set(studioId, task);
+      void task.catch((error) => this.log(`studio resume failed: ${(error as Error).message}`));
     }
     return this.receipt(this.run(productionId, studioId));
   }
@@ -760,8 +786,10 @@ export class StudioService {
         dialogue: studio.shotContract || row.dialogue.length ? row.dialogue : scene.dialogue,
         targetSeconds: studio.shotContract ? row.seconds : scene.targetSeconds, shots: row.shots.length ? row.shots : scene.shots,
         status: "written", compiledAt: undefined, prompts: undefined, windowSeconds: undefined };
-    } catch {
-      return { ...scene, action: `${scene.action} ${notes}`.trim(), status: "written" };
+    } catch (error) {
+      // Appending the notes to the old action is not a revision: it marks a scene as written
+      // without any writer output. Fail the task and let the Studio report the real cause.
+      throw new Error(`STUDIO_REVISE_FAILED: ${(error as Error).message}`);
     }
   }
 
@@ -782,7 +810,7 @@ export class StudioService {
         const model = models.find((value) => /27b|heretic/i.test(value));
         text = await this.complete(studio)({ mode: "design", prompt, maxTokens: 2600, ...(model ? { model } : {}) });
       }
-      return parseProductionDesign(text, studio.brief, studio.title);
+      return parseProductionDesign(text, studio.brief, studio.title, { fallback: false });
     } catch (error) {
       // A design failure is a routing failure, not a license to replace the intelligence backend
       // with a deterministic brief parser. The Studio pauses with the real diagnosis.
@@ -973,7 +1001,7 @@ export class StudioService {
       this.log(`studio: targeted design patch unavailable (${(error as Error).message}); using full design repair`);
     }
     const text = await this.complete(studio)({ mode: "design", prompt: designRepairPrompt(studio.brief, design, findings), maxTokens: 3400 });
-    return parseProductionDesign(text, studio.brief, studio.title);
+    return parseProductionDesign(text, studio.brief, studio.title, { fallback: false });
   }
 
   /** A new production's art direction: the harness model writes the canonical STYLE block from
@@ -1130,7 +1158,7 @@ export class StudioService {
   private async prepare(productionId: string, runId: string) {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
-    if (studio.progress.stage === "write" || studio.progress.stage === "plan") {
+    if (studio.progress.stage === "design" || studio.progress.stage === "write" || studio.progress.stage === "plan") {
       if (!studio.design) {
         // One canonical pass before any scene or reference: read the commission, preserve its
         // explicit requirements, and write the blocks every later stage consumes.
@@ -1182,6 +1210,9 @@ export class StudioService {
         locations: [...new Set(plates)].slice(0, 60),
         onProgress: (done, total, act) => this.log(`studio: wrote act ${act} (${done}/${total})`),
       });
+      // A pause or cancel that landed while the writer was answering must not be checkpointed as
+      // a completed screenplay. The output is durable only while the run is still active.
+      this.assertActive(studio);
       // The writer may add an original recurring character; declare it before compiling prompts.
       studio = this.registerNovelCast(studio, result.scenes);
       // Repair blocking script defects once, then re-validate.
@@ -1212,7 +1243,9 @@ export class StudioService {
         if (studio.shotContract) scenes = scenes.map(scene => normalizeBeatContract(coerceInserts(demoteNarrators(scene, studio.identity), studio.identity)));
         validation = validate(scenes);
       }
-      if (studio.shotContract && validation.issues.some(issue => issue.blocking)) {
+      // A scene is written only when the screenplay validates. Blocking structural defects are
+      // never promoted to a checkpoint, with or without the shot contract.
+      if (validation.issues.some(issue => issue.blocking)) {
         this.patch(studio, runId, { scriptReview: { ...studio.scriptReview, performed: true,
           totalSeconds: validation.totalSeconds, issues: validation.issues.map(issue => issue.message) } }, "preflight-blocked");
         throw new Error(validation.issues.filter(issue => issue.blocking).map(issue => issue.message).join("\n"));
@@ -1230,7 +1263,7 @@ export class StudioService {
       } }, runId, {
         episodeTitle: result.title ?? studio.episodeTitle ?? studio.title, ...(result.logline ? { logline: result.logline } : {}),
         plannedDurationSeconds: validation.totalSeconds, progress: this.progress(studio, run, "compile", "compiling native H3 prompts"),
-        limitations: [...studio.limitations, ...(result.usedFallback ? ["The screenplay used the deterministic fallback for at least one act."] : []),
+        limitations: [...studio.limitations,
           ...(validation.shortfallSeconds > validation.totalSeconds * 0.1 ? [`The written story is ${validation.shortfallSeconds.toFixed(1)}s shorter than the request; it is not padded.`] : [])],
       }, "written");
       run = this.run(productionId, runId);
@@ -1481,13 +1514,24 @@ export class StudioService {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
     if (run.status === "canceled" || run.status === "completed" && studio.delivery) return;
+    // Preparation dispatches intelligence. A resume must persist an active run first; otherwise
+    // the intelligence gate correctly refuses the task and a writer retry could invent scenes.
+    // An explicit pause wins: it is never auto-cleared here.
+    if (run.status === "paused" && !this.paused.has(runId) && PREPARE_STAGES.has(studio.progress.stage)) {
+      this.deps.store.updateProductionRun(productionId, runId, {
+        status: "running", stage: "plan",
+        studio: { ...studio, progress: { ...studio.progress, message: "Resuming before writing the screenplay" } },
+      }, { kind: "agent", id: "studio" }, `studio:${runId}:resume-active:${run.revision}`);
+      run = this.run(productionId, runId);
+      studio = run.studio!;
+    }
     try {
       if (studio.pendingRevision) {
         await this.prepareRevision(run, studio);
         run = this.run(productionId, runId);
         studio = run.studio!;
       }
-      if (["write", "plan", "compile"].includes(studio.progress.stage) || run.status === "prepared" && run.stage === "plan") {
+      if (PREPARE_STAGES.has(studio.progress.stage) || run.status === "prepared" && run.stage === "plan") {
         await this.prepare(productionId, runId);
         run = this.run(productionId, runId);
         studio = run.studio!;

@@ -197,13 +197,19 @@ export function fallbackDesign(brief: string, title: string): StudioDesign {
   return { style, entities, settings, props, constraints: constraintList(text), dialogueFree };
 }
 
-export function parseProductionDesign(text: string, brief: string, title: string): StudioDesign {
+export function parseProductionDesign(text: string, brief: string, title: string, options: { fallback?: boolean } = {}): StudioDesign {
   const candidate = String(text ?? "");
   const start = candidate.indexOf("{");
   const end = candidate.lastIndexOf("}");
   let raw: Record<string, unknown> = {};
   try { raw = JSON.parse(start >= 0 && end > start ? candidate.slice(start, end + 1) : candidate) as Record<string, unknown>; }
-  catch { return fallbackDesign(brief, title); }
+  catch (error) {
+    // Interactive endpoints may still fall back to a brief-derived design; an autonomous Studio
+    // must not fabricate a design from unparseable intelligence output.
+    if (options.fallback === false)
+      throw new Error(`STUDIO_DESIGN_INVALID: the production designer did not return JSON: ${(error as Error).message}`);
+    return fallbackDesign(brief, title);
+  }
   const rows = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => !!row && typeof row === "object") : [];
   const entities: StudioDesignEntity[] = [];
   for (const row of rows(raw.entities)) {
@@ -245,7 +251,14 @@ export function parseProductionDesign(text: string, brief: string, title: string
   const constraints = (Array.isArray(raw.constraints) ? raw.constraints : []).map((item) => clean(item)).filter(Boolean).slice(0, 24);
   const fallback = fallbackDesign(brief, title);
   const style = clean(raw.style);
-  const dialogueFree = detectDialogueFree(brief) || /\bno (?:spoken )?dialogue\b/i.test(constraints.join(" "));
+  // "No spoken dialogue other than concise natural dialogue" is a writing instruction, not a
+  // dialogue-free commission. Only an unqualified no-dialogue constraint can set the mode, and a
+  // brief that requires dialogue or singing always wins.
+  const constraintText = constraints.join(" ");
+  const deniesDialogue = /\bno (?:spoken )?dialogue\b/i.test(constraintText)
+    && !/\b(?:other than|except|aside from|besides)\b/i.test(constraintText);
+  const requiresDialogue = /\b(?:dialogue|sing(?:ing|s)?|lyrics?)\b/i.test(brief) && !detectDialogueFree(brief);
+  const dialogueFree = detectDialogueFree(brief) || (deniesDialogue && !requiresDialogue);
   return {
     style: style.length >= 40 ? clip(style, 1600) : fallback.style,
     entities: entities.length ? entities : fallback.entities,

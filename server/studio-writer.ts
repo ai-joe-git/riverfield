@@ -1,6 +1,7 @@
 // The studio's creative writer. A local open-weights model does story and dialogue; this module
-// owns the contract: bounded context per act, a strict JSON shape, deterministic repair and a
-// never-blocking fallback. It never writes the final H3 prompt: the native H3 writer does that.
+// owns the contract: bounded context per act, a strict JSON shape and deterministic repair. A
+// writer failure is a real failure: it pauses the run and never fabricates a screenplay. It
+// never writes the final H3 prompt: the native H3 writer does that.
 import type { ActScaffold, ScaffoldScene } from "./studio-plan.ts";
 import { normalizeDialogue, normalizeShots, validateScreenplay, type ScriptValidation } from "./studio-plan.ts";
 import type { StudioIdentityCast } from "./studio-types.ts";
@@ -9,6 +10,10 @@ import { PRODUCTION_DESIGN_SYSTEM, designBrief, normalizeEntityKey, isPlaceholde
 import { DESIGN_QA_RUBRIC } from "./studio-design-qa.ts";
 
 export type StudioWriteMode = "outline" | "outline_silent" | "repair" | "revise" | "design" | "design_qa" | "design_adjudicate" | "design_patch";
+
+/** Control-plane failures that must abort the writer immediately instead of being retried or
+ *  replaced with invented screenplay text. */
+const FATAL_WRITER_ERROR = /\b(?:STUDIO_PAUSED|STUDIO_CANCELED|STUDIO_FAILED|HALOGEN_REQUIRED|HALOGEN_UNAVAILABLE)\b/;
 
 /** Injected in production by Runner.generateText; a fake in tests. */
 export type StudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number; model?: string }) => Promise<string>;
@@ -279,37 +284,12 @@ export function parseOutline(text: string, context: { castKeys: string[]; propKe
   };
 }
 
-/** Deterministic, never-failing filler used only after a real writer failure; reported as such. */
-export function fallbackScenes(brief: string, scaffold: ScaffoldScene[], cast: StudioIdentityCast[], actOf: (sceneNumber: number) => { title: string; purpose: string }): StudioScenePlan[] {
-  const sentences = brief.split(/(?<=[.!?])\s+|\n+/).map(cleanText).filter(Boolean);
-  const castKeys = cast.map((row) => row.key);
-  return scaffold.map((scene, index) => {
-    const sentence = sentences[index % Math.max(1, sentences.length)] || brief;
-    const lead = castKeys[index % Math.max(1, castKeys.length)] ?? "AMBIENT";
-    const second = castKeys[(index + 1) % Math.max(1, castKeys.length)] ?? lead;
-    const shots: StudioShot[] = [
-      { id: `s${String(scene.number).padStart(3, "0")}-shot1`, description: `${actOf(scene.number).title}: ${sentence}`, camera: "wide establishing shot, slow push in" },
-      { id: `s${String(scene.number).padStart(3, "0")}-shot2`, description: `${second} reacts while ${lead} holds the moment.`, camera: "close-up, static" },
-    ];
-    return {
-      id: scene.id, number: scene.number, act: scene.act, title: scene.title,
-      location: "the established setting", characters: [lead], synopsis: sentence,
-      action: `${sentence} ${second === lead ? "" : `${second} reacts.`}`.trim(),
-      dialogue: [{ speaker: lead, line: sentence.slice(0, 140) }],
-      shots, targetSeconds: scene.targetSeconds, transition: "cut",
-      soundscape: "Room ambience and the physical sounds of the action.", music: "N/A",
-      status: "written", errors: ["written by the deterministic fallback, not by the language model"],
-    };
-  });
-}
-
 export type WriterResult = {
   scenes: StudioScenePlan[];
   title?: string;
   logline?: string;
   actTitles: Record<number, string>;
   writerNotes: string[];
-  usedFallback: boolean;
   validation: ScriptValidation;
 };
 
@@ -338,7 +318,6 @@ export class StudioWriter {
     const all: StudioScenePlan[] = [];
     const actTitles: Record<number, string> = {};
     const writerNotes: string[] = [];
-    let usedFallback = false;
     let title = input.title;
     let logline = "";
     let storySoFar = "";
@@ -364,18 +343,15 @@ export class StudioWriter {
           }
         } catch (error) {
           failure = (error as Error).message;
+          // A pause, cancellation or missing backend is not a writing problem. Retrying would
+          // only defer the real diagnosis, and no deterministic substitute may take its place.
+          if (FATAL_WRITER_ERROR.test(failure)) throw error;
           this.log(`studio writer: chunk ${chunkIndex + 1} attempt ${attempt + 1} failed: ${failure}`);
+          writerNotes.push(`Scene chunk ${chunk.from}–${chunk.to} attempt ${attempt + 1} rejected: ${failure}`);
         }
       }
-      if (!parsed) {
-        usedFallback = true;
-        writerNotes.push(`Writer fallback used for scenes ${chunk.from}–${chunk.to}: ${failure}`);
-        parsed = { scenes: fallbackScenes(input.brief, slots, input.cast, input.actInfo).map((scene) => ({
-          title: scene.title, location: scene.location, characters: scene.characters, props: scene.propIds ?? [], synopsis: scene.synopsis,
-          action: scene.action, seconds: scene.targetSeconds, soundscape: scene.soundscape, music: scene.music,
-          shots: scene.shots, dialogue: scene.dialogue,
-        })) };
-      }
+      if (!parsed)
+        throw new Error(`STUDIO_WRITER_FAILED: no validated screenplay was returned for scenes ${chunk.from}–${chunk.to}: ${failure}`);
       if (parsed.title) title = parsed.title;
       if (parsed.logline) logline = parsed.logline;
       if (parsed.actTitle) actTitles[chunk.act] = parsed.actTitle;
@@ -395,17 +371,14 @@ export class StudioWriter {
       storySoFar += `\nScenes ${chunk.from}–${chunk.to}: ` + parsed.scenes.map((scene) => `${scene.title} — ${scene.synopsis || scene.action}`).join(" | ");
       input.onProgress?.(chunkIndex + 1, chunks.length, chunk.act);
     }
-    // A missing scene slot is a blocking defect; fill it from the fallback and say so.
-    for (const slot of input.scaffoldScenes) {
-      if (all.some((scene) => scene.id === slot.id)) continue;
-      usedFallback = true;
-      writerNotes.push(`Scene ${slot.number} was missing after writing; filled by the fallback.`);
-      const filled = fallbackScenes(input.brief, [slot], input.cast, input.actInfo)[0];
-      all.push(filled);
-    }
+    // A missing scene slot is a blocking defect. The writer must return every scene; an
+    // incomplete screenplay is never padded by a deterministic placeholder.
+    const missing = input.scaffoldScenes.filter((slot) => !all.some((scene) => scene.id === slot.id));
+    if (missing.length)
+      throw new Error(`STUDIO_WRITER_INCOMPLETE: no scene was written for ${missing.map((slot) => `scene ${slot.number}`).join(", ")}.`);
     all.sort((a, b) => a.number - b.number);
     const validation = validateScreenplay(all, { requestedSeconds: input.scaffold.acts.reduce((sum, act) => sum + act.seconds, 0), castKeys: input.cast.map((row) => row.key), language: input.language });
-    return { scenes: all, ...(title !== input.title ? { title } : {}), ...(logline ? { logline } : {}), actTitles, writerNotes, usedFallback, validation };
+    return { scenes: all, ...(title !== input.title ? { title } : {}), ...(logline ? { logline } : {}), actTitles, writerNotes, validation };
   }
 
   /** Repair only blocking defects once; never loop on subjective notes. */
@@ -432,8 +405,10 @@ export class StudioWriter {
           targetSeconds: fix.seconds, dialogue: fix.shots.some(shot => shot.dialogue) ? fix.dialogue : fix.dialogue.length ? fix.dialogue : scene.dialogue,
           shots: fix.shots.length ? fix.shots : scene.shots, characters: fix.characters.length ? fix.characters : scene.characters };
       });
-    } catch {
-      return scenes;
+    } catch (error) {
+      // A skipped repair would leave blocking defects in place and let the episode advance with
+      // a screenplay nobody validated. Surface the actual failure instead.
+      throw new Error(`STUDIO_REPAIR_FAILED: ${(error as Error).message}`);
     }
   }
 }

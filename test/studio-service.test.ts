@@ -58,6 +58,13 @@ function fakeRunner(calls: { writer: number; enhancer: number }, state?: { desig
         props: [], constraints: [], dialogueFree: false,
       }); }
       if (values?.mode === "outline" || values?.mode === "outline_silent") { calls.writer += 1; return screenplay(); }
+      if (values?.mode === "revise") {
+        calls.writer += 1;
+        // Echo the scene the Studio asked to revise: a real revision preserves the scene's
+        // identity and only changes the requested beats.
+        const scene = JSON.parse(/SCENE JSON:\n([\s\S]+)$/.exec(String((values as any).prompt ?? ""))?.[1] ?? "{}");
+        return JSON.stringify({ title: scene.title ?? "Scene", scenes: [{ ...scene }] });
+      }
       calls.enhancer += 1;
       return "integrated_multimodal_description: [Shot 1] Live-action sitcom, a wide shot of the apartment. Sheldon (S1) says: <d>[English] There is no communal zone!</d> [Shot 2] At 00:04.000, the camera cuts to a close-up of Leonard (S2) who says: <d>[English] It was in the communal zone.</d> overall_soundscape: Fridge hum. non_diegetic_music: N/A";
     },

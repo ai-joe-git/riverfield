@@ -9,20 +9,104 @@
     "legacy": "Only when allowLegacyText is set by a test or RIVERFIELD_STUDIO_LEGACY=1"
   },
   "routes": [
-    { "task": "style_direction", "system": "STUDIO_ART_DIRECTOR_SYSTEM", "adapter": "localText", "quality": "studio", "legacy": "deriveStyle only with allowLegacyText" },
-    { "task": "production_design", "system": "studio-writer design mode", "adapter": "localComplete", "quality": "studio", "legacy": "studio-writer app only with allowLegacyText" },
-    { "task": "production_design_qa", "system": "studio-writer design_qa mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
-    { "task": "design_adjudicate", "system": "studio-writer design_adjudicate mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
-    { "task": "design_patch", "system": "studio-writer design_patch mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
-    { "task": "screenplay_outline", "system": "STUDIO_WRITER_SYSTEM.outline/outline_silent", "adapter": "localComplete", "quality": "studio", "legacy": "only with allowLegacyText" },
-    { "task": "screenplay_repair", "system": "STUDIO_WRITER_SYSTEM.repair", "adapter": "localComplete", "quality": "studio-repair", "legacy": "only with allowLegacyText" },
-    { "task": "screenplay_revise", "system": "STUDIO_WRITER_SYSTEM.revise", "adapter": "localComplete", "quality": "studio-repair", "legacy": "only with allowLegacyText" },
-    { "task": "h3_prompt", "system": "native H3 t2va/ref2va writer system", "adapter": "localText", "quality": "prompt-writer", "legacy": "prompt-enhancer only with allowLegacyText" },
-    { "task": "asset_analysis", "system": "locked identity observer", "adapter": "localObserver(asset)", "quality": "observer", "legacy": "disabled; HALOGEN_REQUIRED" },
-    { "task": "qa_observation", "system": "image QA observer", "adapter": "localObserver / studioTextTasks", "quality": "visual", "legacy": "disabled; HALOGEN_REQUIRED" },
-    { "task": "reference_qa", "system": "REFERENCE_QA_SYSTEM", "adapter": "localObserver(reference-qa)", "quality": "reference-qa", "legacy": "disabled; HALOGEN_REQUIRED" },
-    { "task": "comparison", "system": "comparison observer", "adapter": "localObserver(comparison)", "quality": "comparison", "legacy": "disabled; HALOGEN_REQUIRED" },
-    { "task": "continuity", "system": "continuity observer", "adapter": "localObserver(continuity)", "quality": "continuity", "legacy": "disabled; HALOGEN_REQUIRED" }
+    {
+      "task": "style_direction",
+      "system": "STUDIO_ART_DIRECTOR_SYSTEM",
+      "adapter": "localText",
+      "quality": "studio",
+      "legacy": "deriveStyle only with allowLegacyText"
+    },
+    {
+      "task": "production_design",
+      "system": "studio-writer design mode",
+      "adapter": "localComplete",
+      "quality": "studio",
+      "legacy": "studio-writer app only with allowLegacyText"
+    },
+    {
+      "task": "production_design_qa",
+      "system": "studio-writer design_qa mode",
+      "adapter": "localComplete",
+      "quality": "studio-review",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "design_adjudicate",
+      "system": "studio-writer design_adjudicate mode",
+      "adapter": "localComplete",
+      "quality": "studio-review",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "design_patch",
+      "system": "studio-writer design_patch mode",
+      "adapter": "localComplete",
+      "quality": "studio-review",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "screenplay_outline",
+      "system": "STUDIO_WRITER_SYSTEM.outline/outline_silent",
+      "adapter": "localComplete",
+      "quality": "studio",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "screenplay_repair",
+      "system": "STUDIO_WRITER_SYSTEM.repair",
+      "adapter": "localComplete",
+      "quality": "studio-repair",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "screenplay_revise",
+      "system": "STUDIO_WRITER_SYSTEM.revise",
+      "adapter": "localComplete",
+      "quality": "studio-repair",
+      "legacy": "only with allowLegacyText"
+    },
+    {
+      "task": "h3_prompt",
+      "system": "native H3 t2va/ref2va writer system",
+      "adapter": "localText",
+      "quality": "prompt-writer",
+      "legacy": "prompt-enhancer only with allowLegacyText"
+    },
+    {
+      "task": "asset_analysis",
+      "system": "locked identity observer",
+      "adapter": "localObserver(asset)",
+      "quality": "observer",
+      "legacy": "disabled; HALOGEN_REQUIRED"
+    },
+    {
+      "task": "qa_observation",
+      "system": "image QA observer",
+      "adapter": "localObserver / studioTextTasks",
+      "quality": "visual",
+      "legacy": "disabled; HALOGEN_REQUIRED"
+    },
+    {
+      "task": "reference_qa",
+      "system": "REFERENCE_QA_SYSTEM",
+      "adapter": "localObserver(reference-qa)",
+      "quality": "reference-qa",
+      "legacy": "disabled; HALOGEN_REQUIRED"
+    },
+    {
+      "task": "comparison",
+      "system": "comparison observer",
+      "adapter": "localObserver(comparison)",
+      "quality": "comparison",
+      "legacy": "disabled; HALOGEN_REQUIRED"
+    },
+    {
+      "task": "continuity",
+      "system": "continuity observer",
+      "adapter": "localObserver(continuity)",
+      "quality": "continuity",
+      "legacy": "disabled; HALOGEN_REQUIRED"
+    }
   ],
   "not_intelligence": [
     "diffusion text encoders (H3/Flux/Qwen-Image conditioning)",
@@ -35,7 +119,13 @@
       "test/studio-intelligence-routing.test.ts: the real Studio service fails closed without a native intelligence backend",
       "test/studio-intelligence-routing.test.ts: Studio complete records the actual native backend receipt",
       "test/studio-intelligence-routing.test.ts: pause aborts the in-flight Studio task and prevents a checkpoint transition",
-      "test/studio-service.test.ts: a stopped QA defect leaves a resumable run and never delivers bad media"
+      "test/studio-service.test.ts: a stopped QA defect leaves a resumable run and never delivers bad media",
+      "test/studio-intelligence-routing.test.ts: pause, gateway restart and resume dispatch the real writer and record its receipt",
+      "test/studio-writer.test.ts: a failed writer propagates the runtime failure and never fabricates a screenplay",
+      "test/studio-writer.test.ts: a paused or missing backend aborts the writer immediately instead of retrying or inventing scenes",
+      "test/studio-writer.test.ts: an incomplete screenplay is a blocking failure, never padded with placeholder scenes",
+      "test/studio-design.test.ts: autonomous design parsing fails on unparseable intelligence instead of inventing a design",
+      "test/studio-design.test.ts: a qualified no-dialogue constraint cannot override a commission that requires dialogue and singing"
     ],
     "previousIncident": {
       "symptom": "ComfyUI loaded qwen3.5_9b_uncensored_w4a8.safetensors and ran studio-writer at ~7 tok/s",
@@ -49,5 +139,31 @@
       ],
       "fix": "execution-time resolution, fail-closed errors, no configured() capture, no warning-only fallback"
     }
+  },
+  "failurePolicy": {
+    "screenplay": "STUDIO_WRITER_FAILED / STUDIO_WRITER_INCOMPLETE: no deterministic screenplay is ever substituted; blocking validation defects are not checkpointed",
+    "repair": "STUDIO_REPAIR_FAILED propagates; a failed repair never returns the unchanged screenplay silently",
+    "revision": "STUDIO_REVISE_FAILED propagates; notes are never concatenated onto the old action as a fake revision",
+    "design": "autonomous parsing uses {fallback:false}; unparseable design output fails with STUDIO_DESIGN_INVALID",
+    "controlPlane": "STUDIO_PAUSED, STUDIO_CANCELED, HALOGEN_REQUIRED and HALOGEN_UNAVAILABLE abort the writer immediately, without retry",
+    "pause": "aborts the in-flight task, blocks later submissions and checkpoint transitions, and is never auto-cleared by a resume"
+  },
+  "resume": {
+    "order": [
+      "load durable run",
+      "wait for the active task",
+      "persist status=running before any intelligence",
+      "prepare (design/write/compile)",
+      "enter the render engine"
+    ],
+    "preRenderStages": [
+      "design",
+      "write",
+      "plan",
+      "compile"
+    ],
+    "rule": "a paused pre-render run is activated before dispatch; the render engine is never entered with an unwritten plan",
+    "concurrency": "the resume is registered as the run's active task so a concurrent drive/status cannot re-enter the paused run",
+    "receipts": "intelligence receipts appended during a task survive later checkpoints built from an older studio snapshot"
   }
 }

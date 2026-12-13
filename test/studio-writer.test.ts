@@ -88,21 +88,33 @@ test("trailing commas and smart quotes are repaired before parsing", () => {
   assert.ok(Array.isArray(value.scenes));
 });
 
-test("a failed writer falls back deterministically and never blocks the production", async () => {
+test("a failed writer propagates the runtime failure and never fabricates a screenplay", async () => {
   let calls = 0;
   const writer = new StudioWriter(async () => { calls += 1; throw new Error("model unavailable"); });
   const scaffold = planActs(30);
-  const result = await writer.writeEpisode({
+  await assert.rejects(() => writer.writeEpisode({
     brief: context.brief, title: context.title, franchise: context.franchise, cast,
     scaffold, scaffoldScenes: scaffoldScenes(scaffold, { productionSlug: "the-big-bang-theory" }),
     actInfo: (act) => scaffold.acts[act - 1] ?? { title: "Act", purpose: "advance" },
     language: "English", tone: "comedy", audience: "general", style: "sitcom",
-  });
+  }), /STUDIO_WRITER_FAILED: no validated screenplay/);
   assert.equal(calls, 2, "two bounded retries for the single 30-second act");
-  assert.equal(result.usedFallback, true);
-  assert.equal(result.scenes.length, 2);
-  assert.ok(result.scenes.every((scene) => scene.action.trim().length > 0));
-  assert.ok(result.writerNotes.some((note) => /fallback/i.test(note)));
+});
+
+test("a paused or missing backend aborts the writer immediately instead of retrying or inventing scenes", async () => {
+  let calls = 0;
+  const writer = new StudioWriter(async () => {
+    calls += 1;
+    throw new Error("STUDIO_PAUSED: the Studio was paused; no further intelligence task or checkpoint transition is allowed.");
+  });
+  const scaffold = planActs(30);
+  await assert.rejects(() => writer.writeEpisode({
+    brief: context.brief, title: context.title, cast, scaffold,
+    scaffoldScenes: scaffoldScenes(scaffold, { productionSlug: "the-big-bang-theory" }),
+    actInfo: (act) => scaffold.acts[act - 1] ?? { title: "Act", purpose: "advance" },
+    language: "English", tone: "comedy", audience: "general", style: "sitcom",
+  }), /STUDIO_PAUSED/);
+  assert.equal(calls, 1, "a control-plane failure is not retried");
 });
 
 test("the writer retries once with the parse error and then succeeds", async () => {
@@ -119,7 +131,6 @@ test("the writer retries once with the parse error and then succeeds", async () 
     language: "English", tone: "comedy", audience: "general", style: "sitcom",
   });
   assert.equal(calls, 2);
-  assert.equal(result.usedFallback, false);
   assert.equal(result.scenes[0].title, "The Burnt Dinner");
 });
 
@@ -137,4 +148,17 @@ test("the writer emits structured canonical prop bindings and drops unknown keys
   const parsed = parseOutline(text, { castKeys: ["SHELDON"], propKeys: ["FUSE_CARTRIDGE"], fallbackSeconds: 10 });
   assert.deepEqual(parsed.scenes[0].propIds, ["FUSE_CARTRIDGE"]);
   assert.equal(parsed.scenes[0].environmentKey, "LANTERN_ROOM");
+});
+
+test("an incomplete screenplay is a blocking failure, never padded with placeholder scenes", async () => {
+  const one = JSON.parse(JSON_SCENES);
+  one.scenes = one.scenes.slice(0, 1);
+  const writer = new StudioWriter(async () => JSON.stringify(one));
+  const scaffold = planActs(30);
+  await assert.rejects(() => writer.writeEpisode({
+    brief: context.brief, title: context.title, cast, scaffold,
+    scaffoldScenes: scaffoldScenes(scaffold, { productionSlug: "the-big-bang-theory" }),
+    actInfo: (act) => scaffold.acts[act - 1] ?? { title: "Act", purpose: "advance" },
+    language: "English", tone: "comedy", audience: "general", style: "sitcom",
+  }), /STUDIO_WRITER_FAILED|STUDIO_WRITER_INCOMPLETE/);
 });

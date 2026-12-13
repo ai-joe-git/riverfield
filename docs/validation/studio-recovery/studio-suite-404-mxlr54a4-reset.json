@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "resetAt": "2026-12-13T12:11:53.851Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "episodeId": "suite-404-s01-e26",
+  "episodeTitle": "The Silent Karaoke",
+  "status": "paused",
+  "removedFallbackScenes": [
+    "suite-404-the-silent-karaoke-e26-sc001",
+    "suite-404-the-silent-karaoke-e26-sc002",
+    "suite-404-the-silent-karaoke-e26-sc003",
+    "suite-404-the-silent-karaoke-e26-sc004"
+  ],
+  "scenes": [
+    {
+      "id": "suite-404-e26-sc001",
+      "title": "The Grand Entrance",
+      "status": "planned"
+    },
+    {
+      "id": "suite-404-e26-sc002",
+      "title": "The Static Void",
+      "status": "planned"
+    },
+    {
+      "id": "suite-404-e26-sc003",
+      "title": "The Invisible Belt",
+      "status": "planned"
+    },
+    {
+      "id": "suite-404-e26-sc004",
+      "title": "The Natural Note",
+      "status": "planned"
+    }
+  ],
+  "scriptReviewPerformed": false,
+  "dialogueFree": false,
+  "environment": {
+    "key": "SUITE_404_KARAOKE_LOUNGE_MASTER",
+    "blockId": "lb-setting-suite-404-karaoke-lounge-master",
+    "assetIds": [
+      "suite404-asset-20261125-004432649-6383-1"
+    ]
+  },
+  "microphone": {
+    "key": "KARAOKE_MICROPHONE_PROP",
+    "blockId": "lb-prop-karaoke-microphone-prop",
+    "assetIds": [
+      "suite404-asset-20261124-235658992-0df9-1"
+    ]
+  },
+  "archivedInventedBlocks": [
+    "lb-setting-the-established-setting"
+  ],
+  "noMediaGenerated": true,
+  "studioResumed": false
+}

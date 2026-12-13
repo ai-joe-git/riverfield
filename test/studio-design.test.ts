@@ -48,6 +48,23 @@ test("invalid JSON never becomes a generic identity", () => {
   assert.doesNotMatch(design.style, /^live-action cinematic, natural lighting, 16:9$/);
 });
 
+test("autonomous design parsing fails on unparseable intelligence instead of inventing a design", () => {
+  assert.throws(() => parseProductionDesign("not json at all", BRIEF, "The Last Light", { fallback: false }),
+    /STUDIO_DESIGN_INVALID/);
+});
+
+test("a qualified no-dialogue constraint cannot override a commission that requires dialogue and singing", () => {
+  const brief = "Daichi sings to Akari in the karaoke lounge. English dialogue, concise natural dialogue, original musical phrases.";
+  const design = parseProductionDesign(JSON.stringify({
+    style: "2D-animated Japanese anime with clean ink contours, cel shadows, painted backgrounds, warm tungsten practicals and subtle grain.",
+    entities: [{ key: "DAICHI", label: "Daichi", kind: "human", description: "A tall slender man with short spiky black hair, a white shirt and black trousers." }],
+    settings: [{ key: "KARAOKE_LOUNGE", label: "Karaoke Lounge", description: "A mauve and dusty-rose hotel karaoke room with a red-tiled floor, a stage and a crimson sectional sofa." }],
+    props: [],
+    constraints: ["no spoken dialogue other than original brief musical phrases and concise natural dialogue", "no narration"],
+  }), brief, "The Silent Karaoke");
+  assert.equal(design.dialogueFree, false);
+});
+
 test("placeholders and non-human kinds are classified", () => {
   for (const value of ["N/A", "N A", "N_A", "none", "TBD", "UNKNOWN", "SILENCE", "SFX", "AMBIENT"]) assert.equal(isPlaceholderIdentity(value), true, value);
   assert.equal(isPlaceholderIdentity("ROBO-1"), false);
