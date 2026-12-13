@@ -8,7 +8,7 @@ import { resolveNativeWriter, writeWorkspacePrompt, writerHash, type WriterRecei
 import { HalogenRuntime } from "../server/halogen-runtime.ts";
 import { resolveLocalWriter } from "../server/local-writer.ts";
 import { acquireTextPhase } from "../server/text-phase.ts";
-import { ltxPromptProblems } from "../server/output-contracts.ts";
+import { ltxCorrection, ltxPromptProblems } from "../server/output-contracts.ts";
 import { qwen4Profile } from "../server/qwen4-quality.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
 
@@ -36,15 +36,18 @@ async function comfy(label: string) {
 async function halogenRun(label: string, writer: NonNullable<Awaited<ReturnType<typeof resolveLocalWriter>>>) {
   const t0 = performance.now();
   const receipts: WriterReceipt[] = [];
+  const candidates: string[] = [];
   let text = "", error = "";
   try {
     text = await writeWorkspacePrompt(writer, app, { mode, prompt: brief, media: {}, imagesFirst: true,
       promptCacheKey: `riverfield:ltx:${mode}:${writerHash(resolveNativeWriter(app, mode).system).slice(0, 16)}`,
       validateOutput: ltxPromptProblems,
+      outputRepair: ltxCorrection,
       quality: qwen4Profile("ltx"),
+      onResponse: (meta) => { const value = String(meta.rawResponse?.choices?.[0]?.message?.content ?? ""); if (value) candidates.push(value); },
       audit: { segment: 1, brief, references: [], save: (receipt) => receipts.push(receipt) } });
   } catch (e) { error = (e as Error).message; }
-  return { label, totalMs: performance.now() - t0, text, error, validity: text ? validity(text) : null,
+  return { label, totalMs: performance.now() - t0, text, error, candidates, validity: text ? validity(text) : null,
     receipt: receipts[0] ? { systemSha256: receipts[0].systemSha256, userMessage: receipts[0].userMessage,
       maxTokens: receipts[0].requestParameters.max_tokens, finishReason: (receipts[0].rawResponse as any)?.choices?.[0]?.finish_reason,
       reasoningTokens: (receipts[0].rawResponse as any)?.usage?.completion_tokens_details?.reasoning_tokens,
@@ -80,6 +83,8 @@ try {
     await release().catch(() => undefined);
     await halogen.stopOwned().catch(() => undefined);
   }
+  for (const row of results as any[])
+    (row.candidates ?? []).forEach((text: string, index: number) => writeFileSync(join(directory, `${row.label}.candidate-${index + 1}.txt`), text, "utf8"));
   writeFileSync(join(directory, "results.json"), JSON.stringify({
     schema: 1, createdAt: new Date().toISOString(), app: app.id, mode, brief,
     systemSha256: writerHash(resolveNativeWriter(app, mode).system), results,

@@ -1,0 +1,113 @@
+{
+  "findings": [
+    {
+      "category": "character",
+      "expected": "Akari, a young woman",
+      "observed": "A male-presenting young adult character is depicted in all views and studies",
+      "classification": "confirmed",
+      "rationale": "Every supplied view depicts a male-presenting face, jaw, and build; this is a full subject substitution relative to the intended female character, directly visible.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Long hair",
+      "observed": "Short, tousled hair",
+      "classification": "confirmed",
+      "rationale": "Hair length is short in all full-body views and head studies; length difference is directly observable and contradicts the intent.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Dark purple hair",
+      "observed": "Black/dark hair with violet sheen highlights",
+      "classification": "confirmed",
+      "rationale": "The base hair color reads as black with purple specular highlights, not the specified dark purple; a violet tint is present but the overall color differs.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Amber eyes",
+      "observed": "Dark brown eyes",
+      "classification": "confirmed",
+      "rationale": "The large head study shows clearly rendered dark brown irises, not amber; direct visual contradiction.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "wardrobe",
+      "expected": "Maroon satin lace-trim slip dress with matching robe",
+      "observed": "White button-up shirt with rolled sleeves, black trousers, dark shoes",
+      "classification": "confirmed",
+      "rationale": "The rendered outfit is a shirt-and-trousers ensemble; no dress, robe, maroon color, or lace trim is visible in any view.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "location",
+      "expected": "Plain neutral background",
+      "observed": "Plain neutral pale background across the sheet",
+      "classification": "confirmed",
+      "rationale": "The background is a flat neutral tone with no scenery; this matches the intent directly.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "coverage",
+      "expected": "Three full-body views and head studies",
+      "observed": "Three full-body views (front, three-quarter, side) plus one large head/bust study",
+      "classification": "confirmed",
+      "rationale": "The requested view structure is present as specified; direct count from the sheet.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "creative_deviation",
+      "expected": "No expression-variation studies specified",
+      "observed": "Four additional small expression head studies (neutral, blushing, laughing, distressed)",
+      "classification": "confirmed",
+      "rationale": "The expression studies are extra content beyond the intended layout; beneficial as production material but still a deviation from the stated intent.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "continuity",
+      "expected": "One character only",
+      "observed": "One character, depicted consistently across all views and studies",
+      "classification": "confirmed",
+      "rationale": "All views share the same face, hair, and outfit; the coverage note confirms one character visible.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Anime-style character reference sheet",
+      "observed": "Anime-style rendered character reference sheet",
+      "classification": "confirmed",
+      "rationale": "The rendering style is consistent with the anime character-sheet format requested; note no approved style block exists in section D to compare against.",
+      "evidence_ids": [],
+      "dialogue_match": "none"
+    }
+  ],
+  "proposed_changes": [
+    {
+      "op": "add",
+      "category": "episodic",
+      "text": "Opening session: rendered character sheet depicts a short-black-haired, brown-eyed male-presenting character in a rolled-sleeve white shirt and black trousers (three full-body views, one head study, four expression variants, neutral background), fully deviating from the intended Akari design (young woman, long dark-purple hair, amber eyes, maroon satin lace slip dress with robe). Pending human review; not canonized.",
+      "subject_ids": [],
+      "tags": ["deviation", "character_sheet", "pending_review"],
+      "phase": "opening",
+      "evidence_ids": []
+    }
+  ],
+  "limitations": [
+    "Structured observation B contains no shots, evidence frames, visual, or audiovisual payload; findings rest solely on the single supplied reference sheet, so no frame evidence IDs could be cited.",
+    "Canonical section C is empty and section D supplies no approved subject or style block; drift is therefore judged only against the intent text, and the rendered character has no canonical identity to anchor to.",
+    "Sound effects, music, and dialogue were unspecified and no audio data was supplied; fulfillment is not_observable.",
+    "No intended actions were extracted, so no action comparison was possible.",
+    "Fabric properties (satin sheen, lace trim) are unassessable because the depicted wardrobe differs entirely.",
+    "The cause of the deviation (production-level subject substitution versus an isolated asset error) cannot be determined from the supplied inputs."
+  ]
+}

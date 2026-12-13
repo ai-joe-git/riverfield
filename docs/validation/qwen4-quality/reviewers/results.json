@@ -1,0 +1,341 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T03:25:47.696Z",
+  "intendedSha256": "d2dc4f7ae508300ab8eb762ac28d955421b9c1c14ac5dddcb765b8bb5ff51933",
+  "candidateSha256": "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac",
+  "referenceSha256": "4dec3e809e11da8ed34a884065f9b6dd937d5972fb7d1ee6c6635d0dc60a2bde",
+  "comparisonCheck": {
+    "json": true,
+    "findings": 10,
+    "identityOrWardrobe": true,
+    "classifications": [
+      "confirmed"
+    ]
+  },
+  "continuityCheck": {
+    "json": true,
+    "schemaVersion": 1,
+    "findings": 1,
+    "contradictions": 0,
+    "dispositions": 1,
+    "correctionPlans": 1
+  },
+  "results": [
+    {
+      "label": "visual-observation",
+      "task": "visual",
+      "totalMs": 40788.529375,
+      "text": "{\n  \"characters\": [\n    {\n      \"description\": \"Young man shown in multiple poses and facial close-ups on a character sheet\",\n      \"identity_match\": \"not_observable\",\n      \"identity_subject\": null,\n      \"clothing\": \"White long-sleeved button-up shirt with sleeves rolled to the forearms and open collar, dark high-waisted trousers, dark leather shoes\",\n      \"hair\": \"Black, messy, medium-length with bangs; purple/magenta tinted highlights visible in the large head close-up\",\n      \"physical_appearance\": \"Slim, tall build; light skin; brown eyes; neutral presentation in the full-body views\",\n      \"evidence_ids\": [\"frame-0001\"],\n      \"uncertainties\": [\"No name or canonical identity can be established from visual evidence alone; no reference assets were supplied.\"]\n    }\n  ],\n  \"location\": {\n    \"description\": \"Plain pale pink/off-white backdrop with no environmental features; layout consistent with a character design/reference sheet\",\n    \"evidence_ids\": [\"frame-0001\"],\n    \"confidence\": \"confirmed\"\n  },\n  \"props\": [],\n  \"actions\": [\n    {\n      \"description\": \"Figure stands statically with arms at his sides in the three full-body views; no dynamic action occurs\",\n      \"evidence_ids\": [\"frame-0001\"]\n    }\n  ],\n  \"composition\": [\n    {\n      \"description\": \"Character model sheet layout: three full-body standing views (front, three-quarter, side profile) on the left half; large head-and-shoulders portrait at right; row of four small head shots at bottom right\",\n      \"evidence_ids\": [\"frame-0001\"]\n    },\n    {\n      \"description\": \"Single static sampled frame with no camera movement or scene changes detectable\",\n      \"evidence_ids\": [\"frame-0001\"]\n    }\n  ],\n  \"expressions\": [\n    {\n      \"description\": \"Neutral, flat affect in all full-body views and the large portrait\",\n      \"evidence_ids\": [\"frame-0001\"]\n    },\n    {\n      \"description\": \"Expression row includes: neutral face, wide-eyed face with heavy cheek blush, laughing face with closed eyes and open mouth, and wide-eyed open-mouthed smile\",\n      \"evidence_ids\": [\"frame-0001\"]\n    }\n  ],\n  \"stylistic_effects\": [\n    {\n      \"description\": \"Drawn red blush marks covering the cheeks of the second facial variation\",\n      \"evidence_ids\": [\"frame-0001\"]\n    }\n  ],\n  \"artifacts\": [],\n  \"opening_state\": {\n    \"description\": \"Frame opens on the fully composed character sheet with all views and expressions already visible\",\n    \"evidence_ids\": [\"frame-0001\"]\n  },\n  \"closing_state\": {\n    \"description\": \"Frame closes on the identical static sheet; no change from opening state within the sampled evidence\",\n    \"evidence_ids\": [\"frame-0001\"]\n  },\n  \"uncertainties\": [\n    \"Whether the sheet is official production material is inferred from layout, not confirmed\",\n    \"Purpose of the expressions (e.g., comedic beats) cannot be determined from the still\"\n  ],\n  \"limitations\": [\n    \"Only one sampled frame (frame-0001 at 0.000s) is available; motion, transitions, and scene changes are unobservable\",\n    \"No audio, voice, or lip-sync observations possible from images\",\n    \"No reference assets supplied for identity comparison\"\n  ],\n  \"claims\": [\n    {\n      \"text\": \"frame-0001 displays an anime-style character design sheet of a black-haired young man in a white shirt and dark trousers, shown in three standing views, one large portrait, and four facial expressions on a plain pink background\",\n      \"evidence_ids\": [\"frame-0001\"],\n      \"confidence\": \"confirmed\"\n    }\n  ]\n}",
+      "parsed": {
+        "characters": [
+          {
+            "description": "Young man shown in multiple poses and facial close-ups on a character sheet",
+            "identity_match": "not_observable",
+            "identity_subject": null,
+            "clothing": "White long-sleeved button-up shirt with sleeves rolled to the forearms and open collar, dark high-waisted trousers, dark leather shoes",
+            "hair": "Black, messy, medium-length with bangs; purple/magenta tinted highlights visible in the large head close-up",
+            "physical_appearance": "Slim, tall build; light skin; brown eyes; neutral presentation in the full-body views",
+            "evidence_ids": [
+              "frame-0001"
+            ],
+            "uncertainties": [
+              "No name or canonical identity can be established from visual evidence alone; no reference assets were supplied."
+            ]
+          }
+        ],
+        "location": {
+          "description": "Plain pale pink/off-white backdrop with no environmental features; layout consistent with a character design/reference sheet",
+          "evidence_ids": [
+            "frame-0001"
+          ],
+          "confidence": "confirmed"
+        },
+        "props": [],
+        "actions": [
+          {
+            "description": "Figure stands statically with arms at his sides in the three full-body views; no dynamic action occurs",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          }
+        ],
+        "composition": [
+          {
+            "description": "Character model sheet layout: three full-body standing views (front, three-quarter, side profile) on the left half; large head-and-shoulders portrait at right; row of four small head shots at bottom right",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          },
+          {
+            "description": "Single static sampled frame with no camera movement or scene changes detectable",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          }
+        ],
+        "expressions": [
+          {
+            "description": "Neutral, flat affect in all full-body views and the large portrait",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          },
+          {
+            "description": "Expression row includes: neutral face, wide-eyed face with heavy cheek blush, laughing face with closed eyes and open mouth, and wide-eyed open-mouthed smile",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          }
+        ],
+        "stylistic_effects": [
+          {
+            "description": "Drawn red blush marks covering the cheeks of the second facial variation",
+            "evidence_ids": [
+              "frame-0001"
+            ]
+          }
+        ],
+        "artifacts": [],
+        "opening_state": {
+          "description": "Frame opens on the fully composed character sheet with all views and expressions already visible",
+          "evidence_ids": [
+            "frame-0001"
+          ]
+        },
+        "closing_state": {
+          "description": "Frame closes on the identical static sheet; no change from opening state within the sampled evidence",
+          "evidence_ids": [
+            "frame-0001"
+          ]
+        },
+        "uncertainties": [
+          "Whether the sheet is official production material is inferred from layout, not confirmed",
+          "Purpose of the expressions (e.g., comedic beats) cannot be determined from the still"
+        ],
+        "limitations": [
+          "Only one sampled frame (frame-0001 at 0.000s) is available; motion, transitions, and scene changes are unobservable",
+          "No audio, voice, or lip-sync observations possible from images",
+          "No reference assets supplied for identity comparison"
+        ],
+        "claims": [
+          {
+            "text": "frame-0001 displays an anime-style character design sheet of a black-haired young man in a white shirt and dark trousers, shown in three standing views, one large portrait, and four facial expressions on a plain pink background",
+            "evidence_ids": [
+              "frame-0001"
+            ],
+            "confidence": "confirmed"
+          }
+        ]
+      },
+      "reasoningTokens": 2571,
+      "answerTokens": 916,
+      "promptTokens": 2961,
+      "finishReason": "stop",
+      "imageSha256": [
+        "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac"
+      ]
+    },
+    {
+      "label": "comparison",
+      "task": "comparison",
+      "totalMs": 65039.490373,
+      "text": "{\n  \"findings\": [\n    {\n      \"category\": \"character\",\n      \"expected\": \"Akari, a young woman\",\n      \"observed\": \"A male-presenting young adult character is depicted in all views and studies\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"Every supplied view depicts a male-presenting face, jaw, and build; this is a full subject substitution relative to the intended female character, directly visible.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"character\",\n      \"expected\": \"Long hair\",\n      \"observed\": \"Short, tousled hair\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"Hair length is short in all full-body views and head studies; length difference is directly observable and contradicts the intent.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"character\",\n      \"expected\": \"Dark purple hair\",\n      \"observed\": \"Black/dark hair with violet sheen highlights\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The base hair color reads as black with purple specular highlights, not the specified dark purple; a violet tint is present but the overall color differs.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"character\",\n      \"expected\": \"Amber eyes\",\n      \"observed\": \"Dark brown eyes\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The large head study shows clearly rendered dark brown irises, not amber; direct visual contradiction.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"wardrobe\",\n      \"expected\": \"Maroon satin lace-trim slip dress with matching robe\",\n      \"observed\": \"White button-up shirt with rolled sleeves, black trousers, dark shoes\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The rendered outfit is a shirt-and-trousers ensemble; no dress, robe, maroon color, or lace trim is visible in any view.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"location\",\n      \"expected\": \"Plain neutral background\",\n      \"observed\": \"Plain neutral pale background across the sheet\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The background is a flat neutral tone with no scenery; this matches the intent directly.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"coverage\",\n      \"expected\": \"Three full-body views and head studies\",\n      \"observed\": \"Three full-body views (front, three-quarter, side) plus one large head/bust study\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The requested view structure is present as specified; direct count from the sheet.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"creative_deviation\",\n      \"expected\": \"No expression-variation studies specified\",\n      \"observed\": \"Four additional small expression head studies (neutral, blushing, laughing, distressed)\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The expression studies are extra content beyond the intended layout; beneficial as production material but still a deviation from the stated intent.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"continuity\",\n      \"expected\": \"One character only\",\n      \"observed\": \"One character, depicted consistently across all views and studies\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"All views share the same face, hair, and outfit; the coverage note confirms one character visible.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    },\n    {\n      \"category\": \"character\",\n      \"expected\": \"Anime-style character reference sheet\",\n      \"observed\": \"Anime-style rendered character reference sheet\",\n      \"classification\": \"confirmed\",\n      \"rationale\": \"The rendering style is consistent with the anime character-sheet format requested; note no approved style block exists in section D to compare against.\",\n      \"evidence_ids\": [],\n      \"dialogue_match\": \"none\"\n    }\n  ],\n  \"proposed_changes\": [\n    {\n      \"op\": \"add\",\n      \"category\": \"episodic\",\n      \"text\": \"Opening session: rendered character sheet depicts a short-black-haired, brown-eyed male-presenting character in a rolled-sleeve white shirt and black trousers (three full-body views, one head study, four expression variants, neutral background), fully deviating from the intended Akari design (young woman, long dark-purple hair, amber eyes, maroon satin lace slip dress with robe). Pending human review; not canonized.\",\n      \"subject_ids\": [],\n      \"tags\": [\"deviation\", \"character_sheet\", \"pending_review\"],\n      \"phase\": \"opening\",\n      \"evidence_ids\": []\n    }\n  ],\n  \"limitations\": [\n    \"Structured observation B contains no shots, evidence frames, visual, or audiovisual payload; findings rest solely on the single supplied reference sheet, so no frame evidence IDs could be cited.\",\n    \"Canonical section C is empty and section D supplies no approved subject or style block; drift is therefore judged only against the intent text, and the rendered character has no canonical identity to anchor to.\",\n    \"Sound effects, music, and dialogue were unspecified and no audio data was supplied; fulfillment is not_observable.\",\n    \"No intended actions were extracted, so no action comparison was possible.\",\n    \"Fabric properties (satin sheen, lace trim) are unassessable because the depicted wardrobe differs entirely.\",\n    \"The cause of the deviation (production-level subject substitution versus an isolated asset error) cannot be determined from the supplied inputs.\"\n  ]\n}",
+      "parsed": {
+        "findings": [
+          {
+            "category": "character",
+            "expected": "Akari, a young woman",
+            "observed": "A male-presenting young adult character is depicted in all views and studies",
+            "classification": "confirmed",
+            "rationale": "Every supplied view depicts a male-presenting face, jaw, and build; this is a full subject substitution relative to the intended female character, directly visible.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "character",
+            "expected": "Long hair",
+            "observed": "Short, tousled hair",
+            "classification": "confirmed",
+            "rationale": "Hair length is short in all full-body views and head studies; length difference is directly observable and contradicts the intent.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "character",
+            "expected": "Dark purple hair",
+            "observed": "Black/dark hair with violet sheen highlights",
+            "classification": "confirmed",
+            "rationale": "The base hair color reads as black with purple specular highlights, not the specified dark purple; a violet tint is present but the overall color differs.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "character",
+            "expected": "Amber eyes",
+            "observed": "Dark brown eyes",
+            "classification": "confirmed",
+            "rationale": "The large head study shows clearly rendered dark brown irises, not amber; direct visual contradiction.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "wardrobe",
+            "expected": "Maroon satin lace-trim slip dress with matching robe",
+            "observed": "White button-up shirt with rolled sleeves, black trousers, dark shoes",
+            "classification": "confirmed",
+            "rationale": "The rendered outfit is a shirt-and-trousers ensemble; no dress, robe, maroon color, or lace trim is visible in any view.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "location",
+            "expected": "Plain neutral background",
+            "observed": "Plain neutral pale background across the sheet",
+            "classification": "confirmed",
+            "rationale": "The background is a flat neutral tone with no scenery; this matches the intent directly.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "coverage",
+            "expected": "Three full-body views and head studies",
+            "observed": "Three full-body views (front, three-quarter, side) plus one large head/bust study",
+            "classification": "confirmed",
+            "rationale": "The requested view structure is present as specified; direct count from the sheet.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "creative_deviation",
+            "expected": "No expression-variation studies specified",
+            "observed": "Four additional small expression head studies (neutral, blushing, laughing, distressed)",
+            "classification": "confirmed",
+            "rationale": "The expression studies are extra content beyond the intended layout; beneficial as production material but still a deviation from the stated intent.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "continuity",
+            "expected": "One character only",
+            "observed": "One character, depicted consistently across all views and studies",
+            "classification": "confirmed",
+            "rationale": "All views share the same face, hair, and outfit; the coverage note confirms one character visible.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          },
+          {
+            "category": "character",
+            "expected": "Anime-style character reference sheet",
+            "observed": "Anime-style rendered character reference sheet",
+            "classification": "confirmed",
+            "rationale": "The rendering style is consistent with the anime character-sheet format requested; note no approved style block exists in section D to compare against.",
+            "evidence_ids": [],
+            "dialogue_match": "none"
+          }
+        ],
+        "proposed_changes": [
+          {
+            "op": "add",
+            "category": "episodic",
+            "text": "Opening session: rendered character sheet depicts a short-black-haired, brown-eyed male-presenting character in a rolled-sleeve white shirt and black trousers (three full-body views, one head study, four expression variants, neutral background), fully deviating from the intended Akari design (young woman, long dark-purple hair, amber eyes, maroon satin lace slip dress with robe). Pending human review; not canonized.",
+            "subject_ids": [],
+            "tags": [
+              "deviation",
+              "character_sheet",
+              "pending_review"
+            ],
+            "phase": "opening",
+            "evidence_ids": []
+          }
+        ],
+        "limitations": [
+          "Structured observation B contains no shots, evidence frames, visual, or audiovisual payload; findings rest solely on the single supplied reference sheet, so no frame evidence IDs could be cited.",
+          "Canonical section C is empty and section D supplies no approved subject or style block; drift is therefore judged only against the intent text, and the rendered character has no canonical identity to anchor to.",
+          "Sound effects, music, and dialogue were unspecified and no audio data was supplied; fulfillment is not_observable.",
+          "No intended actions were extracted, so no action comparison was possible.",
+          "Fabric properties (satin sheen, lace trim) are unassessable because the depicted wardrobe differs entirely.",
+          "The cause of the deviation (production-level subject substitution versus an isolated asset error) cannot be determined from the supplied inputs."
+        ]
+      },
+      "reasoningTokens": 3979,
+      "answerTokens": 1369,
+      "promptTokens": 3017,
+      "finishReason": "stop",
+      "imageSha256": [
+        "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac"
+      ]
+    },
+    {
+      "label": "continuity",
+      "task": "continuity",
+      "totalMs": 63309.943278000006,
+      "text": "{\n  \"schemaVersion\": 1,\n  \"textBasedOnly\": false,\n  \"findings\": [\n    {\n      \"id\": \"finding-001\",\n      \"category\": \"state_correction\",\n      \"classification\": \"insufficient_evidence\",\n      \"scenes\": [\n        \"S01\",\n        \"S02\"\n      ],\n      \"summary\": \"The supplied batch documents different persistent wardrobe states for VELA-6 at the S01 and S02 openings, but it does not establish a confirmed continuity contradiction or an omitted transformation.\",\n      \"rationale\": \"Evidence is limited to two opening frames at 0 seconds: B01-S01-01 and B01-S02-01. There is no S01 closing frame, transition sample, event log, or provenance showing that an on-screen transformation was required and absent. Each wardrobe entry is marked persistent within its own scene/candidate state, and the scenes use different candidate identifiers, candidate-A and candidate-B, so the difference could be an intentional variant or a separate candidate treatment rather than an unintended break. A missing sampled transition view is not evidence of absence.\",\n      \"evidenceAliases\": [\n        \"B01-S01-01\",\n        \"B01-S02-01\"\n      ],\n      \"confidence\": \"uncertain\"\n    }\n  ],\n  \"baselineDispositions\": [\n    {\n      \"baselineFindingId\": \"baseline-001\",\n      \"disposition\": \"challenges\",\n      \"reason\": \"The baseline overclassifies the batch as a confirmed contradiction. The supplied frames confirm only that the opening wardrobe descriptions differ; they do not prove that an on-screen transformation was required, that no offscreen/intentional change occurred, or that candidate-A and candidate-B are the same intended continuity chain. Missing transition evidence cannot be treated as absence.\"\n    }\n  ],\n  \"correctionPlans\": [\n    {\n      \"id\": \"plan-001\",\n      \"action\": \"request_targeted_evidence\",\n      \"scenes\": [\n        \"S01\",\n        \"S02\"\n      ],\n      \"summary\": \"Request targeted transition/closing samples and candidate-linkage or intent provenance for VELA-6 before reclassifying the baseline finding.\",\n      \"rationale\": \"Targeted evidence can distinguish an intentional candidate change or offscreen transition from a persistent-state contradiction without approving, regenerating, or canonizing a new design.\",\n      \"evidenceAliases\": [\n        \"B01-S01-01\",\n        \"B01-S02-01\"\n      ],\n      \"estimatedScope\": \"targeted\",\n      \"requiresHumanApproval\": true\n    }\n  ],\n  \"uncertainties\": [\n    \"Whether candidate-A and candidate-B denote scene-specific variants of the same production or separate candidate treatments.\",\n    \"Whether S01 and S02 are intended to be contiguous narrative scenes for the same VELA-6 entity.\",\n    \"Whether any supplied but unsampled transition, closing, or event evidence exists outside this batch.\",\n    \"Whether the VELA-6 appearance difference is an intentional design change rather than a continuity error.\"\n  ],\n  \"limitations\": [\n    \"Only two opening frames were supplied for this transition batch.\",\n    \"No reference/asset warnings were supplied.\",\n    \"No transcript or audio provenance is relevant to these visual-only states.\",\n    \"The review cannot infer absence of an offscreen or intentional change from missing sampled views.\",\n    \"No canonical proposal, regeneration, or approval is made by this response.\"\n  ],\n  \"recommendedDisposition\": \"request_targeted_evidence\"\n}",
+      "parsed": {
+        "schemaVersion": 1,
+        "textBasedOnly": false,
+        "findings": [
+          {
+            "id": "finding-001",
+            "category": "state_correction",
+            "classification": "insufficient_evidence",
+            "scenes": [
+              "S01",
+              "S02"
+            ],
+            "summary": "The supplied batch documents different persistent wardrobe states for VELA-6 at the S01 and S02 openings, but it does not establish a confirmed continuity contradiction or an omitted transformation.",
+            "rationale": "Evidence is limited to two opening frames at 0 seconds: B01-S01-01 and B01-S02-01. There is no S01 closing frame, transition sample, event log, or provenance showing that an on-screen transformation was required and absent. Each wardrobe entry is marked persistent within its own scene/candidate state, and the scenes use different candidate identifiers, candidate-A and candidate-B, so the difference could be an intentional variant or a separate candidate treatment rather than an unintended break. A missing sampled transition view is not evidence of absence.",
+            "evidenceAliases": [
+              "B01-S01-01",
+              "B01-S02-01"
+            ],
+            "confidence": "uncertain"
+          }
+        ],
+        "baselineDispositions": [
+          {
+            "baselineFindingId": "baseline-001",
+            "disposition": "challenges",
+            "reason": "The baseline overclassifies the batch as a confirmed contradiction. The supplied frames confirm only that the opening wardrobe descriptions differ; they do not prove that an on-screen transformation was required, that no offscreen/intentional change occurred, or that candidate-A and candidate-B are the same intended continuity chain. Missing transition evidence cannot be treated as absence."
+          }
+        ],
+        "correctionPlans": [
+          {
+            "id": "plan-001",
+            "action": "request_targeted_evidence",
+            "scenes": [
+              "S01",
+              "S02"
+            ],
+            "summary": "Request targeted transition/closing samples and candidate-linkage or intent provenance for VELA-6 before reclassifying the baseline finding.",
+            "rationale": "Targeted evidence can distinguish an intentional candidate change or offscreen transition from a persistent-state contradiction without approving, regenerating, or canonizing a new design.",
+            "evidenceAliases": [
+              "B01-S01-01",
+              "B01-S02-01"
+            ],
+            "estimatedScope": "targeted",
+            "requiresHumanApproval": true
+          }
+        ],
+        "uncertainties": [
+          "Whether candidate-A and candidate-B denote scene-specific variants of the same production or separate candidate treatments.",
+          "Whether S01 and S02 are intended to be contiguous narrative scenes for the same VELA-6 entity.",
+          "Whether any supplied but unsampled transition, closing, or event evidence exists outside this batch.",
+          "Whether the VELA-6 appearance difference is an intentional design change rather than a continuity error."
+        ],
+        "limitations": [
+          "Only two opening frames were supplied for this transition batch.",
+          "No reference/asset warnings were supplied.",
+          "No transcript or audio provenance is relevant to these visual-only states.",
+          "The review cannot infer absence of an offscreen or intentional change from missing sampled views.",
+          "No canonical proposal, regeneration, or approval is made by this response."
+        ],
+        "recommendedDisposition": "request_targeted_evidence"
+      },
+      "reasoningTokens": 3816,
+      "answerTokens": 819,
+      "promptTokens": 757,
+      "finishReason": "stop",
+      "imageSha256": []
+    }
+  ]
+}

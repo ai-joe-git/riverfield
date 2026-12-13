@@ -71,6 +71,8 @@ export type AudioSelection = {
   path: string;
   hash: string;
 };
+export const SENIOR_CONTINUITY_SYSTEM = "You are a production-independent senior continuity reviewer. Challenge the explicit deterministic baseline with supplied evidence only. A missing sampled view is insufficient evidence, never absence. Distinguish persistent state from intentional change. Dialogue findings need transcript/audio provenance. Do not approve, canonize, regenerate, or create canonical proposals. Return one JSON object only.";
+
 export type ContinuityBatch = {
   id: string;
   sceneAliases: string[];
@@ -367,7 +369,7 @@ export function buildCompactBatchPrompt(plan: ContinuityPlan, batch: ContinuityB
   const transcripts = scenes.map((scene) => ({ scene: scene.alias, text: scene.transcriptText, utterances: scene.transcriptUtterances }));
   const schema = `{"schemaVersion":1,"textBasedOnly":false,"findings":[{"id":"finding-001","category":"continuity|wardrobe|prop|dialogue|event|location|state_correction|reference_integrity|coverage|other","classification":"compatible|confirmed_contradiction|probable_contradiction|accepted_deviation_candidate|plausible_offscreen_transition|insufficient_evidence","scenes":["S01"],"summary":"...","rationale":"...","evidenceAliases":["B01-S01-01"],"confidence":"confirmed|probable|uncertain|not_observable"}],"baselineDispositions":[{"baselineFindingId":"baseline-001","disposition":"confirms|challenges|insufficient_evidence|not_reviewed","reason":"..."}],"correctionPlans":[{"id":"plan-001","action":"keep_existing_candidate|accept_creative_deviation|request_targeted_evidence|request_human_audio_review|request_human_visual_review|correct_asset_association|refine_next_scene_opening|prepare_director_correction|recommend_regeneration","scenes":["S01"],"findingIds":["finding-001"],"summary":"...","rationale":"...","evidenceAliases":["B01-S01-01"],"estimatedScope":"targeted","requiresHumanApproval":true}],"uncertainties":[],"limitations":[],"recommendedDisposition":"keep_existing_candidate"}`;
   return {
-    system: "You are a production-independent senior continuity reviewer. Challenge the explicit deterministic baseline with supplied evidence only. A missing sampled view is insufficient evidence, never absence. Distinguish persistent state from intentional change. Dialogue findings need transcript/audio provenance. Do not approve, canonize, regenerate, or create canonical proposals. Return one JSON object only.",
+    system: SENIOR_CONTINUITY_SYSTEM,
     input: `Transition batch ${batch.id}. Production scope: ${plan.productionId}. Baseline ${plan.baseline.review.id} (${plan.baselineContentHash.slice(0, 16)}…), ${plan.baselineFindingsCount} finding(s) supplied.\n\nScenes and compact states:\n${json(sceneState)}\n\nBaseline findings in this batch:\n${json(baseline)}\n\nReference/asset warnings:\n${json(warnings)}\n\nEvidence aliases (actual supplied images):\n${json(evidence)}\n\nSchema:\n${schema}\n\nEvery baseline finding ID must have exactly one baselineDisposition. Do not invent a disagreement merely to appear independent. Never claim a finding is successful if coverage is missing.`,
   };
 }

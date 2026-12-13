@@ -1,10 +1,11 @@
 # Halogen intelligence inventory
 
-Status: **inventory and migration in progress**. The standalone Prompt Enhancer is the first
-implementation under validation. The observer, asset-analysis and senior-continuity call sites
-now have a native completion adapter wired behind the same shared client; their GPU validation
-is still pending. Nothing in this document authorizes a workflow migration before its own
-contract and output checks pass.
+Status: **text migration complete; image/audio branches implemented and gated**. Prompt Enhancer,
+Director writers, LTX, the observer family, Reference QA, comparison, senior continuity and the
+Studio writer family run on the persistent Halogen model with the official Qwen4 profile. Image
+and audio prompt branches are implemented and text-validated but remain gated until their own
+image/audio quality is approved. Each family still has its deterministic output contract and its
+existing fallback.
 
 ## Current implementation status
 
@@ -14,18 +15,19 @@ contract and output checks pass.
 | Shared client (`server/workspace-writer.ts` + `server/local-writer.ts`) | implemented; image-first option, configurable output bound, MTP mapping, prefix-cache policy, receipts |
 | Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract; default enabled |
 | Director prompt jobs / `/prompts` / `prepare-prompts` | implemented through the same contract; external `workspace_writer` preserved |
-| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; revalidated with official Qwen4 HIGH, still 9 sentences against the 4–8 contract, so the flag stays off |
+| LTX prompt generator / LTX Director | native by default; HIGH produced 9 sentences, one bounded correction returned a 6–7 sentence paragraph and passed; two consecutive sentences remain inside the 4–8 contract |
 | Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_VISUAL=1` and `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON=1`; XHIGH comparison accepted on the real Akari/Daichi pair; ComfyUI retained when native video/audio is requested |
 | Locked-block asset analysis | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_ASSET=1`; small A/B recorded |
 | Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1`; XHIGH accepts the correct sheet and rejects the wrong-character sheet with grounded defects |
 | Senior continuity review | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY=1` |
-| Studio writer / production design / screenplay | native adapter wired behind `RIVERFIELD_HALOGEN_STUDIO=1`; open and locked-medium designs now parse under official Qwen4 HIGH/XHIGH, but the flag stays off pending explicit quality approval |
+| Studio writer / production design / screenplay | native by default. Outline (60 s, 3 scenes/9 shots, validation clean), repair, revision, design QA, patch, adjudication and full design repair all returned valid parses under the official profile. |
 | H3/Director inline enhancers | the standard `prompt_enhancer:true` path now uses the validated native writer and prunes the inline `enh_gen` branch; the graph remains the fallback |
-| Image prompt expanders | not migrated; each is embedded in a diffusion workflow with a switch or template that must be pruned/re-bound, and several use model-specific upsamplers. See the technical blockers below. |
-| SFX/audio prompt writers | not migrated |
+| Image prompt expanders | `server/image-text-branches.ts` describes H3 Image, H3 Image Edit, H3 Image Edit MiniMax, MOSS (3 apps), Flux3 (`create-image`), Qwen Image, Krea2 (`styles`, `style-reference`) and SFX. Each reads the graph's exact system/user prompt, keeps ordered images, rewires the diffusion/audio consumer and deletes the autoregressive branch. Gated per family; no render validation yet. |
+| SFX/audio prompt writer | native branch wired behind the per-family image gate; no audio render validation yet |
 | Context isolation probe (`scripts/verify-halogen-isolation.ts`) | implemented; run pending |
 | A/B prompt-enhancer validation (`scripts/validate-halogen-prompt-enhancer.ts`) | implemented; recorded |
 | Official Qwen4 revalidation (`scripts/validate-qwen4-quality.ts`, `scripts/validate-qwen4-reference-qa.ts`) | recorded in `docs/validation/qwen4-quality/RESULTS.md` |
+| Focused family evidence (`validate-qwen4-ref2va`, `-ltx`, `-studio`, `-reviewers`, `-image-branches`) | raw candidates, verdicts and token accounting under `docs/validation/qwen4-quality/` |
 
 ## Scope rule
 
@@ -112,6 +114,25 @@ parameters, not the ComfyUI Qwen3.8/Qwen3.5 workflow values:
 
 Evidence: `docs/validation/qwen4-quality/RUNTIME.md` and `effective-prompt.json`.
 
+### Image and audio prompt branches
+
+`server/image-text-branches.ts` is a declarative map from each app to its autoregressive node,
+toggle, exact system/user prompt chain, ordered image inputs, output consumer and private branch
+nodes. The server runs that branch on Halogen only when both the master image gate and the family
+gate are on, then rewires the submitted graph so the final text reaches the diffusion or audio
+consumer directly. The AR node and every private support node are deleted; no diffusion
+conditioning, VAE, sampler, upscaler or model-specific node is changed.
+
+- H3 Image and H3 Image Edit MiniMax preserve their JSON `expanded_caption` contract.
+- H3 Image Edit uses its exact edit instruction; it has no explicit system prompt in the graph.
+- MOSS and Flux3 use their explicit upsampler system prompts.
+- Qwen Image keeps `system_prompt` `459:475` and the authored user prompt.
+- Krea2 `styles`/`style-reference` preserve the concatenated instruction/user text and the style
+  suffix switch.
+- SFX preserves the category system prompt, the user input and the target audio length.
+
+The family gates default to off. No image or audio render is submitted without separate approval.
+
 ### Audit fixes in the migrated path
 
 - **Latin-script dialogue** is no longer assumed to be English. Script detection resolves
@@ -129,9 +150,10 @@ Evidence: `docs/validation/qwen4-quality/RUNTIME.md` and `effective-prompt.json`
 - **Final resource handoff** happens immediately before the render submit: the writer phase may
   reload Halogen after the initial park, so `startRun` parks again and waits for verified release
   before `Runner.submit`.
-- **Text-phase leases are reentrant in one process**, so a prompt job that holds the phase can
-  run a nested observer/reference-QA task without a self-conflict; the outermost release closes
-  the gateway lease once.
+- **Text-phase leases are reentrant only inside one operation group.** A prompt job that holds
+  the phase can run a nested observer/reference-QA task; an unrelated concurrent operation waits
+  for the group to close. A release checks its own group token and can never close another
+  operation's lease.
 - **Rejected writer output is preserved** next to the validation result so a contract rejection
   is auditable, not just an error string.
 
@@ -140,14 +162,20 @@ Evidence: `docs/validation/qwen4-quality/RUNTIME.md` and `effective-prompt.json`
 | Flag | Default | Meaning |
 |---|---|---|
 | `RIVERFIELD_HALOGEN` | enabled | Master switch for the managed Halogen writer. Set `0` to keep all text work on ComfyUI. |
-| `RIVERFIELD_HALOGEN_LTX` | `0` | Enable the LTX prompt-writer family after its own prompt contract is validated. |
+| `RIVERFIELD_HALOGEN_LTX` | enabled | LTX prompt-writer family with one bounded format correction. Set `0` to use the ComfyUI writer. |
 | `RIVERFIELD_HALOGEN_OBSERVER_ASSET` | `0` | Enable native observer identity transcription for Locked Block asset analysis. |
 | `RIVERFIELD_HALOGEN_OBSERVER_VISUAL` | `0` | Enable the native visual observation pass. |
 | `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON` | `0` | Enable the native candidate-vs-intent comparison pass. |
 | `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA` | `0` | Enable native reference-image QA. |
 | `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY` | `0` | Enable the native senior continuity reviewer. |
-| `RIVERFIELD_HALOGEN_STUDIO` | `0` | Enable the Studio writer/design/screenplay family after its quality gate is approved. |
-| `RIVERFIELD_HALOGEN_IMAGE` | `0` | Reserved for the H3 image prompt-expansion adapters. |
+| `RIVERFIELD_HALOGEN_STUDIO` | enabled | Studio writer/design/screenplay family. Set `0` to keep Studio text on the harness/ComfyUI path. |
+| `RIVERFIELD_HALOGEN_IMAGE` | `0` | Master gate for the image/audio prompt-expansion branches. |
+| `RIVERFIELD_HALOGEN_IMAGE_H3` | `0` | H3 Image, H3 Image Edit and H3 Image Edit MiniMax. |
+| `RIVERFIELD_HALOGEN_IMAGE_MOSS` | `0` | MOSS Image, MOSS Turbo and MOSS Turbo Jib Mix. |
+| `RIVERFIELD_HALOGEN_IMAGE_FLUX3` | `0` | Flux3 `create-image` (and future Flux3 prompt upsamplers). |
+| `RIVERFIELD_HALOGEN_IMAGE_QWEN` | `0` | Qwen Image 2.1. |
+| `RIVERFIELD_HALOGEN_IMAGE_KREA2` | `0` | Krea2 `styles` and `style-reference`. |
+| `RIVERFIELD_HALOGEN_IMAGE_SFX` | `0` | Stable Audio 3 SFX prompt expansion. |
 | `RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS` | `32000` | Per-prompt completeness bound for the prompt-writer family. |
 | `RIVERFIELD_HALOGEN_MIN_FREE_GIB` | `48` | Runtime preflight reservation. |
 | `RIVERFIELD_HALOGEN_START_TIMEOUT_MS` | `600000` | Maximum cold start wait. |

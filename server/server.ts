@@ -43,15 +43,16 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 // RIVERFIELD_MAX_UPLOAD_MB, and each visitor sees only their own runs. Hosted or not, requests from other sites are
 // refused (guard.ts foreign()). RIVERFIELD_OUT moves out/ (history, the run count), RIVERFIELD_HOST the listening address.
 // web/examples/ holds one example per app, written by lab/publish.py; /api/apps carries it along.
-import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
+import { validateWorkspaceWriter, validateWriterReferences, writeWorkspaceCompletion, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
 import { HalogenRuntime } from "./halogen-runtime.ts";
 import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localPromptFamilyEnabled, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
 import { acquireTextPhase } from "./text-phase.ts";
 import { createLocalObserverComplete, type ObserverCapability } from "./local-observer.ts";
 import { createLocalStudioComplete } from "./local-studio.ts";
 import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
-import { writerOutputProblems } from "./output-contracts.ts";
-import { qwen4Profile } from "./qwen4-quality.ts";
+import { ltxCorrection, writerOutputProblems } from "./output-contracts.ts";
+import { qwen4Profile, qwen4RequestParameters } from "./qwen4-quality.ts";
+import { imageTextBranch, imageTextEnabled, imageTextOutput, imageTextPrompt, rewireImageTextBranch, toggleRequested, type ImageTextBranch } from "./image-text-branches.ts";
 import { extractRequiredDialogue, validateDialogueContract } from "./dialogue-contract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -59,7 +60,7 @@ import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmS
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
-import { explainSubmitError, InputError, resolveValues, Runner, type Values } from "./runner.ts";
+import { applyInputs, explainSubmitError, InputError, isFileValue, resolveValues, Runner, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
 import { History, type Entry } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
@@ -82,6 +83,7 @@ import { enforceH3Prompt, guardH3Values, isH3App, MAX_VOICE_REFERENCE_SECONDS } 
 import {defaultDirectorForm} from "./director-form.ts";
 import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode,validatePromptPlan} from "./h3-plan.ts";
 import { segmentRewriteBrief } from "./director-brief.ts";
+import { dialogueBriefBlock, extractDialogueMetadata, type DialogueMetadata } from "./dialogue-metadata.ts";
 import { DirectorPlanStore, planSummary, valuesFromPlan, type DirectorPlanInput } from "./plan-store.ts";
 import { ProductionStore, ProductionError, type CreateAssetBuildInput, type CreateEpisodeInput, type CreateSceneInput, type CreateSeasonInput, type IndexAssetInput, type ProposeCanonInput, type RegisterCandidateInput, type RegisterObservationInput } from "./production-store.ts";
 import { buildProductionContext } from "./production-context.ts";
@@ -601,6 +603,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
     const draft = target.prompts[i].trim() || String(next.global_prompt ?? "").trim();
     if (!draft) continue;
     const selection = selected[i];
+    const { media, references, pictures, audios } = selection;
     const mode=directorWriterMode(next,selection,target.kind==="windows"?target.spec.windows[i]:undefined,ltx);
     let prompt = plainDirectorDraft(draft);
     if (!simpleH3) {
@@ -632,25 +635,32 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
         draft, context, references: refsHint, productionMemory, ...(lockedBrief ? { locked: lockedBrief } : {}) });
     }
     signal?.throwIfAborted();
-    const { media, references, pictures, audios } = selection;
+    const plannedDialogue = target.kind === "windows" ? target.spec.windows[i]?.dialogue : undefined;
+    const dialogue = ltx ? undefined : dialogueMetadataFor(draft, media,
+      Array.isArray(plannedDialogue) && plannedDialogue.every(line => typeof line === "string") ? plannedDialogue : undefined);
     const saved = audit?.segments.find(receipt => receipt.segment === i + 1);
     if (saved) {
       const { system, ...workflow } = resolveNativeWriter(enhancer, mode);
       if (saved.userMessage !== prompt || saved.systemPrompt !== system || JSON.stringify(saved.workflow) !== JSON.stringify(workflow))
         throw new InputError("A saved segment no longer matches its native writer inputs. Start a new preparation.");
-      const savedDialogue = validateDialogueContract(saved.finalPrompt, extractRequiredDialogue(saved.brief));
+      const savedDialogue = validateDialogueContract(saved.finalPrompt, dialogue?.cues.length
+        ? dialogue.cues.map((cue) => ({ speaker: cue.speaker, speakerId: cue.speakerId, picture: cue.picture,
+          subject: cue.subject, language: cue.language, text: cue.text }))
+        : extractRequiredDialogue(saved.brief));
       const savedOutput = writerOutputProblems(enhancer.id, mode, saved.finalPrompt);
       if (!savedDialogue.ok || savedOutput.length)
         throw new InputError(`The saved prompt no longer satisfies the writer contract: ${[...savedDialogue.problems, ...savedOutput].join("; ")}. Start a new preparation.`);
     }
-    const plannedDialogue = target.kind === "windows" ? target.spec.windows[i]?.dialogue : undefined;
     const h3Dialogue = simpleH3
       ? Array.isArray(plannedDialogue) && plannedDialogue.every(line => typeof line === "string") ? plannedDialogue : nativeDialogueLines(draft)
       : undefined;
-    const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, { prompt, mode, media, signal, h3Dialogue,
+    const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, {
+      prompt: dialogue ? withDialogueMetadata(prompt, dialogue) : prompt, mode, media, signal, h3Dialogue,
       singleLine: target.kind === "lines", allowedPictures: pictures, allowedAudios: next.audio_mode === "locked" ? 0 : audios,
       validateOutput: (value) => writerOutputProblems(enhancer.id, mode, value),
       quality: qwen4Profile(enhancer.id === "ltx-prompt-generator" ? "ltx" : "prompt-writer"),
+      ...(enhancer.id === "ltx-prompt-generator" ? { outputRepair: ltxCorrection } : {}),
+      ...(dialogue ? { dialogue } : {}),
       ...(writerOptions ?? {}),
       ...(audit ? { audit: { segment: i + 1, brief: draft, references, save: (receipt: WriterReceipt) => {
         audit.segments.push(receipt);
@@ -702,18 +712,34 @@ function directorMediaValues(app: App, appId: string, rawValues: Record<string,u
   return out;
 }
 
+/** Resolve the dialogue metadata Riverfield can prove from the authored brief, the planned
+ *  lines and the supplied reference filenames. Nothing here is inferred from the images. */
+function dialogueMetadataFor(brief: string, media: Record<string, unknown>, explicitLines?: string[]): DialogueMetadata {
+  const images = Object.entries(media)
+    .filter(([slot]) => /^image\d+$/.test(slot))
+    .sort(([a], [b]) => Number(a.slice(5)) - Number(b.slice(5)))
+    .map(([slot, value]) => ({ slot, ...(typeof (value as { name?: unknown }).name === "string" ? { name: (value as { name: string }).name } : {}) }));
+  return extractDialogueMetadata({ brief, explicitLines, media: images });
+}
+
+function withDialogueMetadata(prompt: string, metadata: DialogueMetadata): string {
+  const block = dialogueBriefBlock(metadata);
+  return block ? `${prompt}\n\n${block}` : prompt;
+}
+
 function localPromptMaxChars(): number {
   const value = Number(process.env.RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS || 32_000);
   return Number.isSafeInteger(value) && value > 0 ? value : 32_000;
 }
 
-type NativeWriterSession = { writer: WorkspaceWriter; release: () => Promise<void>; cacheKey: string } | { fallbackReason: string };
+type NativeWriterSession = { writer: WorkspaceWriter; release: () => Promise<void>;
+  run: <T>(work: () => Promise<T>) => Promise<T>; cacheKey: string } | { fallbackReason: string };
 
 /** One text-phase lease for a whole group of consecutive writer calls. The Halogen model stays
  *  loaded across them; only ComfyUI's cached models are released and its text lease closed. */
 async function beginNativeWriter({ signal, appId, mode, system }: { signal?: AbortSignal; appId: string; mode: string; system: string }): Promise<NativeWriterSession> {
   if (!localWriterEnabled()) return { fallbackReason: "RIVERFIELD_HALOGEN is disabled" };
-  let release: (() => Promise<void>) | undefined;
+  let release: import("./text-phase.ts").TextPhaseRelease | undefined;
   try {
     release = await acquireTextPhase(getRunner(), { signal, staysResident: comfyWorkerStaysResident() });
     await halogen.ensure(signal);
@@ -722,15 +748,56 @@ async function beginNativeWriter({ signal, appId, mode, system }: { signal?: Abo
       await release().catch(() => undefined);
       return { fallbackReason: "Halogen is not serving the target model" };
     }
-    return { writer, release, cacheKey: localWriterCacheKey(appId, mode, system) };
+    return { writer, release, run: release.run, cacheKey: localWriterCacheKey(appId, mode, system) };
   } catch (error) {
     if (release) await release().catch(() => undefined);
     return { fallbackReason: (error as Error).message || String(error) };
   }
 }
 
+type ImageTextResult = { branch: ImageTextBranch; text: string; model: string; rawResponse: any; requestParameters: Record<string, unknown> };
+
+/** Run one image/audio prompt-expansion branch on the resident Halogen writer. The workflow's
+ *  exact system and user prompts are read from its final graph; no new instruction is invented. */
+async function generateImageText(app: App, values: Values, branch: ImageTextBranch, signal?: AbortSignal): Promise<ImageTextResult | { fallbackReason: string }> {
+  if (!app.workflowPath) return { fallbackReason: `${app.id} has no workflow` };
+  let prompt: { system: string; user: string };
+  try {
+    const graph = JSON.parse(readFileSync(app.workflowPath, "utf8")) as Record<string, any>;
+    applyInputs(app, resolveValues(app, values), {
+      json: graph,
+      setInput(node, field, value) { if (!graph[node]) graph[node] = { class_type: "Unknown", inputs: {} }; graph[node].inputs = { ...(graph[node].inputs ?? {}), [field]: value }; },
+    }, () => "asset");
+    prompt = imageTextPrompt(graph, branch);
+  } catch (error) {
+    return { fallbackReason: `prompt preview: ${(error as Error).message}` };
+  }
+  const images = (branch.media ?? []).map((id) => values[id]).filter(isFileValue);
+  const session = await beginNativeWriter({ signal, appId: app.id, mode: branch.family, system: prompt.system });
+  if ("fallbackReason" in session) return { fallbackReason: session.fallbackReason };
+  try {
+    const quality = qwen4Profile(branch.family === "sfx" ? "sfx" : "image-prompt");
+    const requestParameters = qwen4RequestParameters(quality);
+    const { rawResponse, choice } = await writeWorkspaceCompletion(session.writer, {
+      system: prompt.system, prompt: prompt.user, images, requestParameters, signal,
+      timeoutMs: 30 * 60_000, imagesFirst: images.length > 0,
+    });
+    if (choice?.finish_reason === "length")
+      throw new Error(`The local ${branch.family} prompt writer hit its token limit; the render was not submitted.`);
+    const text = imageTextOutput(branch, String(choice?.message?.content ?? ""));
+    return { branch, text, model: session.writer.model, rawResponse, requestParameters };
+  } finally {
+    await session.release().catch(() => undefined);
+  }
+}
+
 function nativeWriterOptions(session: { cacheKey: string }) {
   return { imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey };
+}
+
+/** Nested observer/QA work must join the writer's text group, never open a second lease. */
+function runWriterSession(session: { run?: (work: () => Promise<Values>) => Promise<Values> } | null | undefined, work: () => Promise<Values>): Promise<Values> {
+  return session?.run ? session.run(work) : work();
 }
 
 /**
@@ -779,11 +846,11 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
         const active = session && "writer" in session ? session : null;
         const receipts: WriterReceipt[] = [];
         try {
-          const enhanced = await enhanceDirectorValues(app, values, getRunner(), enhancer, index, (done, total) => {
+          const enhanced = await runWriterSession(active, () => enhanceDirectorValues(app, values, getRunner(), enhancer, index, (done, total) => {
             job.progress = { done, total: Math.max(1, total) };
           }, active?.writer, undefined, { segments: receipts, assetIds: {}, checkpoint: () => {} },
           lockedContext(String(values.production_id ?? ""))?.blocks,
-          active ? nativeWriterOptions(active) : undefined);
+          active ? nativeWriterOptions(active) : undefined));
           for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
           const composedPreview = lockedRunConsistency(app, enhanced);
           job.values = composedPreview.values;
@@ -1788,10 +1855,15 @@ async function runStandalonePromptEnhancer(app: App, values: Values, signal?: Ab
       .sort(([a], [b]) => Number(a.slice(5)) - Number(b.slice(5)))
       .map(([slot, value]) => ({ slot, kind: "image" as const, sha256: writerHash((value as { bytes: Uint8Array }).bytes) }));
     const receipts: WriterReceipt[] = [];
+    const isLtx = app.id === "ltx-prompt-generator";
+    const dialogue = isLtx ? undefined : dialogueMetadataFor(prompt, media);
+    const userPrompt = dialogue ? withDialogueMetadata(prompt, dialogue) : prompt;
     const text = await writeWorkspacePrompt(session.writer, app, {
-      prompt, mode, media, imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey,
+      prompt: userPrompt, mode, media, imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey,
       validateOutput: (value) => writerOutputProblems(app.id, mode, value),
-      quality: qwen4Profile(app.id === "ltx-prompt-generator" ? "ltx" : "prompt-writer"),
+      quality: qwen4Profile(isLtx ? "ltx" : "prompt-writer"),
+      ...(isLtx ? { outputRepair: ltxCorrection } : {}),
+      ...(dialogue ? { dialogue } : {}),
       audit: { segment: 1, brief: prompt, references, save: (receipt) => receipts.push(receipt) },
     });
     return { text, writer: receipts.map(compactWriterReceipt) };
@@ -1851,13 +1923,28 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
           const active = session && "writer" in session ? session : null;
           const writerBlocks = lockedContext(String(values.production_id ?? ""))?.blocks;
           try {
-            runValues = await enhanceDirectorValues(app, runValues, getRunner(), enhancer, undefined,
+            runValues = await runWriterSession(active, () => enhanceDirectorValues(app, runValues, getRunner(), enhancer, undefined,
               (done, total) => history.setPreparationProgress(entry.id, done, total), active?.writer, controller.signal, undefined, writerBlocks,
-              active ? nativeWriterOptions(active) : undefined);
+              active ? nativeWriterOptions(active) : undefined));
           } finally {
             if (active) await active.release().catch(() => undefined);
           }
           history.updateValues(entry, runValues);
+        }
+        // Image/audio prompt expansion runs before the render graph is submitted. The graph's
+        // own specialized prompt chain is preserved; only its autoregressive node is replaced.
+        let imageText: ImageTextResult | null = null;
+        const textBranch = imageTextBranch(app.id);
+        if (textBranch && imageTextEnabled(app.id) && toggleRequested(runValues as Record<string, unknown>, textBranch)) {
+          const generated = await generateImageText(app, runValues, textBranch, controller.signal);
+          if ("fallbackReason" in generated) {
+            history.setRender(entry, { ...(entry.render ?? {}), imageText: { backend: "comfyui", fallbackReason: generated.fallbackReason } });
+          } else {
+            imageText = generated;
+            history.setRender(entry, { ...(entry.render ?? {}), imageText: {
+              backend: "halogen", family: generated.branch.family, model: generated.model,
+              textSha256: writerHash(generated.text), requestParameters: generated.requestParameters } });
+          }
         }
         // Riverfield owns the canonical identity bytes: enforce pure T2V, strip any copy an LLM
         // produced, then inject the registry's exact text after every rewriting pass.
@@ -1877,8 +1964,11 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // park. The render must start only after Halogen is verified gone and its GTT is released.
         await halogen.parkForComfy(controller.signal);
         controller.signal.throwIfAborted();
-        const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset, prepared
-          ? graph => verifyWorkspaceGraph(app, runValues, graph, prepared.prompts) : undefined);
+        const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset,
+          prepared || imageText ? graph => {
+            if (prepared) verifyWorkspaceGraph(app, runValues, graph, prepared.prompts);
+            if (imageText) rewireImageTextBranch(graph as Record<string, any>, imageText.branch, imageText.text);
+          } : undefined);
         const following = history.follow(entry, job);
         if (prepared) workspaceProduction.linkRender(entry.id, prepared.preparationId, prepared.prompts, job.id);
         if(controller.signal.aborted) await history.cancel(entry.id);
@@ -3179,9 +3269,9 @@ const server = createServer(async (req, res) => {
           const active = session && "writer" in session ? session : null;
           const receipts: WriterReceipt[] = [];
           try {
-            const enhanced = await inference.run(app.name, () => enhanceDirectorValues(app, values, getRunner(), enhancer, index,
+            const enhanced = await inference.run(app.name, () => runWriterSession(active, () => enhanceDirectorValues(app, values, getRunner(), enhancer, index,
               undefined, active?.writer, undefined, { segments: receipts, assetIds: {}, checkpoint: () => {} }, undefined,
-              active ? nativeWriterOptions(active) : undefined));
+              active ? nativeWriterOptions(active) : undefined)));
             // Never send FileValues back to the browser.
             for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
             return send(res, 200, { values: enhanced, ...(receipts.length ? { writer: receipts.map(compactWriterReceipt) } : {}), ...(fallbackReason ? { fallbackReason } : {}) });
@@ -3579,7 +3669,8 @@ const server = createServer(async (req, res) => {
         res.once("close", stop);
         let session: NativeWriterSession | null = null;
         const sessionState: { release: (() => Promise<void>) | null } = { release: null };
-        const ensureSession = async (): Promise<{ writer: WorkspaceWriter; release: () => Promise<void>; cacheKey: string }> => {
+        const ensureSession = async (): Promise<{ writer: WorkspaceWriter; release: () => Promise<void>;
+          run: <T>(work: () => Promise<T>) => Promise<T>; cacheKey: string }> => {
           if (!localPromptFamilyEnabled(enhancer.id))
             throw new InputError(`The native ${enhancer.id} writer family is not enabled; select the active BlackRiver local model or enable its Halogen validation flag.`);
           if (!session) {
@@ -3612,12 +3703,15 @@ const server = createServer(async (req, res) => {
             ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" as const }) };
           const record = await inference.run("Prepare native prompts", () => workspaceProduction.prepareApp(preparationScope,
             async (segments, checkpoint) => {
-            const writer = externalWriter ?? (await ensureSession()).writer;
+            const sessionWriter = externalWriter ? null : await ensureSession();
+            const writer = externalWriter ?? sessionWriter!.writer;
             preparationScope.model = writer.model;
-            await ensureLockedBlocksForRun(app, resolved);
-            const enhanced = await enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal,
-              { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks,
-              session && "writer" in session ? nativeWriterOptions(session) : undefined);
+            const enhanced = await runWriterSession(sessionWriter, async () => {
+              await ensureLockedBlocksForRun(app, resolved);
+              return enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal,
+                { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks,
+                sessionWriter ? nativeWriterOptions(sessionWriter) : undefined);
+            });
             if (!segments.length) throw new InputError("Enhancement was enabled but no segment was prepared.");
             const patch = Object.fromEntries(["segment_windows", "segment_prompts", "prompt", "global_prompt"]
               .filter(key => typeof enhanced[key] === "string" && enhanced[key] !== resolved[key]).map(key => [key, enhanced[key]]));

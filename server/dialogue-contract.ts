@@ -7,6 +7,12 @@
 export type RequiredDialogueLine = {
   /** Speaker name from the brief, when it is explicit (`Akari: "..."`). */
   speaker?: string;
+  /** Stable speaker ID resolved by Riverfield (`S1`, `S2`, ...). */
+  speakerId?: string;
+  /** Reference picture the character comes from, when authored. */
+  picture?: number;
+  /** Subject label the character is defined as, when authored. */
+  subject?: string;
   /** Spoken text exactly as authored, without the language tag. */
   text: string;
   /** Optional explicit `[Language]` tag from the brief. */
@@ -17,6 +23,10 @@ export type RenderedDialogueLine = {
   language?: string;
   text: string;
   speakerId?: string;
+  /** Nearest `<Subject N>` before the line. */
+  subject?: string;
+  /** Nearest `<Picture N>` before the line. */
+  picture?: number;
   index: number;
 };
 
@@ -132,6 +142,23 @@ export function extractRequiredDialogue(brief: string): RequiredDialogueLine[] {
   return lines;
 }
 
+/** Map each `<Subject N>` to the pictures and identity words defined for it. */
+export function subjectIdentities(prompt: string): Map<string, { pictures: number[]; text: string }> {
+  const rows = new Map<string, { pictures: number[]; text: string }>();
+  for (const sentence of String(prompt ?? "").split(/(?<=[.!?])\s+|\n+/)) {
+    for (const match of sentence.matchAll(/<Subject\s+(\d{1,3})>/g)) {
+      const key = `<Subject ${match[1]}>`;
+      const previous = rows.get(key);
+      const pictures = [...sentence.matchAll(/<Picture\s+(\d{1,3})>/g)].map((item) => Number(item[1]));
+      rows.set(key, {
+        pictures: [...new Set([...(previous?.pictures ?? []), ...pictures])],
+        text: `${previous?.text ?? ""} ${sentence}`.trim().slice(0, 600),
+      });
+    }
+  }
+  return rows;
+}
+
 export function extractRenderedDialogue(prompt: string): RenderedDialogueLine[] {
   const text = String(prompt ?? "");
   const rendered: RenderedDialogueLine[] = [];
@@ -143,16 +170,21 @@ export function extractRenderedDialogue(prompt: string): RenderedDialogueLine[] 
     if (!spoken) continue;
     const at = match.index ?? 0;
     const before = text.slice(Math.max(0, at - 800), at);
-    let speakerId = [...before.matchAll(/\((S\d+(?:,S\d+)*)\)/g)].at(-1)?.[1];
+    // Attribution must come from the immediate sentence, not from an earlier character's label.
+    const clause = before.slice(Math.max(before.lastIndexOf("."), before.lastIndexOf("\n"), before.lastIndexOf("!"), before.lastIndexOf("?")) + 1);
+    let speakerId = [...clause.matchAll(/\((S\d+(?:,S\d+)*)\)/g)].at(-1)?.[1];
     if (!speakerId) {
       // A name only assigns the speaker when exactly one assigned character is named in the
       // immediate clause. Two names would make the attribution a guess, so it is rejected.
-      const clause = before.slice(-200);
       const named = assignments.filter((row) => row.at < at && clause.includes(row.name));
       const names = [...new Set(named.map((row) => row.name))];
       if (names.length === 1) speakerId = named.sort((a, b) => b.at - a.at)[0].id;
     }
-    rendered.push({ ...(match[1] ? { language: match[1].trim() } : {}), text: spoken, ...(speakerId ? { speakerId } : {}), index: rendered.length + 1 });
+    const subject = [...clause.matchAll(/<Subject\s+(\d{1,3})>/g)].at(-1)?.[1];
+    const picture = [...clause.matchAll(/<Picture\s+(\d{1,3})>/g)].at(-1)?.[1];
+    rendered.push({ ...(match[1] ? { language: match[1].trim() } : {}), text: spoken,
+      ...(speakerId ? { speakerId } : {}), ...(subject ? { subject: `<Subject ${subject}>` } : {}),
+      ...(picture ? { picture: Number(picture) } : {}), index: rendered.length + 1 });
   }
   return rendered;
 }
@@ -160,6 +192,7 @@ export function extractRenderedDialogue(prompt: string): RenderedDialogueLine[] 
 export function validateDialogueContract(prompt: string, required: RequiredDialogueLine[]): { ok: boolean; problems: string[] } {
   if (!required.length) return { ok: true, problems: [] };
   const rendered = extractRenderedDialogue(prompt);
+  const subjects = subjectIdentities(prompt);
   const problems: string[] = [];
   /** First tag used for an untyped Latin-script brief; later lines must agree with it. */
   let latinLanguage: string | undefined;
@@ -186,6 +219,8 @@ export function validateDialogueContract(prompt: string, required: RequiredDialo
     else if (actualLanguage !== latinLanguage)
       problems.push(`spoken line ${index + 1} language is [${got.language}], but the brief's other untagged lines use [${latinLanguage}]`);
     if (!got.speakerId) problems.push(`spoken line ${index + 1} has no speaker ID`);
+    else if (want.speakerId && got.speakerId !== want.speakerId)
+      problems.push(`spoken line ${index + 1} uses speaker ID ${got.speakerId}, expected ${want.speakerId}${want.speaker ? ` for ${want.speaker}` : ""}`);
     else if (want.speaker) {
       const previous = speakerMap.get(want.speaker);
       if (previous && previous !== got.speakerId)
@@ -197,6 +232,24 @@ export function validateDialogueContract(prompt: string, required: RequiredDialo
       if (owner && want.speaker && owner !== want.speaker)
         problems.push(`speaker ID ${got.speakerId} is used for both ${owner} and ${want.speaker}`);
       else if (want.speaker && !owner) tokenOwners.set(got.speakerId, want.speaker);
+    }
+    // Subject-to-speaker attribution: the line must be staged on the character the metadata
+    // names, not merely carry some speaker ID. A `<Subject N>` resolves through its own
+    // definition; a `<Picture N>` label is accepted directly.
+    if (want.picture !== undefined || want.subject) {
+      const definition = got.subject ? subjects.get(got.subject) : undefined;
+      const resolvedPictures = [
+        ...(got.picture !== undefined ? [got.picture] : []),
+        ...(definition?.pictures ?? []),
+      ];
+      const identityText = definition?.text ?? "";
+      const named = want.speaker ? new RegExp(`\\b${want.speaker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(identityText) : false;
+      const byPicture = want.picture !== undefined && resolvedPictures.includes(want.picture);
+      const bySubject = !!want.subject && got.subject === want.subject;
+      if (!got.subject && got.picture === undefined)
+        problems.push(`spoken line ${index + 1} is not attributed to ${want.subject ?? `<Picture ${want.picture}>`}`);
+      else if (!byPicture && !bySubject && !named)
+        problems.push(`spoken line ${index + 1} is attributed to ${got.subject ?? `<Picture ${got.picture}>`}, expected ${want.subject ?? `<Picture ${want.picture}>`}${want.speaker ? ` for ${want.speaker}` : ""}`);
     }
   }
   return { ok: problems.length === 0, problems };

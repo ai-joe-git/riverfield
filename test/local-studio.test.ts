@@ -27,12 +27,14 @@ const status: HalogenStatus = {
   models: { data: [{ id: "qwen4-35b-a3b-abliterated", architecture: { input_modalities: ["text"] } }] },
   identity: { ok: true, reasons: [], model: "qwen4-35b-a3b-abliterated" },
 };
-const halogen = { async ensure() { return status; }, async status() { return status; } } as unknown as HalogenRuntime;
+const halogen = { async ensure() { return status; }, async status() { return status; }, configured() { return true; } } as unknown as HalogenRuntime;
 
-test("the Studio writer family is gated until its own contract validation is recorded", () => {
+test("the Studio writer family is native by default and can be disabled explicitly", () => {
   const previous = process.env.RIVERFIELD_HALOGEN_STUDIO;
   try {
     delete process.env.RIVERFIELD_HALOGEN_STUDIO;
+    assert.equal(typeof createLocalStudioComplete({ halogen, runner, app }), "function");
+    process.env.RIVERFIELD_HALOGEN_STUDIO = "0";
     assert.equal(createLocalStudioComplete({ halogen, runner, app }), undefined);
     process.env.RIVERFIELD_HALOGEN_STUDIO = "1";
     assert.equal(typeof createLocalStudioComplete({ halogen, runner, app }), "function");

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applyInputs, resolveValues, type FileValue } from "./runner.ts";
 import { extractRequiredDialogue, validateDialogueContract, type RequiredDialogueLine } from "./dialogue-contract.ts";
+import { contractLines, type DialogueMetadata } from "./dialogue-metadata.ts";
 import { qwen4OutputChars, qwen4RequestParameters, type Qwen4QualityProfile } from "./qwen4-quality.ts";
 
 export const writerSamplingKeys = ["temperature", "top_k", "top_p", "min_p", "repetition_penalty", "presence_penalty", "seed"] as const;
@@ -217,6 +218,10 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   validateOutput?: (text: string) => string[];
   /** Official Qwen4 thinking profile. It replaces the ComfyUI workflow's inference controls. */
   quality?: Qwen4QualityProfile;
+  /** Authoritative dialogue resolved by Riverfield from the brief and the supplied media. */
+  dialogue?: DialogueMetadata;
+  /** One bounded repair for a format-only output-contract failure. */
+  outputRepair?: (problems: string[], text: string) => string | null;
   /** Audit hook that sees the raw response before a contract rejection. */
   onResponse?: (meta: { rawResponse: any; requestParameters: Record<string, unknown>; model: string; systemSha256: string; userSha256: string }) => void;
   promptCacheKey?: string;
@@ -244,24 +249,35 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   const maxChars = input.maxChars ?? (input.quality ? qwen4OutputChars(input.quality) : 12000);
   if (!Number.isSafeInteger(maxChars) || maxChars < 1)
     throw new Error("The writer's maximum output length must be a positive integer.");
-  const { rawResponse, choice } = await writeWorkspaceCompletion(writer, {
-    system, prompt: input.prompt, images, requestParameters, signal: input.signal,
-    ...(input.quality ? { timeoutMs: 30 * 60_000 } : {}),
-    imagesFirst: input.imagesFirst, promptCacheKey: input.promptCacheKey,
-  }, request);
-  input.onResponse?.({ rawResponse, requestParameters, model: writer.model, systemSha256: writerHash(system), userSha256: writerHash(input.prompt) });
-  const normalized = normalizeWorkspaceText(choice?.message?.content);
-  const text = input.singleLine ? normalized.replace(/\s*\r?\n\s*/g, " ") : normalized;
-  if (choice?.finish_reason === "length" || !text || text.length > maxChars)
-    throw new Error(`BlackRiver's local writer did not return a complete prompt within Riverfield's ${maxChars.toLocaleString("en-US")}-character limit.`);
-  validateWriterReferences(text, input.allowedPictures ?? images.length, input.allowedAudios);
-  const requiredDialogue = requiredDialogueFor(input);
-  const dialogue = validateDialogueContract(text, requiredDialogue);
-  if (!dialogue.ok)
-    throw new InputError(`The writer violated the spoken-dialogue contract: ${dialogue.problems.join("; ")}. No render was submitted.`);
-  const outputProblems = input.validateOutput?.(text) ?? [];
-  if (outputProblems.length)
-    throw new InputError(`The writer violated its output contract: ${outputProblems.join("; ")}. No render was submitted.`);
+  let prompt = input.prompt;
+  let rawResponse: any = null;
+  let choice: any = null;
+  let text = "";
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await writeWorkspaceCompletion(writer, {
+      system, prompt, images, requestParameters, signal: input.signal,
+      ...(input.quality ? { timeoutMs: 30 * 60_000 } : {}),
+      imagesFirst: input.imagesFirst, promptCacheKey: input.promptCacheKey,
+    }, request);
+    rawResponse = result.rawResponse;
+    choice = result.choice;
+    input.onResponse?.({ rawResponse, requestParameters, model: writer.model, systemSha256: writerHash(system), userSha256: writerHash(prompt) });
+    const normalized = normalizeWorkspaceText(choice?.message?.content);
+    text = input.singleLine ? normalized.replace(/\s*\r?\n\s*/g, " ") : normalized;
+    if (choice?.finish_reason === "length" || !text || text.length > maxChars)
+      throw new Error(`BlackRiver's local writer did not return a complete prompt within Riverfield's ${maxChars.toLocaleString("en-US")}-character limit.`);
+    validateWriterReferences(text, input.allowedPictures ?? images.length, input.allowedAudios);
+    const requiredDialogue = requiredDialogueFor(input);
+    const dialogue = validateDialogueContract(text, requiredDialogue);
+    if (!dialogue.ok)
+      throw new InputError(`The writer violated the spoken-dialogue contract: ${dialogue.problems.join("; ")}. No render was submitted.`);
+    const outputProblems = input.validateOutput?.(text) ?? [];
+    if (!outputProblems.length) break;
+    const repair = attempt === 0 ? input.outputRepair?.(outputProblems, text) : null;
+    if (!repair) throw new InputError(`The writer violated its output contract: ${outputProblems.join("; ")}. No render was submitted.`);
+    differences.push(`One bounded format correction after: ${outputProblems.join("; ")}.`);
+    prompt = `${input.prompt}\n\n${repair}`;
+  }
   input.audit?.save({ segment: input.audit.segment, brief: input.audit.brief, systemPrompt: system, systemSha256: writerHash(system),
     userMessage: input.prompt, references: input.audit.references, model: writer.model, backend: writer.backend ?? "openai-compatible",
     runtimeVersion: writer.runtimeVersion, workflow, requestParameters,
@@ -270,7 +286,8 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   return text;
 }
 
-function requiredDialogueFor(input: { h3Dialogue?: string[]; audit?: { brief: string } }): RequiredDialogueLine[] {
+function requiredDialogueFor(input: { h3Dialogue?: string[]; dialogue?: DialogueMetadata; audit?: { brief: string } }): RequiredDialogueLine[] {
+  if (input.dialogue?.cues.length) return contractLines(input.dialogue);
   if (input.h3Dialogue?.length) {
     return input.h3Dialogue.flatMap((line) => {
       const parsed = extractRequiredDialogue(`Dialogue:\n${line}`);

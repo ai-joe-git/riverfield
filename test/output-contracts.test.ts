@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { h3PromptProblems, ltxPromptProblems } from "../server/output-contracts.ts";
+import { h3PromptProblems, ltxCorrection, ltxPromptProblems, ltxSentenceCount } from "../server/output-contracts.ts";
 
 test("H3 prompts require non-empty, ordered core sections", () => {
   const valid = "integrated_multimodal_description: [Shot 1] A room.\noverall_soundscape: Rain.\nnon_diegetic_music: N/A.";
@@ -22,4 +22,17 @@ test("LTX prompts are one paragraph of four to eight sentences", () => {
   assert.deepEqual(ltxPromptProblems(valid), []);
   assert.match(ltxPromptProblems(valid + " The sky darkens. The path narrows. The scene ends. A final beat.").join(" "), /4-8 sentences/);
   assert.match(ltxPromptProblems(valid + "\n\nA second paragraph.").join(" "), /one flowing paragraph/);
+});
+
+
+test("the LTX sentence counter ignores decimals and abbreviations but counts quoted endings", () => {
+  assert.equal(ltxSentenceCount('At 00:05.000 the shot cuts. "Run." He obeys. Done.'), 4);
+  assert.equal(ltxSentenceCount("Mr. Smith meets Dr. Ray at 3.5 seconds. They talk. It ends."), 3);
+  assert.equal(ltxSentenceCount("One. Two. Three. Four. Five. Six. Seven. Eight. Nine."), 9);
+});
+
+test("the LTX format repair is bounded to a sentence-count failure", () => {
+  assert.match(ltxCorrection(["LTX expects 4-8 sentences, found 9"]) ?? "", /used 9 sentences/);
+  assert.equal(ltxCorrection(["LTX expects one flowing paragraph"]), null);
+  assert.equal(ltxCorrection(["LTX expects 4-8 sentences, found 9", "LTX expects one flowing paragraph"]), null);
 });

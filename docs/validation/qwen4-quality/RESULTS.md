@@ -1,66 +1,110 @@
 # Qwen4 quality-first revalidation — results
 
-Run date: 2026-12-13, one resident Halogen 0.23.1 instance, one model start, fresh independent
-`system` + `user` requests. Official Qwen4 thinking parameters (see `RUNTIME.md`) replace the
-ComfyUI workflow sampling; the specialized system prompts, user prompts, media order and output
-contracts are unchanged. `preserve_thinking` cannot leak a writer's reasoning because every
-request has exactly two messages.
+Run date: 2026-12-13. One resident Halogen 0.23.1 instance per batch, one model start, fresh
+independent `system` + `user` requests. The official Qwen4 thinking parameters (see `RUNTIME.md`)
+replace the ComfyUI sampling; the workflow's system prompts, user prompts, media order and output
+contracts are unchanged. Every request has exactly two messages, so no writer reasoning can leak
+into a reviewer.
 
-## Effective prompt evidence
+## 1. Ref2VA prompt writer — resolved
 
-`effective-prompt.json` plus `ref2va-high.txt` / `ref2va-xhigh.txt` record the exact native
-template render for the Ref2VA fixture:
+The user message now carries Riverfield's authoritative dialogue metadata: character name,
+reference picture, subject label, stable speaker ID, authored language, exact spoken text and
+spoken order. The validator checks the speaker ID and the subject/picture attribution, not just
+the words.
 
-- roles `system`, `user`; zero tools; zero previous messages;
-- user content order `image1`, `image2`, text; two vision blocks in order;
-- authored Ref2VA system prompt byte-for-byte present;
-- native template line `Reasoning effort is set to high.` / `... xhigh.`;
-- assistant prefix `<|im_start|>assistant\n thinking`;
-- HIGH and XHIGH are distinct native levels (the template maps request levels itself; the
-  fallback `EFFORT_MAP` is not used because `template_format()` detects `low|high|xhigh|off`).
+| Effort | Result | Reasoning / answer | Latency |
+|---|---|---|---|
+| HIGH | **accepted** | 270 / 1,158 | 21.6 s |
+| XHIGH | **accepted** | 2,587 / 1,116 | 45.9 s |
 
-Runtime `/health` confirms `token_budget_covers_reasoning=true`,
-`thinking_answer_room="max(1024, 15% of max_tokens)"`, `reasoning_effort_default="high"`,
-template probe passed, prompt cache enabled.
+Both answers use `<Subject 1> (S1)` and `<Subject 2> (S2)` immediately before their `<d>` blocks.
+Raw candidates: `ref2va-metadata/high.candidate.txt`, `xhigh.candidate.txt`; accepted text in
+`high.txt`, `xhigh.txt`; the metadata block and budgets are in `results.json`.
 
-## Revalidation (official profile)
+Earlier failures (before the metadata block) are in `attempt-1/` and `attempt-2/`.
 
-| Task | Effort | Result | Reasoning / answer tokens | Latency |
+## 2. LTX prompt writer — resolved with one bounded correction
+
+The LTX sentence counter was checked against the actual output: it was genuinely nine sentences.
+The writer now allows **one** format-only correction for a `4-8 sentences, found N` failure, then
+revalidates the corrected answer. Other contract failures are not retried.
+
+| Effort | First answer | Corrected answer | Reasoning / answer | Latency |
 |---|---|---|---|---|
-| Ref2VA prompt | high | **rejected** by the spoken-dialogue contract (3 lines, line 1 rewritten, script/tag mismatch) | 348 / 924 | 19.8 s |
-| Ref2VA prompt | xhigh | **rejected** by the spoken-dialogue contract (both lines have no speaker ID) | 3,510 / 1,115 | 50.8 s |
-| LTX prompt | high | **rejected** by the LTX contract (9 sentences, contract 4–8) | 261 / 377 | 8.6 s |
-| Studio design, open brief | high | **accepted**, valid JSON, 2 entities | 913 / 1,212 | 27.5 s |
-| Studio design, locked gouache medium | xhigh | **accepted**, valid JSON, gouache/cold-press style, no live-action/3D | 2,665 / 1,582 | 46.2 s |
-| Visual comparison (Akari vs Daichi candidate) | xhigh | **accepted**, structured findings with frame evidence | — | 129.1 s |
-| Reference QA, correct candidate | xhigh | **verdict accept=true**, deterministic accept=true | 2,531 / 238 | 32.6 s |
-| Reference QA, defective candidate (Daichi sheet labelled Akari) | xhigh | **verdict accept=false**, deterministic reject, grounded blocking defects (hair, wardrobe, eyes) | 2,070 / 340 | 28.3 s |
+| HIGH | rejected (9 sentences) | **accepted** (6–7 sentences) | 172 / 331 | 14.7 s |
+| XHIGH | **accepted** first pass (6 sentences) | not needed | 198 / 366 | 7.2 s |
 
-Reference QA is in `reference-qa/` and applies the deterministic `referenceQaAcceptance` to the
-model verdict, so the pass/fail is not the model's own `accept` claim. The first attempt used an
-inaccurate "four-view" intended description; the model correctly rejected both candidates for
-the missing fourth view, which is why the focused rerun uses the sheet's real three-body-view
-layout.
+Every raw candidate is saved separately in `ltx/` (`high.candidate-1.txt`,
+`high.candidate-2.txt`, `xhigh.candidate-1.txt`). The validator error is only in `results.json`.
+LTX is now native by default.
 
-The earlier attempt archives (`attempt-1/`, `attempt-2/`) show the same Ref2VA/LTX failures and
-the pre-fix text-phase `409` for reference QA.
+## 3. Studio writer — screenplay, repair, revision and design
+
+| Mode | Result | Reasoning / answer | Latency |
+|---|---|---|---|
+| Outline, 60 s commission | 3 scenes, 9 shots, `validateScreenplay` clean, 60/60 s | 4,026 / 3,518 | 83.0 s |
+| Repair one blocking defect | first scene action restored | 146 / 2,211 | 13.9 s |
+| Revise one scene | 4 shots, same schema | 1,729 / 1,079 | 28.0 s |
+| Design QA on a design with a removed fixture | verdict `pass`, 2 findings (missing fixture + sound palette noted as non-blocking) | 10,762 / 436 | 126.0 s |
+| Design patch | 2 patches (`settings[GREENHOUSE].fixtures`, `style`) | 588 / 251 | 10.4 s |
+| Design adjudication | `confirmed` | 296 / 49 | 5.9 s |
+| Full design repair | 3 entities, 2 settings, 1 prop | 1,217 / 1,076 | 31.4 s |
+
+The commission explicitly asks for **no spoken dialogue**; the outline correctly produced silent
+beats with native sound design. Creative differences from Qwen3.5 are not treated as failures.
+Studio text is now native by default with the harness/ComfyUI fallback.
+
+## 4. Independent reviewers
+
+Visual observation, intent comparison and senior continuity are recorded in `reviewers/`. The
+comparison user message states only the intended scene and the independent observation of the
+candidate; it does not name the expected defect. Continuity receives the baseline it must
+challenge with evidence aliases.
+
+- **Visual observation**: valid JSON on the supplied candidate sheet.
+- **Comparison**: 10 findings, all classification `confirmed`; the reviewer independently
+  identified the male character, short hair, dark eyes, white shirt and black trousers against the
+  intended Akari. The user message never named the defect.
+- **Senior continuity**: valid schema, one `insufficient_evidence` finding, the baseline
+  disposition `challenges`, and a `request_targeted_evidence` correction plan. The reviewer
+  refused to call a wardrobe change a confirmed contradiction without a transition or closing
+  frame, which is the required independent behavior.
+
+See `reviewers/results.json` for the verdicts, reasoning/answer consumption and per-reviewer
+checks.
+
+## 5. Image and audio prompt branches
+
+`image-branches/` runs each migrated branch's exact system/user prompt on Halogen and applies its
+output contract, without submitting an image or audio render.
+
+| App | Family | Result | Reasoning / answer | Latency |
+|---|---|---|---|---|
+| H3 Image | h3-image | accepted, JSON `expanded_caption` | 742 / 497 | 17.0 s |
+| H3 Image Edit | h3-image-edit | accepted | 249 / 220 | 7.8 s |
+| H3 Image Edit MiniMax | h3-image-edit-minimax | accepted, JSON `expanded_caption` | 7,131 / 376 | 94.4 s |
+| MOSS Image | moss | accepted | 76 / 264 | 4.1 s |
+| MOSS Turbo | moss | accepted | 114 / 419 | 8.1 s |
+| MOSS Turbo Jib Mix | moss | accepted | 114 / 419 | 7.4 s |
+| Create Image (Flux3) | flux3 | accepted | 107 / 277 | 5.0 s |
+| Qwen Image 2.1 | qwen-image | accepted | 1,456 / 603 | 22.4 s |
+| Style Reference (Krea2) | krea2 | accepted | 63 / 205 | 3.5 s |
+| Styles (Krea2) | krea2 | accepted | 63 / 205 | 3.2 s |
+| SFX | sfx | accepted | 13 / 115 | 2.2 s |
+
+The graph rewiring itself is covered by `test/image-text-branches.test.ts`: every family's AR node
+and private support nodes are removed, the diffusion/audio consumer receives the final prompt, and
+samplers, conditioning, VAE and upscalers remain untouched. The test also checks the exact system
+and user chains and the ordered reference inputs.
+
+The families remain behind their gates (`RIVERFIELD_HALOGEN_IMAGE` plus the per-family flag) until
+image/audio quality is approved. No render was submitted.
 
 ## Decisions
 
-- **Ref2VA stays on ComfyUI.** With HIGH and XHIGH the target model still mutates or mistags the
-  verbatim dialogue; the contract rejects before any render. The dialogue guard is not relaxed.
-- **LTX stays behind `RIVERFIELD_HALOGEN_LTX=0`.** The official profile is fast but still
-  exceeds the 4–8 sentence contract.
-- **Studio stays behind `RIVERFIELD_HALOGEN_STUDIO=0`** pending explicit quality approval, even
-  though both open and locked designs now parse and satisfy the mandatory medium.
-- **Reference QA, comparison, visual and continuity gates remain per-capability**, now with
-  official Qwen4 parameters and deterministic acceptance for QA.
-- No image or video generation was run for this validation.
-
-## Audit fixes verified here
-
-- Latin-script dialogue is not inferred as English; script-incompatible tags are rejected.
-- Speaker attribution is rejected when it is ambiguous instead of guessed.
-- GPU telemetry fails closed; container absence is verified from a successful listing; the
-  final Halogen park happens immediately before the render submit.
-- Text-phase leases are reentrant in one process (the previous 409 self-conflict is gone).
+- Ref2VA, LTX and Studio are native by default; every failure still falls back to the existing
+  path or rejects before a render.
+- Image/audio prompt branches keep their master and per-family gates off.
+- Only final `message.content` reaches prompt consumers; reasoning tokens are recorded separately.
+- No image or video rendering was performed for this validation.

@@ -72,7 +72,7 @@ export function hasNativeVideo(values: Record<string, unknown>): boolean {
  *  its own specialized prompts, so it stays behind an explicit flag until its A/B is recorded. */
 export function localPromptFamilyEnabled(appId: string, env: NodeJS.ProcessEnv = process.env): boolean {
   if (appId === "prompt-enhancer") return true;
-  if (appId === "ltx-prompt-generator") return ["1", "true", "yes", "on"].includes(String(env.RIVERFIELD_HALOGEN_LTX ?? "0").toLowerCase());
+  if (appId === "ltx-prompt-generator") return !["0", "false", "no", "off"].includes(String(env.RIVERFIELD_HALOGEN_LTX ?? "1").toLowerCase());
   return false;
 }
 

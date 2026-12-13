@@ -19,7 +19,8 @@ export function createLocalStudioComplete({ halogen, runner, app }: {
   halogen: HalogenRuntime; runner: Runner; app: App;
 }): LocalStudioComplete | undefined {
   if (!localWriterEnabled()) return undefined;
-  if (!["1", "true", "yes", "on"].includes(String(process.env.RIVERFIELD_HALOGEN_STUDIO ?? "0").toLowerCase()))
+  if (!halogen.configured()) return undefined;
+  if (["0", "false", "no", "off"].includes(String(process.env.RIVERFIELD_HALOGEN_STUDIO ?? "1").toLowerCase()))
     return undefined;
   return async (request) => {
     const release = await acquireTextPhase(runner, { staysResident: comfyWorkerStaysResident() });

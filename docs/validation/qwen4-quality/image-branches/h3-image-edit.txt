@@ -1,0 +1,5 @@
+**Image generation prompt:**
+
+A mature, elegant woman with long flowing dark violet-purple hair and warm amber-hazel eyes, wearing a wine-red silk slip nightgown with lace trim and a matching loose satin robe slipping off her shoulders, standing in a quiet morning kitchen. A polished copper kettle rests on a rustic wooden table beside a small handmade ceramic cup. Soft golden window light streams in from the side, casting gentle shadows and warm highlights across the realistic wood grain, the reflective copper surface, and the sheen of the silk fabric. Calm, intimate, warm atmosphere; soft focus background of a tidy home kitchen; realistic material rendering, cinematic lighting, muted warm color palette, gentle film-grain texture, high detail, serene domestic mood. --ar 16:9
+
+**Notes for consistency:** keep the character's hairstyle (center-parted long dark hair), eye color (amber/gold), and outfit (burgundy silk) identical to the reference sheet; render in a semi-realistic style that preserves her anime character design while using realistic lighting and materials for the environment.

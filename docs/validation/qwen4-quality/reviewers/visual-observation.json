@@ -1,0 +1,77 @@
+{
+  "characters": [
+    {
+      "description": "Young man shown in multiple poses and facial close-ups on a character sheet",
+      "identity_match": "not_observable",
+      "identity_subject": null,
+      "clothing": "White long-sleeved button-up shirt with sleeves rolled to the forearms and open collar, dark high-waisted trousers, dark leather shoes",
+      "hair": "Black, messy, medium-length with bangs; purple/magenta tinted highlights visible in the large head close-up",
+      "physical_appearance": "Slim, tall build; light skin; brown eyes; neutral presentation in the full-body views",
+      "evidence_ids": ["frame-0001"],
+      "uncertainties": ["No name or canonical identity can be established from visual evidence alone; no reference assets were supplied."]
+    }
+  ],
+  "location": {
+    "description": "Plain pale pink/off-white backdrop with no environmental features; layout consistent with a character design/reference sheet",
+    "evidence_ids": ["frame-0001"],
+    "confidence": "confirmed"
+  },
+  "props": [],
+  "actions": [
+    {
+      "description": "Figure stands statically with arms at his sides in the three full-body views; no dynamic action occurs",
+      "evidence_ids": ["frame-0001"]
+    }
+  ],
+  "composition": [
+    {
+      "description": "Character model sheet layout: three full-body standing views (front, three-quarter, side profile) on the left half; large head-and-shoulders portrait at right; row of four small head shots at bottom right",
+      "evidence_ids": ["frame-0001"]
+    },
+    {
+      "description": "Single static sampled frame with no camera movement or scene changes detectable",
+      "evidence_ids": ["frame-0001"]
+    }
+  ],
+  "expressions": [
+    {
+      "description": "Neutral, flat affect in all full-body views and the large portrait",
+      "evidence_ids": ["frame-0001"]
+    },
+    {
+      "description": "Expression row includes: neutral face, wide-eyed face with heavy cheek blush, laughing face with closed eyes and open mouth, and wide-eyed open-mouthed smile",
+      "evidence_ids": ["frame-0001"]
+    }
+  ],
+  "stylistic_effects": [
+    {
+      "description": "Drawn red blush marks covering the cheeks of the second facial variation",
+      "evidence_ids": ["frame-0001"]
+    }
+  ],
+  "artifacts": [],
+  "opening_state": {
+    "description": "Frame opens on the fully composed character sheet with all views and expressions already visible",
+    "evidence_ids": ["frame-0001"]
+  },
+  "closing_state": {
+    "description": "Frame closes on the identical static sheet; no change from opening state within the sampled evidence",
+    "evidence_ids": ["frame-0001"]
+  },
+  "uncertainties": [
+    "Whether the sheet is official production material is inferred from layout, not confirmed",
+    "Purpose of the expressions (e.g., comedic beats) cannot be determined from the still"
+  ],
+  "limitations": [
+    "Only one sampled frame (frame-0001 at 0.000s) is available; motion, transitions, and scene changes are unobservable",
+    "No audio, voice, or lip-sync observations possible from images",
+    "No reference assets supplied for identity comparison"
+  ],
+  "claims": [
+    {
+      "text": "frame-0001 displays an anime-style character design sheet of a black-haired young man in a white shirt and dark trousers, shown in three standing views, one large portrait, and four facial expressions on a plain pink background",
+      "evidence_ids": ["frame-0001"],
+      "confidence": "confirmed"
+    }
+  ]
+}

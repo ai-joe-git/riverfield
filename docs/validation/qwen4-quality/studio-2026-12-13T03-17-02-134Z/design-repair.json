@@ -1,0 +1,81 @@
+{
+  "style": "Premium photorealistic practical miniature cinematography using true macro lenses, shallow depth of field and slow, deliberate camera moves — static holds and gentle dolly arcs that never slow down real-time action. Warm desert sunlight rakes through the curved glass roof in long soft shafts; naturalistic high-contrast lighting with tight specular highlights on the cyan optical eye and the frog's golden eyes. Muted palette of pale terracotta, brushed copper, dark metal, clear glass and one vivid green accent. Tactile realistic surfaces: dry cracked soil, chalk-dusted brick, smooth wet glass, matte rubber wheels, translucent moist frog skin. Dust motes drift. Native diegetic sound only: soft mechanical wheel sounds, frog movement, dry leaves, glass and water, wind outside the greenhouse.",
+  "entities": [
+    {
+      "key": "VELA_6",
+      "label": "VELA-6",
+      "kind": "robot",
+      "description": "Palm-sized non-humanoid maintenance robot. Rounded triangular shell made of brushed copper with one narrow white stripe. Features one circular cyan optical eye. Equipped with two short articulated mechanical arms ending in three-fingered hands. Moves via three small black rubber wheels. No human face or clothing. Compact, sturdy, and tactile.",
+      "voice": ""
+    },
+    {
+      "key": "MOSS",
+      "label": "MOSS",
+      "kind": "animal",
+      "description": "Real small bright green tree frog. Golden eyes and cream-colored throat. Four natural limbs ending in round toe pads for gripping. Smooth, moist skin texture. No human anatomy or clothes. Small, agile, and vividly colored against the earthy background.",
+      "voice": ""
+    },
+    {
+      "key": "SEEDLING",
+      "label": "Wilted Seedling",
+      "kind": "plant",
+      "description": "Small green seedling initially wilted with drooping leaves. Planted in a small round terracotta planter. Leaves are dry and slightly curled. Gradually recovers and straightens as it receives water. Vibrant green when healthy, muted brown-green when wilting.",
+      "voice": ""
+    }
+  ],
+  "settings": [
+    {
+      "key": "GREENHOUSE",
+      "label": "Desert Greenhouse",
+      "description": "Single dry, enclosed, rectangular room. Lower walls constructed of weathered pale terracotta brick. Curved glass roof supported by dark metal ribs. Sandy dunes visible beyond the glass exterior. Central stone aisle runs through the middle. Warm sunlight sweeps across the interior, creating dynamic lighting shifts. Enclosed and quiet, with ambient wind sound from outside. The long oak workbench sits explicitly on the north wall. A brass water dispensing fixture with one nozzle sits at the right end of the bench.",
+      "zones": [
+        "North Wall",
+        "Central Aisle",
+        "Left Bench End",
+        "Right Bench End"
+      ],
+      "fixtures": [
+        "Long Oak Workbench (on North Wall)",
+        "Small Round Terracotta Planter (at Left End)",
+        "Brass Water Dispensing Fixture (one nozzle, right end of bench)"
+      ]
+    },
+    {
+      "key": "GREENHOUSE_BENCH_VIEW",
+      "label": "Greenhouse Bench View",
+      "description": "Closer three-quarter camera view of the same oak bench and planter from the central aisle. Preserves one nozzle, fixture locations, materials, and geometry. Focuses tightly on the interaction area between the robot, frog, and planter. Background remains consistent with the canonical greenhouse structure.",
+      "zones": [
+        "Bench Surface",
+        "Planter Base",
+        "Fixture Nozzle"
+      ],
+      "fixtures": [
+        "Oak Workbench",
+        "Terracotta Planter",
+        "Brass Fixture with One Nozzle"
+      ],
+      "variantOf": "GREENHOUSE",
+      "variation": "Closer three-quarter angle focusing on bench interaction",
+      "optional": true
+    }
+  ],
+  "props": [
+    {
+      "key": "WATER_CAPSULE",
+      "label": "Water Capsule",
+      "description": "Transparent short glass cylinder containing clear water. Features one cobalt-blue screw cap and a silver ring at its base. Identical throughout the film. Clear liquid level visible. Smooth glass surface reflects ambient light.",
+      "critical": true
+    }
+  ],
+  "constraints": [
+    "no spoken dialogue",
+    "no narration",
+    "no text overlays",
+    "no logos",
+    "no duplicated frames",
+    "no artificial pauses",
+    "no slow-motion padding",
+    "no silence padding"
+  ],
+  "dialogueFree": true
+}

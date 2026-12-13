@@ -11,6 +11,7 @@ import { HalogenRuntime } from "../server/halogen-runtime.ts";
 import { resolveLocalWriter } from "../server/local-writer.ts";
 import { acquireTextPhase } from "../server/text-phase.ts";
 import { qwen4Profile, type Qwen4QualityProfile } from "../server/qwen4-quality.ts";
+import { dialogueBriefBlock, extractDialogueMetadata, type DialogueMetadata } from "../server/dialogue-metadata.ts";
 import { h3PromptProblems, ltxPromptProblems } from "../server/output-contracts.ts";
 import { extractRequiredDialogue, validateDialogueContract } from "../server/dialogue-contract.ts";
 import { createLocalObserverComplete } from "../server/local-observer.ts";
@@ -46,13 +47,14 @@ const lockedBrief = `${studioBrief} MANDATORY MEDIUM: gouache on cold-press pape
 type Measured = { label: string; totalMs: number; text: string; rawText?: string; error?: string; validity: unknown; receipt?: WriterReceipt | null };
 const results: Measured[] = [];
 
-async function writerRun(label: string, target: typeof app, mode: string, brief: string, media: Record<string, unknown>, quality: Qwen4QualityProfile, validateOutput: (text: string) => string[]): Promise<Measured> {
+async function writerRun(label: string, target: typeof app, mode: string, brief: string, media: Record<string, unknown>, quality: Qwen4QualityProfile, validateOutput: (text: string) => string[], dialogue?: DialogueMetadata): Promise<Measured> {
   const t0 = performance.now();
   const receipts: WriterReceipt[] = [];
   let rawResponse: any = null;
   let requestParameters: Record<string, unknown> | null = null;
   try {
-    const text = await writeWorkspacePrompt(writer!, target, { mode, prompt: brief, media, imagesFirst: true, quality,
+    const text = await writeWorkspacePrompt(writer!, target, { mode, prompt: dialogue ? `${brief}\n\n${dialogueBriefBlock(dialogue)}` : brief, media, imagesFirst: true, quality,
+      ...(dialogue ? { dialogue } : {}),
       maxChars: quality.answerRoom * 6, validateOutput,
       onResponse: (meta) => { rawResponse = meta.rawResponse; requestParameters = meta.requestParameters; },
       audit: { segment: 1, brief, references: [], save: (receipt) => receipts.push(receipt) } });
@@ -101,10 +103,12 @@ try {
 
   const high = qwen4Profile("prompt-writer");
   const xhigh = { ...high, reasoningEffort: "xhigh" as const };
+  const ref2vaDialogue = extractDialogueMetadata({ brief: ref2vaBrief, media: [
+    { slot: "image1", name: "Akari_Character_Sheet.png" }, { slot: "image2", name: "Daichi_Character_Sheet.png" }] });
   results.push(await writerRun("ref2va-high", app, "ref2va", ref2vaBrief, { image1: image(akari, "Akari.png"), image2: image(daichi, "Daichi.png") }, high,
-    (text) => [...h3PromptProblems("ref2va", text), ...validateDialogueContract(text, extractRequiredDialogue(ref2vaBrief)).problems]));
+    (text) => [...h3PromptProblems("ref2va", text), ...validateDialogueContract(text, ref2vaDialogue.cues.map((cue) => ({ speaker: cue.speaker, speakerId: cue.speakerId, picture: cue.picture, subject: cue.subject, language: cue.language, text: cue.text }))).problems], ref2vaDialogue));
   results.push(await writerRun("ref2va-xhigh", app, "ref2va", ref2vaBrief, { image1: image(akari, "Akari.png"), image2: image(daichi, "Daichi.png") }, xhigh,
-    (text) => [...h3PromptProblems("ref2va", text), ...validateDialogueContract(text, extractRequiredDialogue(ref2vaBrief)).problems]));
+    (text) => [...h3PromptProblems("ref2va", text), ...validateDialogueContract(text, ref2vaDialogue.cues.map((cue) => ({ speaker: cue.speaker, speakerId: cue.speakerId, picture: cue.picture, subject: cue.subject, language: cue.language, text: cue.text }))).problems], ref2vaDialogue));
   results.push(await writerRun("ltx-high", ltxApp, "t2v", ltxBrief, {}, qwen4Profile("ltx"), ltxPromptProblems));
   results.push(await writerRun("studio-open-high", studioApp, "design", designPrompt(studioBrief, "First Loaf", 60), {}, qwen4Profile("studio"), () => []));
   results.push(await writerRun("studio-locked-xhigh", studioApp, "design", designPrompt(lockedBrief, "First Loaf", 60), {}, { ...qwen4Profile("studio"), reasoningEffort: "xhigh" }, () => []));

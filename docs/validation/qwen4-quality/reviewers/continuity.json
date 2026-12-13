@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "textBasedOnly": false,
+  "findings": [
+    {
+      "id": "finding-001",
+      "category": "state_correction",
+      "classification": "insufficient_evidence",
+      "scenes": [
+        "S01",
+        "S02"
+      ],
+      "summary": "The supplied batch documents different persistent wardrobe states for VELA-6 at the S01 and S02 openings, but it does not establish a confirmed continuity contradiction or an omitted transformation.",
+      "rationale": "Evidence is limited to two opening frames at 0 seconds: B01-S01-01 and B01-S02-01. There is no S01 closing frame, transition sample, event log, or provenance showing that an on-screen transformation was required and absent. Each wardrobe entry is marked persistent within its own scene/candidate state, and the scenes use different candidate identifiers, candidate-A and candidate-B, so the difference could be an intentional variant or a separate candidate treatment rather than an unintended break. A missing sampled transition view is not evidence of absence.",
+      "evidenceAliases": [
+        "B01-S01-01",
+        "B01-S02-01"
+      ],
+      "confidence": "uncertain"
+    }
+  ],
+  "baselineDispositions": [
+    {
+      "baselineFindingId": "baseline-001",
+      "disposition": "challenges",
+      "reason": "The baseline overclassifies the batch as a confirmed contradiction. The supplied frames confirm only that the opening wardrobe descriptions differ; they do not prove that an on-screen transformation was required, that no offscreen/intentional change occurred, or that candidate-A and candidate-B are the same intended continuity chain. Missing transition evidence cannot be treated as absence."
+    }
+  ],
+  "correctionPlans": [
+    {
+      "id": "plan-001",
+      "action": "request_targeted_evidence",
+      "scenes": [
+        "S01",
+        "S02"
+      ],
+      "summary": "Request targeted transition/closing samples and candidate-linkage or intent provenance for VELA-6 before reclassifying the baseline finding.",
+      "rationale": "Targeted evidence can distinguish an intentional candidate change or offscreen transition from a persistent-state contradiction without approving, regenerating, or canonizing a new design.",
+      "evidenceAliases": [
+        "B01-S01-01",
+        "B01-S02-01"
+      ],
+      "estimatedScope": "targeted",
+      "requiresHumanApproval": true
+    }
+  ],
+  "uncertainties": [
+    "Whether candidate-A and candidate-B denote scene-specific variants of the same production or separate candidate treatments.",
+    "Whether S01 and S02 are intended to be contiguous narrative scenes for the same VELA-6 entity.",
+    "Whether any supplied but unsampled transition, closing, or event evidence exists outside this batch.",
+    "Whether the VELA-6 appearance difference is an intentional design change rather than a continuity error."
+  ],
+  "limitations": [
+    "Only two opening frames were supplied for this transition batch.",
+    "No reference/asset warnings were supplied.",
+    "No transcript or audio provenance is relevant to these visual-only states.",
+    "The review cannot infer absence of an offscreen or intentional change from missing sampled views.",
+    "No canonical proposal, regeneration, or approval is made by this response."
+  ],
+  "recommendedDisposition": "request_targeted_evidence"
+}

@@ -22,12 +22,23 @@ export function h3PromptProblems(mode: string, text: string): string[] {
   return problems;
 }
 
+/** Sentence count for the LTX contract. Decimals, initials and common abbreviations are not
+ *  sentence ends; a terminator followed by a closing quote still counts. */
+export function ltxSentenceCount(text: string): number {
+  const normalized = text
+    .replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e)\./gi, (match) => match.slice(0, -1))
+    .replace(/\b([A-Z])\.(?=\s*[A-Z]\.)/g, "$1");
+  const matches = normalized.match(/[.!?]+["'”’)\]}]*\s+/g) ?? [];
+  const tail = /[.!?]+["'”’)\]}]*\s*$/.test(normalized) ? 1 : 0;
+  return matches.length + tail;
+}
+
 export function ltxPromptProblems(text: string): string[] {
   const trimmed = text.trim();
   const problems: string[] = [];
   if (!trimmed) return ["empty prompt"];
   if (trimmed.split(/\n+/).length !== 1) problems.push("LTX expects one flowing paragraph");
-  const sentences = (trimmed.match(/[.!?](?:\s|$)/g) ?? []).length;
+  const sentences = ltxSentenceCount(trimmed);
   if (sentences < 4 || sentences > 8) problems.push(`LTX expects 4-8 sentences, found ${sentences}`);
   if (/```/.test(trimmed)) problems.push("the prompt is wrapped in a code fence");
   if (/^(sure|here|as an ai|i can)/i.test(trimmed)) problems.push("the prompt starts with a preamble");
@@ -38,4 +49,15 @@ export function writerOutputProblems(enhancerId: string, mode: string, text: str
   if (enhancerId === "prompt-enhancer") return h3PromptProblems(mode, text);
   if (enhancerId === "ltx-prompt-generator") return ltxPromptProblems(text);
   return [];
+}
+
+
+/** One bounded format-only repair for LTX. Returns the extra user instruction, or null when the
+ *  failure is not a sentence-count violation that a retry can fix. */
+export function ltxCorrection(problems: string[]): string | null {
+  if (problems.length !== 1) return null;
+  const match = /^LTX expects 4-8 sentences, found (\d+)$/.exec(problems[0]);
+  if (!match) return null;
+  const found = Number(match[1]);
+  return `FORMAT CORRECTION: your previous answer used ${found} sentences, but the system contract allows 4 to 8. Merge or trim whole sentences so the corrected paragraph has between 4 and 8 sentences. Keep the same shot, the same visual details, the same dialogue and the same camera logic. Return only the corrected paragraph.`;
 }

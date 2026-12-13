@@ -70,3 +70,19 @@ test("the production writer rejects the invalid Ref2VA dialogue before downstrea
     audit: { segment: 1, brief, references: [], save: () => undefined } }, async () =>
     Response.json({ choices: [{ finish_reason: "stop", message: { content: badLanguageAndMissing } }] })), /spoken-dialogue contract/);
 });
+
+test("the authored metadata requires the exact speaker ID and the matching character subject", async () => {
+  const { extractDialogueMetadata, contractLines } = await import("../server/dialogue-metadata.ts");
+  const pictured = `${brief}\n<Picture 1> is Akari, the young woman.\n<Picture 2> is Daichi, the young man.`;
+  const cues = contractLines(extractDialogueMetadata({ brief: pictured }));
+  assert.deepEqual(cues.map((cue) => [cue.speaker, cue.speakerId, cue.picture]), [["Akari", "S1", 1], ["Daichi", "S2", 2]]);
+  const rendered = `subject_definitions: <Subject 1> is Akari in <Picture 1>. <Subject 2> is Daichi in <Picture 2>.
+detailed_description: <Subject 1> (S1) says: <d>[English] You actually came.</d> <Subject 2> (S2) replies: <d>[English] I said I would.</d>`;
+  assert.deepEqual(validateDialogueContract(rendered, cues), { ok: true, problems: [] });
+  const wrongSubject = rendered.replace("<Subject 2> (S2) replies", "<Subject 1> (S2) replies");
+  assert.match(validateDialogueContract(wrongSubject, cues).problems.join(" "), /attributed to <Subject 1>, expected <Subject 2> for Daichi/);
+  const wrongId = rendered.replace("<Subject 1> (S1) says", "<Subject 1> (S2) says");
+  assert.match(validateDialogueContract(wrongId, cues).problems.join(" "), /uses speaker ID S2, expected S1 for Akari/);
+  const unlabelled = rendered.replace("<Subject 1> (S1) says: ", "");
+  assert.match(validateDialogueContract(unlabelled, cues).problems.join(" "), /not attributed to <Subject 1>/);
+});

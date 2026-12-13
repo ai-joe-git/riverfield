@@ -49,8 +49,11 @@ test("a verified Halogen status becomes the existing WorkspaceWriter contract", 
 
 test("only the standalone text-only Prompt Enhancer is eligible for the native path", () => {
   assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "t2va", prompt: "A shot." }), true);
-  assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), false);
   const previous = process.env.RIVERFIELD_HALOGEN_LTX;
+  delete process.env.RIVERFIELD_HALOGEN_LTX;
+  assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), true);
+  process.env.RIVERFIELD_HALOGEN_LTX = "0";
+  assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), false);
   process.env.RIVERFIELD_HALOGEN_LTX = "1";
   try {
     assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), true);
@@ -178,4 +181,27 @@ test("MTP mode and cache policy are explicit, and every call is a fresh two-mess
   assert.equal(bodies[1].messages[0].content, "Reviewer role");
   assert.equal(bodies[1].messages[1].content, "Second task");
   assert.equal(JSON.stringify(bodies[1]).includes("First task"), false);
+});
+
+test("LTX gets exactly one bounded format correction and the corrected answer is revalidated", async () => {
+  const ltx = loadRegistry(repoRoot()).apps.find((row) => row.id === "ltx-prompt-generator")!;
+  const { ltxCorrection, ltxPromptProblems } = await import("../server/output-contracts.ts");
+  const nine = "The keeper walks the cliff. Rain streaks the lens. Waves break below. The lantern swings. The wind tears at his coat. He pauses at the gap. He raises the light. He steps forward. The headland darkens.";
+  const six = "The keeper walks the cliff. Rain streaks the lens. Waves break below. The lantern swings as he pauses at the gap and raises the light. He steps forward. The headland darkens.";
+  const bodies: any[] = [];
+  const text = await writeWorkspacePrompt(writer, ltx, {
+    mode: "t2v", prompt: "A lighthouse keeper on a stormy cliff.", media: {}, imagesFirst: true,
+    validateOutput: ltxPromptProblems, outputRepair: ltxCorrection,
+  }, async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: bodies.length === 1 ? nine : six } }] });
+  });
+  assert.equal(text, six);
+  assert.equal(bodies.length, 2);
+  assert.match(String(bodies[1].messages[1].content), /FORMAT CORRECTION/);
+  assert.equal(bodies[1].messages[0].content, bodies[0].messages[0].content);
+  await assert.rejects(writeWorkspacePrompt(writer, ltx, {
+    mode: "t2v", prompt: "A lighthouse keeper on a stormy cliff.", media: {}, imagesFirst: true,
+    validateOutput: ltxPromptProblems, outputRepair: ltxCorrection,
+  }, async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: nine } }] })), /found 9/);
 });

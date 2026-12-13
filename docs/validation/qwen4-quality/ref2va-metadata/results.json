@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T03:13:29.418Z",
+  "loadMs": 12438.567733,
+  "modelStarts": 1,
+  "briefSha256": "4483dfd43749702b47d31874f83b259430fbedafc4fa30159e93af2d14bbfd14",
+  "userMessageSha256": "1b06918e5ef3d93628e3abd6f99e07b43321b0baa61851f7a2302004ed4a09f3",
+  "dialogueCommand": [
+    {
+      "order": 1,
+      "speaker": "Akari",
+      "speakerId": "S1",
+      "picture": 1,
+      "text": "You actually came.",
+      "subject": "<Subject 1>"
+    },
+    {
+      "order": 2,
+      "speaker": "Daichi",
+      "speakerId": "S2",
+      "picture": 2,
+      "text": "I said I would.",
+      "subject": "<Subject 2>"
+    }
+  ],
+  "dialogueBlock": "AUTHORITATIVE DIALOGUE METADATA — resolved by Riverfield. Do not infer, rename, renumber, merge, reorder or translate any field.\nUse each line's speaker ID and reference label exactly. Each spoken line must be staged on its named speaker with `<Subject N> (Sx)` immediately before its `<d>[Language] exact text</d>`.\nCharacters: akari = <Picture 1> = <Subject 1> = (S1); daichi = <Picture 2> = <Subject 2> = (S2).\n1. speaker=Akari | speaker_id=S1 | reference=<Picture 1> | subject=<Subject 1> | language=untagged (use one consistent Latin-script tag) | text=\"You actually came.\"\n   Required speaking form: <Subject 1> (S1) ... <d>[same Latin-script language] You actually came.</d>. The label and (S1) must be in the same sentence as the <d> block; an earlier mention in the shot is not enough.\n2. speaker=Daichi | speaker_id=S2 | reference=<Picture 2> | subject=<Subject 2> | language=untagged (use one consistent Latin-script tag) | text=\"I said I would.\"\n   Required speaking form: <Subject 2> (S2) ... <d>[same Latin-script language] I said I would.</d>. The label and (S2) must be in the same sentence as the <d> block; an earlier mention in the shot is not enough.\nThe spoken order above is the authored order. If two lines share a speaker, reuse that speaker's ID.",
+  "results": [
+    {
+      "effort": "high",
+      "accepted": true,
+      "totalMs": 21613.109433,
+      "text": "subject_definitions:\n<Picture 1> is the character reference sheet for Akari, used only to define <Subject 1>.\n<Picture 2> is the character reference sheet for Daichi, used only to define <Subject 2>.\n<Subject 1> is the young woman shown in <Picture 1>, with long dark purple-tinted hair falling past her shoulders, warm amber-brown eyes, a slim build, and a deep burgundy satin camisole dress with lace trim at the neckline, worn with a matching loose burgundy satin robe slipping off her shoulders; the reference also supplies her facial expressions, including a calm closed-lip smile and a bright open-mouthed smile.\n<Subject 2> is the young man shown in <Picture 2>, with short tousled black hair, warm brown eyes, a tall slim build, a white button-down shirt with the sleeves rolled to the forearms and the collar open, dark tailored trousers, and dark brown leather dress shoes; the reference also supplies his facial expressions, including his neutral composed look and a flustered blushing look.\n\nsummary:\n[reference generation] The target video is a short warm scene inside a small neighbourhood café, in which <Subject 1> sits by the window with a cup of tea and <Subject 2> arrives holding a folded letter and sits opposite her. Both characters' faces, hair, and clothing follow <Picture 1> and <Picture 2> respectively, and the two authored English dialogue lines are staged on their named speakers in the supplied order.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3], [Shot 4]): fully_preserved - her long dark purple-tinted hair, amber-brown eyes, burgundy satin camisole dress with lace trim, and loosely worn matching robe are retained, and her calm closed-lip expression is used.\n<Subject 2> (appears in [Shot 2], [Shot 3], [Shot 4]): fully_preserved - his short tousled black hair, brown eyes, white rolled-sleeve shirt with open collar, dark trousers, and brown dress shoes are retained, along with his composed neutral expression.\n\ndetailed_description:\nThe target video is in a clean modern anime style with soft warm interior lighting, gentle line work, and a muted cosy colour palette. [Shot 1] A medium shot frames <Subject 1>, the young woman with long dark purple-tinted hair past her shoulders, amber-brown eyes, and a deep burgundy satin camisole dress with lace trim at the neckline, her matching burgundy satin robe slipping loosely off one shoulder. She sits at a small wooden table beside a rain-speckled café window, both hands wrapped around a warm ceramic cup of tea, soft afternoon light coming through the glass onto her face and the satin fabric. She holds a calm closed-lip smile matching the expression set in her reference sheet, and her gaze is fixed on the empty chair across the table. Muted café room tone and a faint rain tap on the window are audible. [Shot 2] At 00:04.000, the shot cuts to a waist-level shot from inside the café toward the front door as it opens, and <Subject 2>, the young man with short tousled black hair, brown eyes, a white button-down shirt with sleeves rolled to the forearms and collar open, dark tailored trousers, and brown leather dress shoes, steps in holding a single folded letter in his right hand. He keeps the composed neutral expression from his reference sheet, glances once around the small room, then walks toward the window table with an even, unhurried pace; a soft door chime sounds once and fades. <Subject 1> lifts her head as he approaches and the robe shifts on her shoulder. [Shot 3] At 00:09.000, the shot cuts to a close-up of <Subject 1> in profile by the window, her tea cup still in frame at the bottom edge. Her amber-brown eyes soften with quiet relief and she keeps her calm closed-lip smile as she looks up at the approaching figure. <Subject 1> (S1) speaks in a soft, low young female voice with a warm and slightly surprised tone, <d>[English] You actually came.</d> [Shot 4] At 00:13.000, the shot cuts to a two-shot over <Subject 1>'s shoulder as <Subject 2> settles into the chair opposite her and sets the folded letter flat on the table between them, the satin of her burgundy robe and the white cuff of his rolled sleeve both visible in the same frame. He meets her gaze with the composed neutral expression from his reference sheet, and <Subject 2> (S2) replies in a calm, steady young male voice with an even, quietly confident delivery, <d>[English] I said I would.</d> He keeps his hand resting on the folded letter as the shot holds on the two of them across the table.\n\noverall_soundscape: Quiet café interior room tone continues throughout, with faint rain tapping on the window, a single soft door chime in [Shot 2], and the light ceramic sound of a cup being set down.\n\nnon_diegetic_music: A restrained solo-piano score at a slow tempo, played gently with sustained low notes and no swell, supporting the warm and quiet tone of the scene.",
+      "reasoningTokens": 270,
+      "answerTokens": 1158,
+      "promptTokens": 9960,
+      "cachedTokens": null,
+      "finishReason": "stop"
+    },
+    {
+      "effort": "xhigh",
+      "accepted": true,
+      "totalMs": 45853.964455999994,
+      "text": "subject_definitions:\n<Subject 1> is Akari, the young woman defined by <Picture 1>, with long dark violet-purple hair falling past her shoulders, warm amber-hazel eyes, and a burgundy satin slip dress with a lace-trimmed neckline, worn with the matching burgundy satin robe draped loosely off her shoulders; the reference sheet's calm faint smile and open-mouth expressions define her facial range.\n<Subject 2> is Daichi, the young man defined by <Picture 2>, with messy layered black hair carrying a faint plum sheen, brown eyes, a white button-up shirt with the sleeves rolled to his forearms, black tailored trousers, and dark brown leather shoes; the reference sheet's neutral and softly flustered expressions define his facial range.\n\nsummary:\n[reference generation] The target video is a short, warm two-hander scene set in a small neighbourhood café. <Subject 1> sits alone by the window with a cup of tea; <Subject 2> arrives holding a folded letter and sits opposite her, after which they exchange two short spoken lines. Both supplied character references guide appearance only — <Subject 1>'s face, hair and burgundy satin outfit and <Subject 2>'s face, hair and white-shirt-with-black-trousers look are preserved exactly as defined.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 3], [Shot 4]): fully_preserved - Akari's face, long dark violet-purple hair, amber eyes, burgundy lace-trimmed satin slip and matching robe are retained without alteration.\n<Subject 2> (appears in [Shot 2], [Shot 3], [Shot 5]): fully_preserved - Daichi's face, messy black hair with plum sheen, brown eyes, rolled-sleeve white shirt, black trousers and dark shoes are retained without alteration.\n\ndetailed_description:\nThe target video is in a warm, intimate 2D-anime short style, using the clean character line work and soft cel shading of the supplied references, with a muted pastel palette and gentle late-afternoon lighting. [Shot 1] A medium-wide establishing shot shows a small neighbourhood café: wooden tables, a chalkboard menu reading \"MENU\", potted plants on the windowsill, and soft amber light pouring through a large window. At the corner table by the glass sits <Subject 1>, Akari, the young woman with long dark violet-purple hair, warm amber-hazel eyes, and a burgundy satin lace-trimmed slip dress with the matching satin robe slipping loosely off her shoulders. A cup of tea steams before her; both hands cradle the warmth of the cup, her expression calm and quietly expectant. The camera drifts in slowly at a gentle, steady pace. Only quiet room tone and a faint porcelain clink from behind the counter are audible. [Shot 2] At 00:05.000, the shot cuts to the café entrance as the door opens with a soft chime and <Subject 2>, Daichi, the young man with messy layered black hair with a faint plum sheen, brown eyes, a white button-up shirt with sleeves rolled to his forearms, black trousers and dark brown leather shoes, steps inside holding a folded letter in one hand. The camera tracks him in a smooth medium follow as he weaves between empty tables toward the window, his face serious but softening. [Shot 3] At 00:09.000, the shot cuts to an over-the-shoulder two-shot across the table as <Subject 2> pulls out the chair and sits opposite <Subject 1>, laying the folded letter flat on the tabletop, unopened, and resting his hand on it. Warm light crosses both faces while steam curls from the teacup between them. [Shot 4] At 00:13.000, the shot cuts to a close-up of <Subject 1>, her amber eyes lifting to meet him, her calm expression breaking into the soft faint smile from her reference sheet; <Subject 1> (S1) speaks in a quiet, surprised, warmly measured voice, <d>[English] You actually came.</d> [Shot 5] At 00:16.500, the shot cuts to a reverse close-up of <Subject 2>, gazing back steadily with a faint flush on his cheeks; <Subject 2> (S2) answers in a low, sincere voice, <d>[English] I said I would.</d> The camera then eases into a slow push-in as his hand rests on the folded letter and <Subject 1>'s fingers move toward it, holding on the two hands in warm window light as the scene ends.\n\noverall_soundscape:\nQuiet café room tone continues throughout the video, with faint porcelain clinks and a distant muted espresso-machine hiss; a soft door chime sounds in [Shot 2] and a brief chair scrape in [Shot 3]. No other speech is present.\n\nnon_diegetic_music:\nA restrained, tender acoustic-guitar score at a slow tempo, played softly with warm mid-range tones, no percussion and no swell, thinning out gently beneath the final line and fading before the last frame.",
+      "reasoningTokens": 2587,
+      "answerTokens": 1116,
+      "promptTokens": 9961,
+      "cachedTokens": null,
+      "finishReason": "stop"
+    }
+  ],
+  "textSha256": [
+    {
+      "effort": "high",
+      "textSha256": "cf463fccee08f87c4861c74017538e2e520592029bdc379f3fe9ee93f8220cb9"
+    },
+    {
+      "effort": "xhigh",
+      "textSha256": "3ebc923fa5434595dac65236be3a11297a81a8a1f1f666619e330d1d8ae971a7"
+    }
+  ]
+}
