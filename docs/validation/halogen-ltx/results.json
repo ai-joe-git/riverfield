@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T01:56:30.202Z",
+  "app": "ltx-prompt-generator",
+  "mode": "t2v",
+  "brief": "A lighthouse keeper walks along a storm-battered cliff at dusk, lantern swinging, waves crashing below. One continuous cinematic shot, cold blue wind and warm lantern light.",
+  "systemSha256": "796f13d30f5b630ecb2a21bab741c2c1b5e4175da5eb12fd0b1d43bcb64c54ea",
+  "results": [
+    {
+      "label": "A-cold",
+      "totalMs": 46325.709791,
+      "text": "A medium tracking shot follows a weathered lighthouse keeper walking briskly from left to right along a narrow, rain-slicked stone path atop a rugged cliff at dusk. The camera glides smoothly beside him at eye level, maintaining a consistent distance while revealing the vast, turbulent ocean churning in the lower foreground. Cool blue twilight dominates the scene, casting long shadows across the wet rocks, while a single warm amber glow from the lantern in his outstretched hand creates a striking focal point against the cold atmosphere. Water droplets fly through the air with the wind, catching the lantern's light as they drift past the lens, and the keeper's heavy wool coat flaps violently in the gusts. Below, massive waves crash against the base of the cliff, sending plumes of white foam into the misty void. The sound of roaring wind and thundering surf fills the background, punctuated by the rhythmic clinking of the lantern chain and the crunch of boots on wet stone. The keeper's face remains partially obscured by shadow, his eyes focused ahead as he navigates the treacherous edge with steady, deliberate steps.",
+      "validity": {
+        "length": 1131,
+        "sentences": 7,
+        "paragraph": true,
+        "preamble": false,
+        "fenced": false,
+        "accepted": true
+      }
+    },
+    {
+      "label": "A-warm",
+      "totalMs": 61223.760137000005,
+      "text": "A medium tracking shot follows a weathered lighthouse keeper walking briskly from left to right along a narrow, rain-slicked stone path atop a rugged cliff at dusk. The camera glides smoothly beside him at eye level, maintaining a consistent distance while revealing the vast, turbulent ocean churning in the lower foreground. Cool blue twilight dominates the scene, casting long shadows across the wet rocks, while a single warm amber glow from the lantern in his outstretched hand creates a striking focal point against the cold atmosphere. Water droplets fly through the air with the wind, catching the lantern's light as they drift past the lens, and the keeper's heavy wool coat flaps violently in the gusts. Below, massive waves crash against the base of the cliff, sending plumes of white foam into the misty void. The sound of roaring wind and thundering surf fills the background, punctuated by the rhythmic clinking of the lantern chain and the crunch of boots on wet stone. The keeper's face remains partially obscured by shadow, his eyes focused ahead as he navigates the treacherous edge with steady, deliberate steps.",
+      "validity": {
+        "length": 1131,
+        "sentences": 7,
+        "paragraph": true,
+        "preamble": false,
+        "fenced": false,
+        "accepted": true
+      }
+    },
+    {
+      "label": "B-load",
+      "loadMs": 18637.086376000007,
+      "modelStarts": 1
+    },
+    {
+      "label": "B-cold",
+      "totalMs": 5447.482509999987,
+      "text": "A wide cinematic shot opens on a crumbling sea cliff at dusk, the sky split between bruised indigo cloud and a thin band of dying orange along the horizon, the camera positioned slightly behind and to the left of a lone figure walking carefully along the narrow grassy edge. Cold blue ambient light washes over the wet stone and wind-torn gorse, while a small, warm amber glow pulses from a brass lantern held low in the keeper's right hand, casting a tight pool of flickering light across his rain-slicked boots and the immediate path. Salt spray drifts through the frame as massive Atlantic swells detonate against the rocks two hundred feet below, sending plumes of white foam into the grey air. The keeper leans slightly into the gale, his heavy waxed coat snapping taut behind him, each step deliberate and measured as he tests the ground ahead. The camera tracks alongside him in a slow, steady dolly, maintaining a respectful distance that keeps the sheer drop and churning sea visible in the background, never cutting away from the danger. Wind roars across the microphone in layered gusts, punctuated by the deep concussive boom of waves breaking on rock and the faint metallic creak of the lantern chain. A low, sustained drone of distant thunder rolls beneath the wind, and the keeper's breathing is audible but ragged, caught between exertion and vigilance. He pauses briefly at a gap in the path, raises the lantern higher so its warm cone sweeps across the fissure, finds solid footing, and steps forward again without hesitation, the amber light steadying as it swings back into rhythm with his stride. The camera continues its patient lateral movement until the figure and the cliff edge merge into the darkening silhouette of headland, the lantern a single stubborn point of warmth against the cold Atlantic dusk.",
+      "validity": {
+        "length": 1830,
+        "sentences": 9,
+        "paragraph": true,
+        "preamble": false,
+        "fenced": false,
+        "accepted": false
+      },
+      "receipt": {
+        "systemSha256": "796f13d30f5b630ecb2a21bab741c2c1b5e4175da5eb12fd0b1d43bcb64c54ea",
+        "userMessage": "A lighthouse keeper walks along a storm-battered cliff at dusk, lantern swinging, waves crashing below. One continuous cinematic shot, cold blue wind and warm lantern light.",
+        "maxTokens": 4096,
+        "finishReason": "stop"
+      }
+    },
+    {
+      "label": "B-warm",
+      "totalMs": 4184.7886419999995,
+      "text": "A wide cinematic shot opens on a crumbling sea cliff at dusk, the sky split between bruised indigo cloud and a thin band of dying orange along the horizon, the camera positioned slightly behind and to the left of a lone figure walking carefully along the narrow grassy edge. Cold blue ambient light washes over the wet stone and wind-torn gorse, while a small, warm amber glow pulses from a brass lantern held low in the keeper's right hand, casting a tight pool of flickering light across his rain-slicked boots and the immediate path. Salt spray drifts through the frame as massive Atlantic swells detonate against the rocks two hundred feet below, sending plumes of white foam into the grey air. The keeper leans slightly into the gale, his heavy waxed coat snapping taut behind him, each step deliberate and measured as he tests the ground ahead. The camera tracks alongside him in a slow, steady dolly, maintaining a respectful distance that keeps the sheer drop and churning sea visible in the background, never cutting away from the danger. Wind roars across the microphone in layered gusts, punctuated by the deep concussive boom of waves breaking on rock and the faint metallic creak of the lantern chain. A low, sustained drone of distant thunder rolls beneath the wind, and the keeper's breathing is audible but ragged, caught between exertion and vigilance. He pauses briefly at a gap in the path, raises the lantern higher so its warm cone sweeps across the fissure, finds solid footing, and steps forward again without hesitation, the amber light steadying as it swings back into rhythm with his stride. The camera continues its patient lateral movement until the figure and the cliff edge merge into the darkening silhouette of headland, the lantern a single stubborn point of warmth against the cold Atlantic dusk.",
+      "validity": {
+        "length": 1830,
+        "sentences": 9,
+        "paragraph": true,
+        "preamble": false,
+        "fenced": false,
+        "accepted": false
+      },
+      "receipt": {
+        "systemSha256": "796f13d30f5b630ecb2a21bab741c2c1b5e4175da5eb12fd0b1d43bcb64c54ea",
+        "userMessage": "A lighthouse keeper walks along a storm-battered cliff at dusk, lantern swinging, waves crashing below. One continuous cinematic shot, cold blue wind and warm lantern light.",
+        "maxTokens": 4096,
+        "finishReason": "stop"
+      }
+    }
+  ]
+}

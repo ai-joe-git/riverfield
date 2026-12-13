@@ -14,10 +14,10 @@ contract and output checks pass.
 | Shared client (`server/workspace-writer.ts` + `server/local-writer.ts`) | implemented; image-first option, configurable output bound, MTP mapping, prefix-cache policy, receipts |
 | Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract; default enabled |
 | Director prompt jobs / `/prompts` / `prepare-prompts` | implemented through the same contract; external `workspace_writer` preserved |
-| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; its own prompt A/B is pending |
+| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; A/B recorded, but the target model produced 9 sentences against the 4–8 sentence contract, so the flag stays off until bounded correction passes |
 | Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_VISUAL=1` and `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON=1`; ComfyUI retained when native video/audio is requested |
 | Locked-block asset analysis | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_ASSET=1`; small A/B recorded |
-| Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1` |
+| Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1`; focused A/B recorded |
 | Senior continuity review | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY=1` |
 | Studio writer / production design / screenplay | native adapter wired behind `RIVERFIELD_HALOGEN_STUDIO=1`; design JSON A/B recorded, but the creative direction diverged and the flag stays off pending a quality gate |
 | LTX prompt generator and LTX Director | same writer adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; focused A/B pending |
