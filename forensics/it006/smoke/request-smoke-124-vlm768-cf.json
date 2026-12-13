@@ -1,7 +1,7 @@
 {
- "purpose": "Single conditioning-first smoke test: 124 frames, 640x352 -> 1280x704, W4A8 + forced-cast + selective donor, VLM short edge 768, reference VAE at max.",
+ "purpose": "Single conditioning-first smoke test: 124 frames, 640x352 -> 1280x704, W4A8 + forced-cast + selective donor, VLM 768, reference VAE max.",
  "app": "h3-dwd-ultraframe",
- "promptChars": 4504,
+ "promptChars": 3222,
  "expected": {
   "expectedSequenceTokens": 3473,
   "frames": 124,
@@ -9,6 +9,13 @@
   "stage2": "1280x704",
   "derivedDitSequence": 39564,
   "firstSamplerAfterRelease": true
+ },
+ "preset": {
+  "resolution_preset": "Custom (use Low-Res & High-Res below)",
+  "equivalentNamedPreset": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
+  "low": "640x352",
+  "high": "1280x704",
+  "frames": 124
  },
  "workerEnv": {
   "RIVERFIELD_H3_COND_SYNC": "0",
@@ -45,6 +52,13 @@
    "uploadAs": "te-baseline/ref4.png"
   }
  ],
+ "barrier": {
+  "nonce": "rf-smoke-cf-20261213-124-768",
+  "guard_cap_mb": 2048.0,
+  "release_cap_mb": 3072.0,
+  "promptSha256": "284d6881bc58ed9c9ef5183b696b7b3eeb9bc079ab6642c370da6f0e2ac8b8b1"
+ },
+ "promptSha256": "284d6881bc58ed9c9ef5183b696b7b3eeb9bc079ab6642c370da6f0e2ac8b8b1",
  "graph": {
   "2": {
    "class_type": "UNETLoader",
@@ -108,7 +122,11 @@
     "high_res_width": 1280,
     "high_res_height": 704,
     "frames": 124,
-    "snap_valid_frames": true
+    "snap_valid_frames": true,
+    "model": [
+     "sla",
+     0
+    ]
    }
   },
   "9": {
@@ -144,7 +162,7 @@
      "6",
      0
     ],
-    "prompt": "",
+    "prompt": "subject_definitions: <Subject 1> is the VELA-6 robot in <Picture 1>, featuring a sleek metallic chassis, articulated mechanical arms with fine metal fingers, and a cyan optical eye. <Subject 2> is the MOSS frog in <Picture 2>, featuring translucent green skin, large golden eyes, and a small, delicate body. <Picture 3> is the Desert Greenhouse environment, serving as an empty backdrop with weathered pale terracotta brick walls, a central stone aisle, and a curved glass roof. <Picture 4> is the Water Capsule, a transparent spherical container holding water, featuring smooth wet glass texture and matte rubber base. summary: [reference generation] The target video presents a premium photorealistic miniature scene in <Picture 3>. <Subject 1> and <Subject 2> inspect <Picture 4> on the North Wall Workbench. The shot focuses on the tactile interaction between <Subject 1>'s metal fingers and the glass of the capsule, capturing minute physical actions with macro cinematography. retention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - the VELA-6's mechanical arm, metal fingers, and cyan optical eye are retained. <Subject 2> (appears in [Shot 1]): fully_preserved - the MOSS frog's translucent green skin and golden eyes are retained. <Picture 3> ([Shot 1] background): fully_preserved - the desert greenhouse setting with terracotta bricks, stone aisle, and glass roof lighting is retained as an empty backdrop. <Picture 4> ([Shot 1] object): fully_preserved - the Water Capsule's shape, glass texture, and contents are retained. detailed_description: The target video uses a premium photorealistic practical miniature style, utilizing macro lenses and shallow depth of field to capture tactile details under warm desert sunlight. [Shot 1] A medium close-up insert focuses tightly on the interaction between metal fingers and glass. In the background, the empty backdrop of <Picture 3> is visible, showing weathered pale terracotta brick walls and a central stone aisle illuminated by warm light filtering through a curved glass roof. On the North Wall Workbench, <Picture 4>, the Water Capsule, sits centrally, its smooth wet glass surface reflecting the ambient light. <Subject 1>, the VELA-6 robot, extends a mechanical arm into the frame from the left. Its fine metal fingers gently nudge the side of the Water Capsule, causing a subtle shift in the water inside. Simultaneously, <Subject 2>, the MOSS frog, is positioned near the capsule, pausing to inspect it. The camera executes a deliberate, slow pan to follow the movement of the metal fingers, maintaining a static hold on the tactile contact point between the matte metal and the translucent glass. High contrast highlights shine on <Subject 1>'s cyan optical eye, while <Subject 2>'s large golden eyes reflect the warm sunlight. The scene emphasizes realistic materials: dry cracked soil on the workbench edge, smooth wet glass of the capsule, and the translucent texture of the frog's skin. No dialogue is spoken; the focus remains on the silent, precise physical inspection. overall_soundscape: Quiet indoor room tone with subtle ambient hum of the greenhouse ventilation system continues throughout the video. non_diegetic_music: N/A",
     "width": [
      "guard",
      0
@@ -191,7 +209,7 @@
      "6",
      0
     ],
-    "prompt": "",
+    "prompt": "subject_definitions: <Subject 1> is the VELA-6 robot in <Picture 1>, featuring a sleek metallic chassis, articulated mechanical arms with fine metal fingers, and a cyan optical eye. <Subject 2> is the MOSS frog in <Picture 2>, featuring translucent green skin, large golden eyes, and a small, delicate body. <Picture 3> is the Desert Greenhouse environment, serving as an empty backdrop with weathered pale terracotta brick walls, a central stone aisle, and a curved glass roof. <Picture 4> is the Water Capsule, a transparent spherical container holding water, featuring smooth wet glass texture and matte rubber base. summary: [reference generation] The target video presents a premium photorealistic miniature scene in <Picture 3>. <Subject 1> and <Subject 2> inspect <Picture 4> on the North Wall Workbench. The shot focuses on the tactile interaction between <Subject 1>'s metal fingers and the glass of the capsule, capturing minute physical actions with macro cinematography. retention_analysis: <Subject 1> (appears in [Shot 1]): fully_preserved - the VELA-6's mechanical arm, metal fingers, and cyan optical eye are retained. <Subject 2> (appears in [Shot 1]): fully_preserved - the MOSS frog's translucent green skin and golden eyes are retained. <Picture 3> ([Shot 1] background): fully_preserved - the desert greenhouse setting with terracotta bricks, stone aisle, and glass roof lighting is retained as an empty backdrop. <Picture 4> ([Shot 1] object): fully_preserved - the Water Capsule's shape, glass texture, and contents are retained. detailed_description: The target video uses a premium photorealistic practical miniature style, utilizing macro lenses and shallow depth of field to capture tactile details under warm desert sunlight. [Shot 1] A medium close-up insert focuses tightly on the interaction between metal fingers and glass. In the background, the empty backdrop of <Picture 3> is visible, showing weathered pale terracotta brick walls and a central stone aisle illuminated by warm light filtering through a curved glass roof. On the North Wall Workbench, <Picture 4>, the Water Capsule, sits centrally, its smooth wet glass surface reflecting the ambient light. <Subject 1>, the VELA-6 robot, extends a mechanical arm into the frame from the left. Its fine metal fingers gently nudge the side of the Water Capsule, causing a subtle shift in the water inside. Simultaneously, <Subject 2>, the MOSS frog, is positioned near the capsule, pausing to inspect it. The camera executes a deliberate, slow pan to follow the movement of the metal fingers, maintaining a static hold on the tactile contact point between the matte metal and the translucent glass. High contrast highlights shine on <Subject 1>'s cyan optical eye, while <Subject 2>'s large golden eyes reflect the warm sunlight. The scene emphasizes realistic materials: dry cracked soil on the workbench edge, smooth wet glass of the capsule, and the translucent texture of the frog's skin. No dialogue is spoken; the focus remains on the silent, precise physical inspection. overall_soundscape: Quiet indoor room tone with subtle ambient hum of the greenhouse ventilation system continues throughout the video. non_diegetic_music: N/A",
     "width": [
      "guard",
      2
@@ -221,7 +239,8 @@
      "img4",
      0
     ],
-    "vlm_ref_size": "768"
+    "vlm_ref_size": "768",
+    "vlm_ref_megapixels": 0.0
    }
   },
   "15": {
@@ -431,10 +450,6 @@
     "image": "te-baseline/ref4.png"
    }
   },
-  "nonce": {
-   "class_type": "RiverFieldRunNonce",
-   "inputs": {}
-  },
   "guard": {
    "class_type": "RiverFieldConditioningGuard",
    "inputs": {
@@ -458,10 +473,8 @@
      "8",
      4
     ],
-    "nonce": [
-     "nonce",
-     0
-    ]
+    "guard_cap_mb": 2048.0,
+    "nonce": "rf-smoke-cf-20261213-124-768"
    }
   },
   "release": {
@@ -479,21 +492,11 @@
      "13",
      1
     ],
-    "nonce": [
-     "nonce",
-     0
-    ],
-    "release_cap_mb": 3072.0
+    "release_cap_mb": 3072.0,
+    "nonce": "rf-smoke-cf-20261213-124-768"
    }
   }
  },
  "request_id": "it006-smoke-cf-124-vlm768",
- "preset": {
-  "resolution_preset": "Custom (use Low-Res & High-Res below)",
-  "equivalentNamedPreset": "RTX 3090 / 24GB Fast 720p (1280x704 <- 640x352)",
-  "low": "640x352",
-  "high": "1280x704",
-  "frames": 124
- },
- "promptSha256": "6296ab8005e60e8149b7b4ac920ba82e5c44061299533fc8cbaeb400fdb13a8c"
+ "promptSha256Graph": "b1e3ce841add5ba1d82dd88ea0628976f8d4bac138a902131d8c887b3d1fe77b"
 }

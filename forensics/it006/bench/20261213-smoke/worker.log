@@ -1,0 +1,270 @@
+== ComfyUI :8189 (ROCm 10.1, starts on demand)
+== comfy-api-proxy :8190
+== gateway :8000
+2026-12-12 23:55:02,360 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "curl/8.18.0"
+
+backend ready → COMFY_BASE_URL=http://127.0.0.1:8000 (already in .env)
+web app      → ./run-web.sh  (http://127.0.0.1:3000)
+
+2026-12-12 23:55:02,458 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:55:02,458 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+[32m[INFO][0m setup plugin alembic.autogenerate.schemas
+[32m[INFO][0m setup plugin alembic.autogenerate.tables
+[32m[INFO][0m setup plugin alembic.autogenerate.types
+[32m[INFO][0m setup plugin alembic.autogenerate.constraints
+[32m[INFO][0m setup plugin alembic.autogenerate.defaults
+[32m[INFO][0m setup plugin alembic.autogenerate.comments
+[32m[INFO][0m setup plugin alembic.ext.checkconstraint_byname
+[START] Security scan
+[DONE] Security scan
+## ComfyUI-Manager: installing dependencies done.
+** ComfyUI startup time: 2026-12-12 23:55:16.026
+** Platform: Linux
+** Python version: 3.13.14 (main, Jul 23 2026, 14:44:45) [Clang 22.1.3 ]
+** Python executable: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/bin/python
+** ComfyUI Path: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI
+** ComfyUI Base Folder Path: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI
+** User directory: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/user
+** ComfyUI-Manager config path: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/user/__manager/config.ini
+** Log path: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/user/comfyui.log
+[32m[INFO][0m 
+Prestartup times for custom nodes:
+[32m[INFO][0m    0.9 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-manager
+[32m[INFO][0m 
+2026-12-12 23:55:16,490 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:16 +0000] "GET /riverfield/status HTTP/1.1" 200 397 "-" "node"
+[32m[INFO][0m Found comfy_kitchen backend cuda: {'available': True, 'disabled': True, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'closest_hit_on_mesh', 'closest_point_on_mesh', 'connected_components', 'convrot_w4a4_linear', 'delaunay3d', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_simple', 'dequantize_int8_simple_dtype', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'edge_collapse_checks', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'mesh_bvh', 'min_cut', 'na3d', 'prepare_int4_weight_for_int8_linear', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'rotate_int8_convrot_weight', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'w4a8_packed_linear', 'window_attention']}
+[32m[INFO][0m Found comfy_kitchen backend triton: {'available': True, 'disabled': True, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'int8_linear', 'na3d', 'quantize_and_rotate_rowwise', 'quantize_int8_rowwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'rms_adaln', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'w4a8_int8_linear']}
+[32m[INFO][0m Found comfy_kitchen backend eager: {'available': True, 'disabled': False, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'convrot_w4a4_linear', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_embedding', 'dequantize_int8_simple', 'dequantize_int8_simple_dtype', 'dequantize_mxfp8', 'dequantize_nvfp4', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'int8_linear', 'int8_linear_modulated', 'int8_linear_rms_modulated', 'na3d', 'prepare_int4_weight_for_int8_linear', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_mxfp8', 'quantize_nvfp4', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_gated_residual', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'rotate_int8_convrot_weight', 'scaled_mm_mxfp8', 'scaled_mm_nvfp4', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'w4a8_packed_linear', 'window_attention']}
+[32m[INFO][0m Found comfy_kitchen backend ascend: {'available': False, 'disabled': False, 'unavailable_reason': "torch-npu is not installed: No module named 'torch_npu'", 'capabilities': []}
+[32m[INFO][0m Found comfy_kitchen backend hip: {'available': True, 'disabled': False, 'unavailable_reason': None, 'capabilities': ['adaln', 'apply_rope', 'apply_rope1', 'apply_rope1_', 'apply_rope_', 'apply_rope_split_half', 'apply_rope_split_half1', 'apply_rope_split_half1_', 'apply_rope_split_half_', 'closest_hit_on_mesh', 'closest_point_on_mesh', 'connected_components', 'convrot_w4a4_linear', 'delaunay3d', 'dequantize_convrot_w4a4_weight', 'dequantize_int8_convrot_weight_dtype', 'dequantize_int8_simple_dtype', 'dequantize_per_tensor_fp8', 'dequantize_w4a8_int8_weight', 'edge_collapse_checks', 'fp16_conv3d', 'fp16_conv3d_out', 'fp16_linear', 'gemv_awq_w4a16', 'group_norm_silu_pad3d', 'group_norm_silu_pad3d_out', 'group_norm_stats3d', 'int8_linear', 'int8_linear_modulated', 'int8_linear_rms_modulated', 'int8_linear_tiled_weight', 'mesh_bvh', 'min_cut', 'na3d', 'quantize_and_rotate_rowwise', 'quantize_convrot_w4a4_weight', 'quantize_int8_convrot_weight', 'quantize_int8_rowwise', 'quantize_int8_tensorwise', 'quantize_per_tensor_fp8', 'quantize_svdquant_w4a4', 'quantize_w4a8_int8_weight', 'rms_adaln', 'rms_gated_residual', 'rms_rope', 'rms_rope1', 'rms_rope1_', 'rms_rope_', 'rms_rope_split_half', 'rms_rope_split_half1', 'rms_rope_split_half1_', 'rms_rope_split_half_', 'scaled_mm_svdquant_w4a4', 'sol_attn', 'stochastic_rounding_fp8', 'w4a8_int8_linear', 'window_attention']}
+[32m[INFO][0m Checkpoint files will always be loaded safely.
+[32m[INFO][0m Total VRAM 114688 MB, total RAM 125766 MB
+[32m[INFO][0m pytorch version: 2.14.0+rocm10.1.0
+[32m[INFO][0m Set: torch.backends.cudnn.enabled = False for better AMD performance.
+[32m[INFO][0m AMD arch: gfx1151
+[32m[INFO][0m ROCm version: (7, 16)
+[32m[INFO][0m Set vram state to: NORMAL_VRAM
+[32m[INFO][0m Device: cuda:0 AMD Radeon 8060S Graphics : native
+[32m[INFO][0m Using async weight offloading with 2 streams
+[32m[INFO][0m Using pytorch attention
+[32m[INFO][0m Python version: 3.13.14 (main, Jul 23 2026, 14:44:45) [Clang 22.1.3 ]
+[32m[INFO][0m ComfyUI version: 0.47.0
+[32m[INFO][0m comfy-aimdo version: 0.6.2
+[32m[INFO][0m comfy-kitchen version: 0.2.42
+[1m[33m[WARNING][0m Dynamic vram disabled with argument. If you have any issues with dynamic vram enabled please give us a detailed reports as this argument will be removed soon. If you use gguf we recommend keeping dynamic vram enabled and using native ComfyUI model formats instead. ComfyUI native formats like fp8, int8 and w4a8 will be faster even if they are larger than your memory.
+[32m[INFO][0m comfyui-frontend-package version: 1.61.13
+[32m[INFO][0m comfyui-workflow-templates version: 0.11.128
+[32m[INFO][0m comfyui-embedded-docs version: 0.5.18
+[32m[INFO][0m comfy-aimdo version: 0.6.2
+[32m[INFO][0m comfy-kitchen version: 0.2.42
+[32m[INFO][0m [Prompt Server] web root: /home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/comfyui_frontend_package/static
+[32m[INFO][0m Asset seeder disabled
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[32m[INFO][0m No OpenGL_accelerate module loaded: No module named 'OpenGL_accelerate'
+[32m[INFO][0m ### Loading: ComfyUI-Manager (V3.44)
+[32m[INFO][0m [ComfyUI-Manager] network_mode: public
+[32m[INFO][0m [ComfyUI-Manager] ComfyUI per-queue preview override detected (PR #11261). Manager's preview method feature is disabled. Use ComfyUI's --preview-method CLI option or 'Settings > Execution > Live preview method'.
+[32m[INFO][0m ### ComfyUI Version: v0.47.0-51-g58273d243 | Released on '2026-12-08'
+[32m[INFO][0m torchcodec blocked (incompatible PyTorch build) — using soundfile fallback
+[OmniVoice] HuggingFace cache set to: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/audio_encoders
+[OmniVoice] Models folder registered: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/omnivoice
+[OmniVoice] Registered 5 nodes (v0.4.7): OmniVoice Whisper Loader, OmniVoice Longform TTS, OmniVoice Voice Clone TTS, OmniVoice Voice Design TTS, OmniVoice Multi-Speaker TTS
+[32m[INFO][0m [RiverField] gemma4 text encoder pinned to split attention (SDPA traps on ROCm)
+[32m[INFO][0m [ComfyUI-Manager] default cache updated: https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/model-list.json
+[32m[INFO][0m [ComfyUI-Manager] default cache updated: https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/github-stats.json
+/home/zardoz/comfyui-vanilla-gfx1151/.venv-r101/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[32m[INFO][0m 
+Import times for custom nodes:
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/websocket_image_save.py
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-simplemegapixels
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/riverfield-memory-bridge
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/riverfield-sla-attention
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-simple-prompt-batcher
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-whisper-large-v3-repack
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-hyperflow-flash
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyUI-CrossViewWarp
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ciru-image-accelerator
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-hyperflow-int8-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyUI-MiniMaxH3-TimelineDirector
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/riverfield-nodes
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-h3-text-encoders
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/LTX-2.5-Director
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyUI-DWD-UltraFrame
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-piflow
+[32m[INFO][0m    0.0 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-kjnodes
+[32m[INFO][0m    0.1 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/comfyui-manager
+[32m[INFO][0m    0.1 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyUI-OmniVoice-TTS
+[32m[INFO][0m    0.3 seconds: /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/ComfyUI-LTXVideo
+[32m[INFO][0m 
+[32m[INFO][0m Disabling intermediate node cache.
+[32m[INFO][0m ComfyUI is developed by Comfy Org. We also offer commercial products to deploy ComfyUI as scalable cloud endpoints. Visit platform.comfy.org/ascii for more information.
+[32m[INFO][0m Starting server
+
+[32m[INFO][0m To see the GUI go to: http://127.0.0.1:8189
+2026-12-12 23:55:21,314 gateway ComfyUI worker 588835 ready
+2026-12-12 23:55:21,314 gateway prepare h3-dwd-ultraframe → {'freed': False, 'previous': None, 'current': 'h3-dwd-ultraframe'}
+2026-12-12 23:55:21,314 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:15 +0000] "POST /riverfield/prepare HTTP/1.1" 200 225 "-" "curl/8.18.0"
+[32m[INFO][0m [ComfyUI-Manager] default cache updated: https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/custom-node-list.json
+[32m[INFO][0m [ComfyUI-Manager] default cache updated: https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/extension-node-map.json
+2026-12-12 23:55:23,863 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:23 +0000] "GET /riverfield/admission HTTP/1.1" 200 196 "-" "Python-urllib/3.14"
+[1m[33m[WARNING][0m WARNING path /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/diffusion_models/ideogram46_dev_bf16.safetensors exists but doesn't link anywhere, skipping.
+[1m[33m[WARNING][0m WARNING path /home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/diffusion_models/ideogram46_dev_bf16.safetensors exists but doesn't link anywhere, skipping.
+[32m[INFO][0m got prompt
+[1m[31m[ERROR][0m Failed to validate prompt for output 26:
+[1m[31m[ERROR][0m * RiverFieldH3Ref2VAVlmBudget 14:
+[1m[31m[ERROR][0m   - Required input is missing: vlm_ref_megapixels
+[1m[31m[ERROR][0m Output will be ignored
+[1m[33m[WARNING][0m invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
+2026-12-12 23:55:31,884 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:31 +0000] "GET /riverfield/status HTTP/1.1" 200 1633 "-" "node"
+2026-12-12 23:55:32,460 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:55:32,460 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:55:47,884 aiohttp.access 127.0.0.1 [12/Dec/2026:23:55:47 +0000] "GET /riverfield/status HTTP/1.1" 200 1633 "-" "node"
+[32m[INFO][0m got prompt
+[1m[31m[ERROR][0m Failed to validate prompt for output 26:
+[1m[31m[ERROR][0m * RiverFieldH3Ref2VAVlmBudget 14:
+[1m[31m[ERROR][0m   - Required input is missing: vlm_ref_megapixels
+[1m[31m[ERROR][0m Output will be ignored
+[1m[33m[WARNING][0m invalid prompt: {'type': 'prompt_outputs_failed_validation', 'message': 'Prompt outputs failed validation', 'details': '', 'extra_info': {}}
+[32m[INFO][0m got prompt
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/vae/minimax_h3_audio_vae_fp32.safetensors']
+[32m[INFO][0m VAE load device: cuda:0, offload device: cpu, dtype: torch.float32
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m Detected mixed precision quantization
+[32m[INFO][0m Using mixed precision operations
+[32m[INFO][0m Native ops: w6a8_int8, convrot_w4a4, w3a8_int8, asym_w4a8_int8, w5a8_int8, int8_tensorwise , emulated ops: float8_e5m2, nvfp4, float8_e4m3fn, mxfp8
+[32m[INFO][0m model weight dtype torch.bfloat16, manual cast: torch.bfloat16
+[32m[INFO][0m model_type FLOW_AV
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors']
+[32m[INFO][0m [H3Utils] SLA key_grouping=off
+[32m[INFO][0m [H3Utils] SLA installed | sparsity=0.80 | BLK=64x64 | min_seq_len=8192 | dense_last_steps=0 | dense_steps=- | dense_backend=comfy_kitchen | protect_audio=True | reference_protection=off | disable_fp16_accum=True | stabilize_motion=False | map_dense_layers=0 | exact_audio_queries=False
+[RiverField][barrier] guard {"allocatedMB": 0.0, "capMB": 2048.0, "ok": true, "problems": [], "resident": {"diffusion": 0, "other": 0, "text_encoder": 0, "vae": 0}}
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors']
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m VAE load device: cuda:0, offload device: cpu, dtype: torch.float16
+[32m[INFO][0m Found quantization metadata version 1
+[32m[INFO][0m te-policy: full_precision_mm=False for Qwen35_/qwen35_27b, fp32 activations kept
+[32m[INFO][0m Using MixedPrecisionOps for text encoder
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors']
+2026-12-12 23:56:02,470 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:56:02,471 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:56:03,890 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:03 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+[32m[INFO][0m Requested to load Qwen35TEModel_
+[32m[INFO][0m loaded completely;  17069.40 MB loaded, full load: True
+[32m[INFO][0m CLIP/text encoder model load device: cuda:0, offload device: cpu, current: cuda:0, dtype: torch.float16
+[32m[INFO][0m [H3Utils][cond] stage=start sync=off timing=enqueue_only ref_image_size=match width=640 height=352 length=124 images=4 videos=0 audios=0 device=cuda vae_device=cpu mem_alloc=17069.7 mem_reserved=18796.0
+[32m[INFO][0m Requested to load MiniMaxH3VideoVAE
+[32m[INFO][0m loaded completely; 96246.35 MB usable, 2024.25 MB loaded, full load: True
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=1 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=1757.7 sync_ms=0.0 mem_before_alloc=17069.7 mem_before_reserved=18796.0 mem_after_alloc=19174.2 mem_after_reserved=20818.0 peak_alloc=19384.2 latent=1x24x1x30x30 retained=1 items=1
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=2 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=867.2 sync_ms=0.0 mem_before_alloc=19174.2 mem_before_reserved=20818.0 mem_after_alloc=19174.2 mem_after_reserved=20818.0 peak_alloc=19384.2 latent=1x24x1x30x30 retained=2 items=2
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=3 in_size=1920x1088 ref_image_size=match resized=640x352 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=609.2 sync_ms=0.0 mem_before_alloc=19174.2 mem_before_reserved=20818.0 mem_after_alloc=19174.2 mem_after_reserved=20818.0 peak_alloc=19384.2 latent=1x24x1x22x40 retained=3 items=3
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=4 in_size=1440x1440 ref_image_size=match resized=480x480 in_dtype=torch.float32 resized_dtype=torch.float32 device=cpu vae_device=cuda:0 encode_ms=873.5 sync_ms=0.0 mem_before_alloc=19174.2 mem_before_reserved=20818.0 mem_after_alloc=19174.2 mem_after_reserved=20818.0 peak_alloc=19384.2 latent=1x24x1x30x30 retained=4 items=4
+[32m[INFO][0m HTTP Request: GET https://huggingface.co/api/models/Qwen/Qwen3-VL-32B-Instruct "HTTP/1.1 200 OK"
+[32m[INFO][0m HTTP Request: GET https://huggingface.co/api/models/Qwen/Qwen3-VL-32B-Instruct/tree/main/additional_chat_templates?recursive=false&expand=false "HTTP/1.1 404 Not Found"
+[32m[INFO][0m HTTP Request: GET https://huggingface.co/api/models/Qwen/Qwen3-VL-32B-Instruct/tree/main?recursive=true&expand=false "HTTP/1.1 200 OK"
+[32m[INFO][0m HTTP Request: GET https://huggingface.co/api/models/Qwen/Qwen3-VL-32B-Instruct "HTTP/1.1 200 OK"
+[32m[INFO][0m Requested to load Qwen35TEModel_
+[32m[INFO][0m te-prefill: modules=497 cleared=497 already_clear=0 skipped_patched_weights=0 skipped_full_precision=0
+2026-12-12 23:56:19,919 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:19 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:56:32,479 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:56:32,479 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:56:35,919 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:35 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+[32m[INFO][0m [H3Utils][cond] stage=text sync=off timing=enqueue_only tokenize_ms=1075.2 encode_ms=28938.5 sync_ms=0.0 ref_items=4 ref_blocks=4 mem_before_alloc=19174.2 mem_after_alloc=19174.2 peak_alloc=19986.1
+[32m[INFO][0m [H3Utils][cond] stage=summary sync=off timing=enqueue_only refs=4 items=4 retained=all_until_return mem_alloc=19174.2 mem_reserved=21438.0 peak_alloc=19986.1
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=1 in_size=1440x1440 ref_image_size=max resized=1440x1440 vlm_size=768x768 vlm_ref_size=768 vlm_ref_megapixels=0.0 latent=90x90
+2026-12-12 23:56:51,908 aiohttp.access 127.0.0.1 [12/Dec/2026:23:56:51 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=2 in_size=1440x1440 ref_image_size=max resized=1440x1440 vlm_size=768x768 vlm_ref_size=768 vlm_ref_megapixels=0.0 latent=90x90
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=3 in_size=1920x1088 ref_image_size=max resized=1920x1088 vlm_size=1344x768 vlm_ref_size=768 vlm_ref_megapixels=0.0 latent=68x120
+2026-12-12 23:57:02,480 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:57:02,481 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+[32m[INFO][0m [H3Utils][cond] stage=image sync=off timing=enqueue_only index=4 in_size=1440x1440 ref_image_size=max resized=1440x1440 vlm_size=768x768 vlm_ref_size=768 vlm_ref_megapixels=0.0 latent=90x90
+[32m[INFO][0m te-prefill: modules=497 cleared=0 already_clear=497 skipped_patched_weights=0 skipped_full_precision=0
+2026-12-12 23:57:05,342 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:05 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:57:20,919 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:20 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:57:32,482 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:57:32,483 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:57:36,923 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:36 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:57:52,924 aiohttp.access 127.0.0.1 [12/Dec/2026:23:57:52 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:58:02,484 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:58:02,485 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:58:08,907 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:08 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+[32m[INFO][0m [H3Utils][cond] stage=text sync=off timing=enqueue_only tokenize_ms=27.6 encode_ms=77578.8 sync_ms=0.0 ref_items=4 ref_blocks=4 vlm_ref_size=768 mem_before_alloc=19174.2 mem_after_alloc=19174.2 peak_alloc=20940.8
+2026-12-12 23:58:24,909 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:24 +0000] "GET /riverfield/status HTTP/1.1" 200 1641 "-" "node"
+[RiverField][barrier] release {"allocatedMB": 80.0, "capMB": 3072.0, "ok": true, "problems": [], "resident": {"diffusion": 0, "other": 0, "text_encoder": 0, "vae": 0}}
+[32m[INFO][0m Requested to load MiniMaxH3DWD
+[32m[INFO][0m Requested to load MiniMaxH3
+[32m[INFO][0m loaded completely; 112014.21 MB usable, 1123.68 MB loaded, full load: True
+2026-12-12 23:58:32,486 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:58:32,487 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+[32m[INFO][0m loaded completely; 110890.45 MB usable, 19996.14 MB loaded, full load: True
+  0%|          | 0/2 [00:00<?, ?it/s][32m[INFO][0m [H3Utils] SLA: sparse path = sol_attn (comfy-kitchen HIP), tail=True -- Triton kernel bypassed
+[32m[INFO][0m [H3Utils][diag] S=11081 q=float16 k=float16 v=float16 backend=comfy_kitchen.sol_attn mode=sparse reason=sol_attn min_seq_len=8192 dense_steps=- dense_last_steps=0 dense_layers=- step=1/2 converted=yes upcast=not-applied-by-node patch=sla.patch model=attention_pytorch
+2026-12-12 23:58:41,086 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:40 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:58:56,939 aiohttp.access 127.0.0.1 [12/Dec/2026:23:58:56 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+ 50%|█████     | 1/2 [00:21<00:21, 21.19s/it][32m[INFO][0m [H3Utils][diag] S=11081 q=float16 k=float16 v=float16 backend=comfy_kitchen.sol_attn mode=sparse reason=sol_attn min_seq_len=8192 dense_steps=- dense_last_steps=0 dense_layers=- step=2/2 converted=yes upcast=not-applied-by-node patch=sla.patch model=attention_pytorch
+2026-12-12 23:59:02,497 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:59:02,498 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+FETCH ComfyRegistry Data [DONE]
+[32m[INFO][0m [ComfyUI-Manager] default cache updated: https://api.comfy.org/nodes
+FETCH DATA from: https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/custom-node-list.json [DONE]
+
+-------------------- ComfyUI-Manager invalid nodes notice ----------------
+
+Nodes requiring reinstallation have been detected:
+These nodepacks were not installed through ComfyUI-Manager, or their installation is damaged, so the Manager cannot update them.
+Reinstalling one in the Manager deletes its folder and installs the nodepack again.
+
+/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/custom_nodes/riverfield-memory-bridge (nodepack: riverfield-memory-bridge)
+
+---------------------------------------------------------------------------
+
+[32m[INFO][0m [ComfyUI-Manager] All startup tasks have been completed.
+[32m[INFO][0m [H3Utils] SLA: 100 calls | S=11081 | blocks 57/174 kept (67.2% sparse, asked 80%) | 23 pinned | BLK=64x64 | 0 dense fall-throughs (on ?) | displaced attention_pytorch
+100%|██████████| 2/2 [00:41<00:00, 20.52s/it]100%|██████████| 2/2 [00:41<00:00, 20.62s/it]
+[RiverField][stage] sampler_high 52336.6 ms
+[32m[INFO][0m Model storage policy: fast_disk=True paths=['/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models/latent_upscale_models/h3_upscaler_lms_v0.1.safetensors']
+[32m[INFO][0m Requested to load MiniMaxH3LatentUpscaler
+[32m[INFO][0m loaded completely; 91795.71 MB usable, 658.57 MB loaded, full load: True
+2026-12-12 23:59:22,545 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:22 +0000] "GET /riverfield/status HTTP/1.1" 200 1638 "-" "node"
+[RiverField][stage] latent_upscale 7538.9 ms
+  0%|          | 0/1 [00:00<?, ?it/s][32m[INFO][0m [H3Utils][diag] S=44562 q=float16 k=float16 v=float16 backend=comfy_kitchen.sol_attn mode=sparse reason=sol_attn min_seq_len=8192 dense_steps=- dense_last_steps=0 dense_layers=- step=1/1 converted=yes upcast=not-applied-by-node patch=sla.patch model=attention_pytorch
+2026-12-12 23:59:32,508 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:59:32,508 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-12 23:59:37,939 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:37 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-12 23:59:53,954 aiohttp.access 127.0.0.1 [12/Dec/2026:23:59:53 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-13 00:00:02,515 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:00:02,516 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:00:09,967 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:09 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-13 00:00:25,922 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:25 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-13 00:00:32,522 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:00:32,523 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:00:41,914 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:41 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-13 00:00:57,909 aiohttp.access 127.0.0.1 [13/Dec/2026:00:00:57 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+2026-12-13 00:01:02,525 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:01:02,526 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:01:22,927 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:22 +0000] "GET /riverfield/status HTTP/1.1" 200 1639 "-" "node"
+[32m[INFO][0m [H3Utils] SLA: 50 calls | S=44562 | blocks 162/697 kept (76.8% sparse, asked 80%) | 23 pinned | BLK=64x64 | 0 dense fall-throughs (on ?) | displaced attention_pytorch
+100%|██████████| 1/1 [02:00<00:00, 120.92s/it]100%|██████████| 1/1 [02:00<00:00, 120.92s/it]
+[RiverField][stage] sampler_high 121578.6 ms
+[32m[INFO][0m Potential memory leak detected with model MiniMaxH3DWD, doing a full garbage collect, for maximum performance avoid circular references in the model code.
+[32m[INFO][0m Requested to load MiniMaxH3AudioVAE
+2026-12-13 00:01:32,527 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:01:32,527 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+[32m[INFO][0m loaded completely; 112915.33 MB usable, 577.08 MB loaded, full load: True
+[RiverField][stage] audio_decode 7924.0 ms
+[RiverField][stage] dwd_decode 66.4 ms
+2026-12-13 00:01:38,922 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:38 +0000] "GET /riverfield/status HTTP/1.1" 200 1638 "-" "node"
+[32m[INFO][0m [32mPrompt executed in 341.37 seconds[0m
+2026-12-13 00:01:54,892 aiohttp.access 127.0.0.1 [13/Dec/2026:00:01:54 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+2026-12-13 00:02:02,528 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:02:02,528 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:02:10,889 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:10 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+2026-12-13 00:02:26,891 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:26 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+2026-12-13 00:02:32,535 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:32 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:02:32,535 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:32 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:02:42,905 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:42 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+2026-12-13 00:02:58,917 aiohttp.access 127.0.0.1 [13/Dec/2026:00:02:58 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"
+2026-12-13 00:03:02,537 aiohttp.access 127.0.0.1 [13/Dec/2026:00:03:02 +0000] "GET /health HTTP/1.1" 200 171 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:03:02,538 aiohttp.access 127.0.0.1 [13/Dec/2026:00:03:02 +0000] "GET /v1/models HTTP/1.1" 401 204 "-" "opencode/latest/2.4.2/cli"
+2026-12-13 00:03:16,465 aiohttp.access 127.0.0.1 [13/Dec/2026:00:03:16 +0000] "GET /riverfield/status HTTP/1.1" 200 1637 "-" "node"

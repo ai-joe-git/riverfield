@@ -121,6 +121,8 @@ class GuardTests(unittest.TestCase):
     def setUp(self):
         self.mod, self.mm, self.torch = load_module()
         self.mm.current_loaded_models = []
+        self.mm.fail = None
+        self.torch.cuda.available = True
         self.torch.cuda.allocated = 0.0
 
     def test_classifies_loaded_models(self):
@@ -153,6 +155,29 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.mod.RiverFieldConditioningGuard.execute(640, 352, 1280, 704, 124, nonce)
 
+    def test_guard_refuses_an_unreadable_allocation(self):
+        self.torch.cuda.available = False
+        with self.assertRaises(RuntimeError) as ctx:
+            self.mod.RiverFieldConditioningGuard.execute(640, 352, 1280, 704, 124, "nonce-123456")
+        self.assertIn("could not be measured", str(ctx.exception))
+        self.torch.cuda.available = True
+
+    def test_guard_refuses_a_large_residual_allocation(self):
+        self.torch.cuda.allocated = 6000 * 2 ** 20
+        with self.assertRaises(RuntimeError) as ctx:
+            self.mod.RiverFieldConditioningGuard.execute(640, 352, 1280, 704, 124, "nonce-123456")
+        self.assertIn("cap", str(ctx.exception))
+
+    def test_release_refuses_an_unreadable_allocation(self):
+        self.torch.cuda.available = False
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                self.mod.RiverFieldConditioningRelease.execute(
+                    object(), object(), object(), "nonce-123456")
+            self.assertIn("could not be measured", str(ctx.exception))
+        finally:
+            self.torch.cuda.available = True
+
     def test_stale_diffusion_model_is_unloaded_first(self):
         self.mm.current_loaded_models = [Loaded(FakeBaseModel())]
         self.mod.RiverFieldConditioningGuard.execute(640, 352, 1280, 704, 124, "nonce-123456")
@@ -164,6 +189,8 @@ class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.mod, self.mm, self.torch = load_module()
         self.mm.current_loaded_models = []
+        self.mm.fail = None
+        self.torch.cuda.available = True
         self.torch.cuda.allocated = 1024.0
         self.cond_low = object()
         self.cond_high = object()

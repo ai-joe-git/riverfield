@@ -84,11 +84,13 @@ def unload_everything() -> None:
             pass
 
 
-def release_report(cap_mb: float) -> dict[str, Any]:
+def release_report(cap_mb: float, require_measured: bool = True) -> dict[str, Any]:
     """State after an unload, plus the reasons it is not acceptable yet."""
     kinds = resident_kinds()
     alloc = allocated_mb()
     problems = []
+    if alloc is None and require_measured:
+        problems.append("GPU allocation could not be measured")
     if kinds["diffusion"]:
         problems.append(f"diffusion model still resident ({kinds['diffusion']})")
     if kinds["text_encoder"]:
@@ -120,6 +122,7 @@ class RiverFieldConditioningGuard(io.ComfyNode):
                 io.Int.Input("high_width", default=1280, min=32, max=8192, step=32),
                 io.Int.Input("high_height", default=704, min=32, max=8192, step=32),
                 io.Int.Input("length", default=124, min=5, max=3600, step=17),
+                io.Float.Input("guard_cap_mb", default=2048.0, min=0.0, max=65536.0, step=64.0),
                 io.String.Input("nonce", default="", tooltip="Unique per submission; defeats "
                                                              "output caching so the barrier always runs."),
             ],
@@ -129,14 +132,14 @@ class RiverFieldConditioningGuard(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, width, height, high_width, high_height, length, nonce):
+    def execute(cls, width, height, high_width, high_height, length, nonce, guard_cap_mb=2048.0):
         if not _nonce_ok(nonce):
             raise ValueError("conditioning guard: a unique nonce is required")
         unload_everything()
-        report = release_report(DEFAULT_RELEASE_CAP_MB)
-        if report["resident"]["diffusion"]:
-            raise RuntimeError("conditioning guard: diffusion model still resident after unload: "
-                               + json.dumps(report["resident"]))
+        report = release_report(guard_cap_mb)
+        if not report["ok"]:
+            raise RuntimeError("conditioning guard: GPU not clean before conditioning: "
+                               + "; ".join(report["problems"]))
         print("[RiverField][barrier] guard " + json.dumps(report, sort_keys=True))
         return io.NodeOutput(width, height, high_width, high_height, length)
 

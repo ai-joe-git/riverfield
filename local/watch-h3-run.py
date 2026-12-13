@@ -74,9 +74,11 @@ def http_json(url: str):
         return None
 
 
-def post(url: str) -> None:
+def post(url: str, payload=None) -> None:
     try:
-        request = urllib.request.Request(url, data=b"{}", headers={"content-type": "application/json"})
+        import json as _json
+        body = _json.dumps(payload if payload is not None else {}).encode()
+        request = urllib.request.Request(url, data=body, headers={"content-type": "application/json"})
         urllib.request.urlopen(request, timeout=5).read()
     except Exception:  # noqa: BLE001
         pass
@@ -102,58 +104,97 @@ def main() -> int:
     parser.add_argument("--gtt-max-mb", type=float, default=55000.0)
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--comfy", default=COMFY)
+    # note: /interrupt requests a stop; it cannot recover a GPU that is already wedged.
+    # The kernel event is the authority, and the desktop may need ComfyUI stopped.
     args = parser.parse_args()
 
     log = open(args.log, "a") if args.log else sys.stdout
     started = time.time()
     start_iso = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started))
-    breach = 0
     seen_journal: set[str] = set()
+    bad_samples = 0
+    cancelled = None
+
+    def emit(row):
+        log.write(json.dumps(row, sort_keys=True) + "\n")
+        log.flush()
+
     while True:
         row = {"t": round(time.time(), 1), "ramFreeMB": meminfo_mb("MemAvailable"),
                "gttMB": gtt_mb(), "rssMB": worker_rss_mb()}
         queue = http_json(f"{args.comfy}/queue")
+        running_ids, pending_ids = [], []
         if queue is not None:
-            running = queue.get("queue_running") or []
-            pending = queue.get("queue_pending") or []
-            row["queue"] = {"running": len(running), "pending": len(pending)}
+            running_ids = [item[1] for item in (queue.get("queue_running") or []) if len(item) > 1]
+            pending_ids = [item[1] for item in (queue.get("queue_pending") or []) if len(item) > 1]
+            row["queue"] = {"running": running_ids, "pending": pending_ids}
         for line in journal_since(start_iso):
             if line in seen_journal:
                 continue
             seen_journal.add(line)
             row.setdefault("journal", []).append(line.strip())
-        over = ((row["ramFreeMB"] is not None and row["ramFreeMB"] < args.ram_min_mb)
-                or (row["gttMB"] is not None and row["gttMB"] > args.gtt_max_mb))
-        breach = breach + 1 if over else 0
+
+        missing = any(row.get(key) is None for key in ("ramFreeMB", "gttMB", "rssMB")) or queue is None
+        low = row["ramFreeMB"] is not None and row["ramFreeMB"] < args.ram_min_mb
+        high = row["gttMB"] is not None and row["gttMB"] > args.gtt_max_mb
+        bad_samples = bad_samples + 1 if (missing or low or high) else 0
+
+        gpu_event = any(("ring gfx" in line or "device wedged" in line or "KFD" in line)
+                        for line in row.get("journal", []))
+        ours_running = args.prompt is not None and args.prompt in running_ids
+        ours_pending = args.prompt is not None and args.prompt in pending_ids
+
         action = None
-        if row.get("journal") and any("ring gfx" in line or "wedged" in line
-                                      for line in row["journal"]):
-            action = "gpu_ring_event_interrupt"
+        if gpu_event:
+            action = "gpu_ring_or_kfd_event"
+        elif bad_samples >= 2:
+            action = "resource_or_monitoring_breach"
+
+        if action and args.prompt is not None and not ours_running and ours_pending:
+            # a pending prompt is removed by id; /interrupt would hit unrelated work
+            post(f"{args.comfy}/queue", {"delete": [args.prompt]})
+            action = action + "_pending_deleted"
+        elif action and (args.prompt is None or ours_running):
             post(f"{args.comfy}/interrupt")
-        elif breach >= 2:
-            action = "resource_breach_interrupt"
-            post(f"{args.comfy}/interrupt")
+            action = action + "_interrupt_sent"
+
         if action:
             row["action"] = action
-        if args.once or action or row.get("journal"):
-            log.write(json.dumps(row, sort_keys=True) + "\n")
-            log.flush()
+            emit(row)
+            cancelled = action
+            break
+        emit(row)                                    # every sample is persisted
+
         if args.once:
             return 0
-        if action:
-            return 2 if action.startswith("gpu") else 3
         if args.prompt:
             history = http_json(f"{args.comfy}/history/{args.prompt}")
             if history and args.prompt in history:
                 status = (history[args.prompt].get("status") or {}).get("status_str")
-                log.write(json.dumps({"t": round(time.time(), 1), "finished": status}, sort_keys=True) + "\n")
-                log.flush()
+                emit({"t": round(time.time(), 1), "finished": status, "prompt": args.prompt})
                 return 0
         if time.time() - started > args.timeout:
-            post(f"{args.comfy}/interrupt")
-            log.write(json.dumps({"t": round(time.time(), 1), "action": "timeout"}, sort_keys=True) + "\n")
+            if args.prompt is not None and ours_running:
+                post(f"{args.comfy}/interrupt")
+            emit({"t": round(time.time(), 1), "action": "timeout"})
             return 4
         time.sleep(args.interval)
+
+    # verify the cancellation reached a terminal state before reporting
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        history = http_json(f"{args.comfy}/history/{args.prompt}") if args.prompt else None
+        queue = http_json(f"{args.comfy}/queue")
+        done = bool(history and args.prompt in history)
+        gone = queue is not None and args.prompt not in [
+            item[1] for item in (queue.get("queue_running") or []) + (queue.get("queue_pending") or [])
+            if len(item) > 1]
+        emit({"t": round(time.time(), 1), "cancelAction": cancelled,
+              "terminal": done, "leftQueue": gone})
+        if done or gone:
+            break
+        time.sleep(5)
+    return 2 if cancelled and cancelled.startswith("gpu") else 3
 
 
 if __name__ == "__main__":
