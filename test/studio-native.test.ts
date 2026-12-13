@@ -166,3 +166,39 @@ test("the installed native prompt generator preserves the supplied working syste
   assert.equal(backend.control, true);
   assert.deepEqual(backend.options!.map((option) => option.value), ["halogen", "comfyui"]);
 });
+
+test("a 13-second native commission is exactly one multishot clip, not a legacy subdivision", async () => {
+  const { out, store } = fixture();
+  try {
+    let calls = 0;
+    const plan13 = JSON.stringify({
+      title: "The Sign", logline: "A man argues with a talking sign.",
+      clips: [{ title: "The Argument", seconds: 13,
+        brief: "Cartoon Man stands in the Room and argues with a talking sign. He leans in, suspicious, and asks who taught it to talk.",
+        characters: ["CARTOON_MAN"], location: "Room", props: [], continuity: "Same room and wardrobe." }],
+    });
+    const runner = {
+      async generateText() { calls += 1; return prompt; },
+    } as unknown as Runner;
+    const service = new StudioService({
+      store, runner, apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => ({ text: plan13, receipt: receipt(task) }),
+      log: () => undefined,
+    });
+    const commission = service.commission({ brief: "Cartoon Man argues with a talking sign in Room.",
+      durationSeconds: 13, productionId: "native-test", title: "The Sign", options: { creative: "native" } });
+    await service.drive(commission.productionId, commission.runId);
+    const run = store.snapshot("native-test").productionRuns![commission.runId];
+    const studio = run.studio!;
+    assert.equal(studio.requestedDurationSeconds, 13);
+    assert.equal(studio.creativePlan?.clips.length, 1);
+    assert.equal(studio.scenes.length, 1);
+    assert.equal(run.scenePlan.length, 1);
+    assert.deepEqual(studio.scenes[0].windowSeconds, [13]);
+    assert.equal(studio.scenes[0].prompts?.length, 1);
+    const windows = JSON.parse(String(run.scenePlan[0].renderConfig.segment_windows)).windows;
+    assert.equal(windows.length, 1, "one natural multishot clip, not two legacy windows");
+    assert.equal(windows[0].end - windows[0].start, 13 * 24);
+    assert.equal(calls, 1, "the native prompt generator was called once");
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

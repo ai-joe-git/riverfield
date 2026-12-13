@@ -130,6 +130,9 @@ export function openStudioCommission(onCreated) {
   brief.input.rows = 5;
   brief.input.placeholder = "Create a hilarious new 3-minute episode of The Big Bang Theory.";
   const seconds = field("Runtime (seconds)", "180", "number");
+  seconds.input.min = "3";
+  seconds.input.step = "1";
+  seconds.input.placeholder = "13";
   const title = field("Title (optional)", "");
   const profile = el("select", { "aria-label": "Render profile" },
     el("option", { value: "build" }, "Build & Test — 0.4 MP, 2-step DWD"),
@@ -152,7 +155,7 @@ export function openStudioCommission(onCreated) {
     } catch (error) { toast(error.message, { error: true }); create.disabled = false; }
   };
   dialog.append(el("div", { class: "ag-dialog-form" }, brief.node, seconds.node, title.node, profile, language.node, style.node, checkpoints,
-    el("p", { class: "help" }, "The cut is reported against the requested runtime and is never padded. Existing franchises resolve their tested characters automatically.")),
+    el("p", { class: "help" }, "A native clip can be 3-15 seconds. For longer stories the creative director chooses natural clip boundaries, never equal legacy scenes. The cut is reported against the requested runtime and is never padded. Existing franchises resolve their tested characters automatically.")),
     el("div", { class: "row" }, create, el("button", { class: "btn ghost", type: "button", onclick: () => dialog.close() }, "Cancel")));
   dialog.showModal();
 }

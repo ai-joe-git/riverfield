@@ -175,7 +175,7 @@ function deriveTone(brief: string) {
 
 const durationOf = (value: unknown) => {
   const n = Number(value);
-  return Number.isFinite(n) && n >= 20 ? Math.min(36_000, Math.round(n)) : DEFAULT_DURATION;
+  return Number.isFinite(n) && n >= 3 ? Math.min(36_000, Math.round(n)) : DEFAULT_DURATION;
 };
 
 const receiptStatus = (run: ProductionRun): StudioReceipt["status"] => {

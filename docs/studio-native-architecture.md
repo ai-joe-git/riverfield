@@ -93,6 +93,7 @@ The new path is the default for MCP/HTTP commissions. The old path remains only 
 
 - `server/studio-native.ts` defines the creative clip-plan contract, the exact structural prompt check, the content-addressed prompt key and the native generator constants.
 - `StudioOptions.creative` selects native or legacy. New MCP/HTTP commissions default native; a run persisted before the option keeps legacy.
+- Standalone native commissions start at **3 seconds**. A 13-second commission is exactly one natural multishot clip: the creative director returns one 13-second clip, one prompt, one H3 window, no forced subdivision, padding or legacy screenplay scaffold.
 - `StudioService.prepareNative`:
   - sends the commission, canonical catalog and up to six actual reference images to the creative director (Halogen);
   - accepts only a JSON clip plan of 3–15 s multishot clips (one DWD part each), with natural boundaries and canonical keys;
@@ -157,3 +158,4 @@ Passing tests are not evidence of filmmaking quality. The acceptance test remain
 - The native path requires reference-bearing cast/settings. A new production with no reference images pauses before a prompt generator can invent visual identities; that is deliberate.
 - The legacy creative code remains in the tree for the preserved production and comparison. Once the native path passes the media acceptance test, it can be deleted rather than maintained.
 - The supplied working workflow uses `max_length=2048`; the app now uses that exact value. If a future story needs a longer native prompt, the controlled comparison should test it rather than raising the budget by default.
+- The obsolete 20-second Studio floor was removed from the MCP schema, the HTTP/Studio service (`durationOf`), and the commission form. The floor is now 3 seconds; the native clip planner handles 3-15 second clips and longer requests by natural story boundaries.

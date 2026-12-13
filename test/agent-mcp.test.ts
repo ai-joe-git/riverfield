@@ -50,6 +50,13 @@ function studio(received: any[] = []) {
     const url = new URL(request.url);
     const send = (body: unknown) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
     if (url.pathname === "/api/apps") return send({ apps: catalog });
+    if (url.pathname === "/api/studio" && req.method === "POST") {
+      const body = await request.json() as any;
+      received.push({ studio: body });
+      return send({ studioId: "studio-13", productionId: "fixture", episodeId: "e1", runId: "studio-13",
+        status: "queued", stage: "write", title: "13-second native clip", requestedDurationSeconds: body.duration_seconds,
+        progress: { completedScenes: 0, scenesTotal: 1, percent: 0 }, next: [] });
+    }
     if (url.pathname === "/api/productions/fixture") return send(snapshot);
     if (url.pathname === "/api/productions/fixture/candidates") {
       const body = await request.json() as any;
@@ -274,4 +281,26 @@ test("the default MCP surface exposes the studio tools, the reference image path
 
 test("the agent refuses a non-loopback MCP endpoint", () => {
   assert.throws(() => new StudioMcp("https://example.com/mcp"), /local studio MCP/);
+});
+
+test("the MCP studio commission accepts a standalone 13-second native clip", async () => {
+  const { server: api, received } = studio();
+  api.listen(0, "127.0.0.1"); await once(api, "listening");
+  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const result = await client.call("studio_produce", {
+      brief: "A 13-second multishot scene: a man argues with a talking ATM while his friend tries to reason with him.",
+      duration_seconds: 13,
+      options: { creative_architecture: "native" },
+    });
+    assert.equal(Boolean(result.isError), false, JSON.stringify(result));
+    const body = received.find((row) => row.studio)?.studio;
+    assert.equal(body.duration_seconds, 13, "the 3-second floor must accept a 13-second native commission");
+    assert.equal(body.options.creative_architecture, "native");
+    const receipt = resultData(result);
+    assert.equal(receipt.requestedDurationSeconds, 13);
+    assert.equal(receipt.progress.scenesTotal, 1);
+  } finally { await client.close(); http.close(); api.close(); }
 });
