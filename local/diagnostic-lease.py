@@ -7,6 +7,7 @@ refuses admission while a *live* lease exists, **and also while a dead owner's
 prompt is still in the ComfyUI queue**, so an orphan keeps exclusive GPU ownership
 until someone verifies it is gone.
 
+    python3 local/diagnostic-lease.py acquire --label "smoke" --timeout 3600
     python3 local/diagnostic-lease.py status
     python3 local/diagnostic-lease.py reconcile
     python3 local/diagnostic-lease.py clear --force
@@ -193,12 +194,51 @@ def describe(lease: dict | None) -> list[str]:
     ]
 
 
+def _acquire(label: str, timeout: float) -> int:
+    """Take the one admissible lease, in the same file the gateway already honours."""
+    import json, os, time, uuid
+    lease = Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield")) / "diagnostics/lease.json"
+    lease.parent.mkdir(parents=True, exist_ok=True)
+    if lease.is_file():
+        try:
+            current = json.loads(lease.read_text())
+        except ValueError:
+            current = {}
+        owner = current.get("owner_pid")
+        alive = isinstance(owner, int) and _pid_alive(owner)
+        if alive and float(current.get("expires_at", 0)) > time.time():
+            print(f"REFUS: réservation vivante ({current.get('label')!r}, pid {owner})")
+            return 1
+        if alive:
+            print("REFUS: propriétaire vivant avec réservation expirée; réconcilier d'abord")
+            return 1
+    now = time.time()
+    record = {"owner": str(uuid.uuid4()), "owner_pid": os.getpid(), "label": label,
+              "started_at": now, "expires_at": now + float(timeout), "prompt_id": None,
+              "evidence": str(Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield")) / "diagnostics")}
+    lease.write_text(json.dumps(record, indent=1) + "\n")
+    print(json.dumps(record))
+    return 0
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["status", "reconcile", "clear"])
+    parser.add_argument("--label", default="diagnostic")
+    parser.add_argument("--timeout", type=float, default=3600.0)
+    parser.add_argument("action", choices=["acquire", "status", "reconcile", "clear"])
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--timeout", type=float, default=VERIFY_TIMEOUT)
     args = parser.parse_args()
+    if getattr(args, "command", None) == "acquire":
+        return _acquire(args.label, args.timeout)
 
     lease = read_lease()
     for line in describe(lease):

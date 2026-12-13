@@ -39,7 +39,8 @@ reference VAE, identical prompts, node 8 still carrying the model.
 ## 3. Submission path (fixed)
 
 `local/submit-h3-render.py` is the only sanctioned entry point: it refuses without a live
-diagnostic lease held under the same label, starts `local/watch-h3-run.py` detached against the
+diagnostic lease held under the same label by a live owner process (`diagnostic-lease.py
+acquire` writes that file, the same one the gateway already honours), starts `local/watch-h3-run.py` detached against the
 exact prompt id, verifies the terminal state, and only then releases the lease. Direct POSTs to
 `/prompt` bypass admission and are forbidden by the profile.
 

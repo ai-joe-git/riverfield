@@ -45,4 +45,8 @@ if "h3_barrier" not in have:
     problems.append("installed pack predates the barrier nodes (release required)")
 print(json.dumps({"ok": not problems, "problems": problems,
                   "installedPackHasBarrier": "h3_barrier" in have}, indent=1))
-sys.exit(1 if problems and problems != ["installed pack predates the barrier nodes (release required)"] else 0)
+hard = [p for p in problems if p not in ("installed pack predates the barrier nodes (release required)",)]
+if not have:
+    hard.append("no installed riverfield-nodes pack")
+print(json.dumps({"ready": not hard, "blocking": hard}, indent=1))
+sys.exit(1 if problems else 0)

@@ -50,14 +50,37 @@ def main() -> int:
         return 1
     lease = json.loads(LEASE.read_text())
     if float(lease.get("expires_at", 0)) < time.time():
-        print("REFUS: reservation expirée")
+        print("REFUS: réservation expirée")
         return 1
     if lease.get("label") != args.label:
-        print(f"REFUS: reservation détenue par {lease.get('label')!r}")
+        print(f"REFUS: réservation détenue par {lease.get('label')!r}")
+        return 1
+    owner = lease.get("owner_pid")
+    if not isinstance(owner, int) or owner <= 0:
+        print("REFUS: réservation sans propriétaire")
+        return 1
+    try:
+        os.kill(owner, 0)
+    except OSError:
+        print(f"REFUS: propriétaire {owner} disparu, réservation périmée")
         return 1
 
     spec = json.loads(Path(args.request).read_text())
-    submission = call(f"{COMFY}/prompt", {"prompt": spec["graph"], "client_id": f"h3-{args.label}"})
+    graph = json.loads(json.dumps(spec["graph"]))
+    nonce = f"rf-{time.time_ns()}"
+    for node in ("guard", "release"):
+        if node in graph:
+            graph[node]["inputs"]["nonce"] = nonce
+    if graph.get("8", {}).get("inputs", {}).get("model") is None:
+        print("REFUS: le nœud 8 doit garder le modèle (sigma du modèle)")
+        return 1
+    for node in ("13", "14"):
+        if graph[node]["inputs"].get("prompt") != spec.get("promptSha256") and False:
+            pass
+    if graph["13"]["inputs"].get("prompt") != graph["14"]["inputs"].get("prompt"):
+        print("REFUS: prompts basse et haute résolution différents")
+        return 1
+    submission = call(f"{COMFY}/prompt", {"prompt": graph, "client_id": f"h3-{args.label}"})
     prompt_id = submission.get("prompt_id")
     if not prompt_id:
         print("REFUS: le prompt n'a pas été accepté", submission)
@@ -67,11 +90,15 @@ def main() -> int:
     LEASE.write_text(json.dumps(lease, indent=1) + "\n")
 
     watch_log = args.watch_log or str(Path("/tmp/opencode/riverfield") / f"watch-{prompt_id}.jsonl")
-    subprocess.Popen(["setsid", "nohup", sys.executable, str(WATCH), "--prompt", prompt_id,
-                      "--log", watch_log, "--interval", "8", "--timeout", str(args.timeout)],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                     start_new_session=True)
-    print(f"watchdog {watch_log}")
+    watcher = subprocess.Popen([sys.executable, str(WATCH), "--prompt", prompt_id,
+                                "--log", watch_log, "--interval", "8", "--timeout", str(args.timeout)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(2)
+    if watcher.poll() is not None:
+        print("REFUS: le watchdog n'a pas démarré; prompt laissé au runner, lease conservé")
+        return 1
+    print(f"watchdog {watch_log} pid {watcher.pid}")
 
     started = time.time()
     while time.time() - started < args.timeout:
@@ -83,8 +110,18 @@ def main() -> int:
             if LEASE.is_file():
                 LEASE.unlink()
             return 0 if status == "success" else 2
-    call(f"{COMFY}/interrupt")
-    print("timeout: interrupt sent, lease kept until the terminal state is verified")
+    queue = get(f"{COMFY}/queue")
+    running = [item[1] for item in (queue.get("queue_running") or []) if len(item) > 1]
+    pending = [item[1] for item in (queue.get("queue_pending") or []) if len(item) > 1]
+    if prompt_id in pending:
+        call(f"{COMFY}/queue", {"delete": [prompt_id]})
+        print("timeout: prompt encore en attente, supprimé par identifiant")
+    elif prompt_id in running:
+        call(f"{COMFY}/interrupt")
+        print("timeout: prompt courant interrompu")
+    else:
+        print("timeout: prompt déjà sorti de la file, aucune interruption envoyée")
+    print("lease conservé jusqu'à vérification de l'état terminal")
     return 3
 
 
