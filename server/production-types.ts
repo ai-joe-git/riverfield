@@ -546,8 +546,12 @@ export type LockedBlockStatus = (typeof LOCKED_BLOCK_STATUSES)[number];
 
 /** Who owns a visual identity and how strictly it may be changed. */
 export type IdentityAuthority = "original-unestablished" | "original-established" | "user-constrained" | "franchise" | "derivative";
-/** Whether an identity needs its own canonical reference asset. */
+/** Whether an identity needs its own canonical reference asset. Narrative importance and visual
+ *  identity importance are separate: `critical` is story meaning, `referenceRole` is the actual
+ *  image dependency. */
 export type ReferenceRole = "required" | "optional" | "fixture";
+/** The visual representation a reference needs. A simple prop does not require a four-view sheet. */
+export type ReferenceView = "turnaround" | "product" | "multi-view" | "plate";
 
 export type LockedBlockSource = {
   /** How the canonical text was obtained: read from actual pixels, or written by a human. */
@@ -572,6 +576,8 @@ export type LockedBlockSource = {
   /** required: a canonical reference is mandatory. optional: incidental object, scene text only.
    *  fixture: fixed furniture/installation represented by its environment plate. */
   referenceRole?: ReferenceRole;
+  /** The reference representation chosen for this identity. */
+  referenceView?: ReferenceView;
   /** The original creative description, preserved for audit after an accepted image reconciles
    *  the visible appearance. */
   designIntent?: string;

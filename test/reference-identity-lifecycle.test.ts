@@ -4,6 +4,8 @@ import { makeLockedBlock } from "../server/locked-blocks.ts";
 import { canonicalAppearanceText, referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "../server/studio-reference-plan.ts";
 import { referenceQaAcceptance } from "../server/reference-qa.ts";
 import { nativeIdentityAuthority, nativeReferenceRole, parseNativePlan } from "../server/studio-native.ts";
+import { sceneReferences } from "../server/studio-references.ts";
+import { loadRegistry } from "../server/registry.ts";
 
 const baseVerdict = {
   accept: true,
@@ -123,12 +125,12 @@ function identitySnapshot(options: { withAccepted?: boolean; legacy?: boolean } 
   add("PROP", "COUCH", "Couch", "A three-seat slate-grey sofa with worn cushions.",
     { source: { authority: "original-unestablished", referenceRole: "fixture", designIntent: "A three-seat slate-grey sofa." } });
   add("PROP", "RING", "Engagement ring", "A thin gold ring with a small diamond.", { critical: true,
-    source: { authority: "original-unestablished", referenceRole: "optional", designIntent: "A thin gold ring." } });
+    source: { authority: "original-unestablished", referenceRole: "required", designIntent: "A thin gold ring." } });
   add("STYLE", "NATIVE_STYLE", "Style", "Photoreal domestic realism, muted neutrals, cool dusk and warm amber light.");
   return { snapshot: { production: { id: "p" }, lockedBlocks: blocks, assets } as any, blocks, assets };
 }
 
-test("reference planning skips incidental and fixed props but keeps story-critical props", () => {
+test("reference planning skips optional and fixture props but keeps explicitly required props", () => {
   const { snapshot } = identitySnapshot();
   const cast = [blocksCast(snapshot, "JAKE"), blocksCast(snapshot, "MIA")];
   const plan = referencePlan(snapshot, { cast } as any, { verifyFiles: false });
@@ -170,24 +172,28 @@ test("new identities in a franchise are established visually; existing franchise
   assert.equal(nativeIdentityAuthority({ provenance: "original", variant: true }), "derivative");
 });
 
-test("recovery classifies incidental props, fixed furniture and story devices", () => {
+test("narrative importance does not imply a visual reference dependency", () => {
   const clips = parseNativePlan(JSON.stringify({
     title: "T", logline: "L", clips: [
-      { title: "A", seconds: 8, brief: "Jake holds his phone and looks at the takeout boxes on the couch.", location: "APARTMENT", characters: ["JAKE"], props: ["SMARTPHONE", "TAKEOUT_BOXES", "COUCH"] },
-      { title: "B", seconds: 8, brief: "Jake puts the phone face down beside the dish towel and the beer bottle.", location: "APARTMENT", characters: ["JAKE"], props: ["SMARTPHONE", "DISH_TOWEL", "BEER_BOTTLE"] },
+      { title: "A", seconds: 8, brief: "Jake holds his phone and reads the message that resolves the argument.", location: "APARTMENT", characters: ["JAKE"], props: ["SMARTPHONE"] },
+      { title: "B", seconds: 8, brief: "Jake puts the phone face down; the story turns on what it says.", location: "APARTMENT", characters: ["JAKE"], props: ["SMARTPHONE"] },
     ],
   }), 16);
   const role = (key: string, label: string, kind: "character" | "setting" | "prop", extra: Record<string, unknown> = {}) =>
     nativeReferenceRole({ key, kind, label, description: "A complete visual description of the subject.", ...extra }, clips.clips);
   assert.equal(role("JAKE", "Jake", "character"), "required");
   assert.equal(role("APARTMENT", "Apartment", "setting"), "required");
-  assert.equal(role("SMARTPHONE", "Smartphone", "prop"), "required");
-  assert.equal(role("TAKEOUT_BOXES", "Takeout boxes", "prop"), "optional");
-  assert.equal(role("COUCH", "Couch", "prop"), "fixture");
-  assert.equal(role("DISH_TOWEL", "Dish towel", "prop"), "optional");
+  assert.equal(role("SMARTPHONE", "Smartphone", "prop"), "optional",
+    "an ordinary phone used crucially by the plot is still ordinary scene content");
+  assert.equal(role("SMARTPHONE", "Smartphone", "prop", { critical: true }), "optional",
+    "narrative importance alone never creates a reference dependency");
   assert.equal(role("BEER_BOTTLE", "Beer bottle", "prop"), "optional");
-  assert.equal(role("RING", "Engagement ring", "prop", { critical: true }), "required");
+  assert.equal(role("TAKEOUT_BOXES", "Takeout boxes", "prop"), "optional");
+  assert.equal(role("COUCH", "Couch", "prop"), "optional", "a persisted plan without an explicit fixture role is ordinary content");
   assert.equal(role("RING", "Engagement ring", "prop", { referenceRole: "required" }), "required");
+  assert.equal(role("RING", "Engagement ring", "prop", { referenceRole: "required", critical: true }), "required");
+  assert.equal(role("COUCH", "Couch", "prop", { referenceRole: "fixture" }), "fixture");
+  assert.equal(role("MAGIC_KEY", "Magic key", "prop", { requiredAttributes: ["a glowing rune on the bow"] }), "required");
 });
 
 test("reference eligibility keeps accepted hashes and rejects a tampered or stale asset", () => {
@@ -272,4 +278,102 @@ test("a tampered or accepted candidate is not reused during recovery", async () 
       lineage: { canonicalBlockId: mia.id, qa: { status: "accepted" } } },
   } } as any;
   assert.deepEqual(rejectedReferenceCandidates(snapshot, job).map((row) => row.id), [], "missing files fail the integrity check");
+});
+
+
+test("a smartphone reference prompt retains its subject and excludes character style", () => {
+  const style = "Photoreal, naturalistic 3D-rendered cinematic short. Contemporary American apartment realism. Cool blue dusk outside is balanced by warm amber practical lamps. Rendering language: soft skin with subtle subsurface scattering and visible pores, fine fabric weave, realistic hand and hair detail, gentle specular on glass.";
+  const block = makeLockedBlock("p", { kind: "PROP", key: "SMARTPHONE", label: "Smartphone",
+    text: "Modern 6.1-inch slab smartphone: matte black aluminium frame, dark reflective glass front with a slim top bezel and a small centered camera punch-hole, faint fingerprint smudges and one hairline scuff on the bottom corner. Screen shows a plain dark-mode messaging interface with no legible text.",
+    source: { method: "text", assetIds: [], assetHashes: {}, authority: "original-unestablished",
+      referenceRole: "required", referenceView: "product", designIntent: "Modern smartphone." } });
+  const apartment = makeLockedBlock("p", { kind: "SETTING", key: "APARTMENT", label: "Apartment", text: "A small apartment.",
+    source: { method: "text", assetIds: [], assetHashes: {}, authority: "original-unestablished", referenceRole: "required", referenceView: "plate" } });
+  const snapshot = { production: { id: "p" }, lockedBlocks: { [block.id]: block, [apartment.id]: apartment }, assets: {} } as any;
+  const job = referencePlan(snapshot, { cast: [] } as any, { verifyFiles: false, style }).find((row) => row.key === "SMARTPHONE")!;
+  assert.equal(job.mode, "t2i");
+  assert.deepEqual(job.parentAssetIds ?? [], [], "a T2I prop job has no image conditioning");
+  assert.equal(job.representation, "product");
+  assert.match(job.prompt, /Modern 6\.1-inch slab smartphone/);
+  assert.match(job.prompt, /camera punch-hole/, "a physical camera part is not mistaken for camera staging");
+  assert.match(job.prompt, /ONE clean three-quarter view/);
+  assert.doesNotMatch(job.prompt, /four views/i, "a simple product does not get a universal four-panel contract");
+  assert.doesNotMatch(job.prompt, /soft skin|hand and hair|cool blue dusk|warm amber lamps|apartment/i,
+    "character cosmetics, setting words and scene lighting do not leak into the prop sheet");
+  assert.doesNotMatch(job.prompt, /JAKE|MIA/);
+  const imageApp = loadRegistry(process.cwd()).apps.find((app) => app.id === "h3-image")!;
+  assert.equal(imageApp.inputs.filter((input) => input.type === "image").length, 0,
+    "the T2I image app has no image input that could receive a previous reference");
+  const multi = makeLockedBlock("p", { kind: "PROP", key: "MECHANISM", label: "Mechanism",
+    text: "A complex brass mechanism with six exposed gears and a hinged arm.",
+    source: { method: "text", assetIds: [], assetHashes: {}, authority: "original-unestablished",
+      referenceRole: "required", referenceView: "multi-view", designIntent: "A complex mechanism." } });
+  const multiJob = referencePlan({ production: { id: "p" }, lockedBlocks: { [multi.id]: multi }, assets: {} } as any,
+    { cast: [] } as any, { verifyFiles: false, style })[0];
+  assert.equal(multiJob.representation, "multi-view");
+  assert.match(multiJob.prompt, /Four views of the SAME object/);
+});
+
+test("product and multi-view prop references validate their actual representation", () => {
+  const productJob = { kind: "PROP" as const, mode: "t2i" as const, representation: "product" as const,
+    authority: "original-unestablished" as const, prompt: "One isolated product view of a black smartphone on a plain background." };
+  const product = referenceQaAcceptance({ job: productJob, derived: false, verdict: {
+    ...baseVerdict, observed_type: "object", observed_subject: "one black smartphone", turnaround_consistent: null,
+    observed_appearance: "A black slab smartphone with a dark screen.",
+  } });
+  assert.equal(product.accept, true, "a single clean product view is complete");
+  const contaminated = referenceQaAcceptance({ job: productJob, derived: false, verdict: {
+    ...baseVerdict, observed_type: "object", observed_subject: "a phone and a man", turnaround_consistent: null,
+    observed_appearance: "A phone beside a man.", extra_subjects: ["a human man"],
+  } });
+  assert.equal(contaminated.accept, false, "unrelated human subjects are still rejected");
+  const multiJob = { ...productJob, representation: "multi-view" as const, prompt: "Four views of the same black smartphone." };
+  const missingViews = referenceQaAcceptance({ job: multiJob, derived: false, verdict: {
+    ...baseVerdict, observed_type: "object", observed_subject: "a phone", turnaround_consistent: null,
+    observed_appearance: "A phone.",
+  } });
+  assert.equal(missingViews.accept, false, "a multi-view prop needs a completed view-consistency verdict");
+  assert.equal(missingViews.incomplete, true);
+});
+
+test("ordinary optional props do not consume Picture slots", () => {
+  const character = makeLockedBlock("p", { kind: "CHARACTER", key: "JAKE", label: "Jake", text: "Jake in a grey hoodie.",
+    source: { method: "text", assetIds: ["asset-jake"], assetHashes: { "asset-jake": "h" } } });
+  const mia = makeLockedBlock("p", { kind: "CHARACTER", key: "MIA", label: "Mia", text: "Mia in a cream sweater.",
+    source: { method: "text", assetIds: ["asset-mia"], assetHashes: { "asset-mia": "h" } } });
+  const setting = makeLockedBlock("p", { kind: "SETTING", key: "APARTMENT", label: "Apartment", text: "A small apartment.",
+    source: { method: "text", assetIds: ["asset-room"], assetHashes: { "asset-room": "h" } } });
+  const phone = makeLockedBlock("p", { kind: "PROP", key: "SMARTPHONE", label: "Smartphone", text: "A black smartphone.",
+    source: { method: "text", assetIds: ["asset-phone"], assetHashes: { "asset-phone": "h" },
+      referenceRole: "optional", referenceView: "product", authority: "original-unestablished" } });
+  const snapshot = { production: { id: "p" }, lockedBlocks: { [character.id]: character, [mia.id]: mia, [setting.id]: setting, [phone.id]: phone },
+    assets: Object.fromEntries(["asset-jake", "asset-mia", "asset-room", "asset-phone"].map((id) => [id, { id, productionId: "p", kind: "image",
+      label: id, path: `/tmp/${id}.png`, hash: "h", category: "references", tags: [], createdAt: "", createdBy: "test" }])) } as any;
+  const scene = { id: "s1", number: 1, act: 1, title: "Message", location: "Apartment", characters: ["JAKE", "MIA"],
+    synopsis: "Jake reads a message on his phone while Mia watches.", action: "He puts the phone down.", dialogue: [], shots: [],
+    targetSeconds: 8, status: "written" } as any;
+  const identity = { cast: [{ key: "JAKE", name: "Jake", description: "Jake", recurring: true, source: "design", blockId: character.id },
+      { key: "MIA", name: "Mia", description: "Mia", recurring: true, source: "design", blockId: mia.id }],
+    settings: [{ key: "APARTMENT", name: "Apartment", description: "Apartment", blockId: setting.id }] } as any;
+  const refs = sceneReferences(snapshot, identity, scene, [], undefined);
+  assert.deepEqual(refs.assets, ["asset-jake", "asset-mia", "asset-room"]);
+  assert.deepEqual(refs.pictures?.map((picture) => picture.label), ["Jake", "Mia", "Apartment"],
+    "the native prompt generator receives the declared Picture order");
+  assert.ok(!refs.pictures?.some((picture) => picture.label === "Smartphone"));
+  assert.deepEqual(refs.missing, [], "the optional phone never blocks the scene");
+  assert.match(scene.synopsis, /phone/, "the narrative description still stages the phone");
+  const plan = referencePlan(snapshot, identity, { verifyFiles: false });
+  assert.deepEqual(plan.map((job) => job.key), [], "no mandatory reference jobs remain");
+});
+
+test("a user-constrained product keeps its authoritative reference", () => {
+  const block = makeLockedBlock("p", { kind: "PROP", key: "BRANDED_CAN", label: "Branded can",
+    text: "A specific fictional orange soda can with the client's logo and a matte finish.",
+    source: { method: "text", assetIds: [], assetHashes: {}, authority: "user-constrained",
+      referenceRole: "required", referenceView: "product", requiredAttributes: ["the exact supplied orange soda logo"] } });
+  const snapshot = { production: { id: "p" }, lockedBlocks: { [block.id]: block }, assets: {} } as any;
+  const job = referencePlan(snapshot, { cast: [] } as any, { verifyFiles: false })[0];
+  assert.equal(job.authority, "user-constrained");
+  assert.deepEqual(job.requiredAttributes, ["the exact supplied orange soda logo"]);
+  assert.match(job.prompt, /one clean three-quarter view/i);
 });

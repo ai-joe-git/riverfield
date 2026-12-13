@@ -182,8 +182,8 @@ The native plan response now carries both the identity catalog and the clip plan
   "identities": [
     { "key": "JAKE", "kind": "character", "label": "Jake", "entityKind": "human", "description": "complete physical visual description" },
     { "key": "APARTMENT", "kind": "setting", "label": "Apartment", "description": "geography, architecture, light", "zones": [], "fixtures": [] },
-    { "key": "SMARTPHONE", "kind": "prop", "label": "Smartphone", "description": "physical object description",
-      "referenceRole": "required", "critical": true },
+    { "key": "SMARTPHONE", "kind": "prop", "label": "Smartphone", "description": "ordinary object description",
+      "referenceRole": "optional", "referenceView": "product", "critical": true },
     { "key": "DISH_TOWEL", "kind": "prop", "label": "Dish towel", "description": "ordinary incident",
       "referenceRole": "optional", "critical": false }
   ],
@@ -193,15 +193,23 @@ The native plan response now carries both the identity catalog and the clip plan
 }
 ```
 
-For an original production the director establishes the identities. For an existing production/franchise it reuses catalog keys and adds only genuinely new identities. Only significant, continuity-bearing props are identities; incidental objects can be staged by the native prompt generator without references.
+For an original production the director establishes the identities. For an existing production/franchise it reuses catalog keys and adds only genuinely new identities.
 
-`referenceRole` is part of the identity contract:
+**Narrative importance does not imply visual identity dependency.** Three independent questions decide a reference:
 
-- `required` — a canonical reference is generated before the first render (characters, environments, story-critical or continuity-bearing props).
-- `optional` — an ordinary incidental object (cup, towel, takeout container, beer bottle, ordinary phone unless the story depends on it). The clip brief can still stage it; it is never a mandatory image dependency.
+1. **Narrative importance** — does the object or action matter to the story? `critical`.
+2. **Visual identity importance** — must its specific appearance remain recognizable and consistent?
+3. **Visual reference dependency** — does native generation genuinely need a dedicated reference image? `referenceRole`.
+
+`referenceRole` is the actual image dependency:
+
+- `required` — a canonical reference is generated before the first render: characters, environments, and props whose specific appearance carries meaning or continuity (a unique fictional device, a branded product, a distinctive magical object, a specific damaged clue, a user-supplied product reference).
+- `optional` — an ordinary object used by the scene. It may be narratively important and still remain ordinary scene content: a phone, keys, cup, bottle, takeout container, dish towel. The clip brief stages it; it is never a mandatory image dependency and never consumes a Picture slot.
 - `fixture` — fixed furniture or an installation that belongs to the environment geography (couch, table, lamp, counter). The environment plate carries it.
 
-`critical: true` is reserved for a story-critical prop that must resolve before rendering. `requiredAttributes` contains only appearance requirements the user explicitly stated; flexible choices invented by the creative director never become hidden hard requirements.
+`critical: true` is narrative meaning only. It never makes a prop reference-worthy by itself, and `referenceRole: required` never makes an object narratively critical. `requiredAttributes` contains only appearance requirements the user explicitly stated; flexible choices invented by the creative director never become hidden hard requirements.
+
+`referenceView` selects the representation: `turnaround` for characters, `plate` for environments, `product` for a simple prop (one clean isolated product image), `multi-view` only when an object genuinely needs several angles. There is no universal four-panel prop contract.
 
 ### Persist before strict validation
 
@@ -212,7 +220,7 @@ For an original production the director establishes the identities. For an exist
 - cast and setting rows in the Studio identity state;
 - stable command keys (`native-identity:<production>:<kind>:<key>:<episode>`) so a restart cannot duplicate a block.
 
-Existing reference-bearing canonical blocks win. The creative plan never overwrites their text or assets. Each block receives its per-identity `authority`, `referenceRole` and `designIntent` metadata before any reference validation. Re-running the bootstrap is idempotent: it reconciles missing metadata and never creates a duplicate block.
+Existing reference-bearing canonical blocks win. The creative plan never overwrites their text or assets. Each block receives its per-identity `authority`, `referenceRole`, `referenceView` and `designIntent` metadata before any reference validation. Re-running the bootstrap is idempotent: it reconciles missing metadata and never creates a duplicate block.
 
 If an already-persisted plan predates the `identities` field (the failed `studio-we-need-to-talk-mxmbyw8e` case), one `identity_bootstrap` call defines the universe from the persisted clips. It does not retell the story, change clip boundaries or rerun the creative planning call.
 
@@ -222,11 +230,13 @@ Missing-reference validation remains strict for actual required identities:
 
 - every character and environment used by a clip must have a reference;
 - every `required` prop must have a reference;
-- an `optional`/`fixture` prop is scene content or environment geography, never a missing-image blocker;
-- a story-critical prop is mandatory even if its role was mislabelled;
+- an `optional`/`fixture` prop is scene content or environment geography, never a missing-image blocker, even when `critical` is true;
+- a visually distinctive prop must be marked `referenceRole: required`; narrative importance alone never creates a dependency;
 - unknown keys are still rejected after bootstrap.
 
-`referencePlan` builds only the required missing set from the persisted blocks and cast. `studio_control(action="references")` generates the sheets, empty plates and required props with the existing native reference-generation machinery, attaches each asset to its block and resumes the same production. The external MCP client never creates an image, a locked block or a duplicate identity. The nine-Picture capacity is respected; a mandatory prop that cannot fit is still an error, while an optional contextual prop may be omitted.
+`referencePlan` builds only the required missing set from the persisted blocks and cast. `studio_control(action="references")` generates the sheets, empty plates and required props with the existing native reference-generation machinery, attaches each asset to its block and resumes the same production. If no mandatory jobs remain, it follows the same durable resume path instead of leaving the run in a zero-job reference state. The external MCP client never creates an image, a locked block or a duplicate identity. The nine-Picture capacity is respected; a mandatory prop that cannot fit is still an error, while optional scene content is never a dependency.
+
+Reference prompts are subject-scoped. A prop prompt receives only its own object description, the production palette/medium and material response. Character cosmetics (skin, hair, hands, face), production entity/setting words and cinematic scene lighting are filtered out of prop style transfer. A T2I reference uses the `h3-image` app, which has no image inputs at all; a new prop cannot inherit a previous character image, conversation turn or conditioning state.
 
 ### Visual-first canonical identity establishment
 
@@ -272,6 +282,17 @@ Before generating a fresh reference for a new original identity, `studio_control
 
 If no candidate is structurally usable, normal bounded generation proceeds. A rejected candidate is never manually marked accepted and its historical QA is never falsified.
 
+### Reference representation
+
+A reference is not always a four-panel turnaround. `referenceView` selects the contract that matches the subject:
+
+- `turnaround` — a recurring character: consistent front/three-quarter/profile/back views.
+- `plate` — an empty environment: architecture, fixtures and intended light.
+- `product` — a simple distinctive prop: ONE clean isolated three-quarter product image.
+- `multi-view` — a complex prop that genuinely needs several angles.
+
+The prop prompt and inspector use the same representation. A single clean product image is complete and must not be rejected for lacking four views. Conversely, a multi-view job must return a completed view-consistency verdict, and an isolated prop containing unrelated people is still rejected. Legacy prop blocks without a `referenceView` keep the original multi-view behavior.
+
 ### Failed production recovery evidence
 
 `studio-we-need-to-talk-mxmbyw8e` persisted:
@@ -287,12 +308,23 @@ A dry run on a copy of that persisted production (mocked identity inference, no 
 - `identity_bootstrap` calls: **1**;
 - native prompt generator calls: **0** before references exist;
 - 8 canonical blocks created (2 characters, 1 setting, 5 props) plus a STYLE block;
-- each block receives its per-identity authority/role: JAKE, MIA, APARTMENT and SMARTPHONE are required; TAKEOUT_BOXES, BEER_BOTTLE and DISH_TOWEL are optional; COUCH is a fixture of APARTMENT;
-- the run pauses with `Ref2VA cannot render unreferenced subjects...`, not an unknown character;
-- `referencePlan` now returns only the 4 required identities (JAKE, MIA, APARTMENT, SMARTPHONE), not all 8;
-- Jake's accepted reference remains canonical; Mia's two rejected candidates were cosmetic (bangs, makeup, mole, studio lighting) and are eligible for reinspection/adoption under the establishment contract.
+- visual-first establishment then accepted JAKE, adopted the reinspected MIA candidate, and accepted APARTMENT on its first attempt;
+- the two SMARTPHONE candidates are legitimate structural rejects and remain preserved for audit;
+- under the corrected classification SMARTPHONE is optional scene content: narratively relevant, visually generic, not a visual identity dependency. TAKEOUT_BOXES, BEER_BOTTLE, DISH_TOWEL and COUCH are optional/fixture scene content;
+- required visual references are exactly JAKE, MIA and APARTMENT; all three are accepted;
+- `referencePlan` returns **zero** mandatory jobs; `creative_plan` calls remain **0**, `identity_bootstrap` calls remain **0**, and no new image generation is needed.
 
-The live production was left untouched and paused. An explicit resume performs/reconciles the identity metadata, then `studio_control(action="references")` reinspects Mia's existing candidate, generates only the remaining required references (APARTMENT and SMARTPHONE if Mia is adopted; at most 3 jobs), attaches each asset and resumes the same production. No clip, dialogue, duration, episode, asset or attempt history is replaced or deleted.
+The live production is left untouched and paused. `studio_control(action="resume")` reconciles the role metadata and continues into native Ref2VA prompt generation and DWD UltraFrame execution. `studio_control(action="references")` is also safe with zero outstanding jobs: it follows the same durable resume path instead of stranding the run. No accepted asset, clip, dialogue, duration, episode, asset, attempt history or rejected candidate is deleted or replaced.
+
+### Smartphone reference incident (diagnosed)
+
+The actual first submitted prompt was:
+
+`Prop reference sheet on a plain pale background: Screen shows a plain dark-mode messaging interface ... Four views of the SAME object ... Photoreal ... soft skin with subtle subsurface scattering and visible pores, realistic hand and hair detail ...`
+
+The smartphone's own identity sentence had been removed by `identityAppearanceText()` because it contained the word **camera** in "camera punch-hole". The sentence was mistaken for cinematic camera language. What remained was a screen description plus a production style containing skin, hair and hands. The T2I request had no image inputs, no parent assets and no prompt-enhancer turn (`expand:false`), so the human male turnaround was the model's response to an under-specified subject plus character-cosmetic style, not cross-entity image conditioning or conversation leakage.
+
+The correction prompt was appended to the same already-truncated base prompt, so the second attempt still lacked the smartphone identity. The fix preserves physical words such as "camera punch-hole" and "camera lens", removes only actual lighting/staging language, and filters character cosmetics from prop style transfer. The submitted prompt now begins with the full smartphone description.
 
 ### MCP contract
 

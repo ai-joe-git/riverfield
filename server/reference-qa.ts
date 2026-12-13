@@ -27,7 +27,7 @@ const positiveOnly = (reasons: string[]) => reasons.length > 0 && reasons.every(
  *  they satisfy the isolated reference contract. Positive-only rejections are marked
  *  contradictory so the caller reinspects instead of inventing a repair. */
 export function referenceQaAcceptance(input: {
-  job: Pick<ReferenceJob, "kind" | "entityKind" | "mode" | "authority" | "requiredAttributes">;
+  job: Pick<ReferenceJob, "kind" | "entityKind" | "mode" | "authority" | "requiredAttributes" | "representation">;
   verdict: Record<string, unknown> | null;
   derived: boolean;
 }): ReferenceQaCheck {
@@ -56,7 +56,9 @@ export function referenceQaAcceptance(input: {
   const kindContract: Record<string, string> = {
     STYLE: "transferable medium palette lighting surface camera plain neutral background no objects no environment geometry architecture furniture wheels characters creatures props",
     CHARACTER: "single subject four consistent turnaround views plain neutral background no environment panel no scenery no extra subjects own anatomy only",
-    PROP: "single object consistent views plain neutral background no scenery no characters creatures anatomy",
+    PROP: input.job.representation === "product"
+      ? "single isolated product object one clean view plain neutral background no scenery no characters no hands no anatomy no extra subjects"
+      : "single object consistent views plain neutral background no scenery no characters creatures anatomy",
     SETTING: "canonical environment required fixtures no characters creatures robot parts unrelated anatomy",
   };
   const contract = `${String((input.job as { prompt?: string }).prompt ?? "")} ${kindContract[input.job.kind] ?? ""}`;
@@ -96,6 +98,7 @@ export function referenceQaAcceptance(input: {
   if (!Array.isArray(input.verdict.unauthorized_additions)) missing.push("unauthorized_additions");
   if (["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && typeof input.verdict.background_isolated !== "boolean") missing.push("background_isolated");
   if (input.job.kind === "CHARACTER" && typeof input.verdict.turnaround_consistent !== "boolean") missing.push("turnaround_consistent");
+  if (input.job.kind === "PROP" && input.job.representation !== "product" && typeof input.verdict.turnaround_consistent !== "boolean") missing.push("turnaround_consistent");
   if (input.derived && typeof input.verdict.parent_match !== "boolean") missing.push("parent_match");
   if (establishing && !String(input.verdict.observed_appearance ?? "").trim()) missing.push("observed_appearance");
   const incomplete = missing.length > 0;
@@ -103,8 +106,11 @@ export function referenceQaAcceptance(input: {
   // Background isolation is mandatory for character, prop and style references. A setting is the
   // environment; its isolation is enforced by extra subjects instead.
   const backgroundViolation = ["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && backgroundIsolated === false;
+  const viewConsistencyApplies = input.job.kind === "CHARACTER"
+    || (input.job.kind === "PROP" && input.job.representation !== "product");
   const essentialReject = typeMismatch || parentMismatch || !compared || essentialBlockingDefects.length > 0
-    || extraSubjects.length > 0 || unauthorizedAdditions.length > 0 || backgroundViolation || turnaroundConsistent === false;
+    || extraSubjects.length > 0 || unauthorizedAdditions.length > 0 || backgroundViolation
+    || (viewConsistencyApplies && turnaroundConsistent === false);
   const reject = establishing ? essentialReject
     : input.verdict.accept !== true || input.verdict.matches_description !== true || essentialReject;
   const contradictory = !incomplete && reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length

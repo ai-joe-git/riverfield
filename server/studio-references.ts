@@ -243,8 +243,8 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   // Incidental props and fixed furniture are staged from the scene text or the environment
   // plate. They are never mandatory reference dependencies. A critical prop always resolves.
   const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP"
-    && !(block.source?.referenceRole === "fixture" && block.critical !== true)
-    && !(block.source?.referenceRole === "optional" && block.critical !== true));
+    && block.source?.referenceRole !== "fixture"
+    && block.source?.referenceRole !== "optional");
   const propWordOwners = new Map<string, number>();
   for (const block of propBlocks) {
     const words = new Set(normalizeAlias(`${block.label} ${block.key.replace(/_/g, " ")}`).split(/\s+/)

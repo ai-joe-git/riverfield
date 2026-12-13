@@ -347,18 +347,22 @@ test("a persisted clip plan with an empty identity registry gets one identity bo
     assert.ok(Object.values(store.snapshot("original-test").lockedBlocks).some((block) => block.key === "DISH_TOWEL"));
     const blocks = Object.values(store.snapshot("original-test").lockedBlocks);
     const role = (key: string) => blocks.find((block) => block.key === key)?.source.referenceRole;
-    assert.equal(role("SMARTPHONE"), "required", "the story device keeps a canonical reference");
-    assert.equal(role("TAKEOUT_BOXES"), "optional", "incidental takeout does not become a mandatory reference");
+    assert.equal(role("SMARTPHONE"), "optional", "a narratively relevant but visually generic phone is scene content");
+    assert.equal(role("TAKEOUT_BOXES"), "optional");
     assert.equal(role("BEER_BOTTLE"), "optional");
     assert.equal(role("DISH_TOWEL"), "optional");
-    assert.equal(role("COUCH"), "fixture", "fixed furniture belongs to the environment plate");
+    assert.equal(role("COUCH"), "optional", "without an explicit fixture role, a persisted prop is ordinary scene content");
     assert.ok(blocks.filter((block) => ["CHARACTER", "PROP", "SETTING"].includes(block.kind))
       .every((block) => block.source.authority === "original-unestablished"));
     const { referencePlan } = await import("../server/studio-reference-plan.ts");
     const live = store.snapshot("original-test");
     const recovery = referencePlan(live, after.studio!.identity, { verifyFiles: false });
-    assert.deepEqual(recovery.map((job) => job.key).sort(), ["APARTMENT", "JAKE", "MIA", "SMARTPHONE"],
-      "recovery generates only the canonical characters, environment and story device");
+    assert.deepEqual(recovery.map((job) => job.key).sort(), ["APARTMENT", "JAKE", "MIA"],
+      "recovery generates only the canonical characters and environment; ordinary props never block");
+    assert.ok(after.studio!.creativePlan!.clips.every((clip) => clip.props.includes("SMARTPHONE")),
+      "the original clips keep their smartphone mentions as scene content");
+    assert.equal(after.studio!.creativePlan!.clips[0].seconds, 8, "clip boundaries and durations are unchanged");
+    assert.match(after.studio!.creativePlan!.clips[0].brief, /forty-page love letter/, "the original brief is preserved");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 

@@ -121,6 +121,7 @@ export function makeLockedBlock(productionId: string, input: LockedBlockInput, a
       ...(input.source?.episodeId ? { episodeId: input.source.episodeId } : {}),
       ...(input.source?.authority ? { authority: input.source.authority } : {}),
       ...(input.source?.referenceRole ? { referenceRole: input.source.referenceRole } : {}),
+      ...(input.source?.referenceView ? { referenceView: input.source.referenceView } : {}),
       ...(input.source?.designIntent ? { designIntent: input.source.designIntent } : {}),
       ...(input.source?.requiredAttributes?.length ? { requiredAttributes: [...input.source.requiredAttributes] } : {}),
       ...(input.source?.establishedAt ? { establishedAt: input.source.establishedAt } : {}),

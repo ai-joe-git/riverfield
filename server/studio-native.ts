@@ -2,7 +2,7 @@
 // followed by the H3 DWD workflow. There is deliberately no screenplay, shot contract, pacing
 // allocator or downstream prompt rewrite between the creative brief and the native prompt.
 import { createHash } from "node:crypto";
-import type { IdentityAuthority, ReferenceRole } from "./production-types.ts";
+import type { IdentityAuthority, ReferenceRole, ReferenceView } from "./production-types.ts";
 
 /** The native DWD part is at most 362 frames (15.08 s). A clip is one such part, not a shot. */
 export const NATIVE_CLIP_MAX_SECONDS = 15;
@@ -44,6 +44,7 @@ Return ONE JSON object and nothing else:
       "zones": ["optional setting areas"],
       "fixtures": ["optional fixed setting fixtures"],
       "referenceRole": "required | optional | fixture",
+      "referenceView": "turnaround | product | multi-view | plate",
       "critical": false,
       "requiredAttributes": ["only attributes the user explicitly requires"]
     }
@@ -62,12 +63,15 @@ Return ONE JSON object and nothing else:
 }
 
 Rules:
-- Establish the visual universe BEFORE the clips. For a new original production, or whenever the supplied canonical catalog is empty, identities must define every named character, every environment, and only the significant props that need a consistent visual reference. Do not list incidental objects (a cup, a chair, a phone that is merely handled and never needs continuity) as identities; the native prompt generator can stage those without a reference.
-- referenceRole is required for every identity. Characters and settings are "required". A prop is "required" only when it carries continuity or story meaning; ordinary incidental objects are "optional", and fixed furniture/fixtures that belong to an environment are "fixture" (or simply part of the setting description). Do not create a separate four-view prop sheet for a generic dish towel, beer bottle, takeout container or ordinary phone.
-- critical is true only for a story-critical prop that must resolve before rendering. It is not a synonym for "the scene mentions it".
+- Establish the visual universe BEFORE the clips. For a new original production, or whenever the supplied canonical catalog is empty, identities must define every named character, every environment, and only the props whose specific visual appearance must be preserved. Do not list ordinary objects that the scene merely uses as identities; the native prompt generator can stage those from the brief.
+- Separate three independent questions. (1) Narrative importance: does the object matter to the story? That is critical. (2) Visual identity importance: must its specific appearance stay recognizable and consistent? (3) Visual reference dependency: does native generation genuinely need a dedicated reference image? That is referenceRole.
+- referenceRole is the reference dependency, not a reward for narrative importance. Characters and settings are "required". A prop is "required" only when its specific appearance carries meaning or continuity: a unique fictional device, a branded product, a distinctive magical object, a specific damaged item that establishes a plot clue, or a user-supplied product reference. An ordinary phone, keys, cup, bottle, takeout container or dish towel is "optional" even when characters use it and even when it matters to the plot. Fixed furniture that belongs to an environment is "fixture" or simply part of the setting.
+- critical is true only when the object or action is narratively critical. critical does not make a prop visually reference-worthy and referenceRole does not make it narratively critical.
+- referenceView is the representation the reference needs: "turnaround" for characters, "plate" for environments, "product" for a simple prop (ONE clean isolated product image), "multi-view" only when the object genuinely needs several angles. Never impose four views on a simple object.
+- Do not list optional props in the clip props array. The brief may still stage them as ordinary scene content.
 - requiredAttributes contains only appearance requirements the user explicitly stated (for example "Mia has a centre-parted hairstyle"). Never copy your own flexible design choices into requiredAttributes: hairstyle, eye colour, makeup, mole placement and clothing shades you invented remain flexible.
 - A newly invented identity is a design proposal until its first reference image is accepted. Describe it completely, but do not treat every cosmetic choice as an immutable requirement.
-- For an existing production or franchise, reuse the catalog keys. Add a new identity only when the story genuinely needs a recurring character, a new environment or a significant prop. Never invent a replacement identity for an existing canonical one.
+- For an existing production or franchise, reuse the catalog keys. Add a new identity only when the story genuinely needs a recurring character, a new environment, or a prop whose specific appearance must stay consistent. Never invent a replacement identity for an existing canonical one.
 - Identity kind is exactly character, setting or prop; entityKind is exactly human, robot, plant, animal, creature, object, vehicle or other.
 - Identity keys are stable uppercase identifiers. The clip characters, location and props must use the catalog keys or the keys defined in identities. A key is never renumbered or renamed between the plan and the clips. The clip props array lists only reference-bearing props (story-critical or continuity-bearing); ordinary incidental objects (a cup, a dish towel, takeout boxes, a beer bottle, a phone merely handled) belong in the brief as scene content and must not be listed in props.
 - style defines the production's visual medium and light. For an existing production, keep its canonical style; do not replace it with a new medium.
@@ -91,9 +95,12 @@ export type NativeIdentityDefinition = {
   zones?: string[];
   fixtures?: string[];
   critical?: boolean;
-  /** required: canonical reference mandatory. optional: incidental scene object. fixture: part of
-   *  the environment plate, not a separate prop sheet. */
+  /** Actual image dependency, independent of narrative importance. required: canonical reference
+   *  mandatory. optional: ordinary scene content. fixture: part of the environment plate. */
   referenceRole?: ReferenceRole;
+  /** The representation for this identity's reference. Props default to one clean product image;
+   *  use multi-view only when the object genuinely needs several angles. */
+  referenceView?: ReferenceView;
   /** Explicit user requirements for this identity, distinct from flexible design choices. */
   requiredAttributes?: string[];
 };
@@ -168,30 +175,33 @@ function parseIdentityRows(value: unknown): NativeIdentityDefinition[] {
       aliases: arrayOfStrings(row.aliases), ...(clean(row.entityKind) ? { entityKind: clean(row.entityKind) } : {}),
       zones: arrayOfStrings(row.zones), fixtures: arrayOfStrings(row.fixtures),
       ...(row.critical === true ? { critical: true } : {}),
-      ...(String(row.referenceRole ?? "").toLowerCase() === "required" || String(row.referenceRole ?? "").toLowerCase() === "optional"
-        || String(row.referenceRole ?? "").toLowerCase() === "fixture" ? { referenceRole: String(row.referenceRole).toLowerCase() as ReferenceRole } : {}),
+      ...(["required", "optional", "fixture"].includes(String(row.referenceRole ?? "").toLowerCase())
+        ? { referenceRole: String(row.referenceRole).toLowerCase() as ReferenceRole } : {}),
+      ...(["turnaround", "product", "multi-view", "plate"].includes(String(row.referenceView ?? "").toLowerCase())
+        ? { referenceView: String(row.referenceView).toLowerCase() as ReferenceView } : {}),
       ...(arrayOfStrings(row.requiredAttributes).length ? { requiredAttributes: arrayOfStrings(row.requiredAttributes) } : {}) });
   }
   return identities;
 }
 
-const FIXTURE_WORDS = /\b(?:couch|sofa|armchair|chair|table|desk|counter|island|bed|shelf|bookshelf|bookcase|lamp|rug|carpet|curtain|blinds?|fridge|refrigerator|oven|cabinet|wardrobe|mirror|sink|stove|radiator)\b/i;
-const INCIDENTAL_WORDS = /\b(?:towel|napkin|bottle|can|cup|mug|glass|plate|bowl|dish|utensil|fork|knife|spoon|chopstick|takeout|take-out|container|box|bag|wrapper|remote|keys?|wallet|book|magazine|newspaper|pen|pencil)\b/i;
-const STORY_DEVICE_WORDS = /\b(?:phone|smartphone|mobile|tablet|laptop|letter|ring|locket|weapon|gun|medicine|syringe|keycard)\b/i;
-
-/** The reference need of a definition. New plans carry the director's explicit role; a persisted
- *  plan that predates the field is classified from its own kind, flags and clip usage. */
+/** The actual image dependency of a definition. New plans carry the creative director's explicit
+ *  role. A persisted plan that predates the field defaults props to ordinary scene content:
+ *  appearing in a clip, being narratively important, or being flagged `critical` does not by
+ *  itself mean the object's specific appearance must be preserved by a dedicated reference. */
 export function nativeReferenceRole(definition: NativeIdentityDefinition, clips: NativeClip[]): ReferenceRole {
+  void clips;
   if (definition.referenceRole) return definition.referenceRole;
   if (definition.kind === "character" || definition.kind === "setting") return "required";
-  if (definition.critical === true) return "required";
-  const names = `${definition.key.replace(/_/g, " ")} ${definition.label}`;
-  if (FIXTURE_WORDS.test(names)) return "fixture";
-  const using = clips.filter((clip) => clip.props.some((prop) => identityKey(prop) === definition.key));
-  const narrative = using.some((clip) => /\b(?:phones?|screens?|messages?|calls?|texts?|apps?|agents?|letters?|rings?|weapons?|medicine|keycards?)\b/i.test(clip.brief));
-  if (STORY_DEVICE_WORDS.test(names)) return using.length >= 2 && narrative ? "required" : "optional";
-  if (INCIDENTAL_WORDS.test(names)) return "optional";
-  return using.length >= 2 ? "required" : "optional";
+  if (definition.requiredAttributes?.length) return "required";
+  return "optional";
+}
+
+/** The representation a reference should use. Characters and environments have canonical forms;
+ *  props default to one isolated product image unless the director explicitly asked for more. */
+export function nativeReferenceView(definition: NativeIdentityDefinition): ReferenceView {
+  if (definition.kind === "character") return "turnaround";
+  if (definition.kind === "setting") return "plate";
+  return definition.referenceView ?? "product";
 }
 
 /** Resolve who owns an identity's appearance. A genuinely new key is an original proposal even
@@ -268,15 +278,17 @@ Return ONE JSON object:
     { "key": "STABLE_UPPERCASE_KEY", "kind": "character", "label": "name",
       "description": "complete physical visual description: shape, proportions, materials, colours, wardrobe, face, geography, light, distinguishing marks",
       "aliases": [], "entityKind": "human",
-      "zones": [], "fixtures": [], "referenceRole": "required | optional | fixture", "critical": false,
+      "zones": [], "fixtures": [], "referenceRole": "required | optional | fixture",
+      "referenceView": "turnaround | product | multi-view | plate", "critical": false,
       "requiredAttributes": ["only attributes the user explicitly requires"] }
   ]
 }
 
 Rules:
 - Define every named character and every environment used by the plan.
-- Define a prop only when it is story-critical or needs genuine visual continuity. A generic dish towel, beer bottle, takeout container, ordinary phone, cup or chair is scene content for the native prompt generator, not an identity. A couch and other fixed furniture belong to the environment description.
-- referenceRole is required for every identity. Characters and settings are "required"; a significant prop is "required"; an incidental prop is "optional"; fixed furniture/installations are "fixture". critical is true only for a story-critical prop.
+- Define a prop only when its specific visual appearance must remain recognizable and consistent. A prop that is merely used by the story, even an important one, remains ordinary scene content when its exact appearance does not need continuity. Fixed furniture belongs to the environment description.
+- referenceRole is the actual image dependency. Characters and settings are "required"; a visually distinctive or continuity-bearing prop is "required"; an ordinary prop is "optional"; fixed furniture/installations are "fixture". Narrative importance (critical) is a separate question and never by itself creates a reference dependency.
+- referenceView is "turnaround" for characters, "plate" for environments, "product" for a simple prop or "multi-view" only when several angles are genuinely needed.
 - requiredAttributes contains only appearance requirements the user explicitly stated; never copy your own flexible design choices into it.
 - Reuse the catalog keys and descriptions for identities that already exist. Never replace a canonical identity.
 - Use stable uppercase keys and the same names/keys the plan uses for characters, locations and significant props.

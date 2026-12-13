@@ -26,7 +26,7 @@ import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
-import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, nativeReferenceView, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
 import { canonicalAppearanceText, referenceEligibility } from "./studio-reference-plan.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
@@ -1476,13 +1476,14 @@ export class StudioService {
         && (normalizeEntityKey(entry.label) === normalizeEntityKey(definition.label)
           || entry.aliases.some((alias) => normalizeEntityKey(alias) === normalizeEntityKey(definition.label))));
       const role = nativeReferenceRole(definition, plan.clips);
+      const view = nativeReferenceView(definition);
       const provenance = studio.provenance ?? (studio.identity.franchise ? "franchise" : "original");
       const acceptedAsset = block ? referenceEligibility(snapshot, block, { verifyFile: true }).accepted : false;
       const authority = nativeIdentityAuthority({ provenance, existing: block?.source?.authority,
         existingBlock: Boolean(block), hasAcceptedAsset: acceptedAsset, requiredAttributes: definition.requiredAttributes,
         variant: Boolean(block?.variantOf) });
       const metadata = {
-        authority, referenceRole: role,
+        authority, referenceRole: role, referenceView: view,
         ...(definition.requiredAttributes?.length ? { requiredAttributes: [...definition.requiredAttributes] } : {}),
         ...(block?.source?.designIntent ? {} : { designIntent: block?.text ?? definition.description }),
         ...(acceptedAsset && !block?.source?.establishedAt ? { establishedAt: block?.updatedAt ?? now() } : {}),
@@ -1500,7 +1501,7 @@ export class StudioService {
         block = Object.values(created).find((entry) => normalizeEntityKey(entry.key) === wanted && entry.kind === kind);
       } else {
         const changed = block.source?.authority !== authority || block.source?.referenceRole !== role
-          || (!block.source?.designIntent)
+          || block.source?.referenceView !== view || (!block.source?.designIntent)
           || (definition.requiredAttributes?.length ? JSON.stringify(block.source?.requiredAttributes ?? []) !== JSON.stringify(definition.requiredAttributes) : false)
           || (kind === "PROP" && definition.critical === true && block.critical !== true);
         if (changed) {

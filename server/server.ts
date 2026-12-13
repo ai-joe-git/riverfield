@@ -2,7 +2,7 @@ import { checkedProductionScope, productionAssetInput, productionImageValues, ty
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
-import { nativeIdentityAuthority, nativeReferenceRole } from "./studio-native.ts";
+import { nativeIdentityAuthority, nativeReferenceRole, nativeReferenceView } from "./studio-native.ts";
 import { acceptedReferenceSource, isEstablishingJob, rejectedReferenceCandidates, reinspectedQa } from "./reference-identity.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
@@ -928,18 +928,25 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
     : job.kind === "SETTING"
       ? "The image must be an empty environment plate: architecture, ground, furniture and light only; no people, characters or creatures."
       : job.kind === "PROP"
-        ? "The image must show the intended prop/object on a plain background, with no characters and no scenery."
+        ? (job.representation === "product"
+          ? "The image must show ONE isolated product view of the intended object on a plain background. One clean three-quarter view is correct; four views are not required. No characters, no hands, no people, no scenery and no other objects."
+          : "The image must show the intended prop/object on a plain background, with the requested multiple views, no characters and no scenery.")
         : `The image must show the intended ${expectedType} entity as a reference sheet. A ${expectedType} must keep its own anatomy: never a human for a robot or a plant, and never clothing or human anatomy on a non-human. No other characters and no scenery.`;
   if (derived && parentFiles.length !== parents.length)
     return { accept: false, reasons: [`the canonical parent image is missing for ${job.label}`], observed: "", defects: [], contradictory: false, incomplete: false, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   const derivativeRule = derived
     ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
     : "";
+  const representationRule = job.kind === "PROP"
+    ? (job.representation === "product"
+      ? "\n\nREPRESENTATION: ONE clean isolated product image. Do not require four panels or a turnaround; a single clear product view with the whole object is the correct contract."
+      : "\n\nREPRESENTATION: multiple consistent views of the SAME object are required.")
+    : "";
   const establishingRule = establishing
     ? `\n\nTHIS IS A NEW ORIGINAL IDENTITY. The intended description is a creative design proposal, not an immutable visual identity. A reference sheet is correct with neutral, even lighting; scene-specific dusk/amber light, depth of field, camera position and staging are NOT identity requirements. Flexible cosmetic choices (hairstyle or bangs, eye colour, minor facial features, makeup, mole placement, clothing shades, incidental materials) are warnings, not blocking. Reject only for a wrong entity type/species, inconsistent turnaround identity, extra subject, non-isolated background, unauthorized addition, severe structural defect, or a missing explicit REQUIRED ATTRIBUTE. matches_description is advisory. Describe the actual visible appearance in observed_appearance.`
     : "";
   const required = (job.requiredAttributes ?? []).map((value) => cleanText(value)).filter(Boolean);
-  const basePrompt = `CATEGORY: ${job.kind}\nAUTHORITY: ${job.authority ?? "legacy/strict"}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n${required.length ? `\nEXPLICIT REQUIRED ATTRIBUTES (blocking if missing):\n${required.map((value) => `- ${value}`).join("\n")}\n` : ""}\nISOLATED TRANSFERABLE STYLE:\n${cleanText(isolatedStyle)}\n\n${categoryRule}${derivativeRule}${establishingRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const basePrompt = `CATEGORY: ${job.kind}\nAUTHORITY: ${job.authority ?? "legacy/strict"}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n${required.length ? `\nEXPLICIT REQUIRED ATTRIBUTES (blocking if missing):\n${required.map((value) => `- ${value}`).join("\n")}\n` : ""}\nISOLATED TRANSFERABLE STYLE:\n${cleanText(isolatedStyle)}\n\n${categoryRule}${representationRule}${derivativeRule}${establishingRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
   const images: Record<string, unknown> = {};
   parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
   images[`frame${parentFiles.length + 1}`] = file(assetPath);
@@ -996,19 +1003,20 @@ function reconcileNativeIdentityMetadata(productionId: string, state: import("./
       && entry.status !== "archived" && normalize(entry.key) === wanted);
     if (!block) continue;
     const role = nativeReferenceRole(definition, plan.clips);
+    const view = nativeReferenceView(definition);
     const accepted = referenceEligibility(snapshot, block, { verifyFile: true }).accepted;
     const authority = nativeIdentityAuthority({ provenance, existing: block.source?.authority,
       existingBlock: true, hasAcceptedAsset: accepted, requiredAttributes: definition.requiredAttributes,
       variant: Boolean(block.variantOf) });
     const required = definition.requiredAttributes ?? [];
     const unchanged = block.source?.authority === authority && block.source?.referenceRole === role
-      && Boolean(block.source?.designIntent)
+      && block.source?.referenceView === view && Boolean(block.source?.designIntent)
       && (!required.length || JSON.stringify(block.source?.requiredAttributes ?? []) === JSON.stringify(required))
       && (!accepted || Boolean(block.source?.establishedAt));
     if (unchanged) continue;
     snapshot = productions.recordLockedBlock(productionId, { id: block.id, kind: block.kind, key: block.key, label: block.label,
       text: block.text,
-      source: { ...block.source, authority, referenceRole: role,
+      source: { ...block.source, authority, referenceRole: role, referenceView: view,
         ...(required.length ? { requiredAttributes: [...required] } : {}),
         ...(block.source?.designIntent ? {} : { designIntent: block.text }),
         ...(accepted && !block.source?.establishedAt ? { establishedAt: block.updatedAt } : {}) } },
@@ -1033,7 +1041,33 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references });
   if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
     throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
-  if (!plan.length) return { started: false, total: 0, running: false };
+  if (!plan.length) {
+    // A native production with no mandatory reference jobs is ready. Continue through the same
+    // durable resume path instead of stranding the run in a zero-job reference state.
+    if (state.options.creative === "native" && state.identity.cast.length) {
+      const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
+        audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
+          defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean;
+          reinspected?: boolean; previous?: string }> } =
+        { startedAt: new Date().toISOString(), total: 0, done: 0, current: "no mandatory references", audit: [] };
+      referenceBootstraps.set(studioId, progress);
+      saveReferenceProgress(productionId, studioId, progress);
+      void (async () => {
+        try {
+          await studio().control(studioId, productionId, "resume");
+          progress.finishedAt = new Date().toISOString();
+        } catch (error) {
+          progress.error = (error as Error).message;
+          progress.finishedAt = new Date().toISOString();
+          console.error(`[studio references] ${studioId}: ${progress.error}`);
+        } finally {
+          saveReferenceProgress(productionId, studioId, progress);
+        }
+      })();
+      return { started: true, total: 0, running: true };
+    }
+    return { started: false, total: 0, running: false };
+  }
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
     audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
       defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean;
