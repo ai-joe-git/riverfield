@@ -384,6 +384,10 @@ test("a new episode of an existing production may introduce a new character with
     const blocks = Object.values(store.snapshot("native-test").lockedBlocks);
     assert.equal(blocks.filter((block) => block.key === "CARTOON_MAN").length, 1, "the existing character is reused");
     assert.equal(blocks.filter((block) => block.key === "NEW_PERSON").length, 1, "the new character is persisted once");
+    assert.equal(blocks.find((block) => block.key === "NEW_PERSON")!.source.authority, "original-unestablished",
+      "a genuinely new character inside an existing production uses visual-first establishment");
+    assert.equal(blocks.find((block) => block.key === "CARTOON_MAN")!.source.authority, "original-established",
+      "the existing accepted character keeps strict continuity");
     assert.ok(run.studio!.identity.cast.some((row) => row.key === "CARTOON_MAN"));
     assert.ok(run.studio!.identity.cast.some((row) => row.key === "NEW_PERSON"));
     assert.equal(promptCalls, 0, "the missing new character blocks the prompt generator");
