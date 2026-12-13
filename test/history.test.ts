@@ -399,3 +399,22 @@ test("a failed request key is retried under a fresh key, never replayed", () => 
     assert.equal(replayableRequest(undefined), false);
   } finally { done(); }
 });
+
+test("a restart does not mark a DWD batch parent lost when it has a durable manifest", async () => {
+  const { dir, history, done } = tempHistory();
+  try {
+    const app = byId("h3-dwd-director");
+    const entry = history.start(app, resolveValues(app, { prompt: "batch", segment_windows: JSON.stringify({ windows: [{ start: 0, end: 100, prompt: "x" }] }) }),
+      undefined, "batch-request", undefined, { render: { dwdBatch: { total: 1, completed: 0, failed: 0 } } });
+    const { writeFileSync } = await import("node:fs");
+    const child = history.start(app, resolveValues(app, { prompt: "child" }), undefined, "child-request");
+    const childFile = JSON.parse(readFileSync(join(dir, child.id, "meta.json"), "utf-8"));
+    childFile.job = "child-job"; childFile.status = "running";
+    writeFileSync(join(dir, child.id, "meta.json"), JSON.stringify(childFile));
+    writeFileSync(join(dir, entry.id, "dwd-batch.json"), JSON.stringify({ version: 1, parts: [{ state: "running", historyId: child.id }] }));
+    const restarted = new History(dir);
+    await restarted.resume(async () => fakeJob("succeeded"), 3600_000);
+    assert.notEqual(restarted.get(entry.id)!.status, "lost");
+    assert.equal(restarted.get(entry.id)!.status, "queued");
+  } finally { done(); }
+});

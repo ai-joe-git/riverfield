@@ -2,12 +2,26 @@ import type { WorkspaceObserver } from "./workspace-observer.ts";
 // Durable, resumable production orchestration. The engine owns budget reservations,
 // job persistence and state transitions; generation/observation/review work is supplied
 // by adapters so the same loop can use the real Riverfield services or mocks in tests.
-import type { ObservationReport, ProductionRun, ProductionRunBudget, ProductionRunScene } from "./production-types.ts";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import type { Candidate, ObservationReport, ProductionRun, ProductionRunBudget, ProductionRunScene } from "./production-types.ts";
+import { probeMedia } from "./production-media.ts";
 import type { ProductionStore } from "./production-store.ts";
 import { deriveObservedState } from "./observed-state.ts";
 import { contextHash, resolveAcceptedObservation } from "./observation-selection.ts";
 
-export class ProductionRunError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
+export class ProductionRunError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; this.name = code; } }
+/** A failure proven to occur before backend admission. It does not consume a GPU render attempt. */
+export class ProductionPreAdmissionError extends ProductionRunError {
+  constructor(message: string, options?: ErrorOptions) { super("RUN_PRE_ADMISSION_FAILED", message); this.name = "RUN_PRE_ADMISSION_FAILED"; if (options?.cause) this.cause = options.cause; }
+}
+export type ReservationReconciliation =
+  | { state: "retry"; reason?: string }
+  | { state: "resubmit"; reason?: string }
+  | { state: "submitted"; jobId: string; candidateId?: string }
+  | { state: "succeeded"; jobId?: string; candidateId: string }
+  | { state: "terminal"; reason: string }
+  | { state: "ambiguous"; reason: string };
 export type PreparedRender = { revision: number; sceneId: string; values: Record<string, unknown> };
 type RunAnalysis = "defer" | WorkspaceObserver;
 export type RunContext = { run: ProductionRun; scene: ProductionRunScene; sceneIndex: number; requestKey: string; workspaceObserver?: WorkspaceObserver };
@@ -20,6 +34,8 @@ export type AutonomyVerdict = { action: "accept" | "regenerate" | "stop"; reason
 export type RunAdapters = {
   startRender?(context: RunContext): Promise<RunHandle<RenderResult>>;
   reconcileRender?(jobId: string, context: RunContext): Promise<RenderResult | null>;
+  /** Reconcile a durable render reservation that never received a job id. */
+  reconcileReservation?(context: RunContext): Promise<ReservationReconciliation | null>;
   startObservation?(context: RunContext): Promise<RunHandle<ObservationResult>>;
   reconcileObservation?(jobId: string, context: RunContext): Promise<ObservationResult | null>;
   validate?(context: RunContext): Promise<ValidationResult>;
@@ -34,8 +50,40 @@ const now = () => new Date().toISOString();
 const keyFor = (runId: string, sceneId: string, kind: string, revision = 0) => `run:${runId}:${sceneId}:${kind}:${revision}`;
 const clone = <T>(value: T): T => structuredClone(value);
 const unique = <T>(values: T[]) => [...new Set(values)];
+/** Deterministic technical validation for one native audiovisual clip. No artistic judgement. */
+export function nativeClipTechnicalErrors(scene: ProductionRunScene, candidate: Candidate | undefined): string[] {
+  if (!candidate) return ["The registered candidate is missing"];
+  const errors: string[] = [];
+  if (!candidate.sourceRunId) errors.push("The candidate has no source History job");
+  if (!candidate.bindings?.some((binding) => binding.sceneId === scene.sceneId)) errors.push(`The candidate is not bound to ${scene.sceneId}`);
+  const videos = candidate.outputs.filter((output) => output.type === "video");
+  if (videos.length !== 1) errors.push(`Expected exactly one video output, found ${videos.length}`);
+  const video = videos[0];
+  if (!video) return errors;
+  if (!video.path || !existsSync(video.path)) errors.push(`The video file is missing: ${video.path || "(no path)"}`);
+  if (video.path && existsSync(video.path) && video.hash) {
+    const actual = createHash("sha256").update(readFileSync(video.path)).digest("hex");
+    if (actual !== video.hash) errors.push("The video file hash does not match the registered candidate");
+  }
+  const probe = video.path && existsSync(video.path) ? probeMedia(video.path) : undefined;
+  if (!probe?.verified) errors.push("The technical media probe failed");
+  if (probe && !probe.audio) errors.push("The clip has no native audio stream");
+  const expectedFrames = Number(scene.renderConfig.target_frames) || Math.round(scene.targetDurationSeconds * 24);
+  const frames = Number(video.frameCount ?? probe?.frameCount);
+  if (!Number.isFinite(frames) || frames !== expectedFrames) errors.push(`Expected ${expectedFrames} video frames, found ${Number.isFinite(frames) ? frames : "none"}`);
+  const fps = Number(video.fps ?? probe?.fps);
+  if (!Number.isFinite(fps) || Math.abs(fps - 24) > 0.01) errors.push(`Expected 24 fps, found ${Number.isFinite(fps) ? fps : "none"}`);
+  const width = Number(video.width ?? probe?.width), height = Number(video.height ?? probe?.height);
+  if (!Number.isFinite(width) || width < 640 || !Number.isFinite(height) || height < 352) errors.push("The video dimensions are missing or implausible");
+  const duration = Number(video.duration ?? probe?.duration);
+  if (Number.isFinite(duration) && Math.abs(duration - expectedFrames / 24) > 0.1) errors.push(`The duration ${duration}s does not match ${expectedFrames} frames at 24 fps`);
+  return errors;
+}
+
 export function sceneRenderCount(run: ProductionRun, sceneId: string) {
-  const jobs = run.jobs.filter(job => job.sceneId === sceneId && job.kind === "render");
+  // Reservations that never reached backend admission are audit records, not GPU attempts.
+  const jobs = run.jobs.filter(job => job.sceneId === sceneId && job.kind === "render"
+    && (Boolean(job.jobId) || job.status === "submitted" || job.status === "succeeded"));
   return new Set(jobs.map(job => job.jobId || job.requestKey)).size;
 }
 /** A thrown wait is only terminal when the backend itself reported the job failed. A transport
@@ -290,6 +338,7 @@ export class ProductionRunEngine {
   private async advanceRunning(productionId: string, runId: string, prepared?: PreparedRender, analysis?: RunAnalysis): Promise<ProductionRun> {
     let run = this.run(productionId, runId);
     if (run.status !== "running") return run;
+    let preAdmissionRetries = 0;
     for (let guard = 0; guard < 64; guard += 1) {
       const index = run.currentSceneIndex;
       let scene = run.scenePlan[index];
@@ -327,7 +376,37 @@ export class ProductionRunEngine {
           run = this.markScene(run, index, { status: "candidate_registered", candidateId: result.candidateId });
           continue;
         }
-        if (pending && !pending.jobId) return this.fail(productionId, run, new ProductionRunError("RUN_RESERVED_WITHOUT_JOB", "A render reservation has no durable job id; refusing to submit a duplicate"));
+        if (pending && !pending.jobId) {
+          if (!this.adapters.reconcileReservation) return this.fail(productionId, run, new ProductionRunError("RUN_RESERVED_WITHOUT_JOB", "A render reservation has no durable job id; refusing to submit a duplicate"));
+          let reconciled: ReservationReconciliation | null;
+          try { reconciled = await this.adapters.reconcileReservation({ run, scene, sceneIndex: index, requestKey: pending.requestKey }); }
+          catch (error) { return this.fail(productionId, run, error as Error); }
+          if (!reconciled) return this.fail(productionId, run, new ProductionRunError("RUN_SUBMISSION_AMBIGUOUS", "The render reservation has no job id and its submission state could not be reconciled; refusing a duplicate submission"));
+          if (reconciled.state === "retry") {
+            const retryError = new ProductionRunError("RUN_PRE_ADMISSION_RETRY", reconciled.reason ?? "The previous submission definitely did not reach backend admission");
+            if (preAdmissionRetries >= 1) return this.releasePreAdmissionReservation(run, scene, retryError);
+            preAdmissionRetries += 1;
+            run = this.releasePreAdmissionReservation(run, scene, retryError, false);
+            scene = run.scenePlan[index];
+            continue;
+          } else if (reconciled.state === "resubmit") {
+            // The durable batch exists (possibly with verified parts) but has no live
+            // orchestrator. Reuse this exact reservation and submit the same request key.
+            reservedNow = true;
+          } else if (reconciled.state === "submitted") {
+            run = this.markJob(run, scene.sceneId, "render", "submitted", reconciled.jobId);
+            run = this.markScene(run, index, { status: "rendering", jobIds: unique([...scene.jobIds, reconciled.jobId]) });
+            continue;
+          } else if (reconciled.state === "succeeded") {
+            run = this.markJob(run, scene.sceneId, "render", "succeeded", reconciled.jobId ?? pending.requestKey);
+            run = this.markScene(run, index, { status: "candidate_registered", candidateId: reconciled.candidateId });
+            continue;
+          } else if (reconciled.state === "terminal") {
+            return this.fail(productionId, run, new ProductionRunError("RUN_RENDER_TERMINAL", reconciled.reason));
+          } else {
+            return this.fail(productionId, run, new ProductionRunError("RUN_SUBMISSION_AMBIGUOUS", reconciled.reason));
+          }
+        }
         try { run = this.reserve(run, "render", scene); reservedNow = true; } catch (error) { return this.fail(productionId, run, error as Error); }
       }
       if (scene.status === "rendering" || scene.status === "planned") {
@@ -349,6 +428,13 @@ export class ProductionRunEngine {
         } catch (error) {
           const current = this.run(productionId, run.id);
           if (current.status !== "running") return current;
+          if (error instanceof ProductionPreAdmissionError || /REFERENCE_PREFLIGHT|LIVE_RENDER_PREPARE|DWD_FROZEN_WORKFLOW_MISMATCH/.test((error as Error).message)) {
+            if (preAdmissionRetries >= 1) return this.releasePreAdmissionReservation(current, current.scenePlan[index], error as Error);
+            preAdmissionRetries += 1;
+            run = this.releasePreAdmissionReservation(current, current.scenePlan[index], error as Error, false);
+            scene = run.scenePlan[index];
+            continue;
+          }
           if (/MEMORY_PRESSURE|WORKER_CRASHED|RENDER_ADMISSION_UNAVAILABLE/.test((error as Error).message))
             return this.pauseInterruptedRender(current, error as Error, true);
           return this.fail(productionId, current, error as Error);
@@ -380,12 +466,7 @@ export class ProductionRunEngine {
         // the output bytes; no creative defect loop is part of this architecture.
         if (run.studio?.options.creative === "native") {
           const candidate = scene.candidateId ? this.snapshot(productionId).candidates[scene.candidateId] : undefined;
-          const outputs = candidate?.outputs ?? [];
-          const invalid = outputs.filter((output) => output.verified === false);
-          const errors = [
-            ...(!candidate || !outputs.length ? ["No registered media output for this native clip"] : []),
-            ...invalid.map((output) => `${output.name}: the registered media failed its technical probe`),
-          ];
+          const errors = nativeClipTechnicalErrors(scene, candidate);
           if (errors.length) return this.fail(productionId, run, new ProductionRunError("RUN_TECHNICAL_VALIDATION_FAILED", errors.join("; ")));
           run = this.markScene(run, index, { status: "validated", validation: { ok: true, errors: [], at: now() } });
           continue;
@@ -577,16 +658,41 @@ export class ProductionRunEngine {
       sourceObservationId: result.observationId, sourceObservationHash: result.report.sourceOutputHash, evidenceReferences: evidence, revision: result.report.reportVersion, status: "provisional",
     }] }, `run:${run.id}:provisional:${sceneId}`);
   }
+  /** Resolve a reservation proven not to have reached backend admission. The attempt and render
+   *  budget are refunded; a failed no-job audit row remains in the job ledger. */
+  private releasePreAdmissionReservation(run: ProductionRun, scene: ProductionRunScene, error: Error, pause = true): ProductionRun {
+    const pending = [...run.jobs].reverse().find((job) => job.sceneId === scene.sceneId && job.kind === "render"
+      && job.status === "reserved" && !job.jobId);
+    const jobs = pending
+      ? run.jobs.map((job) => job === pending ? { ...job, status: "failed" as const, error: error.message } : job)
+      : run.jobs;
+    const refundEnhancer = scene.renderConfig.prompt_enhancer !== false && Boolean(pending);
+    const nextScene = { ...scene, status: "planned" as const, attempts: Math.max(0, scene.attempts - (pending ? 1 : 0)) };
+    const budget = { ...run.budget,
+      rendersUsed: Math.max(0, run.budget.rendersUsed - (pending ? 1 : 0)),
+      promptEnhancementsUsed: Math.max(0, run.budget.promptEnhancementsUsed - (refundEnhancer ? 1 : 0)) };
+    return this.update(run.productionId, run, {
+      status: pause ? "paused" : "running", stage: pause ? "awaiting_human" : "render",
+      jobs,
+      scenePlan: run.scenePlan.map((row) => row.sceneId === scene.sceneId ? nextScene : row),
+      budget: pause ? this.settleActiveClock(budget) : budget,
+      errors: [...run.errors, error.message],
+    }, `run:${run.id}:pre-admission-failed:${scene.sceneId}:${run.revision}`);
+  }
+
   private pauseInterruptedRender(run: ProductionRun, error: Error, beforeSubmission: boolean): ProductionRun {
     if (run.status !== "running") return run;
     const scene = run.scenePlan[run.currentSceneIndex];
     if (!scene) return this.fail(run.productionId, run, error);
     const key = keyFor(run.id, scene.sceneId, "render", scene.attempts);
     const jobs = beforeSubmission
-      ? run.jobs.filter(job => job.requestKey !== key || job.status !== "reserved" || job.jobId)
-      : run.jobs.map(job => job.requestKey === key ? { ...job, status: "failed" as const } : job);
-    const undone = run.jobs.length - jobs.length;
-    const nextScene = { ...scene, status: "planned" as const };
+      ? run.jobs.map(job => job.requestKey === key && job.status === "reserved" && !job.jobId
+        ? { ...job, status: "failed" as const, error: error.message } : job)
+      : run.jobs.map(job => job.requestKey === key ? { ...job, status: "failed" as const, error: error.message } : job);
+    const undone = beforeSubmission
+      ? run.jobs.filter(job => job.requestKey === key && job.status === "reserved" && !job.jobId).length : 0;
+    const nextScene = { ...scene, status: "planned" as const,
+      ...(beforeSubmission ? { attempts: Math.max(0, scene.attempts - undone) } : {}) };
     return this.update(run.productionId, run, {
       status: "paused", stage: "render", jobs,
       scenePlan: run.scenePlan.map((row, i) => i === run.currentSceneIndex ? nextScene : row),

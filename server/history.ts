@@ -719,6 +719,13 @@ export class History {
     for (const entry of this.entries()) {
       if (TERMINAL.has(entry.status)) continue;
       if (!entry.job) {
+        // A DWD parent owns child window jobs and a durable batch manifest; it never has a direct
+        // backend job id. It is recovered by re-submitting the same request key, which reconciles
+        // its verified children. Do not misclassify it as a lost single job.
+        if (this.isDwdBatch(entry)) {
+          if (entry.status !== "running") { entry.status = "queued"; this.save(entry); }
+          continue;
+        }
         this.fail(entry, "the server stopped before this run reached the backend", "lost");
         continue;
       }
@@ -787,6 +794,20 @@ export class History {
   children(parentId: string): Entry[] {
     return this.entries().filter((entry) => String(entry.lineage?.parentEntry ?? "") === parentId)
       .sort((a, b) => String(a.created ?? a.id).localeCompare(String(b.created ?? b.id)));
+  }
+
+  private isDwdBatch(entry: Entry): boolean {
+    const directory = this.directory(entry.id);
+    if (!directory) return false;
+    try {
+      const manifest = JSON.parse(readFileSync(join(directory, "dwd-batch.json"), "utf8")) as { parts?: Array<{ historyId?: string }> };
+      return Boolean(manifest.parts?.some((part) => {
+        const child = part.historyId ? this.entry(part.historyId) : null;
+        return Boolean(child?.job) || ["succeeded", "failed", "canceled", "expired", "lost"].includes(String(child?.status));
+      }));
+    } catch {
+      return Boolean(entry.render?.dwdBatch && Number((entry.render.dwdBatch as { completed?: number }).completed ?? 0) > 0);
+    }
   }
 
   /** The entry's own directory, where its durable batch manifest lives. */

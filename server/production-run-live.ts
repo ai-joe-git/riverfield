@@ -6,7 +6,7 @@ import type { App } from "./registry.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import type { AutonomyVerdict, RunAdapters, RunContext, RunHandle, RenderResult, ObservationResult, ValidationResult } from "./production-run.ts";
+import { ProductionPreAdmissionError, type AutonomyVerdict, type ReservationReconciliation, type RunAdapters, type RunContext, type RunHandle, type RenderResult, type ObservationResult, type ValidationResult } from "./production-run.ts";
 import type { ObservationReport } from "./production-types.ts";
 import type { FileValue, Values } from "./runner.ts";
 import { H3DirectorForMode, planH3 } from "./h3-plan.ts";
@@ -141,7 +141,9 @@ export class LiveProductionRunAdapters implements RunAdapters {
     if (existing) return { candidateId: existing.id };
     // One candidate per render attempt: a retried scene must never collide with its predecessor.
     const attemptKey = historyId.split("-").at(-1) ?? String(context.scene.attempts);
-    const candidateId = `run-${context.run.id}-${context.scene.sceneId}-${attemptKey}`.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 120);
+    const baseId = `run-${context.run.id}-${context.scene.sceneId}-${attemptKey}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+    // Long run/scene identifiers must not collide after truncation.
+    const candidateId = `${baseId.slice(0, 106)}-${sha256(baseId).slice(0, 12)}`;
     const frames = Math.max(5, Number(context.scene.renderConfig.target_frames) || Math.round(context.scene.targetDurationSeconds * 24));
     const body = {
       id: candidateId, label: `${context.run.title} / ${context.scene.title}`, runId: historyId,
@@ -237,7 +239,10 @@ export class LiveProductionRunAdapters implements RunAdapters {
     return { app: selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
   }
   async startRender(context: RunContext): Promise<RunHandle<RenderResult>> {
-    const { app, values, files } = await this.renderRequest(context);
+    let prepared: Awaited<ReturnType<LiveProductionRunAdapters["renderRequest"]>>;
+    try { prepared = await this.renderRequest(context); }
+    catch (error) { throw new ProductionPreAdmissionError(`LIVE_RENDER_PREPARE: ${(error as Error).message}`, { cause: error }); }
+    const { app, values, files } = prepared;
     const form = new FormData();
     form.append("request_id",context.requestKey);
     for (const [key, value] of Object.entries(values)) {
@@ -251,7 +256,15 @@ export class LiveProductionRunAdapters implements RunAdapters {
       entry = await this.request(`/api/apps/${encodeURIComponent(app)}/run`, {
         method: "POST", headers: { "x-riverfield-actor": "production-run-live" }, body: form,
       });
-    } catch (error) { unlock?.(); throw error; }
+    } catch (error) {
+      unlock?.();
+      // A deterministic validation rejection happens before backend admission. A generic 5xx
+      // without a pre-admission code is ambiguous and must be reconciled through History.
+      if (error instanceof LiveServiceError && (error.status === 400 || error.status === 409 || error.status === 422
+        || /REFERENCE_PREFLIGHT|DWD_FROZEN_WORKFLOW_MISMATCH|LIVE_RENDER_PREPARE/.test(error.message)))
+        throw new ProductionPreAdmissionError(error.message, { cause: error });
+      throw error;
+    }
     const result = (async () => {
       try {
         const history = await this.waitJob("HISTORY", entry.id);
@@ -266,6 +279,41 @@ export class LiveProductionRunAdapters implements RunAdapters {
     })();
     void result.catch(() => {});
     return { jobId: entry.id, wait: () => result };
+  }
+  async reconcileReservation(context: RunContext): Promise<ReservationReconciliation> {
+    // The request key is the durable identity for a submission that may have lost its response.
+    let entries: any[] = [];
+    try {
+      const result = await this.request(`/api/history?request_id=${encodeURIComponent(context.requestKey)}`);
+      entries = Array.isArray(result?.entries) ? result.entries : [];
+    } catch (error) {
+      return { state: "ambiguous", reason: `History lookup failed: ${(error as Error).message}` };
+    }
+    const entry = entries.find((row) => row?.requestKey === context.requestKey) ?? entries[0];
+    if (!entry) return { state: "retry", reason: "No durable History entry exists for this request key" };
+    const status = String(entry.status ?? "");
+    const batch = entry.render?.dwdBatch;
+    if (status === "succeeded") {
+      const snapshot = await this.snapshot(context.run.productionId);
+      const existing = await this.candidateForRun(snapshot, entry.id, context.scene.sceneId);
+      if (existing) return { state: "succeeded", jobId: entry.id, candidateId: existing.id };
+      const registered = await this.registerCandidate(context, entry.id);
+      return { state: "succeeded", jobId: entry.id, candidateId: registered.candidateId };
+    }
+    if (status === "running" && entry.job) return { state: "submitted", jobId: entry.id };
+    // A DWD parent has no direct backend job. Re-submit the same request key: the server either
+    // returns the already-active batch or restarts its durable manifest loop and reuses verified
+    // completed parts. This is not a pre-admission refund.
+    if (batch && ["starting", "queued", "running"].includes(status)) return { state: "resubmit", reason: `History ${entry.id} has a durable batch manifest` };
+    if (status === "starting" || status === "queued") return { state: "ambiguous", reason: `History ${entry.id} is ${status} without a job or batch manifest` };
+    if (["failed", "canceled", "expired", "lost"].includes(status)) {
+      const completed = Number(batch?.completed ?? 0);
+      const noWork = !entry.job && !(entry.outputs ?? []).length && completed === 0;
+      if (noWork) return { state: "retry", reason: `History ${entry.id} ended ${status} before backend admission` };
+      if (completed > 0) return { state: "resubmit", reason: `History ${entry.id} has ${completed} verified completed part(s) to recover` };
+      return { state: "terminal", reason: `History ${entry.id} ended ${status}` };
+    }
+    return { state: "ambiguous", reason: `History ${entry.id} is ${status || "unknown"}` };
   }
   async reconcileRender(jobId: string, context: RunContext): Promise<RenderResult | null> {
     const snapshot = await this.snapshot(context.run.productionId);

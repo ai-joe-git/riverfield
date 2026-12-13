@@ -350,7 +350,7 @@ const studio = () => studioService ??= new StudioService({
       return exit >= created;
     },
   }),
-  concatMany: (paths) => media.concatMany(paths),
+  concatMany: (paths, plannedFrames) => media.concatMany(paths, plannedFrames),
   concatFallback: async (paths) => {
     const result = await media.run({ operation: "concat", paths });
     if (!("outputs" in result) || !result.outputs?.length) throw new Error("The concat fallback produced no video output.");
@@ -1661,6 +1661,7 @@ function dwdChildEntry(row: Entry): DwdChildEntry {
  * valid window. A retry with the same requestKey reopens the same parent and reuses only children
  * whose prompt, seed, frames, mode, resolution, references and output bytes still verify.
  */
+const activeDwdBatches = new Set<string>();
 function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: string,
   meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown> }) {
   const options = dwdRenderOptions(values);
@@ -1679,7 +1680,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   // batch that would duplicate every window still on the GPU queue.
   const previous = requestKey ? history.findRequest(requestKey, owner) : undefined;
   if (previous && previous.app !== app.id) throw new InputError("This idempotency key belongs to another app");
-  if (previous && !["failed", "canceled", "lost"].includes(previous.status)) return history.view(previous);
+  if (previous && !["failed", "canceled", "lost"].includes(previous.status) && activeDwdBatches.has(previous.id)) return history.view(previous);
   // A batch is frozen to the workflows that actually rendered its verified windows. A workflow
   // change (for example the dense-backend correction) must not silently reuse those clips.
   if (previous) {
@@ -1709,18 +1710,6 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
         throw new InputError(`DWD_FROZEN_WORKFLOW_MISMATCH: ${part.label} was rendered with the ${part.app} workflow ${part.frozenWorkflowHash.slice(0, 12)}, but the installed workflow is ${currentHash.slice(0, 12)}. The recovered windows stay frozen; start a new batch or revision.`);
     }
   }
-  const entry = previous ? history.reopen(previous.id)! : history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
-  // The Library must describe the real render, not just the form: the profile, the working size,
-  // the window count, and (after the assembly) the measured output.
-  history.setRender(entry, { profile: options.profile,
-    ...(batchH3Profile ? { h3Profile: batchH3Profile } : {}),
-    mode: buildTier ? "direct 2 steps (no upscale)" : options.mode, windows: windows.length,
-    ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
-      megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
-  // The card says "In queue" until the first window is actually submitted, then mirrors that
-  // window's progress; between windows it returns to the queue instead of showing a stale bar.
-  history.setQueue(entry.id, 1);
-
   const referenceManifest: DwdBatchReference[] = ((meta?.render?.referenceManifest ?? []) as Array<Record<string, unknown>>)
     .map((row) => ({ picture: Number(row.picture), assetId: String(row.assetId),
       ...(row.label ? { label: String(row.label) } : {}), ...(row.kind ? { kind: String(row.kind) } : {}),
@@ -1778,6 +1767,18 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
     }
   }
 
+  // Validation is complete. Only now may a durable parent be created or reopened; a preflight
+  // rejection must not leave a queued History entry with no backend work.
+  const entry = previous ? history.reopen(previous.id)! : history.start(app, { ...values, mode: options.mode }, undefined, requestKey, owner, meta ?? {});
+  history.setRender(entry, { profile: options.profile,
+    ...(batchH3Profile ? { h3Profile: batchH3Profile } : {}),
+    mode: buildTier ? "direct 2 steps (no upscale)" : options.mode, windows: windows.length,
+    ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
+      megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
+  // The card says "In queue" until the first window is actually submitted, then mirrors that
+  // window's progress; between windows it returns to the queue instead of showing a stale bar.
+  history.setQueue(entry.id, 1);
+
   const frozenWorkflows: Record<string, string> = {};
   for (const part of planned) if (part.workflowHash) frozenWorkflows[part.app] = part.workflowHash;
   const directory = history.directory(entry.id)!;
@@ -1823,6 +1824,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   // sparse/dense dispatch and every model load. It is a no-op when the log is absent/remote.
   const logTap = new BackendLogTap();
   const diagnosticEvents: DiagnosticEvent[] = [];
+  activeDwdBatches.add(entry.id);
   void (async () => {
     const partsTotal = manifest!.parts.length;
     let partsDone = 0;
@@ -1973,6 +1975,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       if ((error as Error).name === "Canceled" || history.canceled(entry.id)) history.fail(entry, "Canceled", "canceled");
       else history.fail(entry, message);
       contact();
+    } finally {
+      activeDwdBatches.delete(entry.id);
     }
   })();
   return history.view(entry);
@@ -3335,6 +3339,9 @@ const server = createServer(async (req, res) => {
                 type: output.type as "video" | "image" | "audio" | "text" | "file", file: output.file, name: output.name, path, hash,
                 ...(probe?.fps ? { fps: probe.fps } : {}), ...(probe?.frameCount ? { frameCount: probe.frameCount } : {}),
                 ...(probe?.duration ? { duration: probe.duration } : {}), ...(probe ? { verified: probe.verified } : {}),
+                ...(probe ? { audio: Boolean(probe.audio) } : {}),
+                ...(probe?.width ? { width: probe.width } : {}), ...(probe?.height ? { height: probe.height } : {}),
+                ...(probe?.videoCodec ? { videoCodec: probe.videoCodec } : {}), ...(probe?.audioCodec ? { audioCodec: probe.audioCodec } : {}),
               };
             });
             const videoProbe = outputs.find((output) => output.type === "video");

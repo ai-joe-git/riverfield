@@ -72,6 +72,11 @@ export type CandidateOutput = {
   frameCount?: number;
   duration?: number;
   verified?: boolean;
+  audio?: boolean;
+  width?: number;
+  height?: number;
+  videoCodec?: string;
+  audioCodec?: string;
 };
 
 export type CandidateSegment = {
@@ -843,6 +848,8 @@ export type ProductionRunJob = {
   requestKey: string;
   status: "reserved" | "submitted" | "succeeded" | "failed" | "canceled";
   note?: string;
+  /** A pre-admission or terminal failure message, preserved for audit. */
+  error?: string;
   reservedAt: string;
 };
 export type ProductionRun = {

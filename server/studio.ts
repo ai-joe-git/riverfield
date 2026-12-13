@@ -12,7 +12,7 @@ import { currentVideoApp } from "./retired-apps.ts";
 import type { ProductionRun, ProductionRunScene, ProductionSnapshot } from "./production-types.ts";
 import type { ProductionStore } from "./production-store.ts";
 import type { FileValue, Runner, Values } from "./runner.ts";
-import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
+import { ProductionRunEngine, nativeClipTechnicalErrors, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { declaresOriginalProduction, ensureIdentityBlocks, identityName, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
@@ -64,7 +64,7 @@ export type StudioDependencies = {
   historyEntry?: (runId: string) => any;
   /** The live render/observation/validation adapters, with the studio QA gate attached. */
   liveAdapters?: (decide: (context: RunContext) => Promise<AutonomyVerdict>) => RunAdapters;
-  concatMany?: (paths: string[]) => Promise<{ id: string; outputs: Array<{ file: string; path: string; type: string; metadata?: Record<string, unknown> }> }>;
+  concatMany?: (paths: string[], plannedFrames?: number[]) => Promise<{ id: string; outputs: Array<{ file: string; path: string; type: string; metadata?: Record<string, unknown> }> }>;
   /** CPU re-encode fallback for a short chain whose streams do not match exactly. */
   concatFallback?: (paths: string[]) => Promise<{ id: string; outputs: Array<{ file: string; path: string; type: string; metadata?: Record<string, unknown> }> }>;
   masterAudio?: (path: string) => ReturnType<NonNullable<StudioDependencies["concatMany"]>>;
@@ -2131,8 +2131,9 @@ export class StudioService {
       const snapshot = this.deps.store.snapshot(production.id);
       for (const run of Object.values(snapshot.productionRuns ?? {})) {
         if (run.autonomy !== "draft" || !run.studio) continue;
-        if (!["running", "prepared", "queued"].includes(run.status)) continue;
-        if (run.studio.progress.stage === "completed" || run.studio.progress.stage === "needs_attention") continue;
+        const assemblyPending = run.status === "completed" && !run.studio.delivery;
+        if (!assemblyPending && !["running", "prepared", "queued"].includes(run.status)) continue;
+        if (!assemblyPending && (run.studio.progress.stage === "completed" || run.studio.progress.stage === "needs_attention")) continue;
         if (this.active.has(run.id)) continue;
         resumed.push(run.id);
         void this.drive(production.id, run.id).catch((error) => this.log(`studio reconcile ${run.id}: ${(error as Error).message}`));
@@ -2309,11 +2310,32 @@ export class StudioService {
       throw new Error("The episode cannot be assembled: at least one accepted scene has no media output.");
     const paths = (candidates as NonNullable<typeof candidates[number]>[]).map((candidate) => candidate.outputs[0].path);
     if (!this.deps.concatMany) throw new Error("The media assembler is not configured.");
+    const plannedFrames = run.scenePlan.map((scene) => Number(scene.renderConfig.target_frames) || Math.round(scene.targetDurationSeconds * 24));
+    const assemblyKey = createHash("sha256").update(JSON.stringify({ paths, plannedFrames })).digest("hex");
+    const assembly = studio.options.creative === "native" ? studio.assembly : undefined;
+    const reusable = Boolean(assembly && assembly.key === assemblyKey && existsSync(assembly.path)
+      && (!assembly.hash || createHash("sha256").update(readFileSync(assembly.path)).digest("hex") === assembly.hash));
     let output;
-    try { output = await this.deps.concatMany(paths); }
-    catch (error) {
-      if (!this.deps.concatFallback) throw error;
-      output = await this.deps.concatFallback(paths);
+    if (studio.options.creative === "native") {
+      for (const [index, scene] of run.scenePlan.entries()) {
+        const errors = nativeClipTechnicalErrors(scene, candidates[index]);
+        if (errors.length) throw new Error(`Native clip ${index + 1} is not technically valid: ${errors.join("; ")}`);
+      }
+      if (reusable) {
+        output = { id: "assembly-reuse", outputs: [{ file: basename(assembly!.path), path: assembly!.path, type: "video", metadata: assembly!.media ?? {} }] };
+      } else {
+        // Lossless only. A native episode is never re-encoded through the generic fallback.
+        output = await this.deps.concatMany(paths, plannedFrames);
+        const video = output.outputs[0];
+        studio = this.patch(studio, run.id, { assembly: { key: assemblyKey, state: "assembled", path: video.path,
+          hash: createHash("sha256").update(readFileSync(video.path)).digest("hex"), media: video.metadata, createdAt: now() } }, `assembly:${assemblyKey}`);
+      }
+    } else {
+      try { output = await this.deps.concatMany(paths); }
+      catch (error) {
+        if (!this.deps.concatFallback) throw error;
+        output = await this.deps.concatFallback(paths);
+      }
     }
     const requested = studio.requestedDurationSeconds;
     const assembledDuration = Number(output.outputs[0].metadata?.duration);
@@ -2341,13 +2363,19 @@ export class StudioService {
     const actual = Number(video.metadata?.duration ?? 0);
     if (studio.shotContract && !(actual >= requested * 0.92)) throw new Error("The mastered cut is below the delivery duration floor.");
     const deliveredAt = now();
-    const asset = this.deps.archive?.(this.deps.store, this.deps.outDir, {
+    const archived = studio.options.creative === "native" && studio.assembly?.state === "archived" && studio.assembly.assetId
+      ? this.deps.store.snapshot(run.productionId).assets[studio.assembly.assetId] : undefined;
+    const archiveRunId = studio.options.creative === "native" ? `studio-assembly-${assemblyKey.slice(0, 24)}` : output.id;
+    const asset = archived ? [archived] : this.deps.archive?.(this.deps.store, this.deps.outDir, {
       productionId: run.productionId, episodeId: studio.episodeId,
       // The final episode is a first-class production artifact: it is labelled as the episode
       // and grouped with the other delivered episodes, never buried among scene renders.
       asset: { productionId: run.productionId, episodeId: studio.episodeId,
         label: `Episode — ${studio.episodeTitle ?? studio.title}`, category: "episodes" },
-    }, output.id, "studio-assembly", [video]);
+    }, archiveRunId, "studio-assembly", [video]);
+    if (studio.options.creative === "native") studio = this.patch(studio, run.id, { assembly: { ...(studio.assembly ?? { key: assemblyKey,
+      path: video.path, hash: createHash("sha256").update(readFileSync(video.path)).digest("hex"), media: video.metadata, createdAt: now() }),
+      state: "archived", assetId: asset?.[0]?.id, ...(asset?.[0]?.hash ? { hash: asset[0].hash } : {}) } }, `assembly:archived:${assemblyKey}`);
     const qa = this.aggregateQa(studio.scenes, studio.scenes.length);
     const durationTolerance = 0.05;
     const durationFloor = requested * (1 - durationTolerance);

@@ -164,18 +164,19 @@ test("an admission refusal and a worker exit preserve the real attempt ledger", 
     const denied = await engine.start("studio-test", "studio-test-run");
     assert.equal(denied.status, "paused");
     assert.equal(denied.budget.rendersUsed, 0);
-    assert.deepEqual(denied.jobs, []);
+    assert.equal(denied.jobs.length, 1, "the pre-admission refusal stays auditable");
+    assert.equal(denied.jobs[0].status, "failed");
+    assert.equal(denied.jobs[0].jobId, "");
+    assert.equal(denied.scenePlan[0].attempts, 0);
 
     const crashed = await engine.resume("studio-test", "studio-test-run");
     assert.equal(crashed.status, "paused");
     assert.equal(crashed.budget.rendersUsed, 1);
-    assert.equal(crashed.scenePlan[0].attempts, 2);
+    assert.equal(crashed.scenePlan[0].attempts, 1);
     assert.equal(crashed.jobs[0].status, "failed");
 
     const recovered = await engine.resume("studio-test", "studio-test-run");
     assert.equal(recovered.scenePlan[0].status, "approved");
-    assert.deepEqual(recovered.jobs.filter(job => job.kind === "render").map(job => [job.jobId, job.status]), [
-      ["render-1", "failed"], ["render-2", "succeeded"],
-    ]);
+    assert.deepEqual(recovered.jobs.filter(job => job.kind === "render").map(job => job.status), ["failed", "failed", "succeeded"]);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

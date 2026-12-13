@@ -87,6 +87,9 @@ export type MediaProbe = {
   duration?: number;
   width?: number;
   height?: number;
+  audio?: boolean;
+  videoCodec?: string;
+  audioCodec?: string;
   source: "ffprobe" | "unverified";
 };
 
@@ -94,11 +97,12 @@ export type MediaProbe = {
 export function probeMedia(path: string): MediaProbe {
   try {
     const out = execFileSync("ffprobe", [
-      "-v", "error", "-select_streams", "v:0",
-      "-show_entries", "stream=avg_frame_rate,r_frame_rate,nb_frames,duration,width,height",
+      "-v", "error", "-show_entries", "stream=codec_type,codec_name,avg_frame_rate,r_frame_rate,nb_frames,duration,width,height",
       "-of", "json", path,
     ], { encoding: "utf8", timeout: 20_000 });
-    const stream = (JSON.parse(out) as { streams?: Record<string, string>[] }).streams?.[0] ?? {};
+    const streams = (JSON.parse(out) as { streams?: Record<string, string>[] }).streams ?? [];
+    const stream = streams.find((row) => row.codec_type === "video") ?? {};
+    const audio = streams.find((row) => row.codec_type === "audio");
     const rate = String(stream.avg_frame_rate || stream.r_frame_rate || "");
     const [num, den] = rate.split("/").map(Number);
     const fps = Number.isFinite(num) && Number.isFinite(den) && den ? num / den : Number(rate) || undefined;
@@ -109,6 +113,8 @@ export function probeMedia(path: string): MediaProbe {
       ...(fps ? { fps } : {}), ...(frameCount ? { frameCount } : {}), ...(duration ? { duration } : {}),
       ...(Number(stream.width) ? { width: Number(stream.width) } : {}),
       ...(Number(stream.height) ? { height: Number(stream.height) } : {}),
+      audio: Boolean(audio),
+      ...(stream.codec_name ? { videoCodec: stream.codec_name } : {}), ...(audio?.codec_name ? { audioCodec: audio.codec_name } : {}),
       source: "ffprobe",
     };
   } catch {

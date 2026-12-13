@@ -258,6 +258,9 @@ export type StudioState = {
   /** Durable per-task intelligence receipts (backend, model, tokens, timings). */
   intelligence?: import("./studio-intelligence.ts").StudioIntelligenceReceipt[];
   delivery?: StudioDelivery;
+  /** Durable native assembly checkpoint; never a substitute for delivery. */
+  assembly?: { key: string; state: "assembled" | "archived"; path: string; hash?: string;
+    assetId?: string; media?: Record<string, unknown>; createdAt: string };
   limitations: string[];
   unresolvedDefects: string[];
   progress: StudioProgress;

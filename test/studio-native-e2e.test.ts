@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProductionStore } from "../server/production-store.ts";
@@ -11,7 +11,11 @@ import { loadRegistry } from "../server/registry.ts";
 import type { Runner } from "../server/runner.ts";
 import type { StudioCompletion, StudioIntelligenceReceipt, StudioIntelligenceTask } from "../server/studio-intelligence.ts";
 import { referenceStatusOverlay } from "../server/studio-status.ts";
-import { ProductionRunEngine } from "../server/production-run.ts";
+import { MediaTools } from "../server/media.ts";
+import { archiveProductionOutputs } from "../server/production-output.ts";
+import { ProductionPreAdmissionError, ProductionRunEngine, sceneRenderCount } from "../server/production-run.ts";
+import { LiveProductionRunAdapters } from "../server/production-run-live.ts";
+import { verifyReferenceExecution } from "../server/studio-references.ts";
 import type { ProductionRunScene } from "../server/production-types.ts";
 
 const actor = { kind: "agent" as const, id: "test" };
@@ -50,6 +54,12 @@ function clipPlan(seconds: number[]) {
   };
 }
 
+function makeClip(path: string, seconds: number) {
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=1280x704:r=24",
+    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=32000", "-frames:v", String(Math.round(seconds * 24)),
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path], { stdio: "ignore" });
+}
+
 function fixture() {
   const out = mkdtempSync(join(tmpdir(), "riverfield-native-e2e-"));
   const media = join(out, "media"); mkdirSync(media, { recursive: true });
@@ -72,13 +82,11 @@ function fixture() {
   addAsset("APARTMENT", "Apartment", "environments", "SETTING");
   store.recordLockedBlock("native-e2e", { kind: "STYLE", key: "NATIVE_STYLE", label: "Native style",
     text: "Photoreal domestic realism, muted neutrals, cool dusk and warm amber practicals.", isDefault: true }, actor, "b-style");
-  const sample = join(media, "sample.mp4");
-  execFileSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "color=c=black:s=16x16:d=0.2", "-pix_fmt", "yuv420p", "-an", sample], { stdio: "ignore" });
-  return { out, media, store, sampleBytes: readFileSync(sample) };
+  return { out, media, store };
 }
 
 async function runProduction(seconds: number[], options: { invalidMedia?: boolean } = {}) {
-  const { out, media, store, sampleBytes } = fixture();
+  const { out, media, store } = fixture();
   const state = { creativeCalls: 0, identityCalls: 0, promptCalls: 0, renders: 0, observations: 0, validations: 0, concat: [] as string[] };
   const runtimeErrors: string[] = [];
   const service = new StudioService({
@@ -90,7 +98,8 @@ async function runProduction(seconds: number[], options: { invalidMedia?: boolea
       async startRender(context) {
         state.renders += 1;
         const id = `candidate-${state.renders}`;
-        const path = join(media, `${id}.mp4`); writeFileSync(path, options.invalidMedia ? Buffer.from("not-a-video") : sampleBytes);
+        const path = join(media, `${id}.mp4`);
+        if (options.invalidMedia) writeFileSync(path, Buffer.from("not-a-video")); else makeClip(path, context.scene.targetDurationSeconds);
         store.registerCandidate("native-e2e", { id, label: `Clip ${state.renders}`, source: "history", sourceRunId: `render-${state.renders}`,
           outputs: [{ type: "video", file: `${id}.mp4`, name: `${id}.mp4`, path, duration: context.scene.targetDurationSeconds, verified: true }],
           bindings: [{ id: `binding-${state.renders}`, sceneId: context.scene.sceneId, segmentIndex: 0,
@@ -100,11 +109,8 @@ async function runProduction(seconds: number[], options: { invalidMedia?: boolea
       async validate() { state.validations += 1; return { ok: true }; },
       async startObservation() { state.observations += 1; throw new Error("native must not observe"); },
     }),
-    async concatMany(paths: string[]) {
-      state.concat = paths;
-      const path = join(media, "episode.mp4"); writeFileSync(path, Buffer.from("episode"));
-      return { id: "assembly-1", outputs: [{ file: "episode.mp4", path, type: "video", metadata: { duration: seconds.reduce((sum, value) => sum + value, 0), width: 1280, height: 720, fps: 24, audio: true } }] };
-    },
+    concatMany: (paths: string[], plannedFrames?: number[]) => { state.concat = paths; return new MediaTools(out, process.cwd()).concatMany(paths, plannedFrames); },
+    archive: archiveProductionOutputs,
     log: (message) => { if (/native|studio/.test(message)) runtimeErrors.push(message); },
   });
   const commission = service.commission({ brief: "Jake and Mia argue about the apology agent in their apartment.",
@@ -122,7 +128,7 @@ test("a 30-second native production completes four clips, assembles and delivers
     const studio = run.studio!;
     assert.equal(run.status, "completed");
     assert.ok(studio.delivery, "final delivery was registered");
-    assert.equal(studio.delivery!.actualDurationSeconds, 30);
+    assert.ok(Math.abs(studio.delivery!.actualDurationSeconds - 30) <= 0.1);
     assert.equal(studio.delivery!.verification, "unverified", "native delivery does not claim artistic QA");
     assert.equal(studio.delivery!.qa.status, "incomplete");
     assert.match(studio.limitations.join(" "), /technical media validation only/i);
@@ -147,9 +153,10 @@ test("a 30-second native production completes four clips, assembles and delivers
     assert.equal(receipt.progress!.completedScenes, 4);
     assert.equal(receipt.progress!.scenesTotal, 4);
     assert.equal(receipt.progress!.percent, 100);
-    assert.deepEqual(studio.delivery!.video.path, join(out, "media", "episode.mp4"));
+    assert.match(studio.delivery!.video.path, /\/media\/[0-9a-f-]+\/export\.mp4$/);
+    assert.ok(existsSync(studio.delivery!.video.path), "the delivered media exists");
     const delivered = service.delivery(commission.studioId, commission.productionId);
-    assert.equal(delivered.actualDurationSeconds, 30);
+    assert.ok(Math.abs(delivered.actualDurationSeconds - 30) <= 0.1);
     assert.equal(delivered.scenes, 4);
     // Re-entering a completed run is a no-op: no duplicate clips or prompts.
     await service.drive(commission.productionId, commission.runId);
@@ -169,8 +176,35 @@ test("a 13-second native production completes from commission to delivery", asyn
     assert.equal(state.renders, 1);
     assert.equal(state.observations, 0);
     assert.ok(run.studio!.delivery);
-    assert.equal(run.studio!.delivery!.actualDurationSeconds, 13);
+    assert.ok(Math.abs(run.studio!.delivery!.actualDurationSeconds - 13) <= 0.1);
     assert.equal(service.receipt(run).progress!.scenesTotal, 1);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a completed native run without delivery reassembles once and reuses the archived episode", async () => {
+  const { out, store, service, commission, state } = await runProduction([13]);
+  try {
+    let run = store.snapshot("native-e2e").productionRuns[commission.runId];
+    const firstVideo = run.scenePlan[0].candidateId;
+    const assetCount = Object.keys(store.snapshot("native-e2e").assets).length;
+    const concatCalls = state.concat.length;
+    store.updateProductionRun("native-e2e", commission.runId, {
+      status: "completed", stage: "completed", currentSceneIndex: 1,
+      studio: { ...run.studio!, delivery: undefined, assembly: undefined,
+        progress: { ...run.studio!.progress, stage: "completed", completedScenes: 1, scenesTotal: 1, percent: 100 } },
+    }, actor, "restart-before-assembly");
+    const resumed = service.reconcile();
+    assert.ok(resumed.resumed.includes(commission.runId), "the completed run without delivery is reattached");
+    await (service as any).active.get(commission.runId);
+    run = store.snapshot("native-e2e").productionRuns[commission.runId];
+    assert.ok(run.studio!.delivery, "assembly is recovered after a restart");
+    assert.equal(run.scenePlan[0].candidateId, firstVideo, "accepted clip is preserved");
+    assert.equal(state.renders, 1, "no clip is regenerated");
+    assert.equal(state.promptCalls, 1, "no prompt is regenerated");
+    assert.equal(Object.keys(store.snapshot("native-e2e").assets).length, assetCount, "the episode asset is not duplicated");
+    assert.equal(state.concat.length, concatCalls, "the archived assembly is reused");
+    const delivered = service.delivery(commission.studioId, commission.productionId);
+    assert.ok(existsSync(delivered.video.path));
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
@@ -179,7 +213,7 @@ test("technically invalid native media is rejected before approval or delivery",
   try {
     const run = store.snapshot("native-e2e").productionRuns[commission.runId];
     assert.equal(run.status, "paused");
-    assert.match(run.errors.join(" "), /RUN_TECHNICAL_VALIDATION_FAILED|failed its technical probe/);
+    assert.match(run.errors.join(" "), /technical media probe failed|no native audio stream/i);
     assert.equal(run.scenePlan[0].status, "candidate_registered", "invalid media never becomes an approved clip");
     assert.equal(state.observations, 0);
     assert.equal(service.receipt(run).delivery, undefined);
@@ -188,7 +222,7 @@ test("technically invalid native media is rejected before approval or delivery",
 
 test("a persisted native run with one approved clip resumes directly into the remaining clips", async () => {
   const seconds = [8, 7, 7, 8];
-  const { out, media, store, sampleBytes } = fixture();
+  const { out, media, store } = fixture();
   const state = { promptCalls: 0, renders: 0, observations: 0, validations: 0, concat: [] as string[] };
   try {
     // Build the durable state equivalent to the live failure: clip 1 approved, clips 2-4 compiled,
@@ -207,7 +241,7 @@ test("a persisted native run with one approved clip resumes directly into the re
     store.createScene("native-e2e", { id: "native-e2e-e01-sc001", episodeId: "native-e2e-s01e01", number: 1, title: "Clip 1" }, actor, "sc-1");
     store.createProductionRun("native-e2e", { id: "recovery-run", title: "Recovery", brief: "Recovery", profile: "build", episodeId: "native-e2e-s01e01",
       scenePlan: scenePlan as any, budget: { maxRendersPerScene: 2, maxTotalRenders: 8, maxPromptEnhancements: 8, maxObservationJobs: 8, maxComparisonCalls: 8, maxSeniorReviewBatches: 0, wallClockMinutes: 60 } }, actor, "recovery-run");
-    const firstPath = join(media, "first.mp4"); writeFileSync(firstPath, sampleBytes);
+    const firstPath = join(media, "first.mp4"); makeClip(firstPath, 8);
     store.registerCandidate("native-e2e", { id: "candidate-first", label: "Clip 1", source: "history", sourceRunId: "render-first",
       outputs: [{ type: "video", file: "first.mp4", name: "first.mp4", path: firstPath, duration: 8, verified: true }],
       bindings: [{ id: "binding-first", sceneId: "native-e2e-e01-sc001", segmentIndex: 0, timelineStartFrame: 0, timelineEndFrame: 192 }] }, actor, "candidate-first");
@@ -241,7 +275,7 @@ test("a persisted native run with one approved clip resumes directly into the re
       runner: { async generateText() { state.promptCalls += 1; return prompt; } } as unknown as Runner,
       localText: async () => { throw new Error("recovery must not call Halogen"); },
       liveAdapters: (decide) => ({ decide,
-        async startRender(context) { state.renders += 1; const id = `recovery-candidate-${state.renders}`; const path = join(media, `${id}.mp4`); writeFileSync(path, sampleBytes);
+        async startRender(context) { state.renders += 1; const id = `recovery-candidate-${state.renders}`; const path = join(media, `${id}.mp4`); makeClip(path, context.scene.targetDurationSeconds);
           store.registerCandidate("native-e2e", { id, label: context.scene.title, source: "history", sourceRunId: `recovery-render-${state.renders}`,
             outputs: [{ type: "video", file: `${id}.mp4`, name: `${id}.mp4`, path, duration: context.scene.targetDurationSeconds, verified: true }],
             bindings: [{ id: `recovery-binding-${state.renders}`, sceneId: context.scene.sceneId, segmentIndex: 0, timelineStartFrame: 0,
@@ -249,8 +283,8 @@ test("a persisted native run with one approved clip resumes directly into the re
           return { jobId: `recovery-render-${state.renders}`, async wait() { return { candidateId: id }; } }; },
         async validate() { state.validations += 1; return { ok: true }; },
         async startObservation() { state.observations += 1; throw new Error("native must not observe"); } }),
-      async concatMany(paths: string[]) { state.concat = paths; const path = join(media, "recovered-episode.mp4"); writeFileSync(path, Buffer.from("episode"));
-        return { id: "recovered-assembly", outputs: [{ file: "recovered-episode.mp4", path, type: "video", metadata: { duration: 30, width: 1280, height: 720, fps: 24, audio: true } }] }; } });
+      concatMany: (paths: string[], plannedFrames?: number[]) => { state.concat = paths; return new MediaTools(out, process.cwd()).concatMany(paths, plannedFrames); },
+      archive: archiveProductionOutputs });
     await service.control("recovery-run", "native-e2e", "resume");
     await (service as any).active.get("recovery-run");
     const run = store.snapshot("native-e2e").productionRuns["recovery-run"];
@@ -313,4 +347,80 @@ test("legacy productions still require their genuine observations", async () => 
     assert.equal(run.status, "paused");
     assert.match(run.errors.at(-1)!, /OBSERVATION_SELECTION_MISSING|no observation to accept/i);
   } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+
+test("a pre-admission reservation failure refunds render budget and retries once", async () => {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-pre-admission-"));
+  try {
+    const store = new ProductionStore(out);
+    store.createProduction({ id: "pre-admission", title: "Pre Admission" }, actor, "p");
+    store.createSeason("pre-admission", { id: "pre-admission-s01", number: 1, title: "S01" }, actor, "s");
+    store.createEpisode("pre-admission", { id: "pre-admission-s01e01", seasonId: "pre-admission-s01", number: 1, title: "E01" }, actor, "e");
+    const scene: ProductionRunScene = { sceneId: "pre-admission-s01e01-sc001", title: "One", objective: "brief",
+      intendedEvents: [], dialogueRequirements: [], characterIds: [], locationIds: [], propIds: [], targetDurationSeconds: 8,
+      intendedTransition: "cut", selectedApp: "h3-dwd-director", profile: "build", referenceAssetIds: [],
+      renderConfig: { prompt_enhancer: false, target_frames: 192 }, observationIds: [], continuityReviewIds: [],
+      status: "planned", jobIds: [], attempts: 0, errors: [] };
+    store.createProductionRun("pre-admission", { id: "pre-admission-run", title: "Run", brief: "Run", profile: "build",
+      episodeId: "pre-admission-s01e01", scenePlan: [scene] }, actor, "run");
+    let calls = 0;
+    const engine = new ProductionRunEngine(store, {
+      async startRender() { calls += 1; throw new ProductionPreAdmissionError("REFERENCE_PREFLIGHT: deterministic rejection"); },
+    });
+    const run = await engine.start("pre-admission", "pre-admission-run");
+    assert.equal(calls, 2, "one automatic retry, then a durable pause");
+    assert.equal(run.status, "paused");
+    assert.equal(run.budget.rendersUsed, 0, "pre-admission failures never consume the GPU render budget");
+    assert.equal(run.scenePlan[0].attempts, 0);
+    assert.equal(sceneRenderCount(run, scene.sceneId), 0);
+    assert.equal(run.jobs.filter((job) => job.kind === "render").length, 2, "both failed submissions remain auditable");
+    assert.ok(run.jobs.filter((job) => job.kind === "render").every((job) => job.status === "failed" && !job.jobId));
+    assert.match(run.errors.join(" "), /REFERENCE_PREFLIGHT/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+
+test("the actual persisted native render requests pass the real request and reference preflight", { skip: !existsSync(join(process.cwd(), "out/productions/we-need-to-talk/snapshot.json")) }, async () => {
+  const live = JSON.parse(readFileSync(join(process.cwd(), "out/productions/we-need-to-talk/snapshot.json"), "utf8"));
+  const run = Object.values(live.productionRuns).find((row: any) => row.studio?.options?.creative === "native") as any;
+  const adapters = new LiveProductionRunAdapters({ baseUrl: "http://live.invalid", apps,
+    fetchImpl: (async () => new Response(JSON.stringify(live), { status: 200, headers: { "content-type": "application/json" } })) as any });
+  for (const [index, scene] of run.scenePlan.entries()) {
+    const prepared = await adapters.renderRequest({ run, scene, sceneIndex: index, requestKey: `live-check:${scene.sceneId}` });
+    assert.equal(prepared.values.prompt_enhancer, false);
+    assert.equal(prepared.values.production_scene_id, scene.sceneId);
+    assert.equal(prepared.values.global_prompt, scene.renderConfig.global_prompt);
+    const windows = JSON.parse(String(prepared.values.segment_windows)).windows;
+    const compiled = run.studio.scenes.find((row: any) => row.id === scene.sceneId).prompts[0];
+    assert.equal(windows[0].prompt, compiled, "the compiled native prompt is submitted byte-for-byte");
+    assert.equal(Number(prepared.values.target_frames ?? scene.renderConfig.target_frames), Number(scene.renderConfig.target_frames));
+    assert.equal(Object.keys(prepared.files).length, 3);
+    for (const [slot, file] of Object.entries(prepared.files)) {
+      const assetId = scene.referenceAssetIds[Number(String(slot).slice(5)) - 1];
+      const asset = live.assets[assetId];
+      assert.equal(createHash("sha256").update((file as any).bytes).digest("hex"), asset.hash, `${slot} hash matches ${assetId}`);
+    }
+    const manifest = scene.renderConfig.reference_manifest;
+    assert.deepEqual(verifyReferenceExecution(manifest, windows[0], Object.keys(prepared.files)), [], `scene ${index + 1} preflight`);
+  }
+});
+
+
+test("reservation reconciliation distinguishes pre-admission, partial batched work and ambiguity", async () => {
+  const context = { run: { productionId: "p", id: "r" }, scene: { sceneId: "s", attempts: 1 }, sceneIndex: 0, requestKey: "key" } as any;
+  const adapterFor = (entry: any) => new LiveProductionRunAdapters({ baseUrl: "http://history.invalid", apps,
+    fetchImpl: (async () => new Response(JSON.stringify({ entries: entry ? [entry] : [] }), { status: 200,
+      headers: { "content-type": "application/json" } })) as any });
+  assert.equal((await adapterFor(undefined).reconcileReservation(context)).state, "retry");
+  const lost = await adapterFor({ id: "h1", requestKey: "key", status: "lost", job: null, outputs: [] }).reconcileReservation(context);
+  assert.equal(lost.state, "retry", "a lost pre-admission parent is safe to resubmit");
+  const partial = await adapterFor({ id: "h2", requestKey: "key", status: "lost", job: null, outputs: [],
+    render: { dwdBatch: { total: 4, completed: 2, failed: 1 } } }).reconcileReservation(context);
+  assert.equal(partial.state, "resubmit", "verified completed parts are reused, never regenerated");
+  const running = await adapterFor({ id: "h3", requestKey: "key", status: "running", job: null, outputs: [],
+    render: { dwdBatch: { total: 4, completed: 1, failed: 0 } } }).reconcileReservation(context);
+  assert.equal(running.state, "resubmit");
+  const ambiguous = await adapterFor({ id: "h4", requestKey: "key", status: "starting", job: null, outputs: [] }).reconcileReservation(context);
+  assert.equal(ambiguous.state, "ambiguous", "an active-looking parent with no job or manifest is not retried blindly");
 });

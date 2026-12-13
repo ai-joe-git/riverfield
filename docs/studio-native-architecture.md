@@ -135,6 +135,37 @@ The installed prompt generator manifest now has:
 
 The native path adds one creative planning contract and one explicit native generator adapter. It removes eight creative layers from execution. It does not add a reviewer, validator, agent, constraint or repair layer.
 
+### Submission transaction and recovery
+
+- All deterministic DWD validation (window prompts, reference preflight, part topology, installed apps, frozen workflow checks) runs **before** a History parent is created or reopened. A preflight rejection cannot leave a queued parent with no backend work.
+- A render reservation is a local transaction, not a GPU attempt. A proven pre-admission failure is recorded as a failed no-job audit row, refunds `rendersUsed`/prompt-enhancer budget and restores `scene.attempts`; it is retried automatically once, then pauses with the exact cause.
+- A reservation without a durable job ID is reconciled by the stable `requestId` through History. `retry` means no backend work; `resubmit` reuses an existing DWD batch manifest and verified completed parts; `submitted` attaches to an active job; `succeeded` registers/reuses the candidate; `ambiguous` never duplicates.
+- DWD parent entries are recognized through their manifest and valid child jobs, not by requiring a direct backend job ID. A restart keeps such a parent queued; the next request restarts its durable loop and reuses verified children.
+- Active DWD batch loops are tracked in-process. A re-submission either returns the active view or restarts the loop after a process restart.
+
+### Technical media validation
+
+Native approval requires deterministic evidence, not candidate registration alone:
+
+- one readable video output with a matching content hash;
+- a successful ffprobe technical probe;
+- a native audio stream;
+- the expected frame count (`target_frames`), 24 fps and plausible dimensions;
+- a duration consistent with the frame count;
+- a binding to the intended production scene and a durable source History job.
+
+No artistic observation, comparison or creative QA is introduced. Genuine GPU work is never refunded; pre-admission failures are.
+
+### Lossless assembly and durable delivery
+
+- Native assembly calls `concatMany(paths, plannedFrames)` with the exact per-clip frame counts. Stream-copy assembly verifies 24 fps, native audio, compatible codecs/dimensions and the total planned frames.
+- The generic re-encoding fallback is never used for a native episode. A genuine stream incompatibility is exposed as a precise error and all accepted clips remain.
+- Candidate media is revalidated before assembly.
+- A durable `studio.assembly` checkpoint records the assembly key, path, hash and media metadata. A restart after assembly reuses the existing verified file; after archive it reuses the episode asset.
+- Episode asset identity is derived from the stable assembly key, so repeated recovery cannot duplicate the episode asset.
+- `reconcile()` resumes completed native runs that have no `studio.delivery`, so a restart during or after assembly cannot leave a completed clip plan without a retrievable episode.
+- Delivery references the real verified file. Native delivery remains `unverified` for artistic QA and does not claim artistic verification.
+
 ### Native status authority and progress
 
 - `referenceStatusOverlay()` is the single authority for reference health. A historical reference failure is active only when the currently computed plan still contains the same mandatory job. A successfully computed empty plan produces no reference blocker, and the old failure remains visible under `references` / `resolved_reference_error`.
