@@ -236,7 +236,7 @@ def main() -> int:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--timeout", type=float, default=VERIFY_TIMEOUT)
     args = parser.parse_args()
-    if getattr(args, "command", None) == "acquire":
+    if getattr(args, "action", None) == "acquire":
         return _acquire(args.label, 3600.0)
 
     lease = read_lease()
