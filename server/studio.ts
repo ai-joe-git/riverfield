@@ -569,7 +569,10 @@ export class StudioService {
           return;
         }
         if (current.status === "paused" && !this.needsCompilationReplan(current.studio!, current)) {
-          if (current.studio?.options.creative === "native") this.ensureNativeScenes(current.studio);
+          if (current.studio?.options.creative === "native") {
+            current = this.ensureNativeRecovery(current);
+            saved = current.studio!;
+          }
           const scene = current.scenePlan[current.currentSceneIndex];
           const observationId = scene?.observationIds.at(-1);
           const job = current.jobs.findLast(item => item.sceneId === scene?.sceneId && item.kind === "observation");
@@ -1618,6 +1621,25 @@ export class StudioService {
     }
   }
 
+  /** Backfill the native compiled prompt into a persisted run scene whose render config predates
+   *  `global_prompt`. This is recovery only: the prompt bytes already exist and are not regenerated. */
+  private ensureNativeRecovery(run: ProductionRun): ProductionRun {
+    if (run.studio?.options.creative !== "native") return run;
+    this.ensureNativeScenes(run.studio);
+    let changed = false;
+    const scenePlan = run.scenePlan.map((scene, index) => {
+      if (scene.renderConfig?.global_prompt) return scene;
+      const prompt = run.studio!.scenes[index]?.prompts?.[0];
+      if (!prompt) return scene;
+      changed = true;
+      return { ...scene, renderConfig: { ...scene.renderConfig, global_prompt: prompt } };
+    });
+    if (!changed) return run;
+    this.deps.store.updateProductionRun(run.productionId, run.id, { scenePlan },
+      { kind: "agent", id: "studio-native" }, `native-global-prompt:${run.id}:${run.revision}`);
+    return this.run(run.productionId, run.id);
+  }
+
   private async prepareNative(productionId: string, runId: string, studio: StudioState) {
     let current = studio;
     const run = this.run(productionId, runId);
@@ -2178,7 +2200,10 @@ export class StudioService {
         run = this.run(productionId, runId);
         studio = run.studio!;
       }
-      if (studio.options.creative === "native") this.ensureNativeScenes(studio);
+      if (studio.options.creative === "native") {
+        run = this.ensureNativeRecovery(run);
+        studio = run.studio!;
+      }
       const engine = this.engineFor(studio);
       let stallSignature = "";
       let stall = 0;

@@ -199,7 +199,7 @@ test("a persisted native run with one approved clip resumes directly into the re
       intendedEvents: [], dialogueRequirements: [], characterIds: ["JAKE", "MIA"], locationIds: [], propIds: [],
       targetDurationSeconds: value, intendedTransition: index === seconds.length - 1 ? "end" : "cut",
       selectedApp: "h3-dwd-director", profile: "build" as const, referenceAssetIds: ["asset-jake", "asset-mia", "asset-apartment"],
-      renderConfig: { global_prompt: prompt, target_frames: value * 24, prompt_enhancer: false, conditioning: "ref2va",
+      renderConfig: { ...(index === 0 ? { global_prompt: prompt } : {}), target_frames: value * 24, prompt_enhancer: false, conditioning: "ref2va",
         reference_asset_ids: ["asset-jake", "asset-mia", "asset-apartment"] },
       observationIds: [], continuityReviewIds: [], status: index === 0 ? "approved" as const : "planned" as const,
       jobIds: [], attempts: index === 0 ? 1 : 0, errors: [], ...(index === 0 ? { validation: { ok: true, errors: [], at: new Date().toISOString() } } : {}),
@@ -261,6 +261,8 @@ test("a persisted native run with one approved clip resumes directly into the re
     assert.equal(state.validations, 0);
     assert.equal(run.scenePlan[0].candidateId, "candidate-first", "the first accepted media is preserved");
     assert.equal(run.scenePlan.filter((scene) => scene.status === "approved").length, 4);
+    assert.ok(run.scenePlan.every((scene) => scene.renderConfig.global_prompt === prompt),
+      "recovery backfills the existing compiled prompt without regenerating it");
     assert.deepEqual(state.concat, [firstPath, join(media, "recovery-candidate-1.mp4"), join(media, "recovery-candidate-2.mp4"), join(media, "recovery-candidate-3.mp4")]);
     assert.equal(service.receipt(run).progress!.completedScenes, 4);
     assert.equal(service.receipt(run).progress!.scenesTotal, 4);
