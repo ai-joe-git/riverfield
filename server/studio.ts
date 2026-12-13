@@ -1629,7 +1629,7 @@ export class StudioService {
     let changed = false;
     const scenePlan = run.scenePlan.map((scene, index) => {
       if (scene.renderConfig?.global_prompt) return scene;
-      const prompt = run.studio!.scenes[index]?.prompts?.[0];
+      const prompt = run.studio!.scenes.find((compiled) => compiled.id === scene.sceneId)?.prompts?.[0];
       if (!prompt) return scene;
       changed = true;
       return { ...scene, renderConfig: { ...scene.renderConfig, global_prompt: prompt } };
