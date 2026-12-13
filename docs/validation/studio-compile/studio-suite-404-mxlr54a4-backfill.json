@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "backfilledAt": "2026-12-13T13:03:04.406Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "scenes": [
+    {
+      "id": "suite-404-e26-sc001",
+      "title": "Room 404B, Held Open",
+      "prompts": 2,
+      "windowSeconds": [
+        8.708333333333334,
+        10.833333333333334
+      ],
+      "compileKey": "b6829cd2ac8da074b87dc60120af3060d6a5d71d72e6cbf4b1e903eef5f7a803",
+      "compileWindows": 0
+    },
+    {
+      "id": "suite-404-e26-sc002",
+      "title": "The Second Speaker",
+      "prompts": 2,
+      "windowSeconds": [
+        8.708333333333334,
+        9.416666666666666
+      ],
+      "compileKey": "f37921b2a5991b3dac4501f0fcd154ec29cdf91b5eb0289f851f710e6c968acf",
+      "compileWindows": 0
+    },
+    {
+      "id": "suite-404-e26-sc003",
+      "title": "A Bow, Rehearsed",
+      "prompts": 2,
+      "windowSeconds": [
+        8.708333333333334,
+        8.708333333333334
+      ],
+      "compileKey": "ce2d52ab7909cd093f44a6db45d55bc82a77ae01f4695ee3dc2a8f47486796f3",
+      "compileWindows": 0
+    },
+    {
+      "id": "suite-404-e26-sc004",
+      "title": "The First Note",
+      "prompts": 2,
+      "windowSeconds": [
+        8.708333333333334,
+        8.708333333333334
+      ],
+      "compileKey": "19bd58e67fd05b564f63842811c859dff2821902279418b481a836164138b8bc",
+      "compileWindows": 0
+    }
+  ],
+  "changed": 4,
+  "note": "Native prompts and window lengths are unchanged; only the dependency key was recorded. No resume, render or media."
+}

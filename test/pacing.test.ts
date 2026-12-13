@@ -168,3 +168,15 @@ test("the generated directive names the failure and the 1.0x rule", () => {
   assert.match(block, /\[no dialogue\]/);
   assert.equal(block.split("<!-- RIVERFIELD PACING").length, 2, "one generated block, one marker");
 });
+
+test("a dense Ref2VA window is not mistaken for a shortfall by the visual cap", () => {
+  // A real native H3 prompt carries reference definitions and staged action in one long block.
+  const staged = Array.from({ length: 24 }, (_, i) => `At beat ${i + 1} the camera tracks a new action.`).join(" ");
+  const dense = `subject_definitions: <Subject 1> is Daichi in <Picture 1>. summary: ${staged} <Subject 1> says: <d>[English] ${Array(20).fill("word").join(" ")}</d> overall_soundscape: room tone. non_diegetic_music: N/A.`;
+  const frames = framesForContent(dense);
+  assert.ok(frames >= 11 * FPS, `a dense window needs at least 11 s, got ${frames / FPS}s`);
+  const allocation = allocateWindows([dense, dense], { totalSeconds: 22.5 });
+  assert.ok(allocation.plannedFrames / FPS >= 21.5,
+    `a dense two-window scene must reach its 22.5 s target, got ${(allocation.plannedFrames / FPS).toFixed(2)}s`);
+  assert.ok(allocation.shortfallSeconds < 1.5);
+});

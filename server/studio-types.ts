@@ -96,6 +96,11 @@ export type StudioScenePlan = {
   /** Measured content length of each compiled window, in seconds. */
   windowSeconds?: number[];
   compiledAt?: string;
+  /** Content hash of every compilation dependency. A compiled scene is reused only while it
+   *  matches the current scene, identity, style, references and native writer systems. */
+  compileKey?: string;
+  /** Durable per-window prompts keyed by their exact native request hash. */
+  compileWindows?: Array<{ key: string; prompt: string }>;
   qa?: StudioSceneQa;
   attempts?: number;
   candidateId?: string;
@@ -197,6 +202,21 @@ export type StudioProgress = {
   updatedAt: string;
 };
 
+/** Durable, user-visible compilation progress. `studio_status` used to show only the render
+ *  scene index, so a long compile looked frozen at 0%. */
+export type StudioCompileProgress = {
+  sceneIndex: number;
+  scenesTotal: number;
+  windowIndex: number;
+  windowsTotal: number;
+  completedScenes: number;
+  reusedScenes: number;
+  reusedWindows: number;
+  startedAt: string;
+  updatedAt: string;
+  message?: string;
+};
+
 export type StudioState = {
   version: typeof STUDIO_VERSION;
   shotContract?: 1;
@@ -238,6 +258,8 @@ export type StudioState = {
   limitations: string[];
   unresolvedDefects: string[];
   progress: StudioProgress;
+  /** Live per-scene/per-window compilation checkpoints, independent of render progress. */
+  compile?: StudioCompileProgress;
   /** Studio-level command key for idempotent creation. */
   commandKey?: string;
   pendingRevision?: { sceneId: string; notes: string };

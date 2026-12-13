@@ -171,9 +171,12 @@ export function framesForContent(prompt: string, { language, scene, min = 5, max
   // This is the duration to *offer* the content (the budget targets the comfortable rate), not
   // the fastest it could be squeezed into.
   const speech = count ? (count / Math.max(0.5, rate.mean * weight)) * 1.06 + 0.3 : 0;
-  // Visual staging: 2.2 s to establish the shot, then 0.6 s per further described beat, capped.
+  // Visual staging: 2.2 s to establish the shot, then 0.6 s per further described beat, capped
+  // at the longest window the scene planner groups (12 s). The cap must not be lower than a
+  // legitimate window: a dense, complete H3 prompt otherwise looks like a shortfall and triggers
+  // pointless duration repairs that cannot change the estimate.
   const beats = Math.max(1, (visualText(prompt).match(/[.!?。！？]+/g) ?? []).length + 1);
-  const visual = Math.min(9, 2.2 + 0.6 * (beats - 1));
+  const visual = Math.min(12, 2.2 + 0.6 * (beats - 1));
   // speechOnly: the Fit-lengths action sizes a spoken window to its line so the model never has
   // to stretch the silence; a silent window still keeps its visual staging time.
   const seconds = speechOnly && count && !marksSilence(prompt) ? Math.max(min / FPS, speech) : Math.max(2.2, speech, visual);

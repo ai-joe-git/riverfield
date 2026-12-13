@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "investigatedAt": "2026-12-13T13:10:00.000Z",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "episodeId": "suite-404-s01-e26",
+  "symptom": "A 90-second episode compiled for over 22 minutes without a video render; eight H3 prompt requests were executed twice with identical user SHA-256 hashes (77,465 completion tokens).",
+  "gateway": {
+    "pid": 919561,
+    "startedAt": "2026-12-13T12:14:00Z",
+    "log": "/tmp/opencode/riverfield/web.log"
+  },
+  "timeline": [
+    { "at": "2026-12-13T12:18:59Z", "event": "screenplay_outline", "note": "one writer call; scenes written at 12:19:02" },
+    { "at": "2026-12-13T12:20:03Z/12:25:16Z", "event": "first compilation", "note": "8 h3_prompt calls = 4 scenes x 2 windows" },
+    { "at": "2026-12-13T12:25:16Z/12:32:04Z", "event": "duration-repair revise request", "note": "Halogen request ends in 'fetch failed' after ~7 minutes; no receipt" },
+    { "at": "2026-12-13T12:32:14Z/12:37:26Z", "event": "second compilation", "note": "the same 8 user SHA-256 hashes, all 4 scenes recompiled" },
+    { "at": "2026-12-13T12:38:00Z/12:49:11Z", "event": "duration repairs", "note": "4 screenplay_revise + 8 h3_prompt calls; repairs did not increase measured duration" },
+    { "at": "2026-12-13T12:49:13Z", "event": "compiled", "note": "first durable checkpoint of the whole compilation" },
+    { "at": "2026-12-13T12:49:25Z", "event": "render failed", "note": "first video job submitted; failed after 5s; run paused" }
+  ],
+  "duplicateEvidence": {
+    "firstPass": "2026-12-13T12:20:03Z..12:25:16Z",
+    "secondPass": "2026-12-13T12:32:14Z..12:37:26Z",
+    "identicalUserHashes": [
+      "e822bfd73f34", "4c8bd0f030ba", "37885cfdfbf7", "6099a48a910d",
+      "0d06b5f40cb2", "d586d382a9f6", "91a70c605ea1", "0688c044b736"
+    ],
+    "completionTokens": 77465,
+    "videoFrames": 0
+  },
+  "rootCause": {
+    "primary": "The compiler held all four compiled scenes in memory and persisted them only at the end of prepare(). When the duration-repair revise request failed with a transient 'fetch failed', driveInner classified it as transient and retried the whole drive. Because no scene or window checkpoint existed, prepare() recompiled every scene from the written screenplay.",
+    "notConcurrency": "The two passes are sequential. There is one resume-active event, one write event and one screenplay_outline receipt; the log records a single 'transient failure (fetch failed); retry 1/5' between the passes. No duplicate drive/prepare ran concurrently.",
+    "retryPolicy": "driveInner retries TRANSIENT_STUDIO_ERROR up to 5 times. That policy is correct, but it must resume from durable compilation work instead of restarting the prepare stage.",
+    "durationRepair": "repairDurations measured 17.42s against a 22.5s scene (5.08s short) and issued a bounded revise. The revised native prompt still measured 17.42s, so the second round repeated the same ineffective repair.",
+    "pacingMisinterpretation": "framesForContent() capped staged visual content at 9s per window. The native Ref2VA prompts carry 26-41 staged sentences, but every dense window saturated at 209 frames (8.71s), below the 11.25s target window. allocateWindows() therefore chose the content allocation and declared a shortfall on a complete H3 prompt; revision could never raise the cap.",
+    "progressVisibility": "StudioProgress reports run.currentSceneIndex and approved scenes only. During compilation the render index is 0 and no scene is approved, so studio_status stayed at 0% with no scene/window information, even while receipts were written."
+  },
+  "measuredShortfall": {
+    "beforeFix": {
+      "windowsPerScene": [[8.7083, 10.8333], [8.7083, 9.4167], [8.7083, 8.7083], [8.7083, 8.7083]],
+      "sceneSeconds": [19.54, 18.13, 17.42, 17.42],
+      "episodeSeconds": 72.5,
+      "requestedSeconds": 90,
+      "shortfallSeconds": 17.5,
+      "shortfallPercent": 19.4
+    },
+    "replayedWithFix": {
+      "sceneSeconds": [22.38, 22.38, 22.38, 22.38],
+      "episodeSeconds": 89.5,
+      "requestedSeconds": 90,
+      "repairsRequired": 0
+    }
+  },
+  "fix": [
+    "Persist each completed native window immediately on the scene (compileWindows) and each compiled scene immediately in the run.",
+    "Content-address the scene dependency set and every window request (scene, identity, style, references and asset hashes, native systems, design, shot contract).",
+    "Reuse cached windows on retry/restart; recompute only the deterministic allocation from the cached prompt text.",
+    "Invalidate prompts only when the dependency key changes; pacing changes re-plan window lengths without calling Halogen.",
+    "Persist the duration-repair result per scene and stop repeating a repair that adds no measurable content.",
+    "Raise the staged-visual cap to the planner's 12s maximum window so a dense native prompt is not mistaken for a shortfall.",
+    "Refuse a deterministic H3 prompt when a native writer is configured but returns nothing.",
+    "Expose StudioState.compile (scene/window index, completed/reused counts, timestamps) in studio_status and checkpoint it per window."
+  ],
+  "liveStateAfterInvestigation": {
+    "status": "paused",
+    "stage": "awaiting_human",
+    "compiledScenes": 4,
+    "compileKeysBackfilled": 4,
+    "nativePromptsPreserved": 8,
+    "windowSecondsPreserved": true,
+    "resumed": false,
+    "rendered": false
+  },
+  "regressionTests": [
+    "test/studio-intelligence-routing.test.ts: an interrupted compilation reuses durable windows and completed scenes",
+    "test/studio-compile.test.ts: the compilation key is content-addressed and changes only with real dependencies",
+    "test/pacing.test.ts: a dense Ref2VA window is not mistaken for a shortfall by the visual cap"
+  ]
+}

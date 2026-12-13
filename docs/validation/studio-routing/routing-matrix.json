@@ -165,5 +165,15 @@
     "rule": "a paused pre-render run is activated before dispatch; the render engine is never entered with an unwritten plan",
     "concurrency": "the resume is registered as the run's active task so a concurrent drive/status cannot re-enter the paused run",
     "receipts": "intelligence receipts appended during a task survive later checkpoints built from an older studio snapshot"
+  },
+  "compilation": {
+    "checkpointing": "each native window is persisted on the scene as {key,prompt} immediately; each compiled scene is persisted in the run immediately",
+    "sceneKey": "sha256 of scene text/shots/dialogue, identity/style, referenced asset IDs+hashes, native H3 system prompts, design, pureT2V and shotContract",
+    "windowKey": "sha256 of sceneKey + window index + exact system/user brief + images",
+    "reuse": "a cached window is never requested again; allocation and locked-block composition run deterministically from the cached prompts",
+    "invalidation": "only a changed dependency key drops prompts; pacing/allocation changes re-plan window lengths without another Halogen call",
+    "legacyMigration": "pre-checkpoint scenes keep their prompts and are reused only while the recorded/backfilled dependency key still matches",
+    "progress": "StudioState.compile exposes sceneIndex/windowIndex/completed/reused counts and is checkpointed after every window and scene",
+    "transientRetry": "a transient native-writer failure resumes compilation from the durable checkpoints; it never replays completed windows or scenes"
   }
 }

@@ -208,3 +208,70 @@ test("pause, gateway restart and resume dispatch the real writer and record its 
     assert.match(resumed.errors.at(-1) ?? "", /Ref2VA cannot render unreferenced subjects/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+test("an interrupted compilation reuses durable windows and completed scenes", async () => {
+  const { out, store } = fixture();
+  try {
+    const denseH3 = (window: number) => [
+      `integrated_multimodal_description: [Shot 1] Daichi stands at the karaoke lounge microphone, window ${window}.`,
+      Array.from({ length: 24 }, (_, i) => `At beat ${i + 1} the camera tracks a new action across the stage.`).join(" "),
+      `Daichi says: <d>[English] ${Array(20).fill("word").join(" ")}</d>`,
+      "overall_soundscape: room tone and the backing track.",
+      "non_diegetic_music: N/A.",
+    ].join(" ");
+    let h3Calls = 0;
+    const briefs: string[] = [];
+    const first = new StudioService({
+      store, runner: legacyRunner({ count: 0 }), apps, outDir: out, autoStart: false, allowLegacyText: false,
+      retryDelay: () => 0,
+      localComplete: async ({ mode }) => {
+        if (mode === "design") return { text: designText, receipt: receipt("production_design") };
+        if (mode === "design_qa") return { text: JSON.stringify({ verdict: "pass", findings: [] }), receipt: receipt("production_design_qa") };
+        if (mode === "outline" || mode === "outline_silent") return { text: screenplayText, receipt: receipt("screenplay_outline") };
+        throw new Error(`unexpected writer mode ${mode}`);
+      },
+      localText: async ({ task, prompt }) => {
+        if (task !== "h3_prompt") return { text: "SUITE 404 anime style", receipt: receipt(task) };
+        h3Calls += 1;
+        briefs.push(prompt);
+        // Fail on the last window of scene 2: scene 1 is complete, scene 2's first window is
+        // checkpointed, and the failed window itself must be retried.
+        if (h3Calls === 4) throw new Error("fetch failed");
+        return { text: denseH3(h3Calls), receipt: receipt("h3_prompt") };
+      },
+      log: () => undefined,
+    });
+    const commission = first.commission({
+      brief: "Create a 30-second pure text-to-video SUITE 404 anime episode in the karaoke lounge where Daichi sings to Akari.",
+      durationSeconds: 30, productionId: "suite-404", title: "The Silent Karaoke",
+      options: { pureT2V: true, textTasks: false },
+    });
+    await first.drive(commission.productionId, commission.runId);
+    // The transient retry runs asynchronously; wait for the compilation checkpoints to settle.
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const run = store.snapshot("suite-404").productionRuns![commission.runId];
+      if (run.studio?.compile?.completedScenes === 2 || run.stage === "render") break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    const run = store.snapshot("suite-404").productionRuns![commission.runId];
+    const studio = run.studio!;
+    assert.equal(studio.scenes.length, 2);
+    assert.equal(studio.scenes.every((scene) => (scene.compileWindows?.length ?? 0) === 2), true);
+    assert.equal(studio.scenes.every((scene) => !!scene.compileKey), true);
+    assert.equal(studio.compile?.completedScenes, 2);
+    assert.equal(studio.compile?.reusedScenes, 1, "the completed scene is reused after the transient failure");
+    assert.equal(studio.compile?.reusedWindows, 3, "completed windows are never re-requested");
+    // First attempt: 4 calls, the fourth fails. Retry: reuse scene 1's two windows and scene 2's
+    // first window, then request only the failed scene-2 window.
+    assert.equal(h3Calls, 5, "the retry must not re-request checkpointed windows or scenes");
+    assert.equal(new Set(briefs.slice(0, 2)).size, 2);
+    // The failed request produces no receipt; the four successful windows do.
+    const writerReceipts = (studio.intelligence ?? []).filter((row) => row.task === "h3_prompt");
+    assert.equal(writerReceipts.length, 4);
+    assert.ok(studio.compile && studio.compile.updatedAt >= studio.compile.startedAt);
+    const status = first.status(commission.studioId);
+    assert.equal(status.compile?.completedScenes, 2);
+    assert.equal(status.compile?.scenesTotal, 2);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

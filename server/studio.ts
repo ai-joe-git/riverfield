@@ -16,18 +16,18 @@ import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAd
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { declaresOriginalProduction, ensureIdentityBlocks, identityName, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
-import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
+import { groupShotsIntoWindows, planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
 import type { LocalStudioComplete, LocalStudioText } from "./local-studio.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, designPatchPrompt, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, deterministicDesignPatches, mergeDesignFindings, parseDesignPatches, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
-import { compileScene } from "./studio-compile.ts";
+import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
-  STUDIO_VERSION, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
+  STUDIO_VERSION, type StudioCompileProgress, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
 } from "./studio-types.ts";
 
 const now = () => new Date().toISOString();
@@ -48,6 +48,8 @@ export type StudioDependencies = {
   localText?: LocalStudioText;
   /** Test/offline escape hatch only. The production server never sets it. */
   allowLegacyText?: boolean;
+  /** Test hook for the transient retry backoff. Production uses (attempt) * 10s. */
+  retryDelay?: (attempt: number) => number;
   enhancerApp?: string;
   /** Installed H3 writer checkpoints, tried in order. */
   enhancerModels?: string[];
@@ -429,6 +431,7 @@ export class StudioService {
       })),
       qa: studio.qa,
       intelligence: studio.intelligence ?? [],
+      ...(studio.compile ? { compile: studio.compile } : {}),
       ...(studio.design ? { design: studio.design } : {}),
       ...(studio.designQa ? { designQa: studio.designQa } : {}),
       limitations: studio.limitations,
@@ -598,7 +601,7 @@ export class StudioService {
     if (!scene) throw new Error("The queued Studio revision has no matching scene.");
     const revised = await this.reviseScene(scene, notes, studio);
     const withCast = this.registerNovelCast(studio, [revised]);
-    const compiled = await this.compileStudioScene(withCast, revised);
+    const { scene: compiled } = await this.compileStudioScene(withCast, revised);
     const next = this.run(run.productionId, run.id);
     if (next.status !== "running") return;
     const refs = sceneReferences(this.deps.store.snapshot(run.productionId), withCast.identity, compiled,
@@ -624,18 +627,20 @@ export class StudioService {
 
   /** A compiled scene that is materially shorter than its own target is underwritten, not padded.
    *  Ask the writer for real visible beats, recompile, and stop after a bounded budget. */
-  private async repairDurations(studio: StudioState, compiled: StudioScenePlan[]): Promise<StudioScenePlan[]> {
+  private async repairDurations(studio: StudioState, compiled: StudioScenePlan[],
+    persist?: (scene: StudioScenePlan, index: number, message: string) => void): Promise<StudioScenePlan[]> {
     const requested = studio.requestedDurationSeconds;
     const floor = requested * 0.95;
     const secondsOf = (rows: StudioScenePlan[]) => rows.reduce((sum, scene) =>
       sum + (scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds), 0);
     let rows = compiled;
+    const stalled = new Set<number>();
     for (let round = 0; round < 2 && secondsOf(rows) < floor; round += 1) {
       const deficits = rows.map((scene, index) => ({
         index,
         compiled: scene.windowSeconds?.reduce((a, b) => a + b, 0) ?? scene.targetSeconds,
         target: scene.targetSeconds,
-      })).filter((row) => row.target - row.compiled > 0.75)
+      })).filter((row) => row.target - row.compiled > 0.75 && !stalled.has(row.index))
         .sort((a, b) => (b.target - b.compiled) - (a.target - a.compiled)).slice(0, 2);
       if (!deficits.length) break;
       for (const deficit of deficits) {
@@ -644,17 +649,26 @@ export class StudioService {
         const notes = `DURATION REPAIR: the compiled scene measures ${deficit.compiled.toFixed(2)}s but must fill about ${deficit.target.toFixed(2)}s. `
           + `Add real visible storytelling — physical action, reactions, camera movement, environmental interaction, prop use and additional narrative beats — so the scene naturally reaches ${target.toFixed(2)}s. `
           + `Keep the same story outcome, cast and environment. Never slow footage, duplicate frames, add silence or write filler.`;
-        this.log(`studio: duration repair ${scene.title} (${deficit.compiled.toFixed(2)}s -> ${target.toFixed(2)}s, round ${round + 1})`);
+        this.log(`studio: duration repair ${scene.title} (${deficit.compiled.toFixed(2)}s of ${deficit.target.toFixed(2)}s, ${(deficit.target - deficit.compiled).toFixed(2)}s short, round ${round + 1})`);
         const revised = await this.reviseScene(scene, notes, studio);
         revised.targetSeconds = target;
-        const recompiled = await this.compileStudioScene(studio, revised);
+        const { scene: recompiled } = await this.compileStudioScene(studio, revised);
+        const after = recompiled.windowSeconds?.reduce((a, b) => a + b, 0) ?? recompiled.targetSeconds;
         rows = rows.map((row, index) => index === deficit.index ? recompiled : row);
+        persist?.(recompiled, deficit.index,
+          `duration repair ${recompiled.title}: ${deficit.compiled.toFixed(2)}s -> ${after.toFixed(2)}s of ${deficit.target.toFixed(2)}s`);
+        // A repair that cannot change the measured content must not be repeated: the native
+        // prompt is already saturated or the writer preserved the same beats.
+        if (after <= deficit.compiled + 0.25) {
+          stalled.add(deficit.index);
+          this.log(`studio: duration repair ${scene.title} did not add measurable content (${deficit.compiled.toFixed(2)}s -> ${after.toFixed(2)}s); not retrying it`);
+        }
       }
     }
     return rows;
   }
 
-  private async compileStudioScene(studio: StudioState, scene: StudioScenePlan): Promise<StudioScenePlan> {
+  private async compileStudioScene(studio: StudioState, scene: StudioScenePlan): Promise<{ scene: StudioScenePlan; reusedWindows: number }> {
     const enhancer = this.deps.apps.get(this.deps.enhancerApp ?? "prompt-enhancer");
     const directorApp = this.deps.apps.get(studio.options.app);
     if (!directorApp) throw new Error(`The video app ${studio.options.app} is not installed.`);
@@ -679,8 +693,27 @@ export class StudioService {
     const localText = this.deps.localText;
     if (!studio.options.textTasks && !localText && !this.deps.allowLegacyText)
       throw new Error("HALOGEN_REQUIRED: prompt compilation needs the native Studio intelligence adapter. Legacy ComfyUI writers are not a fallback.");
+    const snapshot = this.deps.store.snapshot(studio.productionId);
+    // Content-addressed dependencies: scene text, canonical identity/style, referenced asset
+    // hashes, native writer systems and the production design. Pacing changes do not invalidate
+    // the native prompts; they only re-plan the window lengths from the cached text.
+    const sceneKey = studioSceneCompileKey({ scene, identity, snapshot,
+      ...(enhancer ? { enhancer } : {}), style: studio.options.style, tone: studio.options.tone,
+      language: studio.options.language, pureT2V: studio.options.pureT2V,
+      shotContract: !!studio.shotContract, dialogueFree: studio.design?.dialogueFree === true,
+      ...(studio.design ? { design: studio.design } : {}), refs: compileRefs });
+    const sameDependencies = scene.compileKey === sceneKey;
+    const cachedWindows = sameDependencies ? scene.compileWindows : undefined;
+    const legacyPrompts = (!scene.compileKey || sameDependencies) && scene.prompts?.length ? scene.prompts : undefined;
+    const windowsTotal = studio.shotContract ? scene.shots.length : groupShotsIntoWindows(scene).length;
+    const baseScene: StudioScenePlan = sameDependencies ? scene
+      : { ...scene, prompts: undefined, windowSeconds: undefined, compiledAt: undefined, compileWindows: undefined };
     const result = await compileScene({
-      scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp, refs: compileRefs, explicitCount: compileExplicit,
+      scene: baseScene, identity, shotContract: !!studio.shotContract, snapshot, directorApp, refs: compileRefs, explicitCount: compileExplicit,
+      sceneKey,
+      ...(cachedWindows?.length ? { cachedWindows } : {}),
+      ...(legacyPrompts ? { legacyPrompts } : {}),
+      onWindow: (checkpoint: WindowCheckpoint) => this.checkpointCompileWindow(studio, scene, sceneKey, checkpoint, windowsTotal),
       ...(enhancer ? { enhancer } : {}),
       ...(!studio.options.textTasks && !localText && this.deps.allowLegacyText && enhancer ? { runner: this.deps.runner } : {}),
       models: this.deps.enhancerModels ?? [
@@ -700,7 +733,7 @@ export class StudioService {
       log: (message) => this.log(message),
     });
     const spec = JSON.parse(result.segmentWindows) as { windows: Array<{ start: number; end: number }> };
-    const shots = studio.shotContract ? scene.shots.map((shot, index) => {
+    const shots = studio.shotContract ? baseScene.shots.map((shot, index) => {
       const window = spec.windows[index];
       const start = window.start / 24;
       const shift = start - shot.startSeconds!;
@@ -709,10 +742,52 @@ export class StudioService {
       if (dialogue.some(line => line.endSeconds > end - 0.12))
         throw new Error(`The native window would cut off dialogue in ${shot.id}. Leave more time before the cut.`);
       return { ...shot, startSeconds: start, endSeconds: end, dialogue };
-    }) : scene.shots;
-    return { ...scene, shots, prompts: result.prompts,
-      windowSeconds: spec.windows.map(window => (window.end - window.start) / 24), compiledAt: now(), status: "compiled", errors: [...(scene.errors ?? []), ...result.issues],
-      warnings: [...(scene.warnings ?? []), ...result.warnings] };
+    }) : baseScene.shots;
+    return { scene: { ...baseScene, shots, prompts: result.prompts,
+      windowSeconds: spec.windows.map(window => (window.end - window.start) / 24), compiledAt: now(), status: "compiled",
+      compileKey: sceneKey, compileWindows: result.windowCheckpoints,
+      errors: [...(baseScene.errors ?? []), ...result.issues],
+      warnings: [...(baseScene.warnings ?? []), ...result.warnings] }, reusedWindows: result.reusedWindows };
+  }
+
+  /** Persist one completed native window immediately. A later retry, process restart or transient
+   *  failure reuses this exact prompt instead of asking Halogen for it again. */
+  private checkpointCompileWindow(studio: StudioState, scene: StudioScenePlan, sceneKey: string,
+    checkpoint: WindowCheckpoint, windowsTotal: number) {
+    if (this.paused.has(studio.studioId)) return;
+    const run = this.run(studio.productionId, studio.studioId);
+    if (!["prepared", "running"].includes(run.status)) return;
+    const current = run.studio!;
+    const scenes = current.scenes.map((row) => row.id !== scene.id ? row : {
+      ...row, compileKey: sceneKey,
+      // A dependency change invalidates the old prompt set immediately; never let a missing
+      // window fall back to a prompt compiled from different inputs.
+      ...(row.compileKey !== sceneKey ? { prompts: undefined, windowSeconds: undefined, compiledAt: undefined } : {}),
+      compileWindows: [...(row.compileKey === sceneKey ? row.compileWindows ?? [] : []).filter((window) => window.key !== checkpoint.key),
+        { key: checkpoint.key, prompt: checkpoint.prompt }],
+    });
+    const index = Math.max(0, scenes.findIndex((row) => row.id === scene.id));
+    this.patch(current, studio.studioId, {
+      scenes,
+      compile: this.compileProgress(current, index, checkpoint.index + 1, windowsTotal, {
+        message: `${scene.title}: native H3 window ${checkpoint.index + 1}/${windowsTotal} checkpointed`,
+      }),
+      progress: { ...current.progress, stage: "compile", sceneIndex: index,
+        message: `${scene.title}: native H3 window ${checkpoint.index + 1}/${windowsTotal}`, updatedAt: now() },
+    }, `compile-window:${scene.id}:${checkpoint.index + 1}`);
+  }
+
+  private compileProgress(studio: StudioState, sceneIndex: number, windowIndex: number, windowsTotal: number,
+    extra: Partial<StudioCompileProgress> = {}): StudioCompileProgress {
+    const prior = studio.compile;
+    return {
+      sceneIndex, scenesTotal: studio.scenes.length, windowIndex, windowsTotal,
+      completedScenes: extra.completedScenes ?? prior?.completedScenes ?? 0,
+      reusedScenes: extra.reusedScenes ?? prior?.reusedScenes ?? 0,
+      reusedWindows: extra.reusedWindows ?? prior?.reusedWindows ?? 0,
+      startedAt: prior?.startedAt ?? now(), updatedAt: now(),
+      ...(extra.message ? { message: extra.message } : prior?.message ? { message: prior.message } : {}),
+    };
   }
 
   /** Register every character the writer introduced after the commission. The screenplay names
@@ -1270,12 +1345,48 @@ export class StudioService {
       studio = run.studio!;
     }
     if (studio.progress.stage === "compile") {
+      const startedAt = now();
+      const windowsOf = (scene: StudioScenePlan) => studio.shotContract ? scene.shots.length : groupShotsIntoWindows(scene).length;
+      studio = this.patch(studio, runId, {
+        compile: { sceneIndex: 0, scenesTotal: studio.scenes.length, windowIndex: 0, windowsTotal: 0,
+          completedScenes: 0, reusedScenes: 0, reusedWindows: 0, startedAt, updatedAt: startedAt,
+          message: "compiling native H3 prompts" },
+        progress: { ...studio.progress, stage: "compile", message: "compiling native H3 prompts", updatedAt: startedAt },
+      }, "compile-start");
       let compiled: StudioScenePlan[] = [];
+      let reusedScenes = 0;
+      let reusedWindows = 0;
       for (const [index, scene] of studio.scenes.entries()) {
-        compiled.push(await this.compileStudioScene(studio, scene));
-        this.log(`studio: compiled ${index + 1}/${studio.scenes.length} ${scene.title}`);
+        const result = await this.compileStudioScene(studio, scene);
+        this.assertActive(studio);
+        compiled.push(result.scene);
+        reusedWindows += result.reusedWindows;
+        const sceneWindows = windowsOf(result.scene);
+        if (sceneWindows > 0 && result.reusedWindows >= sceneWindows) reusedScenes += 1;
+        const live = this.run(productionId, runId).studio!;
+        studio = this.patch(live, runId, {
+          scenes: live.scenes.map((row) => row.id === result.scene.id ? result.scene : row),
+          compile: this.compileProgress(live, index, sceneWindows, sceneWindows, {
+            completedScenes: index + 1, reusedScenes, reusedWindows,
+            message: `compiled scene ${index + 1}/${live.scenes.length}: ${result.scene.title}`,
+          }),
+          progress: { ...live.progress, stage: "compile", sceneIndex: index,
+            message: `compiled scene ${index + 1}/${live.scenes.length}: ${result.scene.title}`, updatedAt: now() },
+        }, `compiled:${result.scene.id}`);
+        this.log(`studio: compiled ${index + 1}/${live.scenes.length} ${result.scene.title}` +
+          (result.reusedWindows ? ` (${result.reusedWindows} window(s) reused)` : ""));
       }
-      compiled = await this.repairDurations(studio, compiled);
+      const persist = (scene: StudioScenePlan, index: number, message: string) => {
+        const live = this.run(productionId, runId).studio!;
+        studio = this.patch(live, runId, {
+          scenes: live.scenes.map((row) => row.id === scene.id ? scene : row),
+          compile: this.compileProgress(live, index, windowsOf(scene), windowsOf(scene), {
+            completedScenes: live.compile?.completedScenes ?? 0, reusedScenes, reusedWindows, message,
+          }),
+          progress: { ...live.progress, stage: "compile", sceneIndex: index, message, updatedAt: now() },
+        }, `compiled:${scene.id}:repair`);
+      };
+      compiled = await this.repairDurations(studio, compiled, persist);
       const refsByScene = new Map(compiled.map((scene) => [scene.id, studio.options.pureT2V
         ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
         : sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene, studio.options.references, studio.design)]));
@@ -1328,10 +1439,16 @@ export class StudioService {
       const unpinned = compiled.flatMap((scene) => (scene.warnings ?? [])
         .filter((warning) => /no canonical SETTING block matches/.test(warning)));
       const missingReferences = [...new Set(compiled.flatMap(scene => refsByScene.get(scene.id)?.missing ?? []))];
-      studio = this.patch(studio, runId, {
-        scenes: compiled, plannedDurationSeconds: compiledSeconds, scriptReview: { ...studio.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
-        progress: { ...this.progress(studio, run, "render", "starting the GPU render"), stage: "render" },
-        limitations: [...studio.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned,
+      const live = this.run(productionId, runId).studio!;
+      studio = this.patch(live, runId, {
+        scenes: compiled, plannedDurationSeconds: compiledSeconds, scriptReview: { ...live.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
+        compile: this.compileProgress(live, compiled.length - 1, windowsOf(compiled.at(-1) ?? studio.scenes[0]),
+          compiled.reduce((sum, scene) => sum + windowsOf(scene), 0), {
+            completedScenes: compiled.length, reusedScenes, reusedWindows,
+            message: `compiled ${compiled.length} scene(s), ${compiledSeconds.toFixed(2)}s`,
+          }),
+        progress: { ...this.progress(live, run, "render", "starting the GPU render"), stage: "render" },
+        limitations: [...live.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned,
           ...missingReferences.map((item) => `Missing reference: ${item}`)],
       }, "compiled");
       this.deps.store.updateProductionRun(productionId, runId, {
@@ -1582,7 +1699,8 @@ export class StudioService {
         // The GPU gateway, the worker or the harness dropped one request. Retry before deciding.
         this.transientRetries.set(runId, retries + 1);
         this.log(`studio ${runId}: transient failure (${message}); retry ${retries + 1}/5`);
-        setTimeout(() => { void this.drive(productionId, runId).catch(() => undefined); }, (retries + 1) * 10_000).unref?.();
+        setTimeout(() => { void this.drive(productionId, runId).catch(() => undefined); },
+          this.deps.retryDelay?.(retries + 1) ?? (retries + 1) * 10_000).unref?.();
         return;
       }
       this.transientRetries.delete(runId);

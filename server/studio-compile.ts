@@ -5,6 +5,7 @@ function stampFor(seconds: number) { const value = Math.max(0, seconds); const m
 // Locked Block composer injects the registry's bytes afterwards; the plan owns the frame geometry.
 // Every step has a deterministic fallback so a wording failure never silently changes the model,
 // the conditioning mode or the render settings.
+import { createHash } from "node:crypto";
 import { applyLockedBlocks } from "./locked-blocks.ts";
 import { planH3Windows, validatePromptPlan } from "./h3-plan.ts";
 import { allocateWindows } from "./pacing.ts";
@@ -24,6 +25,51 @@ const clean = (value: string) => String(value ?? "")
   .replace(/```[a-z]*\n?/gi, "")
   .replace(/```/g, "")
   .replace(/\s+/g, " ").trim();
+
+/** Bump only when the prompt construction itself changes, never for pacing/allocation changes:
+ *  cached native prompts stay valid while their exact request is unchanged. */
+export const STUDIO_COMPILE_CACHE_VERSION = 1;
+
+const hashOf = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export type WindowCheckpoint = { index: number; key: string; prompt: string };
+
+/** The scene-level dependency hash. A compiled scene may be reused only while this value is
+ *  identical: the written scene, the canonical identity/style, every referenced asset's content,
+ *  the native writer system prompts and the production design all participate. */
+export function studioSceneCompileKey(input: {
+  scene: StudioScenePlan; identity: StudioIdentityState; snapshot: ProductionSnapshot;
+  enhancer?: App; style: string; tone: string; language: string; pureT2V: boolean;
+  shotContract?: boolean; dialogueFree?: boolean; design?: unknown; refs?: SceneReferences;
+}): string {
+  const scene = input.scene;
+  const systems = input.enhancer ? {
+    t2va: resolveNativeWriter(input.enhancer, "t2va").system,
+    ref2va: resolveNativeWriter(input.enhancer, "ref2va").system,
+  } : null;
+  return hashOf({
+    version: STUDIO_COMPILE_CACHE_VERSION,
+    scene: {
+      title: scene.title, location: scene.location, synopsis: scene.synopsis, action: scene.action,
+      characters: scene.characters, propIds: scene.propIds ?? [], environmentKey: scene.environmentKey,
+      environmentZone: scene.environmentZone, targetSeconds: scene.targetSeconds, transition: scene.transition,
+      soundscape: scene.soundscape, music: scene.music, shots: scene.shots, dialogue: scene.dialogue,
+    },
+    identity: {
+      style: input.identity.style, franchise: input.identity.franchise,
+      cast: input.identity.cast.map((row) => ({ key: row.key, name: row.name, blockId: row.blockId, description: row.description })),
+      settings: input.identity.settings,
+    },
+    style: input.style, tone: input.tone, language: input.language, pureT2V: input.pureT2V,
+    shotContract: !!input.shotContract, dialogueFree: !!input.dialogueFree,
+    refs: input.refs ? {
+      assets: input.refs.assets.map((id) => ({ id, hash: input.snapshot.assets?.[id]?.hash ?? null })),
+      pictures: input.refs.pictures, byBlock: [...input.refs.byBlock],
+    } : null,
+    systems,
+    design: input.design ?? null,
+  });
+}
 
 const languageTag = (language: string) => {
   const value = language.trim();
@@ -144,6 +190,10 @@ export type CompiledScene = {
   warnings: string[];
   issues: string[];
   promptValidation: ReturnType<typeof validatePromptPlan>;
+  /** Per-window prompts with their exact request hash, for durable checkpointing. */
+  windowCheckpoints: WindowCheckpoint[];
+  /** Windows answered from a checkpoint instead of the native writer. */
+  reusedWindows: number;
 };
 
 /**
@@ -173,12 +223,46 @@ export async function compileScene(input: {
   log?: (message: string) => void;
   /** The harness LLM writes this window; when set, ComfyUI is never asked for text. */
   textTask?: (request: { system: string; prompt: string; maxTokens?: number; images?: string[] }) => Promise<string>;
+  /** Durable prompts from an earlier interrupted compilation, keyed by their exact request. */
+  cachedWindows?: Array<{ key: string; prompt: string }>;
+  /** Prompts compiled before per-window checkpoints existed. Used only when the caller has
+   *  verified the scene-level dependency key still matches. */
+  legacyPrompts?: string[];
+  sceneKey?: string;
+  /** Persist each completed window immediately so a later retry reuses it. */
+  onWindow?: (checkpoint: WindowCheckpoint) => void;
 }): Promise<CompiledScene> {
   const windows = input.shotContract ? input.scene.shots.map(shot => ({
     shots: [shot], targetSeconds: shot.endSeconds! - shot.startSeconds!,
   })) : groupShotsIntoWindows(input.scene);
   const warnings: string[] = [];
   let fallbackWindows = 0;
+  let reusedWindows = 0;
+  const checkpoints: WindowCheckpoint[] = [];
+  const cache = new Map((input.cachedWindows ?? []).map((row) => [row.key, row.prompt]));
+  const legacy = input.legacyPrompts && input.legacyPrompts.length === windows.length ? input.legacyPrompts : undefined;
+  const promptKey = (system: string, brief: string, index: number, images?: string[]) => hashOf({
+    version: STUDIO_COMPILE_CACHE_VERSION,
+    sceneKey: input.sceneKey ?? null, index, system, brief, shotContract: !!input.shotContract,
+    pureT2V: input.pureT2V,
+    images: (images ?? []).map((path) => ({
+      path,
+      hash: Object.values(input.snapshot.assets ?? {}).find((asset) => asset.path === path)?.hash ?? null,
+    })),
+  });
+  const recordWindow = (index: number, key: string, prompt: string) => {
+    checkpoints.push({ index, key, prompt });
+    input.onWindow?.({ index, key, prompt });
+  };
+  const takeCached = (key: string, index: number): string | undefined => {
+    const hit = cache.get(key);
+    if (hit) { reusedWindows += 1; checkpoints.push({ index, key, prompt: hit }); return hit; }
+    // A pre-checkpoint compilation has no per-window key. The caller only passes these prompts
+    // after matching the scene dependency key, so their order is the same window order.
+    const prior = legacy?.[index];
+    if (prior) { reusedWindows += 1; recordWindow(index, key, prior); return prior; }
+    return undefined;
+  };
   const prompts: string[] = [];
   for (const [index, windowShots] of windows.entries()) {
     let prompt = "";
@@ -196,11 +280,17 @@ export async function compileScene(input: {
             seconds: windowShots.targetSeconds, index, count: windows.length, ref2va: false,
           });
       if (input.textTask) {
-        try {
-          const system = resolveNativeWriter(input.enhancer, input.pureT2V ? "t2va" : "ref2va").system;
-          prompt = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096 }));
-        } catch (error) {
-          throw new Error(`HALOGEN_REQUIRED: the native prompt writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+        const system = resolveNativeWriter(input.enhancer, input.pureT2V ? "t2va" : "ref2va").system;
+        const key = promptKey(system, brief, index);
+        const cached = takeCached(key, index);
+        if (cached) prompt = cached;
+        else {
+          try {
+            prompt = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096 }));
+          } catch (error) {
+            throw new Error(`NATIVE_WRITER_FAILED: ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+          }
+          if (prompt) recordWindow(index, key, prompt);
         }
       } else {
         if (!input.runner) throw new Error("HALOGEN_REQUIRED: no native prompt writer is available for this scene.");
@@ -219,6 +309,10 @@ export async function compileScene(input: {
       }
     }
     if (!prompt || prompt.length < 20 || /^(sorry|i cannot|as an ai)/i.test(prompt)) {
+      // A configured native writer that returns nothing is a failure, not a licence to substitute
+      // a deterministic prompt. Only a genuinely writerless legacy call may synthesise one.
+      if (input.textTask || (input.enhancer && input.runner))
+        throw new Error(`NATIVE_WRITER_FAILED: ${input.scene.title}, window ${index + 1} returned no usable prompt.`);
       prompt = deterministicH3Prompt(input.scene, windowShots, { style: input.style, language: input.language, seconds: windowShots.targetSeconds });
       fallbackWindows += 1;
     }
@@ -252,20 +346,26 @@ export async function compileScene(input: {
       if (ref2va) {
         let generated = "";
         if (input.textTask && input.enhancer) {
-          try {
-            const system = resolveNativeWriter(input.enhancer, "ref2va").system;
-            const images = input.refs!.assets.map(id => input.snapshot.assets?.[id]?.path).filter((path): path is string => !!path);
-            const brief = ref2vaWindowBrief({ scene: input.scene, windowShots, identity: input.identity, refs: input.refs!,
-              snapshot: input.snapshot, style: input.style, language: input.language,
-              seconds: windowShots.targetSeconds, index, count: windows.length });
-            const text = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096, images }));
-            const speakerSlot = shot.speaker ? input.refs!.byBlock.get(shot.speaker) : undefined;
-            const normalized = normalizeRef2vaPrompt(text, speakerSlot === undefined ? undefined : speakerSlot + 1);
-            if (normalized.length > 800 && normalized.includes("subject_definitions") && normalized.includes("detailed_description")) generated = normalized;
-            else throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}.`);
-          } catch (error) {
-            throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+          const system = resolveNativeWriter(input.enhancer, "ref2va").system;
+          const images = input.refs!.assets.map(id => input.snapshot.assets?.[id]?.path).filter((path): path is string => !!path);
+          const brief = ref2vaWindowBrief({ scene: input.scene, windowShots, identity: input.identity, refs: input.refs!,
+            snapshot: input.snapshot, style: input.style, language: input.language,
+            seconds: windowShots.targetSeconds, index, count: windows.length });
+          const key = promptKey(system, brief, index, images);
+          const cached = takeCached(key, index);
+          if (cached) generated = cached;
+          else {
+            try {
+              const text = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096, images }));
+              const speakerSlot = shot.speaker ? input.refs!.byBlock.get(shot.speaker) : undefined;
+              generated = normalizeRef2vaPrompt(text, speakerSlot === undefined ? undefined : speakerSlot + 1);
+            } catch (error) {
+              throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+            }
           }
+          if (!(generated.length > 800 && generated.includes("subject_definitions") && generated.includes("detailed_description")))
+            throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}.`);
+          if (!cached) recordWindow(index, key, generated);
         }
         prompt = generated || ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,
           refs: input.refs!, explicitCount: input.explicitCount ?? 0, language: input.language, style: input.style, framing });
@@ -347,7 +447,7 @@ export async function compileScene(input: {
   const pacingWarnings = input.dialogueFree ? [] : promptValidation.issues.filter((issue) => issue.code === "pacing").map((issue) => issue.message);
   if (pacingWarnings.length) warnings.push(`${input.scene.title}: pacing remains sparse; the cut is content-sized and is not padded. ${pacingWarnings.join(" ")}`);
   return { prompts: composed, seconds: plan.seconds, frames: plan.frames, segmentWindows,
-    fallbackWindows,
+    fallbackWindows, windowCheckpoints: checkpoints, reusedWindows,
     warnings: [...new Set([...warnings, ...promptValidation.issues
       .filter((issue) => !(input.dialogueFree && issue.code === "pacing"))
       .map((issue) => issue.message)])],
