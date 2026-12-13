@@ -8,6 +8,7 @@ import { StudioService } from "../server/studio.ts";
 import { loadRegistry } from "../server/registry.ts";
 import type { Runner } from "../server/runner.ts";
 import type { StudioCompletion, StudioIntelligenceReceipt, StudioIntelligenceTask } from "../server/studio-intelligence.ts";
+import { PACING_VERSION } from "../server/pacing.ts";
 
 const actor = { kind: "agent" as const, id: "test" };
 const apps = new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app]));
@@ -273,5 +274,38 @@ test("an interrupted compilation reuses durable windows and completed scenes", a
     const status = first.status(commission.studioId);
     assert.equal(status.compile?.completedScenes, 2);
     assert.equal(status.compile?.scenesTotal, 2);
+
+    // Simulate a render plan compiled under an older pacing policy. The next drive must re-plan
+    // the window lengths from the cached prompts before the render engine, without new calls.
+    const stale = store.snapshot("suite-404").productionRuns![commission.runId];
+    store.updateProductionRun("suite-404", commission.runId, {
+      status: "paused", stage: "awaiting_human", currentSceneIndex: 0, jobs: [],
+      scenePlan: stale.scenePlan.map((row) => ({ ...row, status: "planned" as const, attempts: 0 })),
+      studio: { ...stale.studio!, compilePlanVersion: 1,
+        progress: { ...stale.studio!.progress, stage: "render" } },
+    }, actor, "test:stale-pacing-plan");
+    const callsBeforeReplan = h3Calls;
+    await first.drive(commission.productionId, commission.runId);
+    const replanned = store.snapshot("suite-404").productionRuns![commission.runId];
+    assert.equal(replanned.studio!.compilePlanVersion, PACING_VERSION);
+    assert.ok((replanned.studio!.plannedDurationSeconds ?? 0) >= 29,
+      `the re-planned duration is ${replanned.studio!.plannedDurationSeconds}s`);
+    assert.ok(replanned.scenePlan.every((row: any) => row.targetDurationSeconds >= 10),
+      "the persisted render plan must carry the re-planned window lengths");
+    assert.equal(h3Calls, callsBeforeReplan, "a pacing replan reuses every native prompt");
+
+    // The explicit replan leaves the Studio paused before rendering.
+    store.updateProductionRun("suite-404", commission.runId, {
+      status: "paused", stage: "awaiting_human",
+      studio: { ...replanned.studio!, compilePlanVersion: 1 },
+    }, actor, "test:stale-plan-again");
+    await first.replan(commission.studioId, commission.productionId);
+    assert.equal(h3Calls, callsBeforeReplan);
+    const afterReplan = store.snapshot("suite-404").productionRuns![commission.runId];
+    assert.equal(afterReplan.studio!.compilePlanVersion, PACING_VERSION);
+    assert.equal(afterReplan.status, "paused");
+    assert.equal(afterReplan.stage, "awaiting_human");
+    assert.equal(afterReplan.scenePlan[0].status, "planned");
+    assert.equal(afterReplan.scenePlan[0].attempts, 0);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

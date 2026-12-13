@@ -9,6 +9,9 @@
 // exactly the shape that produced gibberish, sighs and slow motion.
 
 export const FPS = 24;
+/** Version of the window allocation policy. Bump when a pacing change must re-plan compiled
+ *  scenes; the native prompts stay valid and are reused, only the window lengths change. */
+export const PACING_VERSION = 2;
 /** Native H3 segment length: 5 + 17n frames. */
 export const legalLength = (frames: number) => Number.isInteger(frames) && frames >= 5 && frames <= 3592 && (frames - 5) % 17 === 0;
 export const snapLength = (frames: number) => Math.min(3592, Math.max(5, 5 + 17 * Math.max(0, Math.round((frames - 5) / 17))));

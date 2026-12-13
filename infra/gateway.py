@@ -584,6 +584,24 @@ def relink(body: bytes, request: web.Request) -> bytes:
     return body.replace(PROXY_URL.encode(), external_base(request).encode())
 
 
+async def comfy_object_info(request: web.Request) -> web.StreamResponse:
+    """Proxy ComfyUI's native node metadata (`/object_info[/class]`) to the worker itself.
+
+    The comfy-api-proxy only implements ComfyUI's API-v2 surface and answers 404 for object_info.
+    The H3 optimized runtime preflight asks the gateway for each node class, so this read-only
+    route must reach COMFYUI_URL directly. It never starts, wakes or mutates the worker.
+    """
+    tail = request.match_info.get("tail", "")
+    path = f"/object_info/{tail}" if tail else "/object_info"
+    try:
+        async with request.app["session"].get(f"{COMFYUI_URL}{path}", timeout=ClientTimeout(total=20)) as upstream:
+            body = await upstream.read()
+            return web.Response(status=upstream.status, body=body,
+                                content_type=upstream.content_type or "application/json")
+    except (ClientConnectorError, ClientError, asyncio.TimeoutError) as error:
+        return web.json_response({"error": f"ComfyUI object_info unavailable: {error}"}, status=503)
+
+
 async def forward(request: web.Request) -> web.StreamResponse:
     pantry = request.app["pantry"]
     if pantry.worker and request.method == "POST" and request.path.rstrip("/") == "/api/v2/jobs":
@@ -657,6 +675,9 @@ def make_app() -> web.Application:
     app.router.add_post("/riverfield/workspace-comfy/wake", wake_workspace_comfy)
     app.router.add_get("/riverfield/status", status)
     app.router.add_get("/riverfield/diagnostic", diagnostic_status)
+    # Native ComfyUI metadata used by the submit-time preflight. The proxy does not implement it.
+    app.router.add_get("/object_info", comfy_object_info)
+    app.router.add_get("/object_info/{tail:.*}", comfy_object_info)
     app.router.add_route("*", "/{tail:.*}", forward)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

@@ -22,6 +22,7 @@ import type { LocalStudioComplete, LocalStudioText } from "./local-studio.ts";
 import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, designPatchPrompt, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, deterministicDesignPatches, mergeDesignFindings, parseDesignPatches, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
+import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
@@ -548,7 +549,7 @@ export class StudioService {
           await this.driveInner(run.productionId, studioId);
           return;
         }
-        if (current.status === "paused") {
+        if (current.status === "paused" && !this.needsCompilationReplan(current.studio!, current)) {
           const scene = current.scenePlan[current.currentSceneIndex];
           const observationId = scene?.observationIds.at(-1);
           const job = current.jobs.findLast(item => item.sceneId === scene?.sceneId && item.kind === "observation");
@@ -573,6 +574,39 @@ export class StudioService {
       void task.catch((error) => this.log(`studio resume failed: ${(error as Error).message}`));
     }
     return this.receipt(this.run(productionId, studioId));
+  }
+
+  /** Re-plan window lengths from the cached native prompts under the current pacing policy.
+   *  It never calls the writer, renders, or starts the engine; the run is left paused before the
+   *  GPU render so the operator can inspect the updated duration first. */
+  async replan(studioId: string, productionId?: string) {
+    const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
+    if (run.status === "running") throw new Error("Pause the Studio before re-planning its compiled windows.");
+    const studio = run.studio!;
+    if (!studio.scenes.some((scene) => (scene.prompts?.length ?? 0) > 0))
+      throw new Error("This Studio has no compiled native prompts to re-plan.");
+    const actor = { kind: "agent" as const, id: "studio" };
+    this.paused.delete(studioId);
+    this.aborts.delete(studioId);
+    this.deps.store.updateProductionRun(run.productionId, studioId, {
+      status: "prepared", stage: "plan",
+      studio: { ...studio, progress: { ...studio.progress, stage: "compile",
+        message: "re-planning compiled windows with the current pacing policy", updatedAt: now() } },
+    }, actor, `studio:${studioId}:replan:${run.revision}`);
+    try {
+      await this.prepare(run.productionId, studioId);
+    } finally {
+      const after = this.run(run.productionId, studioId);
+      if (after.status === "prepared" || after.status === "running") {
+        const seconds = after.studio!.plannedDurationSeconds ?? 0;
+        this.deps.store.updateProductionRun(run.productionId, studioId, {
+          status: "paused", stage: "awaiting_human", currentSceneIndex: 0,
+          studio: { ...after.studio!, progress: { ...after.studio!.progress, stage: "render",
+            message: `Re-planned ${seconds.toFixed(2)}s from cached native prompts; paused before rendering.`, updatedAt: now() } },
+        }, actor, `studio:${studioId}:replan-pause:${after.revision}`);
+      }
+    }
+    return this.receipt(this.run(run.productionId, studioId));
   }
 
   /** Recompile one rejected scene with a human/agent note, then resume the same durable run. */
@@ -1441,7 +1475,8 @@ export class StudioService {
       const missingReferences = [...new Set(compiled.flatMap(scene => refsByScene.get(scene.id)?.missing ?? []))];
       const live = this.run(productionId, runId).studio!;
       studio = this.patch(live, runId, {
-        scenes: compiled, plannedDurationSeconds: compiledSeconds, scriptReview: { ...live.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
+        scenes: compiled, compilePlanVersion: PACING_VERSION,
+        plannedDurationSeconds: compiledSeconds, scriptReview: { ...live.scriptReview, totalSeconds: Math.round(compiledSeconds * 100) / 100 },
         compile: this.compileProgress(live, compiled.length - 1, windowsOf(compiled.at(-1) ?? studio.scenes[0]),
           compiled.reduce((sum, scene) => sum + windowsOf(scene), 0), {
             completedScenes: compiled.length, reusedScenes, reusedWindows,
@@ -1451,10 +1486,11 @@ export class StudioService {
         limitations: [...live.limitations, ...validation.issues.filter((issue) => !issue.blocking && issue.code === "shortfall").map((issue) => issue.message), ...unpinned,
           ...missingReferences.map((item) => `Missing reference: ${item}`)],
       }, "compiled");
+      const preparedAt = this.run(productionId, runId).revision;
       this.deps.store.updateProductionRun(productionId, runId, {
         scenePlan: runScenes, stage: "render", status: "prepared",
         renderConfig: { ...run.renderConfig, profile: studio.options.profile, prompt_enhancer: false, conditioning: studio.options.pureT2V ? "t2v" : "ref2va" },
-      }, { kind: "agent", id: "studio" }, `studio:${runId}:prepared`);
+      }, { kind: "agent", id: "studio" }, `studio:${runId}:prepared:${preparedAt}`);
     }
   }
 
@@ -1627,17 +1663,41 @@ export class StudioService {
     return task;
   }
 
+  /** The persisted render plan was compiled under an older pacing policy. A replan is safe only
+   *  while no scene has produced a candidate, observation or accepted media. */
+  private needsCompilationReplan(studio: StudioState, run: ProductionRun): boolean {
+    if (studio.compilePlanVersion === PACING_VERSION) return false;
+    if (!studio.scenes.some((scene) => (scene.prompts?.length ?? 0) > 0)) return false;
+    if (run.jobs.some((job) => ["reserved", "submitted"].includes(job.status))) return false;
+    // A failed or interrupted render that produced no candidate is safe to re-plan. Only real
+    // media/observation state (or an active job, checked above) pins the old plan.
+    return !run.scenePlan.some((scene) => !!scene.candidateId || scene.observationIds.length > 0 ||
+      scene.continuityReviewIds.length > 0 || ["approved", "accepted"].includes(scene.status));
+  }
+
   private async driveInner(productionId: string, runId: string) {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
     if (run.status === "canceled" || run.status === "completed" && studio.delivery) return;
+    const stalePacing = this.needsCompilationReplan(studio, run);
+    if (stalePacing && run.status !== "paused") {
+      this.deps.store.updateProductionRun(productionId, runId, {
+        studio: { ...studio, progress: { ...studio.progress, stage: "compile",
+          message: "re-planning compiled windows with the current pacing policy", updatedAt: now() } },
+      }, { kind: "agent", id: "studio" }, `studio:${runId}:pacing-replan:${run.revision}`);
+      run = this.run(productionId, runId);
+      studio = run.studio!;
+    }
     // Preparation dispatches intelligence. A resume must persist an active run first; otherwise
     // the intelligence gate correctly refuses the task and a writer retry could invent scenes.
     // An explicit pause wins: it is never auto-cleared here.
-    if (run.status === "paused" && !this.paused.has(runId) && PREPARE_STAGES.has(studio.progress.stage)) {
+    if (run.status === "paused" && !this.paused.has(runId) &&
+        (PREPARE_STAGES.has(studio.progress.stage) || stalePacing)) {
       this.deps.store.updateProductionRun(productionId, runId, {
         status: "running", stage: "plan",
-        studio: { ...studio, progress: { ...studio.progress, message: "Resuming before writing the screenplay" } },
+        studio: { ...studio, progress: { ...studio.progress, stage: stalePacing ? "compile" : studio.progress.stage,
+          message: stalePacing ? "re-planning compiled windows with the current pacing policy"
+            : "Resuming before writing the screenplay" } },
       }, { kind: "agent", id: "studio" }, `studio:${runId}:resume-active:${run.revision}`);
       run = this.run(productionId, runId);
       studio = run.studio!;

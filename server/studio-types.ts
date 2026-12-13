@@ -260,6 +260,9 @@ export type StudioState = {
   progress: StudioProgress;
   /** Live per-scene/per-window compilation checkpoints, independent of render progress. */
   compile?: StudioCompileProgress;
+  /** Window-allocation policy version used by the persisted render plan. A mismatch forces a
+   *  pacing replan from the cached native prompts before any render, never a Halogen rewrite. */
+  compilePlanVersion?: number;
   /** Studio-level command key for idempotent creation. */
   commandKey?: string;
   pendingRevision?: { sceneId: string; notes: string };

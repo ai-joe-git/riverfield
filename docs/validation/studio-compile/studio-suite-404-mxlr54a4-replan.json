@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "replannedAt": "2026-12-13T13:12:25.450Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "pacingVersion": 2,
+  "episodeId": "suite-404-s01-e26",
+  "episodeTitle": "The Silent Karaoke",
+  "before": {
+    "plannedDurationSeconds": 89.5,
+    "scenes": [
+      {
+        "id": "suite-404-e26-sc001",
+        "windows": [
+          10.125,
+          12.25
+        ]
+      },
+      {
+        "id": "suite-404-e26-sc002",
+        "windows": [
+          10.125,
+          12.25
+        ]
+      },
+      {
+        "id": "suite-404-e26-sc003",
+        "windows": [
+          10.125,
+          12.25
+        ]
+      },
+      {
+        "id": "suite-404-e26-sc004",
+        "windows": [
+          10.125,
+          12.25
+        ]
+      }
+    ]
+  },
+  "after": {
+    "plannedDurationSeconds": 89.5,
+    "scenes": [
+      {
+        "id": "suite-404-e26-sc001",
+        "windows": [
+          10.125,
+          12.25
+        ],
+        "prompts": 2,
+        "reused": 2
+      },
+      {
+        "id": "suite-404-e26-sc002",
+        "windows": [
+          10.125,
+          12.25
+        ],
+        "prompts": 2,
+        "reused": 2
+      },
+      {
+        "id": "suite-404-e26-sc003",
+        "windows": [
+          10.125,
+          12.25
+        ],
+        "prompts": 2,
+        "reused": 2
+      },
+      {
+        "id": "suite-404-e26-sc004",
+        "windows": [
+          10.125,
+          12.25
+        ],
+        "prompts": 2,
+        "reused": 2
+      }
+    ]
+  },
+  "intelligenceReceiptsBefore": 29,
+  "intelligenceReceiptsAfter": 29,
+  "halogensCalled": 0,
+  "status": "paused",
+  "stage": "awaiting_human",
+  "receipt": {
+    "status": "needs_attention",
+    "stage": "render",
+    "plannedDurationSeconds": 89.5
+  },
+  "note": "Native prompts and receipts are unchanged; only window lengths, scene render plans and the pacing version were rewritten. No render, diffusion prompt, reference or media."
+}

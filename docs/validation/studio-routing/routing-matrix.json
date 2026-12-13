@@ -175,5 +175,18 @@
     "legacyMigration": "pre-checkpoint scenes keep their prompts and are reused only while the recorded/backfilled dependency key still matches",
     "progress": "StudioState.compile exposes sceneIndex/windowIndex/completed/reused counts and is checkpointed after every window and scene",
     "transientRetry": "a transient native-writer failure resumes compilation from the durable checkpoints; it never replays completed windows or scenes"
+  },
+  "pacingReplan": {
+    "version": 2,
+    "trigger": "a persisted render plan whose compilePlanVersion is older than PACING_VERSION",
+    "safety": "only when no scene has a candidate, observation, continuity review, accepted media or an active reserved/submitted job",
+    "action": "re-plan window lengths from cached native prompts through prepare(); zero Halogen calls while prompt dependency keys match",
+    "result": "persisted scenePlan/segment_windows/plannedDurationSeconds are rebuilt before the render engine; the run stays paused when invoked by studio replan",
+    "idempotency": "the prepared update command key includes the current run revision so a repeated prepare cannot be silently deduplicated"
+  },
+  "runtimeMetadata": {
+    "gatewayRoute": "GET /object_info[/class] is proxied directly to COMFYUI_URL, not to the API proxy",
+    "reason": "the H3 optimized submit-time preflight probes node classes through the gateway; the API proxy returns 404 for native object_info",
+    "readOnly": "the route never starts, wakes or mutates the worker"
   }
 }

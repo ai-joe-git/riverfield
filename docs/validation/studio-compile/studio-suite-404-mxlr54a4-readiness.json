@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "finalizedAt": "2026-12-13T13:13:02.724Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "runtimePreflight": "verified: worker pid, seven environment flags and three node classes",
+  "status": "paused",
+  "stage": "awaiting_human",
+  "episodeId": "suite-404-s01-e26",
+  "episodeTitle": "The Silent Karaoke",
+  "plannedDurationSeconds": 89.5,
+  "compilePlanVersion": 2,
+  "nativePrompts": 8,
+  "intelligenceReceipts": 29,
+  "removedResolvedErrors": 0,
+  "removedSupersededJobs": [
+    {
+      "kind": "render",
+      "sceneId": "suite-404-e26-sc001",
+      "status": "failed"
+    }
+  ],
+  "renderSubmitted": false,
+  "mediaGenerated": false,
+  "studioResumed": false
+}
