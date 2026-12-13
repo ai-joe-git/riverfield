@@ -67,7 +67,7 @@ Rules:
 - Each clip is ONE independently renderable multishot scene of 3-15 seconds. It may contain several shots and hard cuts. Never split a clip by camera shot.
 - Choose clip boundaries by story beats and natural pacing. Do not divide the requested duration into equal parts.
 - The brief is the creative instruction for a native Ref2VA prompt generator. The generator handles subject definitions, shot composition, camera movement, dialogue, timing, soundscape and music. Do not write the six-section H3 prompt, a shot list, camera directions, a screenplay JSON, or word-count/pacing targets.
-- Use only the canonical character keys, location labels and prop keys in the supplied catalog. Do not invent a replacement identity, room or object. If the story needs something that has no reference, omit it rather than silently substituting a different canonical asset.
+- Use the supplied catalog keys where they fit. For a new original production, establish genuinely new characters, environments and significant props in the identities array with stable keys, labels and complete visual descriptions. Never substitute one canonical identity for another. A new identity is not a reference yet; the Studio persists it and then generates the missing references.
 - Dialogue belongs in the brief only where the story genuinely needs a specific line, language or address. Natural silence and reactions are allowed. Do not require constant speech.
 - Keep continuity: wardrobe, props, time of day, lighting, geography and the emotional state carry from clip to clip.
 - The requested total duration is a planning input, not a math problem. Keep the sum reasonably close without padding or truncating a good story.
