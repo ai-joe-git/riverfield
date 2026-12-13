@@ -1,0 +1,9 @@
+integrated_multimodal_description:
+[Shot 1] Live-action, cinematic, a medium-wide shot frames the interior of a small, warm bakery before sunrise. The camera holds a static shot as a calm middle-aged woman with flour dusted across her apron, Maya (S1), reaches for the heavy wooden shutters. She pulls them open slowly, letting in a wash of cool blue dawn light that contrasts with the warm interior lamps. She turns to the counter and gently places a fresh, golden loaf onto the smooth wooden surface.
+[Shot 2] At 00:04.500, the camera cuts to a reverse medium shot showing the entrance area. A tired-looking cyclist in a dark jacket waits just outside the glass door, silhouetted against the deep blue morning sky. Maya gestures with an open palm toward the doorway, inviting him in. The cyclist nods slightly and steps through the threshold, his wet shoes leaving faint marks on the tiled floor. Maya smiles warmly and says: <d>[English] First one of the morning is yours.</d>
+
+overall_soundscape:
+The rhythmic creak of wooden shutters opening overhanging the quiet room. Soft footsteps echo on tile and wood as the cyclist enters, accompanied by the subtle rustle of fabric and the faint hum of the bakery's ventilation system.
+
+non_diegetic_music:
+N/A

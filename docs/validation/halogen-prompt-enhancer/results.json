@@ -1,0 +1,613 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T01:07:21.361Z",
+  "app": "prompt-enhancer",
+  "systemHashes": {
+    "t2va": "3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54",
+    "ref2va": "b638e0f25c872c336d0034841c6d67f2e37ccb9f65d87f1f30371643de156408"
+  },
+  "references": {
+    "Akari": "4dec3e809e11da8ed34a884065f9b6dd937d5972fb7d1ee6c6635d0dc60a2bde",
+    "Daichi": "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac"
+  },
+  "modelStarts": 1,
+  "results": [
+    {
+      "backend": "comfyui",
+      "fixture": "t2va",
+      "phase": "cold",
+      "startedAt": "2026-12-13T00:53:59.186Z",
+      "loadMs": null,
+      "firstProgressMs": 25.122417999999982,
+      "firstTokenMs": null,
+      "totalMs": 65750.305121,
+      "text": "integrated_multimodal_description:\n[Shot 1] Live-action, cinematic, a medium-wide shot frames the interior of a small, warm bakery before sunrise. The camera holds a static shot as a calm middle-aged woman with flour dusted across her apron, Maya (S1), reaches for the heavy wooden shutters. She pulls them open slowly, letting in a wash of cool blue dawn light that contrasts with the warm interior lamps. She turns to the counter and gently places a fresh, golden loaf onto the smooth wooden surface.\n[Shot 2] At 00:04.500, the camera cuts to a reverse medium shot showing the entrance area. A tired-looking cyclist in a dark jacket waits just outside the glass door, silhouetted against the deep blue morning sky. Maya gestures with an open palm toward the doorway, inviting him in. The cyclist nods slightly and steps through the threshold, his wet shoes leaving faint marks on the tiled floor. Maya smiles warmly and says: <d>[English] First one of the morning is yours.</d>\n\noverall_soundscape:\nThe rhythmic creak of wooden shutters opening overhanging the quiet room. Soft footsteps echo on tile and wood as the cyclist enters, accompanied by the subtle rustle of fabric and the faint hum of the bakery's ventilation system.\n\nnon_diegetic_music:\nN/A",
+      "promptTokens": null,
+      "completionTokens": null,
+      "cachedTokens": null,
+      "promptPerSecond": null,
+      "predictedPerSecond": null,
+      "timings": {
+        "jobStartedAt": null,
+        "jobCompletedAt": null
+      },
+      "usage": null,
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 1256,
+        "sections": {
+          "integrated_multimodal_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "comfyui",
+      "fixture": "t2va",
+      "phase": "warm",
+      "startedAt": "2026-12-13T00:55:04.937Z",
+      "loadMs": null,
+      "firstProgressMs": 21.869498999993084,
+      "firstTokenMs": null,
+      "totalMs": 65604.23862999999,
+      "text": "integrated_multimodal_description:\n[Shot 1] Live-action, cinematic, a medium-wide shot frames the interior of a small, warm bakery before sunrise. The camera holds a static shot as a calm middle-aged woman with flour dusted across her apron, Maya (S1), reaches for the heavy wooden shutters. She pulls them open slowly, letting in a wash of cool blue dawn light that contrasts with the warm interior lamps. She turns to the counter and gently places a fresh, golden loaf onto the smooth wooden surface.\n[Shot 2] At 00:04.500, the camera cuts to a reverse medium shot showing the entrance area. A tired-looking cyclist in a dark jacket waits just outside the glass door, silhouetted against the deep blue morning sky. Maya gestures with an open palm toward the doorway, inviting him in. The cyclist nods slightly and steps through the threshold, his wet shoes leaving faint marks on the tiled floor. Maya smiles warmly and says: <d>[English] First one of the morning is yours.</d>\n\noverall_soundscape:\nThe rhythmic creak of wooden shutters opening overhanging the quiet room. Soft footsteps echo on tile and wood as the cyclist enters, accompanied by the subtle rustle of fabric and the faint hum of the bakery's ventilation system.\n\nnon_diegetic_music:\nN/A",
+      "promptTokens": null,
+      "completionTokens": null,
+      "cachedTokens": null,
+      "promptPerSecond": null,
+      "predictedPerSecond": null,
+      "timings": {
+        "jobStartedAt": null,
+        "jobCompletedAt": null
+      },
+      "usage": null,
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 1256,
+        "sections": {
+          "integrated_multimodal_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "comfyui",
+      "fixture": "ref2va",
+      "phase": "cold",
+      "startedAt": "2026-12-13T00:56:10.542Z",
+      "loadMs": null,
+      "firstProgressMs": 104.71247800000128,
+      "firstTokenMs": null,
+      "totalMs": 311270.84882,
+      "text": "subject_definitions:\n<Subject 1> is the young woman in <Picture 1>, with long dark purple hair, warm brown eyes, and a deep maroon satin slip dress worn under a matching loose robe.\n<Subject 2> is the young man in <Picture 2>, with short messy black hair, warm brown eyes, and a white button-down shirt with sleeves rolled to the elbows and black trousers.\n\nsummary:\n[reference generation] The target video depicts a brief, warm interaction in a small café where <Subject 1> sits by the window and <Subject 2> arrives with a letter. The scene focuses on their consistent character designs from <Picture 1> and <Picture 2> as they exchange two lines of dialogue.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - the long dark purple hair, facial features, and maroon satin outfit are retained.\n<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - the short black hair, white shirt, and black trousers are retained.\n\ndetailed_description:\nThe target video uses a high-quality 2D anime style with soft, warm lighting and a clean, minimalist aesthetic typical of slice-of-life animation.\n[Shot 1] The scene opens in a cozy neighbourhood café with light wooden furniture and large windows letting in soft daylight. <Subject 1>, the young woman with long dark purple hair, sits by the window in her deep maroon satin dress and robe. She holds a white teacup in both hands, looking towards the door with a gentle, expectant smile. The camera slowly pushes in slightly as the door chime rings and <Subject 2>, the young man with short black hair, enters wearing his white shirt and black trousers. He carries a folded white letter in his hand. He approaches the table and sits down opposite <Subject 1>. <Subject 1> (S1) looks up at him with relief and says in a warm, soft voice, <d>[English] You actually came.</d>\n[Shot 2] At 00:04.000, the shot cuts to a medium close-up focusing on <Subject 2> sitting across the table. He places the folded letter gently on the wooden surface between them. He meets <Subject 1>'s gaze and offers a reassuring, subtle smile. <Subject 2> (S2) replies in a calm, steady tone, <d>[English] I said I would.</d> The camera holds on their eye contact as the scene fades out.\n\noverall_soundscape: Soft café ambience, including a faint hum of the room and a subtle door chime at the start.\n\nnon_diegetic_music: A gentle, piano-accompanied acoustic track plays softly throughout the scene, maintaining a warm and intimate mood.",
+      "promptTokens": null,
+      "completionTokens": null,
+      "cachedTokens": null,
+      "promptPerSecond": null,
+      "predictedPerSecond": null,
+      "timings": {
+        "jobStartedAt": null,
+        "jobCompletedAt": null
+      },
+      "usage": null,
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 2493,
+        "sections": {
+          "subject_definitions": true,
+          "summary": true,
+          "retention_analysis": true,
+          "detailed_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "comfyui",
+      "fixture": "ref2va",
+      "phase": "warm",
+      "startedAt": "2026-12-13T01:01:21.813Z",
+      "loadMs": null,
+      "firstProgressMs": 43.57643100002315,
+      "firstTokenMs": null,
+      "totalMs": 256150.08877800003,
+      "text": "subject_definitions:\n<Subject 1> is the young woman in <Picture 1>, with long dark purple hair, warm brown eyes, and a deep maroon satin slip dress worn under a matching loose robe.\n<Subject 2> is the young man in <Picture 2>, with short messy black hair, warm brown eyes, and a white button-down shirt with sleeves rolled to the elbows and black trousers.\n\nsummary:\n[reference generation] The target video depicts a brief, warm interaction in a small café where <Subject 1> sits by the window and <Subject 2> arrives with a letter. The scene focuses on their consistent character designs from <Picture 1> and <Picture 2> as they exchange two lines of dialogue.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - the long dark purple hair, facial features, and maroon satin outfit are retained.\n<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - the short black hair, white shirt, and black trousers are retained.\n\ndetailed_description:\nThe target video uses a high-quality 2D anime style with soft, warm lighting and a clean, minimalist aesthetic typical of slice-of-life animation.\n[Shot 1] The scene opens in a cozy neighbourhood café with light wooden furniture and large windows letting in soft daylight. <Subject 1>, the young woman with long dark purple hair, sits by the window in her deep maroon satin dress and robe. She holds a white teacup in both hands, looking towards the door with a gentle, expectant smile. The camera slowly pushes in slightly as the door chime rings and <Subject 2>, the young man with short black hair, enters wearing his white shirt and black trousers. He carries a folded white letter in his hand. He approaches the table and sits down opposite <Subject 1>. <Subject 1> (S1) looks up at him with relief and says in a warm, soft voice, <d>[English] You actually came.</d>\n[Shot 2] At 00:04.000, the shot cuts to a medium close-up focusing on <Subject 2> sitting across the table. He places the folded letter gently on the wooden surface between them. He meets <Subject 1>'s gaze and offers a reassuring, subtle smile. <Subject 2> (S2) replies in a calm, steady tone, <d>[English] I said I would.</d> The camera holds on their eye contact as the scene fades out.\n\noverall_soundscape: Soft café ambience, including a faint hum of the room and a subtle door chime at the start.\n\nnon_diegetic_music: A gentle, piano-accompanied acoustic track plays softly throughout the scene, maintaining a warm and intimate mood.",
+      "promptTokens": null,
+      "completionTokens": null,
+      "cachedTokens": null,
+      "promptPerSecond": null,
+      "predictedPerSecond": null,
+      "timings": {
+        "jobStartedAt": null,
+        "jobCompletedAt": null
+      },
+      "usage": null,
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 2493,
+        "sections": {
+          "subject_definitions": true,
+          "summary": true,
+          "retention_analysis": true,
+          "detailed_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "t2va",
+      "phase": "cold",
+      "startedAt": "2026-12-13T01:06:12.978Z",
+      "loadMs": 32918.171054999926,
+      "firstProgressMs": null,
+      "firstTokenMs": 1885.920924999984,
+      "totalMs": 6079.892690000008,
+      "text": "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a medium shot frames a small bakery interior lit only by a single warm overhead bulb before sunrise. Flour dusts the front of a navy-blue apron worn by a calm middle-aged woman with hair pinned back, standing behind a wooden counter. She reaches up and pulls open the metal shutters of the storefront window, revealing deep blue pre-dawn light outside. The camera holds a static shot as she turns back, lifts a freshly baked loaf from a cooling rack, and places it gently on the wooden counter. [Shot 2] At 00:04.000, the camera cuts to a medium-wide shot from inside the bakery looking toward the now-open doorway. Outside in the blue dawn light, a tired-looking cyclist in a damp jacket sits on a battered bicycle, feet on the ground, waiting hesitantly. The baker looks toward the doorway and gestures inward with her open palm. The calm middle-aged woman with a warm, slightly husky voice (S1) says: <d>[English] First one of the morning is yours.</d> The cyclist nods quietly and pushes off the ground, rolling the bicycle through the doorway into the warm interior light.\n\noverall_soundscape: Metal shutters rattle upward against a quiet street. Bread crust crackles faintly as the loaf is set on wood. Outside, a bicycle chain ticks lightly in the cold air, followed by rubber tires on pavement and the soft creak of a door hinge swinging open.\n\nnon_diegetic_music: Sparse nylon-string guitar plucked at a slow tempo with occasional sustained low harmonics, fading gently at the end.",
+      "promptTokens": 3763,
+      "completionTokens": 347,
+      "cachedTokens": 0,
+      "promptPerSecond": 2030.761,
+      "predictedPerSecond": 82.769,
+      "timings": {
+        "prompt_n": 3763,
+        "predicted_n": 347,
+        "prompt_ms": 1853,
+        "predicted_ms": 4192.4,
+        "prompt_per_second": 2030.761,
+        "predicted_per_second": 82.769,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "draft_n": 302,
+        "draft_n_accepted": 200,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 147,
+          "head": {
+            "rounds": 147,
+            "drafted": 302,
+            "accepted": 200
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 3763,
+        "completion_tokens": 347,
+        "total_tokens": 4110,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 1558,
+        "sections": {
+          "integrated_multimodal_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "t2va",
+      "phase": "warm",
+      "startedAt": "2026-12-13T01:06:20.070Z",
+      "loadMs": null,
+      "firstProgressMs": null,
+      "firstTokenMs": 9.87350400001742,
+      "totalMs": 5133.226840000018,
+      "text": "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a medium-wide shot frames a small bakery interior before sunrise, warm amber light spilling from under metal shutters. The calm middle-aged baker Maya, a woman in her fifties with dusting flour across her navy apron and rolled sleeves, stands behind a worn wooden counter. The camera tracks slowly with her as she reaches up and pulls the shutters open with both hands, revealing a deep blue pre-dawn sky. Warm dough-laden air drifts out. She turns back inside, lifts a golden-brown fresh loaf from a cooling rack, and sets it gently on the wooden counter. The camera holds a static shot as Maya looks toward the open doorway where a tired cyclist in a damp jacket leans a bicycle against the exterior wall, waiting in the cold blue haze. Maya offers a warm, inviting smile and gestures inward with an open palm. The woman with a quiet, slightly hoarse voice (S1) says: <d>[English] First one of the morning is yours.</d> The cyclist hesitates a beat, then pushes the bicycle through the doorway and steps onto the warm interior floor.\n\noverall_soundscape: Metal shutters rattle upward over a quiet street, followed by the soft thud of the loaf being placed on wood. Outside, a light breeze carries faint distant traffic. The bicycle kickstand clicks as it folds, and a bicycle tire rolls across the threshold onto tile. Fabric rustles as the apron shifts. The interior hums with the low crackle of a pilot light and the faint tick of a warming oven.\n\nnon_diegetic_music: A sparse nylon-string guitar at a slow tempo with gentle fingerpicked chords, accompanied by a single sustained low cello note that fades quietly beneath the final footsteps.",
+      "promptTokens": 3763,
+      "completionTokens": 373,
+      "cachedTokens": 3763,
+      "promptPerSecond": null,
+      "predictedPerSecond": 72.83,
+      "timings": {
+        "prompt_n": 0,
+        "predicted_n": 373,
+        "prompt_ms": 0.3,
+        "predicted_ms": 5121.5,
+        "prompt_per_second": 0,
+        "predicted_per_second": 72.83,
+        "cache_n": 3763,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 3763,
+        "draft_n": 351,
+        "draft_n_accepted": 188,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 184,
+          "head": {
+            "rounds": 184,
+            "drafted": 351,
+            "accepted": 188
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 3763,
+        "completion_tokens": 373,
+        "total_tokens": 4136,
+        "prompt_tokens_details": {
+          "cached_tokens": 3763
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 1714,
+        "sections": {
+          "integrated_multimodal_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "t2va",
+      "phase": "warm-different-prompt",
+      "startedAt": "2026-12-13T01:06:26.215Z",
+      "loadMs": null,
+      "firstProgressMs": null,
+      "firstTokenMs": 125.70527399994899,
+      "totalMs": 7751.066680000047,
+      "text": "```text\nintegrated_multimodal_description: [Shot 1] Live-action, cinematic, a medium-wide shot frames the interior of a small bakery before sunrise. Warm amber light spills from under the shutter slats onto a wooden counter lined with empty wire racks. A calm middle-aged woman with flour dusted across her navy apron and forearms stands at the front of the shop, her back to the camera. She grips the edge of the metal shutters and pushes them upward; they rattle and slide with a heavy metallic groan, and pale blue dawn light floods in, mixing with the warm interior glow. The camera holds a static shot as she turns back toward the counter, picks up a freshly baked golden loaf from the cooling rack with both hands, and sets it gently on the worn wooden surface. Steam rises from the crust in thin curls. Through the now-open doorway, a tired cyclist in a damp jacket leans a bicycle against the exterior wall, shifting weight from one foot to the other in the blue pre-dawn air. The baker notices him, and a quiet smile crosses her face. She raises one hand in a welcoming gesture toward the doorway. The woman with a calm, slightly raspy voice (S1) says: <d>[English] First one of the morning is yours.</d> [Shot 2] At 00:06.500, the camera cuts to a medium shot from inside the bakery looking toward the open doorway. The cyclist steps across the threshold, his shoes leaving faint damp prints on the tile. He approaches the counter slowly, eyes moving toward the loaf. The baker slides the loaf forward on a sheet of parchment paper. The camera pushes in with small amplitude at slow speed as the cyclist wraps both cold hands around the warm bread, exhales a visible breath, and the steam between them catches the early light. [Shot 3] At 00:11.000, the camera cuts to a close-up of the baker's hands withdrawing from frame, leaving the counter where the loaf sat. A single crumb remains on the parchment. The camera holds a static shot as the warm light dims slightly, dust motes drift through the amber air, and the bakery falls into a still, quiet calm.\n\noverall_soundscape: Metal shutters rattle upward over a quiet street. Inside, the soft thud of a loaf set on wood, the crackle of a cooling crust, and the faint scrape of a wire rack. Distant birdsong at the edges of dawn. A bicycle kickstand clicks down, damp shoe soles press onto tile, and parchment paper rustles as the loaf is handed across the counter. The room tone stays low and close, with the faint hum of an oven pilot light.\n\nnon_diegetic_music: Sustained soft piano notes at a slow tempo with long pauses between phrases, accompanied by a low held string tone that barely rises in volume before fading to silence.\n```",
+      "promptTokens": 3782,
+      "completionTokens": 609,
+      "cachedTokens": 3712,
+      "promptPerSecond": 615.114,
+      "predictedPerSecond": 79.879,
+      "timings": {
+        "prompt_n": 70,
+        "predicted_n": 609,
+        "prompt_ms": 113.8,
+        "predicted_ms": 7624,
+        "prompt_per_second": 615.114,
+        "predicted_per_second": 79.879,
+        "cache_n": 3712,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 3756,
+        "draft_n": 552,
+        "draft_n_accepted": 341,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 268,
+          "head": {
+            "rounds": 268,
+            "drafted": 552,
+            "accepted": 341
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 3782,
+        "completion_tokens": 609,
+        "total_tokens": 4391,
+        "prompt_tokens_details": {
+          "cached_tokens": 3712
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 2698,
+        "sections": {
+          "integrated_multimodal_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": true,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "ref2va",
+      "phase": "warm",
+      "startedAt": "2026-12-13T01:06:34.982Z",
+      "loadMs": null,
+      "firstProgressMs": null,
+      "firstTokenMs": 6883.958069000044,
+      "totalMs": 14475.888381000026,
+      "text": "subject_definitions: \n<Subject 1> is the young woman shown in <Picture 1>, featuring long dark purple hair, amber eyes, wearing a burgundy silk slip dress with lace detailing and a matching burgundy silk robe draped loosely off her shoulders.\n<Subject 2> is the young man shown in <Picture 2>, featuring messy dark hair, brown eyes, dressed in a casual white button-down shirt with sleeves rolled up, dark trousers, and brown shoes.\n\nsummary: \n[reference generation] The target video depicts a warm, intimate encounter between <Subject 1> and <Subject 2> inside a cozy neighborhood cafe, maintaining strict visual consistency with the provided character sheets.\n\nretention_analysis: \n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's burgundy silk attire, long dark hair, and amber eyes are strictly maintained.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's white button-down shirt, dark trousers, and messy dark hair are strictly maintained.\n<Picture 1> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 1>.\n<Picture 2> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 2>.\n\ndetailed_description: \nThe target video is rendered in a high-quality anime style with soft, warm lighting typical of a slice-of-life genre. [Shot 1] A medium shot establishes the interior of a small, warm neighborhood cafe with wooden textures and soft ambient lighting. <Subject 1>, the young woman with long dark purple hair and amber eyes, sits by a window seat. She is wearing the burgundy silk slip dress with lace detailing and the matching silk robe draped loosely off her shoulders, holding a warm ceramic cup of tea with both hands. Her expression is calm and expectant as she looks toward the entrance. [Shot 2] At 00:04.000, the shot cuts to a medium-full shot of the cafe entrance. <Subject 2>, the young man with messy dark hair and brown eyes, enters the frame wearing a white button-down shirt with sleeves rolled up and dark trousers. He walks with a steady pace towards the table, holding a folded letter in his hand. He approaches the table where <Subject 1> is waiting and sits down opposite her, placing the letter gently on the table. [Shot 3] At 00:09.000, the shot cuts to a close-up focusing on <Subject 1> looking at <Subject 2>. A soft, genuine smile graces her face as she makes eye contact. <Subject 1> (S1) speaks softly with a tone of relief and warmth, <d>[Japanese] You actually came.</d> The camera holds on the interaction, capturing the emotional connection between the two characters in the intimate setting.\n\noverall_soundscape: \nThe background ambience consists of a quiet, low-frequency hum of a peaceful cafe, subtle clinking of distant ceramic cups, and the soft murmur of indistinct conversation.\n\nnon_diegetic_music: \nA gentle, sentimental piano melody plays in the background, evoking a sense of warmth and reunion.",
+      "promptTokens": 9605,
+      "completionTokens": 711,
+      "cachedTokens": 0,
+      "promptPerSecond": 2266.346,
+      "predictedPerSecond": 93.665,
+      "timings": {
+        "prompt_n": 9605,
+        "predicted_n": 711,
+        "prompt_ms": 4238.1,
+        "predicted_ms": 7590.9,
+        "prompt_per_second": 2266.346,
+        "predicted_per_second": 93.665,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "draft_n": 614,
+        "draft_n_accepted": 463,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 241,
+          "head": {
+            "rounds": 241,
+            "drafted": 614,
+            "accepted": 463
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 9605,
+        "completion_tokens": 711,
+        "total_tokens": 10316,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 3050,
+        "sections": {
+          "subject_definitions": true,
+          "summary": true,
+          "retention_analysis": true,
+          "detailed_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "ref2va",
+      "phase": "warm",
+      "startedAt": "2026-12-13T01:06:50.474Z",
+      "loadMs": null,
+      "firstProgressMs": null,
+      "firstTokenMs": 347.23502999998163,
+      "totalMs": 7900.1765359999845,
+      "text": "subject_definitions: \n<Subject 1> is the young woman shown in <Picture 1>, featuring long dark purple hair, amber eyes, wearing a burgundy silk slip dress with lace detailing and a matching burgundy silk robe draped loosely off her shoulders.\n<Subject 2> is the young man shown in <Picture 2>, featuring messy dark hair, brown eyes, dressed in a casual white button-down shirt with sleeves rolled up, dark trousers, and brown shoes.\n\nsummary: \n[reference generation] The target video depicts a warm, intimate encounter between <Subject 1> and <Subject 2> inside a cozy neighborhood cafe, maintaining strict visual consistency with the provided character sheets.\n\nretention_analysis: \n<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's burgundy silk attire, long dark hair, and amber eyes are strictly maintained.\n<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's white button-down shirt, dark trousers, and messy dark hair are strictly maintained.\n<Picture 1> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 1>.\n<Picture 2> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 2>.\n\ndetailed_description: \nThe target video is rendered in a high-quality anime style with soft, warm lighting typical of a slice-of-life genre. [Shot 1] A medium shot establishes the interior of a small, warm neighborhood cafe with wooden textures and soft ambient lighting. <Subject 1>, the young woman with long dark purple hair and amber eyes, sits by a window seat. She is wearing the burgundy silk slip dress with lace detailing and the matching silk robe draped loosely off her shoulders, holding a warm ceramic cup of tea with both hands. Her expression is calm and expectant as she looks toward the entrance. [Shot 2] At 00:04.000, the shot cuts to a medium-full shot of the cafe entrance. <Subject 2>, the young man with messy dark hair and brown eyes, enters the frame wearing a white button-down shirt with sleeves rolled up and dark trousers. He walks with a steady pace towards the table, holding a folded letter in his hand. He approaches the table where <Subject 1> is waiting and sits down opposite her, placing the letter gently on the table. [Shot 3] At 00:09.000, the shot cuts to a close-up focusing on <Subject 1> looking at <Subject 2>. A soft, genuine smile graces her face as she makes eye contact. <Subject 1> (S1) speaks softly with a tone of relief and warmth, <d>[Japanese] You actually came.</d> The camera holds on the interaction, capturing the emotional connection between the two characters in the intimate setting.\n\noverall_soundscape: \nThe background ambience consists of a quiet, low-frequency hum of a peaceful cafe, subtle clinking of distant ceramic cups, and the soft murmur of indistinct conversation.\n\nnon_diegetic_music: \nA gentle, sentimental piano melody plays in the background, evoking a sense of warmth and reunion.",
+      "promptTokens": 9605,
+      "completionTokens": 711,
+      "cachedTokens": 9605,
+      "promptPerSecond": null,
+      "predictedPerSecond": 94.145,
+      "timings": {
+        "prompt_n": 0,
+        "predicted_n": 711,
+        "prompt_ms": 0.2,
+        "predicted_ms": 7552.2,
+        "prompt_per_second": 0,
+        "predicted_per_second": 94.145,
+        "cache_n": 9605,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "draft_n": 613,
+        "draft_n_accepted": 462,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 242,
+          "head": {
+            "rounds": 242,
+            "drafted": 613,
+            "accepted": 462
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 9605,
+        "completion_tokens": 711,
+        "total_tokens": 10316,
+        "prompt_tokens_details": {
+          "cached_tokens": 9605
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 3050,
+        "sections": {
+          "subject_definitions": true,
+          "summary": true,
+          "retention_analysis": true,
+          "detailed_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    },
+    {
+      "backend": "halogen",
+      "fixture": "ref2va",
+      "phase": "warm-different-prompt",
+      "startedAt": "2026-12-13T01:06:59.392Z",
+      "loadMs": null,
+      "firstProgressMs": null,
+      "firstTokenMs": 4452.0762170000235,
+      "totalMs": 13677.924467999954,
+      "text": "subject_definitions:\n<Picture 1> is the character reference sheet for <Subject 1> (Akari), providing her facial features, long dark purple hair, amber eyes, burgundy lace-trimmed slip dress, matching robe, and specific expression sheets ranging from gentle smiles to closed-eyed calmness.\n<Picture 2> is the character reference sheet for <Subject 2> (Daichi), providing his messy black hair, brown eyes, white button-down shirt with rolled sleeves, black trousers, and expression sheets ranging from neutral to blushing.\n\nsummary:\n[reference generation] The target video depicts a quiet, intimate meeting between <Subject 1> and <Subject 2> inside a cafe, strictly adhering to the visual character designs provided in <Picture 1> and <Picture 2>. The scene transitions from an initial greeting to a quieter, lingering moment, maintaining the specific wardrobe and character likenesses defined in the reference sheets.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - Akari’s burgundy dress, robe, hair length, and amber eye color are retained exactly as shown in <Picture 1>.\n<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - Daichi’s white shirt, black trousers, and messy hair texture are retained exactly as shown in <Picture 2>.\n<Audio 1>: reference - The ambient sound of the cafe and the dialogue delivery are generated to match the intimate setting, referencing the quiet mood implied by the character sheets.\n\ndetailed_description:\nThe target video is rendered in a clean, high-quality anime style with warm, soft lighting suitable for a romantic or dramatic scene. [Shot 1] A medium shot captures <Subject 1> (Akari) seated by a sunlit cafe window, her long dark purple hair cascading over her shoulders and the burgundy lace trim of her slip dress clearly visible against the soft light. She holds a warm cup of tea with both hands, her expression gentle and anticipating. To the right, <Subject 2> (Daichi) enters the frame, his white button-down shirt and black trousers crisp and clean. He approaches the table holding a folded letter in his hand. He sits opposite her, placing the letter gently on the table. Looking into her amber eyes, Daichi speaks softly, <d>[Japanese] Yakushita ne.</d> Akari offers a small, shy smile in response. [Shot 2] At 00:05.000, the camera angle shifts to a profile view from the side of the table, framing both characters intimately. The focus tightens on their interaction, capturing the subtle shift in atmosphere. The noise of the cafe fades into a soft hum. Daichi leans back slightly, his expression turning serious and tender. The camera slowly zooms in on his face, highlighting the intensity in his brown eyes, before panning gently to catch Akari’s serene, closed-eye smile. A soft, melancholic piano melody begins to play as the visual lingers on their shared silence.\n\noverall_soundscape:\nThe soundscape begins with the faint, warm murmur of a cafe and the clinking of a teaspoon against a ceramic cup. As the scene progresses to the final shot, the background noise dissolves into a quiet, airy silence to emphasize intimacy.\n\nnon_diegetic_music:\nA solo piano score enters during the final shot, playing a slow, sentimental melody with a touch of nostalgia, swelling gently to underscore the emotional weight of the reunion.",
+      "promptTokens": 9624,
+      "completionTokens": 752,
+      "cachedTokens": 5376,
+      "promptPerSecond": 2190.82,
+      "predictedPerSecond": 81.521,
+      "timings": {
+        "prompt_n": 4248,
+        "predicted_n": 752,
+        "prompt_ms": 1939,
+        "predicted_ms": 9224.6,
+        "prompt_per_second": 2190.82,
+        "predicted_per_second": 81.521,
+        "cache_n": 5376,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "draft_n": 674,
+        "draft_n_accepted": 443,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 309,
+          "head": {
+            "rounds": 309,
+            "drafted": 674,
+            "accepted": 443
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        },
+        "differences": [
+          "The active checkpoint, tokenizer, chat template and sampling implementation belong to the local backend. Native ComfyUI token streams and seeded output can differ."
+        ]
+      },
+      "usage": {
+        "prompt_tokens": 9624,
+        "completion_tokens": 752,
+        "total_tokens": 10376,
+        "prompt_tokens_details": {
+          "cached_tokens": 5376
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "finishReason": "stop",
+      "errors": [],
+      "validity": {
+        "length": 3330,
+        "sections": {
+          "subject_definitions": true,
+          "summary": true,
+          "retention_analysis": true,
+          "detailed_description": true,
+          "overall_soundscape": true,
+          "non_diegetic_music": true
+        },
+        "preamble": false,
+        "fenced": false,
+        "empty": false
+      }
+    }
+  ]
+}

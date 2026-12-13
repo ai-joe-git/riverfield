@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import type { ComfyEvent } from "@comfyorg/sdk";
 import { isFileInput, type App } from "./registry.ts";
 import type { FileValue, Frame, Values } from "./runner.ts";
+import type { LocalWriterReceipt } from "./local-writer.ts";
 
 export type Status = "starting" | "queued" | "running" | "succeeded" | "failed" | "canceled" | "expired" | "lost";
 const TERMINAL = new Set<Status>(["succeeded", "failed", "canceled", "expired", "lost"]);
@@ -74,6 +75,8 @@ export type Entry = {
   /** Optional Production Engine association; the canonical decision is never stored here. */
   production?: RenderProductionScope;
   productionAssetIds?: string[];
+  /** Native local-writer evidence: backend, model, prompt/reference hashes and actual parameters. */
+  writer?: LocalWriterReceipt[];
   error: { message: string; class_type?: string | null; node?: string | null } | null;
   /** Per-node wall time observed from the backend's own progress stream. Cheap: it never asks
    *  the device to synchronize. `ms` is set only when an actual ComfyUI execution boundary
@@ -382,6 +385,27 @@ export class History {
       entry.outputs.push({ file, type: mediaKind(ext, "video"), name: source.split("/").pop() || file, node: "assembled" });
     }
     if (!entry.outputs.length) { this.fail(entry, "the assembled run produced no video"); return entry; }
+    entry.status = "succeeded";
+    entry.started ??= new Date().toISOString();
+    entry.finished = new Date().toISOString();
+    entry.seconds = secondsBetween(entry.started, entry.finished);
+    entry.total = secondsBetween(entry.created, entry.finished);
+    entry.error = null;
+    this.save(entry);
+    this.live.delete(entry.id);
+    return entry;
+  }
+
+  /** Complete a text-only app run without a ComfyUI job. The saved output is the same plain
+   *  `.txt` the Graph's SaveText node would have produced, so the existing viewer and links
+   *  keep working. */
+  completeText(entry: Entry, text: string, meta: { writer?: LocalWriterReceipt[]; name?: string; node?: string } = {}): Entry {
+    const folder = join(this.dir, entry.id);
+    mkdirSync(folder, { recursive: true });
+    const file = "out-01.txt";
+    writeFileSync(join(folder, file), text, "utf8");
+    entry.outputs = [{ file, type: "text", name: meta.name || "prompt-enhancer.txt", node: meta.node || "halogen" }];
+    if (meta.writer?.length) entry.writer = meta.writer;
     entry.status = "succeeded";
     entry.started ??= new Date().toISOString();
     entry.finished = new Date().toISOString();

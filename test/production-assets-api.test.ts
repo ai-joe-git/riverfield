@@ -62,7 +62,7 @@ test("MCP 2 MP H3 assets archive their output and registered frames feed a saved
   const base=`http://127.0.0.1:${port}`;
   const server=spawn(process.execPath,["--experimental-strip-types","--disable-warning=ExperimentalWarning","server/server.ts"],{
     env:{...process.env,PORT:String(port),RIVERFIELD_HOST:"127.0.0.1",RIVERFIELD_OUT:out,
-      COMFY_BASE_URL:`http://127.0.0.1:${backendPort}`,RIVERFIELD_PASSCODE:"",RIVERFIELD_MAX_ACTIVE:"0",RIVERFIELD_MAX_RUNS_PER_DAY:"0"},
+      COMFY_BASE_URL:`http://127.0.0.1:${backendPort}`,RIVERFIELD_PASSCODE:"",RIVERFIELD_MAX_ACTIVE:"0",RIVERFIELD_MAX_RUNS_PER_DAY:"0",RIVERFIELD_HALOGEN:"0"},
     stdio:["ignore","pipe","pipe"],
   });
   let log="";

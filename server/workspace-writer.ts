@@ -14,13 +14,15 @@ export type WorkspaceWriter = {
 type NativeWriter = {
   app: string; node: string; mode: string; system: string;
   sampling: Record<SamplingKey, number>; sample: boolean; maxTokens: number; thinking: boolean; defaultTemplate: boolean;
+  /** TextGenerateV2 `mtp`: auto | off | a pinned depth/tree mode. */
+  mtp: unknown;
   nativeModel: unknown;
 };
 export type WriterReference = { slot: string; assetId?: string; sha256: string; kind: "image" | "audio" };
 export type WriterReceipt = {
   segment: number; brief: string; systemPrompt: string; systemSha256: string; userMessage: string;
   references: WriterReference[]; model: string; backend: string; runtimeVersion?: string; workflow: Omit<NativeWriter, "system">;
-  requestParameters: Record<string, unknown>; differences: string[]; rawResponse: unknown; finalPrompt: string; finalPromptSha256: string;
+  requestParameters: Record<string, unknown>; promptCacheKey?: string; differences: string[]; rawResponse: unknown; finalPrompt: string; finalPromptSha256: string;
 };
 export function writerHash(value: string | Uint8Array) {
   return createHash("sha256").update(value).digest("hex");
@@ -83,7 +85,8 @@ export function resolveNativeWriter(app: App, mode: string): NativeWriter {
   if (!Number.isSafeInteger(inputs.max_length) || Number(inputs.max_length) < 1) throw new InputError("Invalid native writer output limit.");
   const clip = Array.isArray(inputs.clip) ? graph[String(inputs.clip[0])] : undefined;
   return { app: app.id, node, mode, system, sampling, sample, maxTokens: Number(inputs.max_length),
-    thinking: inputs.thinking === true, defaultTemplate: true, nativeModel: clip?.inputs.clip_name ?? clip?.inputs.model_name };
+    thinking: inputs.thinking === true, defaultTemplate: true, mtp: inputs.mtp ?? "auto",
+    nativeModel: clip?.inputs.clip_name ?? clip?.inputs.model_name };
 }
 
 export function workspaceSystemPrompt(app: App, mode: string): string {
@@ -111,7 +114,12 @@ export function workspaceWriterParameters(writer: WorkspaceWriter, native: Nativ
     requestParameters.enable_thinking = native.thinking;
   }
   if (!native.thinking && writer.reasoningNone) requestParameters.reasoning_effort = "none";
-  if (writer.backend === "halogen" && writer.noStore) requestParameters.prompt_cache_policy = "no_store";
+  if (writer.backend === "halogen") {
+    requestParameters.prompt_cache_policy = writer.noStore ? "no_store" : "default";
+    if (native.mtp === "off") requestParameters.drafter = "serial";
+    else if (native.mtp !== undefined && native.mtp !== "auto")
+      differences.push(`Native TextGenerateV2 MTP mode ${String(native.mtp)} has no exact Halogen equivalent; the embedded adaptive MTP head is used.`);
+  }
   if (!("chat_template_kwargs" in requestParameters || "enable_thinking" in requestParameters || "reasoning_effort" in requestParameters))
     differences.push("Thinking follows the active backend template because no writing-specific control was verified.");
   return { requestParameters, differences };
@@ -132,17 +140,20 @@ export function validateWorkspaceImages(writer: WorkspaceWriter, images: FileVal
   return images.map(imageMime);
 }
 
-export function workspaceChatContent(writer: WorkspaceWriter, prompt: string, images: FileValue[]) {
+export function workspaceChatContent(writer: WorkspaceWriter, prompt: string, images: FileValue[], options: { imagesFirst?: boolean } = {}) {
   const formats = validateWorkspaceImages(writer, images);
-  return images.length ? [
-    { type: "text", text: prompt },
-    ...images.map((image, index) => ({ type: "image_url", image_url: { url: `data:${formats[index]};base64,${Buffer.from(image.bytes).toString("base64")}` } })),
-  ] : prompt;
+  if (!images.length) return prompt;
+  const parts = images.map((image, index) => ({ type: "image_url", image_url: { url: `data:${formats[index]};base64,${Buffer.from(image.bytes).toString("base64")}` } }));
+  // The installed ComfyUI Qwen text-encoder template prepends image blocks to the user
+  // text (llama_template_images). Callers that must reproduce that graph set imagesFirst.
+  return options.imagesFirst
+    ? [...parts, { type: "text", text: prompt }]
+    : [{ type: "text", text: prompt }, ...parts];
 }
 
 export const DEFAULT_WORKSPACE_WRITER_TIMEOUT_MS = 600_000;
 
-function normalizePrompt(content: unknown): string {
+export function normalizeWorkspaceText(content: unknown): string {
   if (typeof content !== "string") return "";
   let text = content.replace(/^(?:\s*<think>[\s\S]*?<\/think>)+\s*/i, "").trim();
   if (/^<think>/i.test(text)) return "";
@@ -154,12 +165,49 @@ function normalizePrompt(content: unknown): string {
   return text;
 }
 
+/** One OpenAI-compatible completion through the active local writer. Every Riverfield
+ *  intelligence path (prompt enhancer, observer, and later analyzers) uses this request shape
+ *  instead of carrying its own HTTP client. */
+export async function writeWorkspaceCompletion(writer: WorkspaceWriter, input: {
+  system: string; prompt: string; images: FileValue[]; requestParameters: Record<string, unknown>;
+  signal?: AbortSignal; timeoutMs?: number; imagesFirst?: boolean; promptCacheKey?: string;
+}, request = fetch): Promise<{ rawResponse: any; choice: any }> {
+  const content = workspaceChatContent(writer, input.prompt, input.images, { imagesFirst: input.imagesFirst });
+  const timeoutMs = input.timeoutMs ?? Number(process.env.RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS || DEFAULT_WORKSPACE_WRITER_TIMEOUT_MS);
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647)
+    throw new Error("RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS must be a positive timeout in milliseconds.");
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = input.signal ? AbortSignal.any([timeout, input.signal]) : timeout;
+  const parameters = { ...input.requestParameters };
+  if (writer.backend === "halogen" && input.promptCacheKey && parameters.prompt_cache_key === undefined)
+    parameters.prompt_cache_key = input.promptCacheKey;
+  try {
+    const response = await request(writer.baseUrl + "/chat/completions", {
+      method: "POST", redirect: "error", headers: { "content-type": "application/json" }, signal,
+      body: JSON.stringify({ model: writer.model, ...parameters,
+        messages: [{ role: "system", content: input.system }, { role: "user", content }] }),
+    });
+    if (!response.ok) throw new Error(`BlackRiver's local prompt writer returned HTTP ${response.status}.`);
+    const rawResponse = await response.json();
+    return { rawResponse, choice: rawResponse?.choices?.[0] };
+  } catch (error) {
+    if (timeout.aborted && !input.signal?.aborted)
+      throw new Error(`BlackRiver's local prompt writer timed out after ${timeoutMs / 1000} seconds.`, { cause: error });
+    throw error;
+  }
+}
+
 export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: App, input: {
   prompt: string; mode: string; media: Record<string, unknown>; signal?: AbortSignal;
   audit?: { segment: number; brief: string; references: WriterReference[]; save: (receipt: WriterReceipt) => void };
   allowedPictures?: number;
   allowedAudios?: number;
   singleLine?: boolean;
+  /** The installed ComfyUI Qwen tokenizer prepends images to the user text. */
+  imagesFirst?: boolean;
+  /** Per-call completeness bound. The default keeps the existing writer contract at 12,000. */
+  maxChars?: number;
+  promptCacheKey?: string;
   /** Native H3 accepts its writer's scene formatting. Compare optional quoted words for the audit. */
   h3Dialogue?: string[];
 }, request = fetch): Promise<string> {
@@ -170,32 +218,17 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   if (Object.keys(input.media).some(key => key.startsWith("video")))
     throw new InputError("This local writer path accepts image references. Video reference enhancement needs Riverfield's video-capable enhancer.");
   const images = Object.entries(input.media).filter(([key]) => /^image\d+$/.test(key)).sort(([a], [b]) => Number(a.slice(5)) - Number(b.slice(5))).map(([, value]) => value as FileValue);
-  const content = workspaceChatContent(writer, input.prompt, images);
-  const timeoutMs = Number(process.env.RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS || DEFAULT_WORKSPACE_WRITER_TIMEOUT_MS);
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647)
-    throw new Error("RIVERFIELD_WORKSPACE_WRITER_TIMEOUT_MS must be a positive timeout in milliseconds.");
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = input.signal ? AbortSignal.any([timeout, input.signal]) : timeout;
-  let rawResponse: any;
-  let choice: any;
-  try {
-    const response = await request(writer.baseUrl + "/chat/completions", {
-      method: "POST", redirect: "error", headers: { "content-type": "application/json" }, signal,
-      body: JSON.stringify({ model: writer.model, ...requestParameters,
-        messages: [{ role: "system", content: system }, { role: "user", content }] }),
-    });
-    if (!response.ok) throw new Error(`BlackRiver's local prompt writer returned HTTP ${response.status}.`);
-    rawResponse = await response.json();
-    choice = rawResponse?.choices?.[0];
-  } catch (error) {
-    if (timeout.aborted && !input.signal?.aborted)
-      throw new Error(`BlackRiver's local prompt writer timed out after ${timeoutMs / 1000} seconds.`, { cause: error });
-    throw error;
-  }
-  const normalized = normalizePrompt(choice?.message?.content);
+  const maxChars = input.maxChars ?? 12000;
+  if (!Number.isSafeInteger(maxChars) || maxChars < 1)
+    throw new Error("The writer's maximum output length must be a positive integer.");
+  const { rawResponse, choice } = await writeWorkspaceCompletion(writer, {
+    system, prompt: input.prompt, images, requestParameters, signal: input.signal,
+    imagesFirst: input.imagesFirst, promptCacheKey: input.promptCacheKey,
+  }, request);
+  const normalized = normalizeWorkspaceText(choice?.message?.content);
   const text = input.singleLine ? normalized.replace(/\s*\r?\n\s*/g, " ") : normalized;
-  if (choice?.finish_reason === "length" || !text || text.length > 12000)
-    throw new Error("BlackRiver's local writer did not return a complete prompt within Riverfield's 12,000-character limit.");
+  if (choice?.finish_reason === "length" || !text || text.length > maxChars)
+    throw new Error(`BlackRiver's local writer did not return a complete prompt within Riverfield's ${maxChars.toLocaleString("en-US")}-character limit.`);
   validateWriterReferences(text, input.allowedPictures ?? images.length, input.allowedAudios);
   const actual = nativeDialogueLines(text);
   if (input.h3Dialogue) {
@@ -209,7 +242,8 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   }
   input.audit?.save({ segment: input.audit.segment, brief: input.audit.brief, systemPrompt: system, systemSha256: writerHash(system),
     userMessage: input.prompt, references: input.audit.references, model: writer.model, backend: writer.backend ?? "openai-compatible",
-    runtimeVersion: writer.runtimeVersion, workflow, requestParameters, differences, rawResponse,
+    runtimeVersion: writer.runtimeVersion, workflow, requestParameters,
+    ...(input.promptCacheKey ? { promptCacheKey: input.promptCacheKey } : {}), differences, rawResponse,
     finalPrompt: text, finalPromptSha256: writerHash(text) });
   return text;
 }

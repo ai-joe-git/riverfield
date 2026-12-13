@@ -1,0 +1,20 @@
+subject_definitions:
+<Picture 1> is the character reference sheet for <Subject 1> (Akari), providing her facial features, long dark purple hair, amber eyes, burgundy lace-trimmed slip dress, matching robe, and specific expression sheets ranging from gentle smiles to closed-eyed calmness.
+<Picture 2> is the character reference sheet for <Subject 2> (Daichi), providing his messy black hair, brown eyes, white button-down shirt with rolled sleeves, black trousers, and expression sheets ranging from neutral to blushing.
+
+summary:
+[reference generation] The target video depicts a quiet, intimate meeting between <Subject 1> and <Subject 2> inside a cafe, strictly adhering to the visual character designs provided in <Picture 1> and <Picture 2>. The scene transitions from an initial greeting to a quieter, lingering moment, maintaining the specific wardrobe and character likenesses defined in the reference sheets.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - Akari’s burgundy dress, robe, hair length, and amber eye color are retained exactly as shown in <Picture 1>.
+<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - Daichi’s white shirt, black trousers, and messy hair texture are retained exactly as shown in <Picture 2>.
+<Audio 1>: reference - The ambient sound of the cafe and the dialogue delivery are generated to match the intimate setting, referencing the quiet mood implied by the character sheets.
+
+detailed_description:
+The target video is rendered in a clean, high-quality anime style with warm, soft lighting suitable for a romantic or dramatic scene. [Shot 1] A medium shot captures <Subject 1> (Akari) seated by a sunlit cafe window, her long dark purple hair cascading over her shoulders and the burgundy lace trim of her slip dress clearly visible against the soft light. She holds a warm cup of tea with both hands, her expression gentle and anticipating. To the right, <Subject 2> (Daichi) enters the frame, his white button-down shirt and black trousers crisp and clean. He approaches the table holding a folded letter in his hand. He sits opposite her, placing the letter gently on the table. Looking into her amber eyes, Daichi speaks softly, <d>[Japanese] Yakushita ne.</d> Akari offers a small, shy smile in response. [Shot 2] At 00:05.000, the camera angle shifts to a profile view from the side of the table, framing both characters intimately. The focus tightens on their interaction, capturing the subtle shift in atmosphere. The noise of the cafe fades into a soft hum. Daichi leans back slightly, his expression turning serious and tender. The camera slowly zooms in on his face, highlighting the intensity in his brown eyes, before panning gently to catch Akari’s serene, closed-eye smile. A soft, melancholic piano melody begins to play as the visual lingers on their shared silence.
+
+overall_soundscape:
+The soundscape begins with the faint, warm murmur of a cafe and the clinking of a teaspoon against a ceramic cup. As the scene progresses to the final shot, the background noise dissolves into a quiet, airy silence to emphasize intimacy.
+
+non_diegetic_music:
+A solo piano score enters during the final shot, playing a slow, sentimental melody with a touch of nostalgia, swelling gently to underscore the emotional weight of the reunion.

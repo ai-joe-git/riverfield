@@ -1,0 +1,21 @@
+subject_definitions: 
+<Subject 1> is the young woman shown in <Picture 1>, featuring long dark purple hair, amber eyes, wearing a burgundy silk slip dress with lace detailing and a matching burgundy silk robe draped loosely off her shoulders.
+<Subject 2> is the young man shown in <Picture 2>, featuring messy dark hair, brown eyes, dressed in a casual white button-down shirt with sleeves rolled up, dark trousers, and brown shoes.
+
+summary: 
+[reference generation] The target video depicts a warm, intimate encounter between <Subject 1> and <Subject 2> inside a cozy neighborhood cafe, maintaining strict visual consistency with the provided character sheets.
+
+retention_analysis: 
+<Subject 1> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's burgundy silk attire, long dark hair, and amber eyes are strictly maintained.
+<Subject 2> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - The character's white button-down shirt, dark trousers, and messy dark hair are strictly maintained.
+<Picture 1> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 1>.
+<Picture 2> (character design reference): fully_preserved - Used to define the facial geometry and clothing details of <Subject 2>.
+
+detailed_description: 
+The target video is rendered in a high-quality anime style with soft, warm lighting typical of a slice-of-life genre. [Shot 1] A medium shot establishes the interior of a small, warm neighborhood cafe with wooden textures and soft ambient lighting. <Subject 1>, the young woman with long dark purple hair and amber eyes, sits by a window seat. She is wearing the burgundy silk slip dress with lace detailing and the matching silk robe draped loosely off her shoulders, holding a warm ceramic cup of tea with both hands. Her expression is calm and expectant as she looks toward the entrance. [Shot 2] At 00:04.000, the shot cuts to a medium-full shot of the cafe entrance. <Subject 2>, the young man with messy dark hair and brown eyes, enters the frame wearing a white button-down shirt with sleeves rolled up and dark trousers. He walks with a steady pace towards the table, holding a folded letter in his hand. He approaches the table where <Subject 1> is waiting and sits down opposite her, placing the letter gently on the table. [Shot 3] At 00:09.000, the shot cuts to a close-up focusing on <Subject 1> looking at <Subject 2>. A soft, genuine smile graces her face as she makes eye contact. <Subject 1> (S1) speaks softly with a tone of relief and warmth, <d>[Japanese] You actually came.</d> The camera holds on the interaction, capturing the emotional connection between the two characters in the intimate setting.
+
+overall_soundscape: 
+The background ambience consists of a quiet, low-frequency hum of a peaceful cafe, subtle clinking of distant ceramic cups, and the soft murmur of indistinct conversation.
+
+non_diegetic_music: 
+A gentle, sentimental piano melody plays in the background, evoking a sense of warmth and reunion.

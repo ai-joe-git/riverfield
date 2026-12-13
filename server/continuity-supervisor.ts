@@ -17,6 +17,8 @@ export type SeniorContinuityInput = {
     recordContinuityReview(id: string, input: any, actor: any, commandKey?: string): ProductionSnapshot;
   };
   runner: Runner;
+  /** Native Halogen completion. When omitted, the observer app runs on ComfyUI. */
+  complete?: (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string }>;
   outDir: string;
   productionId: string;
   preparedReviewId: string;
@@ -59,17 +61,26 @@ export async function runSeniorContinuityReview(input: SeniorContinuityInput): P
     };
     batch.images.forEach((image, index) => { values[`frame${index + 1}`] = readImage(image); });
     const batchStarted = now(); const batchClock = Date.now();
-    const { job, outputs } = await input.runner.runTexts(app, values);
-    const raw = outputs[0]?.text ?? ""; const batchFinished = now(); const elapsedMs = Date.now() - batchClock;
+    let raw = "", jobId = "";
+    if (input.complete) {
+      const result = await input.complete(values);
+      raw = result.text;
+      jobId = result.jobId ?? `halogen-senior-${batch.id}`;
+    } else {
+      const { job, outputs } = await input.runner.runTexts(app, values);
+      raw = outputs[0]?.text ?? "";
+      jobId = job.id;
+    }
+    const batchFinished = now(); const elapsedMs = Date.now() - batchClock;
     mkdirSync(join(artifactDir, batch.id), { recursive: true });
     writeFileSync(join(artifactDir, batch.id, "system-prompt.txt"), prompt.system);
     writeFileSync(join(artifactDir, batch.id, "input-prompt.txt"), prompt.input);
     writeFileSync(join(artifactDir, batch.id, "raw-output.txt"), raw);
     let parsed: any;
-    try { parsed = parseObject(raw); } catch (error) { errors.push(`${batch.id}: ${(error as Error).message}`); batchLogs.push({ batchId: batch.id, jobId: job.id, status: job.status, error: (error as Error).message, rawOutputHash: sha256(raw), startedAt: batchStarted, finishedAt: batchFinished, elapsedMs, imageCount: batch.images.length }); continue; }
+    try { parsed = parseObject(raw); } catch (error) { errors.push(`${batch.id}: ${(error as Error).message}`); batchLogs.push({ batchId: batch.id, jobId, status: "succeeded", error: (error as Error).message, rawOutputHash: sha256(raw), startedAt: batchStarted, finishedAt: batchFinished, elapsedMs, imageCount: batch.images.length }); continue; }
     const validated = validateSeniorContinuityOutput(parsed, plan, batch);
     findings.push(...validated.findings); dispositions.push(...validated.dispositions); correctionPlans.push(...validated.correctionPlans); errors.push(...validated.errors.map((error) => `${batch.id}: ${error}`)); unreviewed.push(...validated.unreviewedBaselineFindings);
-    batchLogs.push({ batchId: batch.id, jobId: job.id, status: job.status, rawOutputHash: sha256(raw), startedAt: batchStarted, finishedAt: batchFinished, elapsedMs, imageCount: batch.images.length, coverageComplete: validated.coverageComplete });
+    batchLogs.push({ batchId: batch.id, jobId, status: "succeeded", rawOutputHash: sha256(raw), startedAt: batchStarted, finishedAt: batchFinished, elapsedMs, imageCount: batch.images.length, coverageComplete: validated.coverageComplete });
     writeFileSync(join(artifactDir, batch.id, "parsed-output.json"), json(parsed));
     writeFileSync(join(artifactDir, batch.id, "validated-findings.json"), json(validated.findings));
     writeFileSync(join(artifactDir, batch.id, "baseline-dispositions.json"), json(validated.dispositions));

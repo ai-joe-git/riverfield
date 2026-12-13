@@ -44,6 +44,10 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 // refused (guard.ts foreign()). RIVERFIELD_OUT moves out/ (history, the run count), RIVERFIELD_HOST the listening address.
 // web/examples/ holds one example per app, written by lab/publish.py; /api/apps carries it along.
 import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
+import { HalogenRuntime } from "./halogen-runtime.ts";
+import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
+import { acquireTextPhase } from "./text-phase.ts";
+import { createLocalObserverComplete } from "./local-observer.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -125,6 +129,8 @@ type PromptJob = {
   id: string; appId: string; status: "running" | "succeeded" | "failed";
   values?: Values; error?: string; progress: { done: number; total: number };
   startedAt: string; finishedAt?: string;
+  /** Native writer evidence and why ComfyUI was used instead, when it was. */
+  writer?: LocalWriterReceipt[]; fallbackReason?: string;
 };
 const promptJobs = new Map<string, PromptJob>();
 
@@ -154,6 +160,15 @@ const publicAnalysisJob = (job: LockedAnalysisJob) => ({
     return { ...rest, ...(block?.key ? { key: block.key, blockStatus: block.status } : {}) };
   }),
 });
+/** The observer's isolated completion: native Halogen when configured, otherwise the
+ *  installed ComfyUI observer graph. A configured Halogen failure is reported, never hidden. */
+async function observerTextComplete(observer: App, values: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string }> {
+  const local = createLocalObserverComplete({ halogen, runner: getRunner() });
+  if (local) return local(values, signal);
+  const { outputs } = await getRunner().runTexts(observer, values, signal);
+  return { text: outputs[0]?.text ?? "" };
+}
+
 function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; blockId?: string; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
   const model = observerModel(String(input.model ?? "").trim() || DEFAULT_OBSERVER_MODEL_ID);
   const requestKey = input.requestKey || `locked-analysis:${productionId}:${[...input.assetIds].sort().join(",")}:${model.id}:${input.force ? 1 : 0}`;
@@ -173,10 +188,7 @@ function startLockedAnalysisJob(productionId: string, input: { assetIds: string[
     job.startedAt = new Date().toISOString();
     try {
       const observer = createObserverApp(model);
-      const complete: AnalysisComplete = async (values, signal) => {
-        const { outputs } = await getRunner().runTexts(observer, values, signal);
-        return { text: outputs[0]?.text ?? "" };
-      };
+      const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal);
       const analysis = await analyzeAssetsIntoStore({
         productions, productionId, assetIds: job.assetIds, ...(input.kind ? { kind: input.kind } : {}),
         ...(input.blockId ? { blockId: input.blockId } : {}),
@@ -240,11 +252,17 @@ const usesWorkspaceEnhancer = (app: App | undefined, value: unknown) =>
 const observations = () => observationManager ??= new ObservationManager({
   outDir, productions, inference: inference.run, runner: getRunner(),
   mediaRoots: productionMediaRoots(outDir), whisperApp: byId.get("whisper-turbo"),
+  localComplete: async (values, signal) => {
+    const complete = createLocalObserverComplete({ halogen, runner: getRunner() });
+    if (!complete) throw new Error("The native Halogen observer is disabled.");
+    return complete(values, signal);
+  },
 });
 const studioURL=`http://127.0.0.1:${process.env.PORT||3000}`;
 const mcpURL=process.env.RIVERFIELD_AGENT_MCP_URL||`${studioURL}/mcp`;
 const native=new NativeRuntime(join(outDir,"native-runtime"));
 const nativeLoads=new Set<AbortController>();
+const halogen=new HalogenRuntime();
 const prepareNative=async(p:Provider,signal:AbortSignal)=>{
   if(!p.runtimeProfile){await native.unload();return p;}
   const profile=native.get(p.runtimeProfile!);
@@ -480,7 +498,7 @@ async function jobView(id: string) {
  * call. The inline workflow enhancer is deliberately switched off afterwards so
  * the same prompt is not enhanced twice.
  */
-async function enhanceDirectorValues(app: App, values: Values, runner: Runner | undefined, enhancer: App, only?: number, onProgress?: (done: number, total: number) => void, writer?: WorkspaceWriter, signal?: AbortSignal, audit?: { segments: WriterReceipt[]; assetIds: Record<string, string>; checkpoint: () => void }, lockedBlocks?: Array<import("./production-types.ts").LockedBlock>): Promise<Values> {
+async function enhanceDirectorValues(app: App, values: Values, runner: Runner | undefined, enhancer: App, only?: number, onProgress?: (done: number, total: number) => void, writer?: WorkspaceWriter, signal?: AbortSignal, audit?: { segments: WriterReceipt[]; assetIds: Record<string, string>; checkpoint: () => void }, lockedBlocks?: Array<import("./production-types.ts").LockedBlock>, writerOptions?: { imagesFirst?: boolean; maxChars?: number; promptCacheKey?: string }): Promise<Values> {
   const next: Values = { ...values };
   type Target =
     | { kind: "windows"; spec: any; prompts: string[] }
@@ -603,6 +621,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
       : undefined;
     const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, { prompt, mode, media, signal, h3Dialogue,
       singleLine: target.kind === "lines", allowedPictures: pictures, allowedAudios: next.audio_mode === "locked" ? 0 : audios,
+      ...(writerOptions ?? {}),
       ...(audit ? { audit: { segment: i + 1, brief: draft, references, save: (receipt: WriterReceipt) => {
         audit.segments.push(receipt);
         audit.checkpoint();
@@ -653,6 +672,37 @@ function directorMediaValues(app: App, appId: string, rawValues: Record<string,u
   return out;
 }
 
+function localPromptMaxChars(): number {
+  const value = Number(process.env.RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS || 32_000);
+  return Number.isSafeInteger(value) && value > 0 ? value : 32_000;
+}
+
+type NativeWriterSession = { writer: WorkspaceWriter; release: () => Promise<void>; cacheKey: string } | { fallbackReason: string };
+
+/** One text-phase lease for a whole group of consecutive writer calls. The Halogen model stays
+ *  loaded across them; only ComfyUI's cached models are released and its text lease closed. */
+async function beginNativeWriter({ signal, appId, mode, system }: { signal?: AbortSignal; appId: string; mode: string; system: string }): Promise<NativeWriterSession> {
+  if (!localWriterEnabled()) return { fallbackReason: "RIVERFIELD_HALOGEN is disabled" };
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await acquireTextPhase(getRunner(), { signal, staysResident: comfyWorkerStaysResident() });
+    await halogen.ensure(signal);
+    const writer = await resolveLocalWriter(halogen);
+    if (!writer) {
+      await release().catch(() => undefined);
+      return { fallbackReason: "Halogen is not serving the target model" };
+    }
+    return { writer, release, cacheKey: localWriterCacheKey(appId, mode, system) };
+  } catch (error) {
+    if (release) await release().catch(() => undefined);
+    return { fallbackReason: (error as Error).message || String(error) };
+  }
+}
+
+function nativeWriterOptions(session: { cacheKey: string }) {
+  return { imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey };
+}
+
 /**
  * Start a prompt-only Qwen job without holding a browser request open for minutes.
  * The browser polls prompt-jobs/:id; the job itself has no deadline. No video renderer
@@ -671,26 +721,48 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
   const values: Values = { ...rawValues, ...directorMediaValues(app, app.id, rawValues) };
   void (async () => {
     try {
-      if (!enhancer) throw new Error("Prompt enhancer app is not installed");
-      if (all) {
-        let total = 1;
-        if (typeof values.segment_windows === "string" && values.segment_windows.trim()) {
-          try {
-            const windows = (JSON.parse(values.segment_windows) as { windows?: unknown[] }).windows;
-            if (Array.isArray(windows) && windows.length) total = windows.length;
-          } catch { /* let the enhancer report the invalid timeline */ }
-        } else if (typeof values.segment_prompts === "string") {
-          total = Math.max(1, values.segment_prompts.split(/\r?\n/).filter((line) => line.trim()).length);
+      await inference.run(app.name, async () => {
+        if (!enhancer) throw new Error("Prompt enhancer app is not installed");
+        if (all) {
+          let total = 1;
+          if (typeof values.segment_windows === "string" && values.segment_windows.trim()) {
+            try {
+              const windows = (JSON.parse(values.segment_windows) as { windows?: unknown[] }).windows;
+              if (Array.isArray(windows) && windows.length) total = windows.length;
+            } catch { /* let the enhancer report the invalid timeline */ }
+          } else if (typeof values.segment_prompts === "string") {
+            total = Math.max(1, values.segment_prompts.split(/\r?\n/).filter((line) => line.trim()).length);
+          }
+          job.progress.total = total;
         }
-        job.progress.total = total;
-      }
-      const enhanced = await enhanceDirectorValues(app, values, getRunner(), enhancer, index, (done, total) => {
-        job.progress = { done, total: Math.max(1, total) };
-      }, undefined, undefined, undefined, lockedContext(String(values.production_id ?? ""))?.blocks);
-      for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
-      const composedPreview = lockedRunConsistency(app, enhanced);
-      job.values = composedPreview.values;
-      job.status = "succeeded";
+        const mode = String(values.prompt_mode ?? (values.flex_mode === "ref2va" ? "ref2va" : "t2va"));
+        let session: NativeWriterSession | null = null;
+        // Video references stay on ComfyUI for this first integration. Only a timeline with no
+        // native video input is eligible for the local Halogen writer.
+        if (!hasNativeVideo(values as Record<string, unknown>)) {
+          const system = resolveNativeWriter(enhancer, mode).system;
+          session = await beginNativeWriter({ appId: app.id, mode, system });
+        }
+        if (session && "fallbackReason" in session) {
+          job.fallbackReason = session.fallbackReason;
+        }
+        const active = session && "writer" in session ? session : null;
+        const receipts: WriterReceipt[] = [];
+        try {
+          const enhanced = await enhanceDirectorValues(app, values, getRunner(), enhancer, index, (done, total) => {
+            job.progress = { done, total: Math.max(1, total) };
+          }, active?.writer, undefined, { segments: receipts, assetIds: {}, checkpoint: () => {} },
+          lockedContext(String(values.production_id ?? ""))?.blocks,
+          active ? nativeWriterOptions(active) : undefined);
+          for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
+          const composedPreview = lockedRunConsistency(app, enhanced);
+          job.values = composedPreview.values;
+          if (receipts.length) job.writer = receipts.map(compactWriterReceipt);
+          job.status = "succeeded";
+        } finally {
+          if (active) await active.release().catch(() => undefined);
+        }
+      });
       job.finishedAt = new Date().toISOString();
     } catch (error) {
       job.status = "failed";
@@ -761,11 +833,11 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
   images[`frame${parentFiles.length + 1}`] = file(assetPath);
   const system = derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM;
+  const observer = createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID));
   const runInspection = async (prompt: string) => {
-    const { outputs } = await getRunner().runTexts(createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID)), {
+    const { text } = await observerTextComplete(observer, {
       system_prompt: system, prompt, temperature: 0.1, max_output_tokens: 900, top_k: 0, top_p: 0.9, seed: 0, thinking: false, ...images,
     });
-    const text = outputs[0]?.text ?? "";
     return { text, verdict: referenceJson(text) };
   };
   const first = await runInspection(basePrompt);
@@ -1199,6 +1271,8 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
       });
       return { text };
     }
+    const local = createLocalObserverComplete({ halogen, runner: getRunner() });
+    if (local) return local(input, signal);
     let last: unknown;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -1685,6 +1759,30 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   return history.view(entry);
 }
 
+/** The standalone Prompt Enhancer app: one system prompt, one user prompt, ordered images. */
+async function runStandalonePromptEnhancer(app: App, values: Values, signal?: AbortSignal):
+  Promise<{ text: string; writer: LocalWriterReceipt[] } | { fallbackReason: string }> {
+  const mode = String(values.prompt_mode);
+  const prompt = String(values.prompt);
+  const enhancerSystem = resolveNativeWriter(app, mode).system;
+  const session = await beginNativeWriter({ signal, appId: app.id, mode, system: enhancerSystem });
+  if ("fallbackReason" in session) return { fallbackReason: session.fallbackReason };
+  try {
+    const media = Object.fromEntries(Object.entries(values).filter(([key]) => /^image[1-9]$/.test(key)));
+    const references = Object.entries(media)
+      .sort(([a], [b]) => Number(a.slice(5)) - Number(b.slice(5)))
+      .map(([slot, value]) => ({ slot, kind: "image" as const, sha256: writerHash((value as { bytes: Uint8Array }).bytes) }));
+    const receipts: WriterReceipt[] = [];
+    const text = await writeWorkspacePrompt(session.writer, app, {
+      prompt, mode, media, imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey,
+      audit: { segment: 1, brief: prompt, references, save: (receipt) => receipts.push(receipt) },
+    });
+    return { text, writer: receipts.map(compactWriterReceipt) };
+  } finally {
+    await session.release().catch(() => undefined);
+  }
+}
+
 /** Submit in the background; the entry tells the UI how it goes. */
 function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
   if(requestKey){const old=history.findRequest(requestKey, owner);if(old){if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");return history.view(old);}}
@@ -1694,7 +1792,19 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
   void (async () => {
     try {
       await inference.run(app.name, async () => {
+        // The standalone native Prompt Enhancer is text-only. A video reference or an
+        // unavailable runtime keeps the existing ComfyUI graph.
+        if (localPromptEnhancerEligible(app.id, values as Record<string, unknown>)) {
+          const local = await runStandalonePromptEnhancer(app, values, controller.signal);
+          if (!("fallbackReason" in local)) {
+            history.completeText(entry, local.text, { writer: local.writer, node: "halogen" });
+            contact();
+            return;
+          }
+          history.setRender(entry, { localWriter: { backend: "halogen", fallbackReason: local.fallbackReason } });
+        }
         await native.unload();
+        await halogen.parkForComfy(controller.signal);
         let runValues = values;
         // New recurring identities declared by the plan become durable before the first compose,
         // so every later segment reuses the same bytes and hash.
@@ -1863,20 +1973,11 @@ async function wake(signal?: AbortSignal) {
 // resident: only `./start.sh --on-demand` lets the studio park it and hand the GPU over.
 studioTextTasks.setRelease(async (signal) => {
   const runner = getRunner();
-  if (guard.hosted) { await runner.release(); return; }
-  const lease = randomUUID();
-  const complete = () => runner.releaseTextPhase(lease);
-  try {
-    if (!comfyWorkerStaysResident()) {
-      const response = await runner.workspaceComfy(true);
-      if (!response.ok) throw new Error(`ComfyUI could not release the text phase (HTTP ${response.status}).`);
-    }
-    await runner.release(signal, lease);
-  } catch (error) {
-    await complete().catch(() => {});
-    throw error;
+  if (guard.hosted) {
+    await runner.release();
+    return async () => undefined;
   }
-  return complete;
+  return acquireTextPhase(runner, { signal, staysResident: comfyWorkerStaysResident() });
 });
 
 const server = createServer(async (req, res) => {
@@ -2393,10 +2494,7 @@ const server = createServer(async (req, res) => {
           const modelId = typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_OBSERVER_MODEL_ID;
           const model = observerModel(modelId);
           const observer = createObserverApp(model);
-          const complete: AnalysisComplete = async (values, signal) => {
-            const { outputs } = await getRunner().runTexts(observer, values, signal);
-            return { text: outputs[0]?.text ?? "" };
-          };
+          const complete: AnalysisComplete = (values, signal) => observerTextComplete(observer, values, signal);
           const force = body.force === true;
           const analysis = await analyzeAssetsIntoStore({
             productions, productionId: id, assetIds: requested,
@@ -2671,6 +2769,7 @@ const server = createServer(async (req, res) => {
           try {
             result = await runSeniorContinuityReview({
               store: productions, runner: getRunner(), outDir, productionId: id,
+              complete: createLocalObserverComplete({ halogen, runner: getRunner() }),
               preparedReviewId: body.preparedReviewId, baselineReviewId: body.baselineReviewId,
               ...(typeof body.maxImages === "number" ? { maxImages: body.maxImages } : {}),
               ...(Array.isArray(body.humanAuditFindings) ? { humanAuditFindings: body.humanAuditFindings } : {}),
@@ -3006,10 +3105,14 @@ const server = createServer(async (req, res) => {
           if (!raw || typeof raw.values !== "object" || raw.values === null || Array.isArray(raw.values)) throw new InputError("Expected values");
           const index = Number.isInteger(raw.index) ? Number(raw.index) : undefined;
           if (raw.all !== true && index === undefined) throw new InputError("Pass index for one segment or all:true for the whole timeline");
-          try {
-            await getRunner().ping();
-          } catch (error) {
-            return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
+          const promptValues = { ...(raw.values as Record<string, unknown>), ...directorMediaValues(app, app.id, raw.values as Record<string, unknown>) };
+          const localCandidate = localWriterEnabled() && !hasNativeVideo(promptValues) && halogen.configured();
+          if (!localCandidate) {
+            try {
+              await getRunner().ping();
+            } catch (error) {
+              return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
+            }
           }
           return send(res, 202, startPromptJob(app, raw.values as Record<string, unknown>, index, raw.all === true));
         }
@@ -3032,10 +3135,26 @@ const server = createServer(async (req, res) => {
           const values: Values = { ...(raw.values as Record<string, unknown>), ...directorMediaValues(app, id!, raw.values as Record<string,unknown>) };
           const index = Number.isInteger(raw.index) ? Number(raw.index) : undefined;
           if (raw.all !== true && index === undefined) throw new InputError("Pass index for one segment or all:true for the whole timeline");
-          const enhanced = await enhanceDirectorValues(app, values, getRunner(), enhancer, index);
-          // Never send FileValues back to the browser.
-          for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
-          return send(res, 200, { values: enhanced });
+          const mode = String(values.prompt_mode ?? (values.flex_mode === "ref2va" ? "ref2va" : "t2va"));
+          let session: NativeWriterSession | null = null;
+          let fallbackReason = "";
+          if (!hasNativeVideo(values as Record<string, unknown>)) {
+            const system = resolveNativeWriter(enhancer, mode).system;
+            session = await beginNativeWriter({ appId: app.id, mode, system });
+          }
+          if (session && "fallbackReason" in session) { fallbackReason = session.fallbackReason; }
+          const active = session && "writer" in session ? session : null;
+          const receipts: WriterReceipt[] = [];
+          try {
+            const enhanced = await inference.run(app.name, () => enhanceDirectorValues(app, values, getRunner(), enhancer, index,
+              undefined, active?.writer, undefined, { segments: receipts, assetIds: {}, checkpoint: () => {} }, undefined,
+              active ? nativeWriterOptions(active) : undefined));
+            // Never send FileValues back to the browser.
+            for (const [key,value] of Object.entries(enhanced)) if (value && typeof value==="object" && "bytes" in value) delete enhanced[key];
+            return send(res, 200, { values: enhanced, ...(receipts.length ? { writer: receipts.map(compactWriterReceipt) } : {}), ...(fallbackReason ? { fallbackReason } : {}) });
+          } finally {
+            if (active) await active.release().catch(() => undefined);
+          }
         }
         if (req.method === "PUT" && !sub) {
           const raw = await (await toRequest(req, 24)).json() as { values?: unknown; savedAt?: unknown };
@@ -3419,12 +3538,29 @@ const server = createServer(async (req, res) => {
         let option: unknown;
         try { option = JSON.parse(String(form.get("workspace_writer") || "null")); }
         catch { throw new InputError("A valid local Workspace writer is required."); }
-        const writer = option ? validateWorkspaceWriter(option) : undefined;
+        const externalWriter = option ? validateWorkspaceWriter(option) : undefined;
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
         if (!enhancer) throw new InputError("Riverfield's prompt enhancer manifest is missing.");
         const controller = new AbortController();
         const stop = () => controller.abort();
         res.once("close", stop);
+        let session: NativeWriterSession | null = null;
+        const sessionState: { release: (() => Promise<void>) | null } = { release: null };
+        const ensureSession = async (): Promise<{ writer: WorkspaceWriter; release: () => Promise<void>; cacheKey: string }> => {
+          if (!session) {
+            const mode = "ref2va";
+            session = await beginNativeWriter({ signal: controller.signal, appId: app.id, mode, system: resolveNativeWriter(enhancer, mode).system });
+          }
+          const active = session;
+          if ("fallbackReason" in active)
+            throw new InputError(`Select the active BlackRiver local model before running the native prompt enhancer. ${active.fallbackReason}`);
+          sessionState.release = active.release;
+          return active;
+        };
+        const localConfig = !externalWriter && halogen.configured() ? halogen.config() : null;
+        const writerKey = externalWriter ? writerHash(JSON.stringify(externalWriter))
+          : localConfig ? writerHash(JSON.stringify({ backend: "halogen", model: localConfig.modelId, endpoint: `${localConfig.apiBase}/v1`, checkpoint: localConfig.checkpointRel }))
+          : undefined;
         try {
           const assetIds = workspaceAssetIds(form);
           if (Object.keys(assetIds).length) {
@@ -3436,24 +3572,31 @@ const server = createServer(async (req, res) => {
                 throw new InputError(`The bytes of ${slot} do not match the registered reference ${assetId}.`);
             }
           }
-          const record = await workspaceProduction.prepareApp({ app: app.id, model: writer?.model ?? "", requestKey, owner: me,
-            fingerprint: workspaceFingerprint(app.id, values, preset, assetIds), writerKey: writer ? writerHash(JSON.stringify(writer)) : undefined,
-            ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" }) },
+          const preparationScope = { app: app.id, model: externalWriter?.model ?? localConfig?.modelId ?? "", requestKey, owner: me,
+            fingerprint: workspaceFingerprint(app.id, values, preset, assetIds), writerKey,
+            ...(app.id.startsWith("ltx-") ? {} : { draftContract: "h3-plain" as const }) };
+          const record = await inference.run("Prepare native prompts", () => workspaceProduction.prepareApp(preparationScope,
             async (segments, checkpoint) => {
-            if (!writer) throw new InputError("Select the active BlackRiver local model before running the native prompt enhancer.");
+            const writer = externalWriter ?? (await ensureSession()).writer;
+            preparationScope.model = writer.model;
             await ensureLockedBlocksForRun(app, resolved);
             const enhanced = await enhanceDirectorValues(app, resolved, undefined, enhancer, undefined, undefined, writer, controller.signal,
-              { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks);
+              { segments, assetIds, checkpoint }, lockedContext(String(resolved.production_id ?? ""))?.blocks,
+              session && "writer" in session ? nativeWriterOptions(session) : undefined);
             if (!segments.length) throw new InputError("Enhancement was enabled but no segment was prepared.");
             const patch = Object.fromEntries(["segment_windows", "segment_prompts", "prompt", "global_prompt"]
               .filter(key => typeof enhanced[key] === "string" && enhanced[key] !== resolved[key]).map(key => [key, enhanced[key]]));
             const prepared = composePreparedPrompts(app, resolved, patch as Record<string, unknown>, segments);
             return { values: { ...prepared.patch, prompt_enhancer: false }, segments };
-          });
+          }));
           return send(res, 200, { applied: true, model: record.model, preparationId: record.preparationId,
             prompts: record.segments.map(segment => ({ segment: segment.segment, finalPromptSha256: segment.finalPromptSha256 })),
+            ...(record.segments.some(segment => segment.backend === "halogen") ? { writer: record.segments.map(compactWriterReceipt) } : {}),
             ...(!requestKey ? { values: record.values } : {}) });
-        } finally { res.off("close", stop); }
+        } finally {
+          if (sessionState.release) await sessionState.release().catch(() => undefined);
+          res.off("close", stop);
+        }
       }
       if (req.method === "POST" && area === "apps" && sub === "run") {
         const app = byId.get(id);
@@ -3654,10 +3797,14 @@ const server = createServer(async (req, res) => {
               }
             }
           }
-          try {
-            await getRunner().ping();
-          } catch (error) {
-            return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
+          const localPromptOnly = app.id === "prompt-enhancer" && localWriterEnabled()
+            && localPromptEnhancerEligible(app.id, resolved as Record<string, unknown>) && halogen.configured();
+          if (!localPromptOnly) {
+            try {
+              await getRunner().ping();
+            } catch (error) {
+              return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
+            }
           }
           let lockedReport: LockedBlockReport | undefined;
           // Declared recurring identities exist before this request composes its prompts.
@@ -3671,6 +3818,7 @@ const server = createServer(async (req, res) => {
             enforceLockedApproval(lockedReport, resolved);
           }
           if (!guard.hosted && app.section === "video" && app.id.includes("h3") && !(requestKey && studioRenderPreflight.has(requestKey))) {
+            await halogen.parkForComfy();
             await getRunner().admitRender(app.id);
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
@@ -3929,6 +4077,23 @@ const server = createServer(async (req, res) => {
             return send(res, id === "restart" ? 200 : 202, { ...(state ?? {}), gpu: await gpuStatus(true) });
           } catch (e) { throw new InputError((e as Error).message); }
         }
+      }
+      if (area === "halogen") {
+        localAccess(req);
+        if (req.method === "GET" && !id) {
+          if (!halogen.configured()) return send(res, 200, { configured: false, running: false, ready: false });
+          try { return send(res, 200, { configured: true, ...await halogen.status() }); }
+          catch (error) { return send(res, 200, { configured: true, running: false, ready: false, error: (error as Error).message }); }
+        }
+        if (req.method === "POST" && id === "start") {
+          if (!halogen.configured()) return send(res, 409, { error: "The BlackRiver Halogen launch selection is not available." });
+          const status = await inference.run("Start native Halogen writer", () => halogen.ensure());
+          return send(res, 200, status);
+        }
+        if (req.method === "POST" && id === "stop") {
+          return send(res, 200, await halogen.stopOwned());
+        }
+        return send(res, 404, { error: "unknown Halogen action" });
       }
       if (area === "flags" && parts.length === 2) {
         if (req.method === "GET") return send(res, 200, { mediocre: flags.list() });

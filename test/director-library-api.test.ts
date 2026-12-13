@@ -30,7 +30,7 @@ test("MCP and the real HTTP/SDK pipeline carry eight selected FL2VA endpoints wi
   return send(404,{});
  });
  const backendPort=await listen(backend),reservation=createServer(),port=await listen(reservation);await new Promise<void>(r=>reservation.close(()=>r()));
- const child=spawn(process.execPath,["--experimental-strip-types","--disable-warning=ExperimentalWarning","server/server.ts"],{cwd:process.cwd(),env:{...process.env,PORT:String(port),RIVERFIELD_HOST:"127.0.0.1",RIVERFIELD_OUT:out,COMFY_BASE_URL:`http://127.0.0.1:${backendPort}`,RIVERFIELD_PASSCODE:"",RIVERFIELD_MAX_ACTIVE:"0",RIVERFIELD_MAX_RUNS_PER_DAY:"0"},stdio:["ignore","pipe","pipe"]});
+ const child=spawn(process.execPath,["--experimental-strip-types","--disable-warning=ExperimentalWarning","server/server.ts"],{cwd:process.cwd(),env:{...process.env,PORT:String(port),RIVERFIELD_HOST:"127.0.0.1",RIVERFIELD_OUT:out,COMFY_BASE_URL:`http://127.0.0.1:${backendPort}`,RIVERFIELD_PASSCODE:"",RIVERFIELD_MAX_ACTIVE:"0",RIVERFIELD_MAX_RUNS_PER_DAY:"0",RIVERFIELD_HALOGEN:"0"},stdio:["ignore","pipe","pipe"]});
  let log="";child.stdout.on('data',b=>log+=b);child.stderr.on('data',b=>log+=b);let client:StudioMcp|undefined;
  try{
   await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error(log)),10000);const inspect=()=>{if(log.includes('riverfield on')){clearTimeout(timer);child.stdout.off('data',inspect);resolve();}};child.stdout.on('data',inspect);inspect();});

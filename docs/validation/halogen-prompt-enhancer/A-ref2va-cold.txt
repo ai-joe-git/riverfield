@@ -1,0 +1,19 @@
+subject_definitions:
+<Subject 1> is the young woman in <Picture 1>, with long dark purple hair, warm brown eyes, and a deep maroon satin slip dress worn under a matching loose robe.
+<Subject 2> is the young man in <Picture 2>, with short messy black hair, warm brown eyes, and a white button-down shirt with sleeves rolled to the elbows and black trousers.
+
+summary:
+[reference generation] The target video depicts a brief, warm interaction in a small café where <Subject 1> sits by the window and <Subject 2> arrives with a letter. The scene focuses on their consistent character designs from <Picture 1> and <Picture 2> as they exchange two lines of dialogue.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - the long dark purple hair, facial features, and maroon satin outfit are retained.
+<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - the short black hair, white shirt, and black trousers are retained.
+
+detailed_description:
+The target video uses a high-quality 2D anime style with soft, warm lighting and a clean, minimalist aesthetic typical of slice-of-life animation.
+[Shot 1] The scene opens in a cozy neighbourhood café with light wooden furniture and large windows letting in soft daylight. <Subject 1>, the young woman with long dark purple hair, sits by the window in her deep maroon satin dress and robe. She holds a white teacup in both hands, looking towards the door with a gentle, expectant smile. The camera slowly pushes in slightly as the door chime rings and <Subject 2>, the young man with short black hair, enters wearing his white shirt and black trousers. He carries a folded white letter in his hand. He approaches the table and sits down opposite <Subject 1>. <Subject 1> (S1) looks up at him with relief and says in a warm, soft voice, <d>[English] You actually came.</d>
+[Shot 2] At 00:04.000, the shot cuts to a medium close-up focusing on <Subject 2> sitting across the table. He places the folded letter gently on the wooden surface between them. He meets <Subject 1>'s gaze and offers a reassuring, subtle smile. <Subject 2> (S2) replies in a calm, steady tone, <d>[English] I said I would.</d> The camera holds on their eye contact as the scene fades out.
+
+overall_soundscape: Soft café ambience, including a faint hum of the room and a subtle door chime at the start.
+
+non_diegetic_music: A gentle, piano-accompanied acoustic track plays softly throughout the scene, maintaining a warm and intimate mood.

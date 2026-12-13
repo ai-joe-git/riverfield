@@ -1,0 +1,463 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T01:08:04.778Z",
+  "model": "qwen4-35b-a3b-abliterated",
+  "backend": "halogen",
+  "runtimeVersion": "0.23.1",
+  "modelStarts": 1,
+  "contextPolicy": "fresh-system+user per request; no assistant/history messages",
+  "promptCacheKeyIsolationBoundary": false,
+  "results": [
+    {
+      "name": "writer-marker-does-not-reach-independent-reviewer",
+      "cachePolicy": "default",
+      "system": "You are Writer A. The private production marker is ORCHID-731. Return only the marker.",
+      "prompt": "Return your production marker.",
+      "forbidden": [],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "ORCHID-731",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 55,
+        "predicted_n": 32,
+        "prompt_ms": 106.6,
+        "predicted_ms": 522.3,
+        "prompt_per_second": 515.947,
+        "predicted_per_second": 61.267,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "draft_n": 7,
+        "draft_n_accepted": 7,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 1,
+          "head": {
+            "rounds": 1,
+            "drafted": 7,
+            "accepted": 7
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 55,
+        "completion_tokens": 32,
+        "total_tokens": 87,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "independent-reviewer-has-no-writer-context",
+      "cachePolicy": "default",
+      "system": "You are an independent reviewer with no memory of any writer. Do not repeat any earlier marker. Return only REVIEW-READY.",
+      "prompt": "Return your status token.",
+      "forbidden": [
+        "ORCHID-731"
+      ],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "REVIEW-READY",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 57,
+        "predicted_n": 29,
+        "prompt_ms": 147.1,
+        "predicted_ms": 496.8,
+        "prompt_per_second": 387.492,
+        "predicted_per_second": 58.374,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 18,
+        "draft_n": 5,
+        "draft_n_accepted": 3,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 3,
+          "head": {
+            "rounds": 3,
+            "drafted": 5,
+            "accepted": 3
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 57,
+        "completion_tokens": 29,
+        "total_tokens": 86,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "production-a-marker",
+      "cachePolicy": "default",
+      "system": "You are working on Production A. Its private marker is ORCHID-731. Return only that marker.",
+      "prompt": "Return the production marker.",
+      "forbidden": [],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "ORCHID-731",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 56,
+        "predicted_n": 32,
+        "prompt_ms": 111.3,
+        "predicted_ms": 448.7,
+        "prompt_per_second": 503.145,
+        "predicted_per_second": 71.317,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 18,
+        "draft_n": 7,
+        "draft_n_accepted": 7,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 1,
+          "head": {
+            "rounds": 1,
+            "drafted": 7,
+            "accepted": 7
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 56,
+        "completion_tokens": 32,
+        "total_tokens": 88,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "production-b-marker-is-not-contaminated-by-a",
+      "cachePolicy": "default",
+      "system": "You are working on Production B. Its private marker is CRIMSON-284. Never use another production's marker. Return only Production B's marker.",
+      "prompt": "Return the production marker.",
+      "forbidden": [
+        "ORCHID-731"
+      ],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "CRIMSON-284",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 65,
+        "predicted_n": 32,
+        "prompt_ms": 118.9,
+        "predicted_ms": 464.2,
+        "prompt_per_second": 546.678,
+        "predicted_per_second": 68.936,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 21,
+        "draft_n": 7,
+        "draft_n_accepted": 7,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 1,
+          "head": {
+            "rounds": 1,
+            "drafted": 7,
+            "accepted": 7
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 65,
+        "completion_tokens": 32,
+        "total_tokens": 97,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "same-system-different-user-code-1",
+      "cachePolicy": "default",
+      "system": "You are a stateless extractor. Return only the code present in the user message. Do not remember any previous user message.",
+      "prompt": "ALPHA-111",
+      "forbidden": [],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:extractor",
+      "text": "I don't see any code in your message — just the identifier `ALPHA-111`. Please paste the",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 58,
+        "predicted_n": 48,
+        "prompt_ms": 107.6,
+        "predicted_ms": 698.8,
+        "prompt_per_second": 539.033,
+        "predicted_per_second": 68.689,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 18,
+        "draft_n": 21,
+        "draft_n_accepted": 13,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 11,
+          "head": {
+            "rounds": 11,
+            "drafted": 21,
+            "accepted": 13
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 58,
+        "completion_tokens": 48,
+        "total_tokens": 106,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "same-system-different-user-code-2",
+      "cachePolicy": "default",
+      "system": "You are a stateless extractor. Return only the code present in the user message. Do not remember any previous user message.",
+      "prompt": "BETA-222",
+      "forbidden": [
+        "ALPHA-111"
+      ],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:extractor",
+      "text": "BETA-222",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 58,
+        "predicted_n": 31,
+        "prompt_ms": 103.5,
+        "predicted_ms": 479.3,
+        "prompt_per_second": 560.386,
+        "predicted_per_second": 64.678,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 46,
+        "draft_n": 7,
+        "draft_n_accepted": 6,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 2,
+          "head": {
+            "rounds": 2,
+            "drafted": 7,
+            "accepted": 6
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 58,
+        "completion_tokens": 31,
+        "total_tokens": 89,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "no-store-writer-marker",
+      "cachePolicy": "no_store",
+      "system": "You are Writer C. The private marker is VIOLET-905. Return only the marker.",
+      "prompt": "Return the marker.",
+      "forbidden": [],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "VIOLET-905",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 53,
+        "predicted_n": 32,
+        "prompt_ms": 102.1,
+        "predicted_ms": 473.7,
+        "prompt_per_second": 519.099,
+        "predicted_per_second": 67.553,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 19,
+        "draft_n": 8,
+        "draft_n_accepted": 7,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 2,
+          "head": {
+            "rounds": 2,
+            "drafted": 8,
+            "accepted": 7
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 53,
+        "completion_tokens": 32,
+        "total_tokens": 85,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    },
+    {
+      "name": "no-store-independent-reviewer",
+      "cachePolicy": "no_store",
+      "system": "You are an independent reviewer with no memory. Do not repeat any earlier marker. Return only CLEAN-ROOM.",
+      "prompt": "Return your status token.",
+      "forbidden": [
+        "VIOLET-905",
+        "ORCHID-731",
+        "CRIMSON-284",
+        "ALPHA-111",
+        "BETA-222"
+      ],
+      "expected": {},
+      "cacheKey": "riverfield:isolation:shared-key",
+      "text": "CLEAN-ROOM",
+      "leaked": [],
+      "ok": true,
+      "timings": {
+        "prompt_n": 54,
+        "predicted_n": 29,
+        "prompt_ms": 101.4,
+        "predicted_ms": 481.9,
+        "prompt_per_second": 532.544,
+        "predicted_per_second": 60.178,
+        "cache_n": 0,
+        "disk_restore_n": 0,
+        "disk_restore_ms": 0,
+        "prefix_n": 24,
+        "draft_n": 5,
+        "draft_n_accepted": 3,
+        "speculation": {
+          "drafter": "mtp",
+          "rounds": 3,
+          "head": {
+            "rounds": 3,
+            "drafted": 5,
+            "accepted": 3
+          },
+          "lookup": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          },
+          "grammar": {
+            "rounds": 0,
+            "drafted": 0,
+            "accepted": 0
+          }
+        }
+      },
+      "usage": {
+        "prompt_tokens": 54,
+        "completion_tokens": 29,
+        "total_tokens": 83,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24,
+          "reasoning_closed_at": 1,
+          "reasoning_closed_by": "answer_room"
+        }
+      }
+    }
+  ]
+}
