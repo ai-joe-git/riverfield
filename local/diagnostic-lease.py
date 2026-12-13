@@ -232,13 +232,12 @@ def _pid_alive(pid: int) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", default="diagnostic")
-    parser.add_argument("--timeout", type=float, default=3600.0)
     parser.add_argument("action", choices=["acquire", "status", "reconcile", "clear"])
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--timeout", type=float, default=VERIFY_TIMEOUT)
     args = parser.parse_args()
     if getattr(args, "command", None) == "acquire":
-        return _acquire(args.label, args.timeout)
+        return _acquire(args.label, 3600.0)
 
     lease = read_lease()
     for line in describe(lease):
