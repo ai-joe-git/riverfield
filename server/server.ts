@@ -63,7 +63,7 @@ import { basename, dirname, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
 import { applyInputs, explainSubmitError, InputError, isFileValue, resolveValues, Runner, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
-import { History, type Entry } from "./history.ts";
+import { History, replayableRequest, type Entry } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
 import { Flags } from "./flags.ts";
 import { DOOR_HTML, foreign, Guard, plainHttpToIp } from "./guard.ts";
@@ -1421,6 +1421,7 @@ const DWD_BUILD_TEXT_APP = "h3-dwd-t2v-build";
 const DWD_DIRECTOR_APP = "h3-dwd-director";
 const DWD_CUSTOM_PRESET = "Custom (use Low-Res & High-Res below)";
 const DWD_TERMINAL = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
+
 const DWD_MAX_FRAMES = 362;
 
 /** The same geometry the Director panel previews: multiples of 32 with DWD's 512 px floor. */
@@ -1898,7 +1899,16 @@ async function runStandalonePromptEnhancer(app: App, values: Values, signal?: Ab
 
 /** Submit in the background; the entry tells the UI how it goes. */
 function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
-  if(requestKey){const old=history.findRequest(requestKey, owner);if(old){if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");return history.view(old);}}
+  if(requestKey){
+    const old=history.findRequest(requestKey, owner);
+    if(old){
+      if(old.app!==app.id)throw new InputError("Idempotency key belongs to another app");
+      // Only an active or succeeded entry is the same request. A terminal failure must get a
+      // fresh attempt key, otherwise the failed History record is returned without submitting.
+      if(replayableRequest(old))return history.view(old);
+      requestKey=history.retryKey(requestKey, owner);
+    }
+  }
   const entry = history.start(app, values, preset, requestKey, owner, meta);
   const controller = new AbortController();
   runControllers.set(entry.id, controller);
@@ -3785,7 +3795,10 @@ const server = createServer(async (req, res) => {
           // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
           if (app.id === DWD_DIRECTOR_APP) {
             const prior = requestValues.requestKey ? history.findRequest(requestValues.requestKey, me) : undefined;
-            if (prior) return send(res, 202, history.view(prior));
+            // A failed/canceled/lost batch is recovered by startDwdBatch: it reopens the parent,
+            // reuses verified child windows and submits only the missing/failed ones. Returning
+            // the old view here replayed the historical failure without ever reaching the GPU.
+            if (replayableRequest(prior)) return send(res, 202, history.view(prior));
             let directed = requestValues.values;
             const scopedPlan = form.get("plan_id");
             if (typeof scopedPlan === "string" && scopedPlan) {

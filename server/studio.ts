@@ -1424,9 +1424,15 @@ export class StudioService {
       const refsByScene = new Map(compiled.map((scene) => [scene.id, studio.options.pureT2V
         ? { assets: [], byBlock: new Map<string, number>(), missing: [] as string[] }
         : sceneReferences(this.deps.store.snapshot(productionId), studio.identity, scene, studio.options.references, studio.design)]));
+      // Preserve the render-attempt identity across a re-plan. The request key is built from
+      // scene.attempts; resetting it would reuse the previous History request id and replay a
+      // terminal failure instead of submitting a fresh attempt.
+      const priorScenes = new Map(this.run(productionId, runId).scenePlan.map((row) => [row.sceneId, row]));
       const runScenes: ProductionRunScene[] = compiled.map((scene) => {
         const refs = refsByScene.get(scene.id)!;
-        return this.runScene(productionId, scene, studio.options, studio.identity, refs.assets);
+        const next = this.runScene(productionId, scene, studio.options, studio.identity, refs.assets);
+        const prior = priorScenes.get(scene.id);
+        return prior ? { ...next, attempts: prior.attempts, errors: prior.errors } : next;
       });
       // segment_windows is built from the compiled prompts: one Director request per scene.
       for (const [index, scene] of compiled.entries()) {

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "preparedAt": "2026-12-13T13:32:41.742Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "status": "paused",
+  "stage": "awaiting_human",
+  "plannedDurationSeconds": 89.5,
+  "nativePrompts": 8,
+  "intelligenceReceipts": 29,
+  "preservedAttempts": 1,
+  "nextRequestKey": "run:studio-suite-404-mxlr54a4:suite-404-e26-sc001:render:2",
+  "clearedFailedJobs": [
+    {
+      "sceneId": "suite-404-e26-sc001",
+      "jobId": "20261213-124920691-c4f6",
+      "status": "failed"
+    }
+  ],
+  "clearedErrors": 1,
+  "note": "The failed History entry stays on disk as evidence; the next attempt uses a new request key. No resume, submit or media."
+}

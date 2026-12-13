@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { ComfyEvent } from "@comfyorg/sdk";
 import { loadRegistry } from "../server/registry.ts";
 import { resolveValues } from "../server/runner.ts";
-import { History, Meter, pickOutputs, type JobLike } from "../server/history.ts";
+import { History, Meter, pickOutputs, replayableRequest, type JobLike } from "../server/history.ts";
 import { parseSse, type Frame } from "../server/runner.ts";
 
 const { apps } = loadRegistry();
@@ -381,5 +381,21 @@ test("a progress-only stream never reports a measured duration", async () => {
     assert.ok((first?.lastKnownMs ?? 0) >= 0);
     assert.equal(ended.timings?.measuredNodes, 0);
     assert.equal(ended.timings?.terminalStatus, "canceled");
+  } finally { done(); }
+});
+
+test("a failed request key is retried under a fresh key, never replayed", () => {
+  const { history, done } = tempHistory();
+  try {
+    const first = history.start(byId("h3-dwd-director"), {}, undefined, "run:x", undefined);
+    assert.equal(history.retryKey("run:x"), "run:x-r1");
+    const second = history.start(byId("h3-dwd-director"), {}, undefined, "run:x-r1", undefined);
+    assert.equal(history.retryKey("run:x"), "run:x-r2");
+    assert.notEqual(first.id, second.id);
+    assert.equal(replayableRequest({ status: "succeeded" }), true);
+    assert.equal(replayableRequest({ status: "running" }), true);
+    for (const status of ["failed", "canceled", "expired", "lost"])
+      assert.equal(replayableRequest({ status }), false, status);
+    assert.equal(replayableRequest(undefined), false);
   } finally { done(); }
 });

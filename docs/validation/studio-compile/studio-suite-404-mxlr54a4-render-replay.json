@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "investigatedAt": "2026-12-13T13:35:00.000Z",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "episodeId": "suite-404-s01-e26",
+  "symptom": "The 13:26 resume paused again with H3_OPTIMIZED_PROFILE_UNAVAILABLE for all three node classes, despite a verified runtime and the 18dc442 gateway fix.",
+  "finding": "The resume replayed the historical failed render instead of submitting a new one. It was not a new preflight failure.",
+  "evidence": {
+    "oldFailure": {
+      "at": "2026-12-13T12:49:24.765Z",
+      "historyId": "20261213-124920691-c4f6",
+      "requestKey": "run:studio-suite-404-mxlr54a4:suite-404-e26-sc001:render:1",
+      "dwdBatch": { "state": "partial", "completed": 0, "failed": 1 },
+      "child": "20261213-124920753-7e7c (failed, window 1)"
+    },
+    "resumeAttempt": {
+      "resumeEvent": "2026-12-13T13:26:44.582Z",
+      "reserveEvent": "2026-12-13T13:26:45.967Z",
+      "submittedJobId": "20261213-124920691-c4f6",
+      "submittedAt": "2026-12-13T13:26:46.837Z",
+      "newObjectInfoRequests": 0,
+      "parentMetaChanged": false,
+      "dwdBatchManifestChanged": false,
+      "conclusion": "the old failed parent was returned by the request-key idempotency check; no child was created and the worker was never asked for node metadata"
+    }
+  },
+  "rootCause": {
+    "primary": "The DWD Director route returned history.view(prior) for ANY existing request key, including failed/canceled/lost entries, before startDwdBatch could reopen the failed batch.",
+    "contributing": "The pacing replan rebuilt the scene plan with attempts=0, so the next reserve used the original request key render:1 and hit the old failed parent.",
+    "secondary": "startRun also returned any existing request key, including terminal failures, so a non-DWD retry could replay a failed History entry."
+  },
+  "fix": [
+    "GET the DWD Director prior entry only when its status is still active/succeeded; failed/canceled/lost batches go through startDwdBatch, which reopens the parent, reuses verified windows and submits the missing ones under a retried child key.",
+    "Preserve scene.attempts when re-planning so a new render attempt gets a new request key instead of colliding with the failed one.",
+    "startRun now retries failed/canceled/expired/lost entries under a fresh -rN request key; only active/succeeded entries are replayed.",
+    "Regression tests cover the terminal-vs-replayable decision and the retry key; the Studio regression asserts attempts survive a replan."
+  ],
+  "verifiedThroughMCPPath": {
+    "resumedAt": "2026-12-13T13:33:06Z",
+    "reserve": "2026-12-13T13:33:09.298Z attempt 2, requestKey render:2",
+    "newJobId": "20261213-133309899-d3b5",
+    "objectInfo": {
+      "RiverFieldConditioningGuard": 200,
+      "RiverFieldConditioningRelease": 200,
+      "RiverFieldH3Ref2VAVlmBudget": 200,
+      "at": "2026-12-13T13:33:11.367Z..372Z"
+    },
+    "jobSubmission": "POST /api/v2/jobs 201 at 2026-12-13T13:33:11.801Z",
+    "worker": "busy, 2 models loaded, allocated_bytes 20491384832",
+    "studioStatus": "running, scene 1 rendering, job submitted, 0 errors",
+    "plan": { "plannedDurationSeconds": 89.5, "nativePrompts": 8, "intelligenceReceipts": 29 }
+  }
+}

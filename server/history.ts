@@ -289,6 +289,13 @@ const secondsBetween = (a: string | Date | null | undefined, b: string | Date | 
 /** No owner asked for: everything. Otherwise only that visitor's runs (runs from before owners existed belong to nobody). */
 const owns = (e: Entry, owner: string | undefined) => owner === undefined || e.owner === owner;
 
+/** History states that a retry must replace with a fresh attempt instead of replaying. */
+export const RESTARTABLE_HISTORY_STATUSES = new Set(["failed", "canceled", "expired", "lost"]);
+/** True when a request key identifies the same still-valid/succeeded request. */
+export function replayableRequest<T extends { status: string }>(entry: T | undefined): entry is T {
+  return !!entry && !RESTARTABLE_HISTORY_STATUSES.has(entry.status);
+}
+
 export class History {
   private live = new Map<string, Live>();
   private removed = new Set<string>();
@@ -769,6 +776,12 @@ export class History {
       .slice(0, limit).map((e) => this.view(e));
   }
   findRequest(key: string, owner?: string) { return this.entries(owner).find((e) => e.requestKey === key && owns(e, owner)); }
+  /** A fresh key for a retry of a failed request, leaving the failed record inspectable. */
+  retryKey(key: string, owner?: string) {
+    const prefix = `${key}-r`;
+    const used = this.entries(owner).filter((entry) => entry.requestKey?.startsWith(prefix)).length;
+    return `${prefix}${used + 1}`;
+  }
 
   /** Child records (DWD windows and parts) of one parent batch, oldest first. */
   children(parentId: string): Entry[] {

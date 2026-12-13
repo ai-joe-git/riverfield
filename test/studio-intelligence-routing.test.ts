@@ -294,7 +294,9 @@ test("an interrupted compilation reuses durable windows and completed scenes", a
       "the persisted render plan must carry the re-planned window lengths");
     assert.equal(h3Calls, callsBeforeReplan, "a pacing replan reuses every native prompt");
 
-    // The explicit replan leaves the Studio paused before rendering.
+    // The explicit replan leaves the Studio paused before rendering and preserves the render
+    // attempt identity, so the next request key cannot collide with a failed History entry.
+    const priorAttempts = replanned.scenePlan[0].attempts;
     store.updateProductionRun("suite-404", commission.runId, {
       status: "paused", stage: "awaiting_human",
       studio: { ...replanned.studio!, compilePlanVersion: 1 },
@@ -306,6 +308,6 @@ test("an interrupted compilation reuses durable windows and completed scenes", a
     assert.equal(afterReplan.status, "paused");
     assert.equal(afterReplan.stage, "awaiting_human");
     assert.equal(afterReplan.scenePlan[0].status, "planned");
-    assert.equal(afterReplan.scenePlan[0].attempts, 0);
+    assert.equal(afterReplan.scenePlan[0].attempts, priorAttempts);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
