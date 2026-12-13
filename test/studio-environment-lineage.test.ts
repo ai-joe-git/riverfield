@@ -186,6 +186,8 @@ test("the delivered duration criterion is explicit and within five percent", asy
 test("the conditioning preflight rejects manifest, prompt and submitted-slot discrepancies", () => {
   const manifest = [{ picture: 1, assetId: "a" }, { picture: 2, assetId: "b" }, { picture: 3, assetId: "c" }];
   assert.deepEqual(verifyReferenceExecution(manifest, { images: [0, 1, 2], prompt: "<Picture 1> <Picture 2> <Picture 3>" }, ["image1", "image2", "image3"]), []);
+  assert.deepEqual(verifyReferenceExecution(manifest, { images: [0, 1, 2], prompt: "<Picture 1> <Picture 2) <Picture 3]" }, ["image1", "image2", "image3"]), [],
+    "a native prompt's malformed closing delimiter is still a real association");
   assert.ok(verifyReferenceExecution(manifest, { images: [0, 1], prompt: "<Picture 1> <Picture 2> <Picture 3>" }, ["image1", "image2"])
     .some((error) => /outside|no submitted image3|supplies no image3/.test(error)));
   assert.ok(verifyReferenceExecution(manifest, { images: [0, 1, 2], prompt: "<Picture 1> <Picture 4>" }, ["image1", "image2", "image3"])

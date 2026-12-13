@@ -104,6 +104,7 @@ The new path is the default for MCP/HTTP commissions. The old path remains only 
 - Native clips receive durable production-scene records for candidate bindings (idempotently), even though they have no observation ledger. A missing scene record is created at prepare/resume, not during candidate registration.
 - Native technical validation rejects a registered output whose media probe failed (`verified: false`) or whose output list is empty. File integrity, media probing and durable candidate registration remain mandatory.
 - Native `global_prompt` is set to the compiled native prompt, so H3 executes that prompt directly even if a legacy fallback would otherwise have been consulted.
+- The conditioning preflight validates reference associations but accepts a native prompt's malformed closing delimiter (for example `<Picture 2)` or `<Picture 3]`) as the intended citation. The prompt bytes are not rewritten; the tolerance is validation-only.
 - No screenplay, production design, shot contract, pacing allocator, duration repair, deterministic H3 prompt, prompt normaliser, locked-block prompt injection or creative repair loop is on the native path.
 
 The installed prompt generator manifest now has:

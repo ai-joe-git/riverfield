@@ -327,7 +327,10 @@ export function verifyReferenceExecution(
       errors.push(`window image index ${String(raw)} is outside the ${manifest.length}-picture manifest`);
   }
   const submitted = new Set(images.map((raw) => Number(raw)));
-  const cited = new Set([...String(window.prompt ?? "").matchAll(/<\s*Picture\s+(\d+)\s*>/gi)].map((match) => Number(match[1])));
+  // The native prompt generator occasionally closes a reference tag with ")" or "]" instead of
+  // ">". The semantic association is still present and the prompt bytes must not be rewritten;
+  // preflight recognizes the intended closing delimiter for validation only.
+  const cited = new Set([...String(window.prompt ?? "").matchAll(/<\s*Picture\s+(\d+)\s*(?:>|\)|\]|\})/gi)].map((match) => Number(match[1])));
   for (const picture of cited) if (!pictures.has(picture))
     errors.push(`the prompt cites <Picture ${picture}> but the manifest has no such Picture`);
   for (const picture of pictures) if (!submitted.has(picture - 1))
