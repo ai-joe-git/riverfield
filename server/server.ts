@@ -2303,6 +2303,9 @@ const server = createServer(async (req, res) => {
               ...(typeof options.wall_clock_minutes === "number" ? { wallClockMinutes: options.wall_clock_minutes } : {}),
               ...(options.review_checkpoints !== undefined ? { reviewCheckpoints: options.review_checkpoints === true } : {}),
               ...(Array.isArray(options.references) ? { references: options.references.map(String) } : {}),
+              // New commissions use the native creative architecture. A preserved production
+              // whose run was created before this option keeps its legacy state (undefined).
+              creative: options.creative_architecture === "legacy" ? "legacy" : "native",
             },
           }));
         }

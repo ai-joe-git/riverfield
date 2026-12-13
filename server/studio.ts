@@ -4,14 +4,14 @@
 // H3 prompts with canonical identities, renders scene by scene, observes and evaluates each scene,
 // repairs what is recoverable, assembles the episode and delivers it. The durable ProductionRun is
 // the state machine; this module is the controller that advances it.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import type { App } from "./registry.ts";
 import { currentVideoApp } from "./retired-apps.ts";
 import type { ProductionRun, ProductionRunScene, ProductionSnapshot } from "./production-types.ts";
 import type { ProductionStore } from "./production-store.ts";
-import type { Runner } from "./runner.ts";
+import type { FileValue, Runner, Values } from "./runner.ts";
 import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
@@ -24,6 +24,9 @@ import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, d
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
+import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
+import { resolveNativeWriter } from "./workspace-writer.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_PROMPT_GENERATOR, nativePlanPrompt, nativePromptKey, nativePromptProblems, parseNativePlan, type NativeClip, type NativePlan } from "./studio-native.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
@@ -98,6 +101,7 @@ const DEFAULT_OPTIONS: StudioOptions = {
   wallClockMinutes: 24 * 60,
   reviewCheckpoints: false,
   references: [],
+  creative: "legacy",
 };
 
 export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOptions {
@@ -114,6 +118,7 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
     wallClockMinutes: clamp(Number(merged.wallClockMinutes) || DEFAULT_OPTIONS.wallClockMinutes, 5, 60 * 24 * 30),
     references: Array.isArray(merged.references) ? merged.references.slice(0, 12) : [],
     seed: Number.isSafeInteger(merged.seed) && merged.seed >= 0 ? merged.seed : 0,
+    creative: merged.creative === "native" ? "native" : "legacy",
   };
 }
 
@@ -316,7 +321,11 @@ export class StudioService {
     const scaffold = planActs(durationSeconds);
     const produced = slugifyTitle(identity.title);
     const episodeSlug = `e${String(identity.episodeNumber).padStart(2, "0")}`;
-    const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug });
+    // The native path replaces this bootstrap scene with the creative clip plan. One placeholder
+    // satisfies the durable run contract; the legacy path keeps its scaffold.
+    const placeholders = options.creative === "native"
+      ? [{ id: `${produced}-${episodeSlug}-sc001`, number: 1, act: 1, title: "Native clip plan", targetSeconds: durationSeconds }]
+      : scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug });
     const scenePlans: StudioScenePlan[] = placeholders.map((scene, index) => ({
       id: scene.id, number: scene.number, act: scene.act, title: scene.title,
       location: "", characters: castResolution.cast.slice(0, 2).map((row) => row.key),
@@ -432,6 +441,8 @@ export class StudioService {
       })),
       qa: studio.qa,
       intelligence: studio.intelligence ?? [],
+      creative: studio.options.creative,
+      ...(studio.creativePlan ? { creativePlan: studio.creativePlan } : {}),
       ...(studio.compile ? { compile: studio.compile } : {}),
       ...(studio.design ? { design: studio.design } : {}),
       ...(studio.designQa ? { designQa: studio.designQa } : {}),
@@ -1264,9 +1275,253 @@ export class StudioService {
   }
 
   /** Write the screenplay, compile every scene, then leave a durable prepared run. */
+  private nativeCatalog(studio: StudioState, snapshot: ProductionSnapshot) {
+    const cast: Array<{ key: string; name: string; description: string; assetId: string; blockId?: string }> = [];
+    for (const row of studio.identity.cast) {
+      const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
+      const assetId = block?.source?.assetIds?.[0];
+      if (!assetId || !snapshot.assets[assetId]) continue;
+      cast.push({ key: row.key, name: row.name, description: row.description || block?.text || "", assetId,
+        ...(row.blockId ? { blockId: row.blockId } : {}) });
+    }
+    const settings = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+      .map((block) => ({ key: block.key, label: block.label, description: block.text, assetId: block.source.assetIds[0] }));
+    const props = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+      .map((block) => ({ key: block.key, label: block.label, description: block.text, assetId: block.source.assetIds[0] }));
+    return { cast, settings, props };
+  }
+
+  private nativePictures(studio: StudioState, snapshot: ProductionSnapshot,
+    catalog: ReturnType<StudioService["nativeCatalog"]>): Array<{ slot: number; label: string; path: string }> {
+    void studio;
+    const roots = productionMediaRoots(this.deps.outDir);
+    const pictures: Array<{ slot: number; label: string; path: string }> = [];
+    const add = (label: string, assetId: string) => {
+      if (pictures.length >= 6) return;
+      const asset = snapshot.assets[assetId];
+      if (!asset) return;
+      pictures.push({ slot: pictures.length + 1, label, path: resolveMediaPath(asset.path, roots) });
+    };
+    for (const row of catalog.cast) add(row.name, row.assetId);
+    for (const row of catalog.settings) add(row.label, row.assetId);
+    for (const row of catalog.props) add(row.label, row.assetId);
+    return pictures;
+  }
+
+  private nativeMedia(snapshot: ProductionSnapshot, assetIds: string[]): { values: Record<string, FileValue>; references: Array<{ slot: string; sha256: string }> } {
+    const roots = productionMediaRoots(this.deps.outDir);
+    const values: Record<string, FileValue> = {};
+    const references: Array<{ slot: string; sha256: string }> = [];
+    assetIds.forEach((id, index) => {
+      const asset = snapshot.assets[id];
+      if (!asset) throw new Error(`NATIVE_REFERENCE_MISSING: production asset ${id} is not indexed.`);
+      const path = resolveMediaPath(asset.path, roots);
+      const bytes = readFileSync(path);
+      const extension = basename(path).split(".").pop()?.toLowerCase();
+      const slot = `image${index + 1}`;
+      values[slot] = { bytes, name: basename(path),
+        type: extension === "jpg" || extension === "jpeg" ? "image/jpeg" : extension === "webp" ? "image/webp" : "image/png" };
+      references.push({ slot, sha256: createHash("sha256").update(bytes).digest("hex") });
+    });
+    return { values, references };
+  }
+
+  private nativeScene(studio: StudioState, snapshot: ProductionSnapshot, plan: NativePlan, clip: NativeClip, index: number): StudioScenePlan {
+    const findCast = (value: string) => studio.identity.cast.find((row) =>
+      normalizeEntityKey(row.key) === normalizeEntityKey(value)
+      || normalizeEntityKey(row.name) === normalizeEntityKey(value)
+      || (!!row.blockId && normalizeEntityKey(snapshot.lockedBlocks[row.blockId]?.label ?? "") === normalizeEntityKey(value)));
+    const characters = clip.characters.map((value) => {
+      const row = findCast(value);
+      if (!row) throw new Error(`NATIVE_PLAN_UNKNOWN_CHARACTER: "${value}" is not in the canonical cast. Use a key from the reference catalog.`);
+      return row.key;
+    });
+    const setting = matchingSettingBlock(snapshot, clip.location)
+      ?? Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "SETTING"
+        && (normalizeEntityKey(block.label) === normalizeEntityKey(clip.location) || normalizeEntityKey(block.key) === normalizeEntityKey(clip.location)));
+    if (!setting) throw new Error(`NATIVE_PLAN_UNKNOWN_LOCATION: "${clip.location}" has no canonical SETTING block. Use a label from the reference catalog.`);
+    const propIds = clip.props.map((value) => {
+      const prop = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "PROP"
+        && (normalizeEntityKey(block.key) === normalizeEntityKey(value) || normalizeEntityKey(block.label) === normalizeEntityKey(value)));
+      if (!prop) throw new Error(`NATIVE_PLAN_UNKNOWN_PROP: "${value}" has no canonical PROP block.`);
+      return prop.key;
+    });
+    const produced = slugifyTitle(studio.title);
+    const id = `${produced}-${episodeSlugOf(studio)}-sc${String(index + 1).padStart(3, "0")}`;
+    return {
+      id, number: index + 1, act: 1, title: clip.title, location: setting.label,
+      characters: [...new Set(characters)], propIds: [...new Set(propIds)],
+      synopsis: clip.brief, action: clip.brief, dialogue: [], shots: [],
+      targetSeconds: clip.seconds, transition: index === plan.clips.length - 1 ? "end" : "cut",
+      soundscape: "", music: "N/A", status: "planned",
+    };
+  }
+
+  private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip): Promise<StudioScenePlan> {
+    const snapshot = this.deps.store.snapshot(studio.productionId);
+    const refs = sceneReferences(snapshot, studio.identity, scene,
+      studio.options.pureT2V ? [] : studio.options.references, undefined);
+    const blockers = refs.missing.filter((item) => /^(?:character reference|SETTING:|environment plate|prop reference|reference capacity)/.test(item));
+    if (!studio.options.pureT2V && blockers.length)
+      throw new Error(`Ref2VA cannot render unreferenced subjects: ${blockers.join(", ")}. Create each missing character sheet, empty environment plate and required prop from the canonical blocks, then resume. The native prompt generator cannot see an image that does not exist and will not invent one.`);
+    const enhancer = this.deps.apps.get(NATIVE_PROMPT_GENERATOR.appId);
+    if (!enhancer) throw new Error(`The native prompt generator ${NATIVE_PROMPT_GENERATOR.appId} is not installed.`);
+    const system = resolveNativeWriter(enhancer, NATIVE_PROMPT_GENERATOR.mode).system;
+    const media = this.nativeMedia(snapshot, refs.assets);
+    const key = nativePromptKey({ brief: clip.brief, seconds: clip.seconds, images: media.references,
+      appId: enhancer.id, mode: NATIVE_PROMPT_GENERATOR.mode, model: NATIVE_PROMPT_GENERATOR.model,
+      maxLength: NATIVE_PROMPT_GENERATOR.maxLength, systemSha256: createHash("sha256").update(system).digest("hex") });
+    if (scene.compileKey === key && scene.prompts?.length)
+      return { ...scene, prompts: scene.prompts, windowSeconds: [clip.seconds],
+        ...(scene.compileWindows ? { compileWindows: scene.compileWindows } : {}),
+        ...(scene.compiledAt ? { compiledAt: scene.compiledAt } : {}), status: "compiled" };
+    const brief = `${clip.seconds}-second multishot scene. ${clip.brief}`;
+    const started = performance.now();
+    const text = (await this.deps.runner.generateText(enhancer, {
+      prompt_mode: NATIVE_PROMPT_GENERATOR.mode,
+      writer_backend: "comfyui",
+      model: NATIVE_PROMPT_GENERATOR.model,
+      prompt: brief,
+      ...media.values,
+    } as Values, this.signalFor(studio))).trim();
+    const problems = nativePromptProblems(text);
+    if (problems.length)
+      throw new Error(`NATIVE_PROMPT_INVALID: ${problems.join("; ")}. The generated prompt was not rewritten or submitted.`);
+    this.recordIntelligence(studio, {
+      task: "h3_prompt", backend: "comfyui-prompt-enhancer", model: NATIVE_PROMPT_GENERATOR.model,
+      at: now(), ms: Math.max(0, Math.round((performance.now() - started) * 10) / 10),
+      systemSha256: createHash("sha256").update(system).digest("hex"),
+      userSha256: createHash("sha256").update(brief).digest("hex"),
+      references: media.references,
+      requestParameters: { temperature: NATIVE_PROMPT_GENERATOR.temperature, top_k: NATIVE_PROMPT_GENERATOR.topK,
+        top_p: NATIVE_PROMPT_GENERATOR.topP, min_p: NATIVE_PROMPT_GENERATOR.minP,
+        repetition_penalty: NATIVE_PROMPT_GENERATOR.repetitionPenalty, thinking: NATIVE_PROMPT_GENERATOR.thinking,
+        max_length: NATIVE_PROMPT_GENERATOR.maxLength, backend: "comfyui" },
+    });
+    return { ...scene, prompts: [text], windowSeconds: [clip.seconds], compiledAt: now(), status: "compiled",
+      compileKey: key, compileWindows: [{ key, prompt: text }], errors: [] };
+  }
+
+  private nativeIdentityManifest(snapshot: ProductionSnapshot, refs: SceneReferences) {
+    const style = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "STYLE" && block.text?.trim())
+      .map((block) => ({ key: block.key, hash: block.hash, assetId: block.source?.assetIds?.[0], text: block.text }))[0];
+    const entities = (refs.pictures ?? []).filter((picture) => picture.blockId).map((picture) => {
+      const block = picture.blockId ? snapshot.lockedBlocks[picture.blockId] : undefined;
+      return { key: block?.key, label: picture.label, hash: block?.hash, assetId: picture.assetId,
+        entityKind: block?.entityKind, picture: picture.picture, kind: block?.kind };
+    });
+    return { ...(style ? { style } : {}), entities };
+  }
+
+  private nativeRunScenes(studio: StudioState, compiled: StudioScenePlan[]): ProductionRunScene[] {
+    const snapshot = this.deps.store.snapshot(studio.productionId);
+    return compiled.map((scene) => {
+      const refs = sceneReferences(snapshot, studio.identity, scene,
+        studio.options.pureT2V ? [] : studio.options.references, undefined);
+      const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
+      const built = buildSegmentWindows(scene, [Math.max(5, Math.round(scene.targetSeconds * 24))], studio.identity,
+        studio.productionId, refs.assets, refs, explicitCount);
+      const next = this.runScene(studio.productionId, scene, studio.options, studio.identity, refs.assets);
+      const styleText = studio.identity.style || studio.options.style || "";
+      const characters = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "character").map((picture) => picture.label))];
+      const props = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "prop").map((picture) => picture.label))];
+      next.referenceAssetIds = refs.assets;
+      next.renderConfig = { ...next.renderConfig, ...built,
+        reference_manifest: refs.pictures ?? [], reference_asset_ids: refs.assets,
+        ...((refs.omitted ?? []).length ? { reference_omitted: refs.omitted } : {}),
+        identity_manifest: this.nativeIdentityManifest(snapshot, refs),
+        locked_report: { mode: "ref2va", dialogueFree: false,
+          segments: [{ index: 0, identities: { characters, speakers: [], props } }],
+          style: { medium: styleText ? { style: [styleText] } : {} } },
+      };
+      next.targetDurationSeconds = built.target_frames / 24;
+      return next;
+    });
+  }
+
+  private async prepareNative(productionId: string, runId: string, studio: StudioState) {
+    let current = studio;
+    const run = this.run(productionId, runId);
+    const plan = current.creativePlan ?? await (async () => {
+      const snapshot = this.deps.store.snapshot(productionId);
+      const catalog = this.nativeCatalog(current, snapshot);
+      const pictures = this.nativePictures(current, snapshot, catalog);
+      current = this.patch(current, runId, {
+        progress: this.progress(current, run, "plan", "planning natural clips with the creative director"),
+      }, "native-plan");
+      const text = await this.intelligenceText(current, {
+        task: "creative_plan", system: NATIVE_CREATIVE_SYSTEM,
+        prompt: nativePlanPrompt({
+          brief: current.brief, productionTitle: current.title, requestedSeconds: current.requestedDurationSeconds,
+          cast: catalog.cast.map((row) => ({ key: row.key, name: row.name, description: row.description })),
+          settings: catalog.settings, props: catalog.props,
+          style: current.identity.style || current.options.style,
+          previousEpisodes: snapshot.episodes.filter((episode) => episode.id !== current.episodeId).slice(-6).map((episode) => ({ title: episode.title })),
+          attachedPictures: pictures.map((picture) => ({ slot: picture.slot, label: picture.label })),
+        }),
+        images: pictures.map((picture) => picture.path),
+        maxTokens: 4096,
+      });
+      const parsed = parseNativePlan(text, current.requestedDurationSeconds);
+      current = this.patch(current, runId, { creativePlan: parsed,
+        progress: this.progress(current, run, "plan", `planned ${parsed.clips.length} natural clips`),
+      }, "native-plan-ready");
+      return parsed;
+    })();
+
+    const snapshot = this.deps.store.snapshot(productionId);
+    const compiled: StudioScenePlan[] = [];
+    for (const [index, clip] of plan.clips.entries()) {
+      const base = this.nativeScene(current, snapshot, plan, clip, index);
+      // Carry a completed clip's durable prompt forward so a prepare retry reads its
+      // content-addressed key instead of calling the native generator again.
+      const prior = current.scenes.find((row) => row.id === base.id);
+      const seed = prior ? { ...base,
+        ...(prior.prompts?.length ? { prompts: prior.prompts } : {}),
+        ...(prior.windowSeconds?.length ? { windowSeconds: prior.windowSeconds } : {}),
+        ...(prior.compiledAt ? { compiledAt: prior.compiledAt } : {}),
+        ...(prior.compileKey ? { compileKey: prior.compileKey } : {}),
+        ...(prior.compileWindows?.length ? { compileWindows: prior.compileWindows } : {}),
+        ...(prior.status === "compiled" ? { status: "compiled" as const } : {}),
+      } : base;
+      const scene = await this.compileNativeClip(current, seed, clip);
+      compiled.push(scene);
+      const live = this.run(productionId, runId).studio!;
+      current = this.patch(live, runId, {
+        scenes: [...live.scenes.filter((row) => row.id !== scene.id), scene],
+        progress: this.progress(live, run, "compile", `native clip ${index + 1}/${plan.clips.length}: ${scene.title}`),
+      }, `native-clip:${scene.id}`);
+    }
+    const runScenes = this.nativeRunScenes(current, compiled);
+    const seconds = runScenes.reduce((sum, row) => sum + row.targetDurationSeconds, 0);
+    const live = this.run(productionId, runId).studio!;
+    current = this.patch(live, runId, {
+      scenes: compiled, creativePlan: plan, compilePlanVersion: PACING_VERSION,
+      plannedDurationSeconds: Math.round(seconds * 100) / 100,
+      scriptReview: { performed: true, issues: [], repairs: [],
+        acts: [{ index: 1, title: "Native clips", scenes: compiled.length, seconds: Math.round(seconds * 100) / 100 }],
+        totalSeconds: Math.round(seconds * 100) / 100 },
+      progress: { ...this.progress(live, run, "render", "rendering the native clips"), stage: "render" },
+      limitations: [...live.limitations,
+        ...(Math.abs(seconds - current.requestedDurationSeconds) > current.requestedDurationSeconds * 0.1
+          ? [`The native clip plan runs ${seconds.toFixed(2)}s for a ${current.requestedDurationSeconds}s request; the story was not padded or truncated.`] : []),
+        "Native creative path: technical media validation only; no artistic QA or automatic repair."],
+    }, "native-prepared");
+    const preparedAt = this.run(productionId, runId).revision;
+    this.deps.store.updateProductionRun(productionId, runId, {
+      scenePlan: runScenes, stage: "render", status: "prepared", currentSceneIndex: 0, errors: [],
+      renderConfig: { ...run.renderConfig, profile: current.options.profile, prompt_enhancer: false,
+        conditioning: current.options.pureT2V ? "t2v" : "ref2va" },
+    }, { kind: "agent", id: "studio" }, `studio:${runId}:native-prepared:${preparedAt}`);
+  }
+
   private async prepare(productionId: string, runId: string) {
     let run = this.run(productionId, runId);
     let studio = run.studio!;
+    if (studio.options.creative === "native") {
+      await this.prepareNative(productionId, runId, studio);
+      return;
+    }
     if (studio.progress.stage === "design" || studio.progress.stage === "write" || studio.progress.stage === "plan") {
       if (!studio.design) {
         // One canonical pass before any scene or reference: read the commission, preserve its
@@ -1530,6 +1785,13 @@ export class StudioService {
     // Always evaluate against the live studio ledger: the engine may have advanced several
     // revisions since the adapter was constructed.
     const studio = this.run(context.run.productionId, context.run.id).studio ?? studioInput;
+    if (studio.options.creative === "native") {
+      const snapshot = this.deps.store.snapshot(context.run.productionId);
+      const candidate = context.scene.candidateId ? snapshot.candidates[context.scene.candidateId] : undefined;
+      if (!candidate?.outputs?.length)
+        return { action: "stop", reason: "The native clip has no registered media output; technical validation cannot pass." };
+      return { action: "accept", reason: "Accepted: native creative clip; technical media registered. No artistic QA or repair layer." };
+    }
     const snapshot = this.deps.store.snapshot(context.run.productionId);
     const scene = context.scene;
     const observationId = scene.observationIds.at(-1);
@@ -1672,6 +1934,7 @@ export class StudioService {
   /** The persisted render plan was compiled under an older pacing policy. A replan is safe only
    *  while no scene has produced a candidate, observation or accepted media. */
   private needsCompilationReplan(studio: StudioState, run: ProductionRun): boolean {
+    if (studio.options.creative === "native") return false;
     if (studio.compilePlanVersion === PACING_VERSION) return false;
     if (!studio.scenes.some((scene) => (scene.prompts?.length ?? 0) > 0)) return false;
     if (run.jobs.some((job) => ["reserved", "submitted"].includes(job.status))) return false;

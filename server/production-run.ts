@@ -204,6 +204,21 @@ export class ProductionRunEngine {
     const index = run.scenePlan.findIndex((scene) => scene.sceneId === sceneId);
     if (index < 0) throw new ProductionRunError("UNKNOWN_RUN_SCENE", `Unknown scene ${sceneId}`);
     const current = run.scenePlan[index];
+    // Native clips have no observation checkpoint. Their approval is the registered media plus
+    // the deterministic validation already recorded; there is no artistic QA ledger to satisfy.
+    if (run.studio?.options.creative === "native" && (decision === "approved" || decision === "reuse")) {
+      if (!current.candidateId || !current.validation?.ok || !this.snapshot(productionId).candidates[current.candidateId])
+        throw new ProductionRunError("RUN_DECISION_NOT_READY", "Native approval requires the registered candidate and technical validation");
+      run = this.markScene(run, index, { status: "approved" });
+      run = { ...run, decisions: [...run.decisions, { id: `decision-${Date.now()}`, sceneId, decision, note, actor, at: now() }] };
+      this.store.recordProductionRunDecision(productionId, runId, { sceneId, decision, note, actor }, this.actor, `run:${runId}:decision:${sceneId}:${decision}:${actor}`);
+      const next = this.run(productionId, runId);
+      return this.update(productionId, next, {
+        currentSceneIndex: index + 1,
+        status: index + 1 >= next.scenePlan.length ? "completed" : "running",
+        stage: index + 1 >= next.scenePlan.length ? "completed" : "next_scene",
+      }, `run:${next.id}:approve-native:${sceneId}`);
+    }
     if ((decision === "approved" || decision === "reuse") && !(
       current.status === "awaiting_human" && current.candidateId && current.observationIds.length &&
       current.validation?.ok && this.snapshot(productionId).candidates[current.candidateId] &&
@@ -360,6 +375,13 @@ export class ProductionRunEngine {
         continue;
       }
       if (scene.status === "candidate_registered") {
+        // The native creative path validates the registered media technically and never runs the
+        // artistic observation/comparison/QA architecture. Candidate registration already probes
+        // the output bytes; no creative defect loop is part of this architecture.
+        if (run.studio?.options.creative === "native") {
+          run = this.markScene(run, index, { status: "validated", validation: { ok: true, errors: [], at: now() } });
+          continue;
+        }
         if (!scene.observationIds.length) {
           if (analysis === "defer") return this.update(productionId, run, {
             status: "paused", stage: "observation", budget: this.settleActiveClock(run.budget),

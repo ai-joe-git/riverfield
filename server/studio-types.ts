@@ -45,6 +45,9 @@ export type StudioOptions = {
   reviewCheckpoints: boolean;
   /** Existing production assets the caller explicitly wants as references. */
   references: string[];
+  /** native = creative clips + the native multimodal Ref2VA prompt generator (default for new
+   *  commissions). legacy = the old screenplay/design/pacing pipeline (preserved productions). */
+  creative: "native" | "legacy";
 };
 
 export type StudioDialogue = {
@@ -258,6 +261,8 @@ export type StudioState = {
   limitations: string[];
   unresolvedDefects: string[];
   progress: StudioProgress;
+  /** Native creative clip plan, when this run uses the simplified pipeline. */
+  creativePlan?: import("./studio-native.ts").NativePlan;
   /** Live per-scene/per-window compilation checkpoints, independent of render progress. */
   compile?: StudioCompileProgress;
   /** Window-allocation policy version used by the persisted render plan. A mismatch forces a

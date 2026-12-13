@@ -86,7 +86,8 @@ const MODE_TASK: Record<StudioWriteMode, StudioIntelligenceTask> = {
 const TASK_CLASS: Record<StudioIntelligenceTask, Qwen4TaskClass> = {
   style_direction: "studio", production_design: "studio", production_design_qa: "studio-review",
   design_adjudicate: "studio-review", design_patch: "studio-review", screenplay_outline: "studio",
-  screenplay_repair: "studio-repair", screenplay_revise: "studio-repair", h3_prompt: "prompt-writer",
+  screenplay_repair: "studio-repair", screenplay_revise: "studio-repair", creative_plan: "studio",
+  h3_prompt: "prompt-writer",
   asset_analysis: "observer", qa_observation: "visual", reference_qa: "reference-qa",
   comparison: "comparison", continuity: "continuity",
 };

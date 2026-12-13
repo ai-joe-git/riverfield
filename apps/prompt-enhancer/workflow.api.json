@@ -34,7 +34,7 @@
         "sys",
         0
       ],
-      "max_length": 4096,
+      "max_length": 2048,
       "sampling_mode": "on",
       "sampling_mode.temperature": 0.7,
       "sampling_mode.top_k": 64,

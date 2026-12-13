@@ -437,6 +437,10 @@
         "prefill": {
           "type": "boolean",
           "description": "Text inputs: start with the default written in the field, not as a grey example."
+        },
+        "control": {
+          "type": "boolean",
+          "description": "Consumed by server execution routing instead of being bound to a ComfyUI node (e.g. writer_backend)."
         }
       }
     },

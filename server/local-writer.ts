@@ -80,6 +80,9 @@ export function localPromptFamilyEnabled(appId: string, env: NodeJS.ProcessEnv =
  *  mixed timeline keeps ComfyUI for video references. */
 export function localPromptEnhancerEligible(appId: string, values: Record<string, unknown>): boolean {
   return localPromptFamilyEnabled(appId)
+    // An explicit ComfyUI selection must reach the installed native Qwen3.8 graph; it is the
+    // canonical working workflow, not a fallback. Halogen remains the default comparison path.
+    && values.writer_backend !== "comfyui"
     && typeof values.prompt_mode === "string" && values.prompt_mode.length > 0
     && typeof values.prompt === "string" && values.prompt.trim().length > 0
     && !hasNativeVideo(values);

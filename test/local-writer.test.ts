@@ -49,6 +49,9 @@ test("a verified Halogen status becomes the existing WorkspaceWriter contract", 
 
 test("only the standalone text-only Prompt Enhancer is eligible for the native path", () => {
   assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "t2va", prompt: "A shot." }), true);
+  assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "ref2va", prompt: "A shot.", writer_backend: "comfyui" }), false,
+    "an explicit native Qwen3.8 selection must reach the installed ComfyUI graph, never Halogen");
+  assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "ref2va", prompt: "A shot.", writer_backend: "halogen" }), true);
   const previous = process.env.RIVERFIELD_HALOGEN_LTX;
   delete process.env.RIVERFIELD_HALOGEN_LTX;
   assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), true);
@@ -93,7 +96,7 @@ test("the prompt enhancer uses image-first content, its own system prompt and an
   assert.equal(body.messages[1].content[2].text, "A quiet room.");
   assert.equal(body.prompt_cache_policy, "default");
   assert.equal(body.prompt_cache_key, "riverfield:test:t2va:abc");
-  assert.equal(body.max_tokens, 4096);
+  assert.equal(body.max_tokens, 2048);
   assert.equal(body.temperature, 0.7);
   assert.equal(body.top_k, 64);
   assert.equal(body.prompt_cache_policy, "default");

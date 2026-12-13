@@ -27,7 +27,7 @@ test("Workspace uses the exact installed mode preset and ordered images", async 
   assert.equal(body.reasoning_effort,"none");
   assert.equal(body.enable_thinking,false);
   assert.equal(body.prompt_cache_policy,"no_store");
-  assert.equal(body.max_tokens,4096);
+  assert.equal(body.max_tokens,2048);
   assert.deepEqual(sampling.map(key=>body[key]),[0.7,0.95,64,0.05,0,0,1.05]);
   assert.deepEqual(body.messages.map((message: {role:string})=>message.role),["system","user"]);
   assert.equal(body.messages[1].content[0].text,"Neutral storyboard");
