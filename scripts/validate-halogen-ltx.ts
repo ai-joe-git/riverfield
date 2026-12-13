@@ -9,6 +9,7 @@ import { HalogenRuntime } from "../server/halogen-runtime.ts";
 import { resolveLocalWriter } from "../server/local-writer.ts";
 import { acquireTextPhase } from "../server/text-phase.ts";
 import { ltxPromptProblems } from "../server/output-contracts.ts";
+import { qwen4Profile } from "../server/qwen4-quality.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
 
 process.env.RIVERFIELD_HALOGEN_LTX = "1";
@@ -40,11 +41,14 @@ async function halogenRun(label: string, writer: NonNullable<Awaited<ReturnType<
     text = await writeWorkspacePrompt(writer, app, { mode, prompt: brief, media: {}, imagesFirst: true,
       promptCacheKey: `riverfield:ltx:${mode}:${writerHash(resolveNativeWriter(app, mode).system).slice(0, 16)}`,
       validateOutput: ltxPromptProblems,
+      quality: qwen4Profile("ltx"),
       audit: { segment: 1, brief, references: [], save: (receipt) => receipts.push(receipt) } });
   } catch (e) { error = (e as Error).message; }
   return { label, totalMs: performance.now() - t0, text, error, validity: text ? validity(text) : null,
     receipt: receipts[0] ? { systemSha256: receipts[0].systemSha256, userMessage: receipts[0].userMessage,
-      maxTokens: receipts[0].requestParameters.max_tokens, finishReason: (receipts[0].rawResponse as any)?.choices?.[0]?.finish_reason } : null };
+      maxTokens: receipts[0].requestParameters.max_tokens, finishReason: (receipts[0].rawResponse as any)?.choices?.[0]?.finish_reason,
+      reasoningTokens: (receipts[0].rawResponse as any)?.usage?.completion_tokens_details?.reasoning_tokens,
+      answerTokens: (receipts[0].rawResponse as any)?.usage?.completion_tokens } : null };
 }
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");

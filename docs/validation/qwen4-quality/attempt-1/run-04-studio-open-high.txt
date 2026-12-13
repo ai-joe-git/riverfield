@@ -1,0 +1,63 @@
+{
+  "style": "Hand-painted 2D animation with a gouache-and-coloured-pencil feel: chalky, layered brush fills and visible paper tooth; no hard black outlines — contours drawn in warm umber or slate that dissolves in glow. Surfaces stay tactile: flour dust as visible motes, chipped enamel, matte blistered crust. Palette is pre-dawn indigo and wet-asphalt teal outside, butter-amber and copper inside; saturation low and cool outdoors, warm and golden indoors, never neon. Lighting is diegetic and practical only: oven-door glow, caged ceiling bulb, pilot lights, cold skylight through street glass, soft contact shadows. Camera: locked-off wide masters, 35mm-equivalent framing, slow push-ins on hands and bread, shallow depth of field, faint handheld drift for the cyclist.",
+  "entities": [
+    {
+      "key": "BAKER_1",
+      "label": "Baker",
+      "kind": "human",
+      "description": "Small, round-shouldered woman in her fifties, grey hair pinned up under a faded work cap. Wears a flour-stiffened navy canvas apron over a rolled-sleeve shirt and sturdy clogs; forearms dusted white, fingernails permanently cresced with dough. Slow, unhurried hands, kind hooded eyes, deep laugh lines; moves through her kitchen with tired competence and one small private smile at the first tray. No costume glamour, no uniform insignia.",
+      "voice": ""
+    },
+    {
+      "key": "CYCLIST_1",
+      "label": "Tired cyclist",
+      "kind": "human",
+      "description": "Lean young man, early twenties, early-morning delivery rider. Damp curly hair flattened under a scuffed helmet, chin stubble, red-rimmed sleepy eyes. Wears a threadbare reflective windbreaker unzipped over a faded team jersey, cycled shorts and muddy trainers; shoulders slumped, weight on the wall, one hand rubbing his face. Moves slowly, laughs once in surprise, eats like a man who forgot dinner existed.",
+      "voice": ""
+    }
+  ],
+  "settings": [
+    {
+      "key": "NEIGHBOURHOOD_BAKERY",
+      "label": "Tiny Neighbourhood Bakery",
+      "description": "One narrow ground-floor shop on a quiet residential corner, filmed only at dawn. Interior barely wider than three steps: a two-tier display case, a small counter with a card reader, a back wall of steel racks, and a single deck oven in the rear bay under a scratched extractor hood. Paint is flaking cream over pale green; floor tiles are worn to a dull sheen with a mat of dough-flecked rubber. Outside: cracked pavement, a folded-up bicycle park hoop, a wooden bench, wet road reflecting a dimming streetlamp as the sky goes indigo to rose. All light is practical — oven glow, caged bulb, case light, cold pre-dawn sky.",
+      "zones": ["Rear baking bay", "Deck oven mouth", "Front counter and display case", "Shop doorway and threshold", "Pavement and bench outside"],
+      "fixtures": ["cast-iron deck oven", "extractor hood", "steel bread racks", "glass display case", "cash till and card reader", "sinks and flour sacks", "hand bell on door", "street lamp and bicycle hoop", "wooden pavement bench"]
+    }
+  ],
+  "props": [
+    {
+      "key": "FIRST_LOAF",
+      "label": "The first loaf",
+      "description": "A single round country loaf, palm-sized and slightly lopsided, deep mahogany crust blistered and dusted with flour in a rough cross; steam still lifting from the vented score in thin threads. Set on a plain steel cooling rack, it is the visual centre of every shot it appears in.",
+      "critical": true
+    },
+    {
+      "key": "BICYCLE",
+      "label": "Courier bicycle",
+      "description": "Old step-through city bike, chipped teal paint, rust bloom on the chain guard, bent mudguard, bell that only gives one weak ding. Rear rack strap frayed; a reflective tape patch has been repaired with silver duct tape.",
+      "critical": false
+    },
+    {
+      "key": "COURIER_BAG",
+      "label": "Delivery bag",
+      "description": "Faded boxy thermal backpack with a blown shoulder strap and a half-peeled route sticker; slung low and unused on the pavement hook, out of the frame's warm light.",
+      "critical": false
+    },
+    {
+      "key": "PAPER_WRAP",
+      "label": "Greaseproof paper and string",
+      "description": "Half-sheet of flour-dusted greaseproof paper and a length of waxed baker's twine used to parcel the loaf on the counter; corners folded with practised economy.",
+      "critical": false
+    }
+  ],
+  "constraints": [
+    "no spoken dialogue — the story is told through gesture, expression and sound only",
+    "no narration or voiceover",
+    "no text overlays, captions, subtitles or title cards inside the picture",
+    "no on-screen clock or numeric readouts",
+    "no additional characters beyond the baker and the cyclist",
+    "single continuous dawn timeframe; no time-jumps beyond gentle cuts",
+    "runtime 60 seconds"
+  ]
+}

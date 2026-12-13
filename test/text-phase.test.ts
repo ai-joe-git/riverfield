@@ -36,6 +36,17 @@ test("a resident ComfyUI worker keeps its process but still releases cached mode
   assert.deepEqual(calls, ["release", "releaseTextPhase"]);
 });
 
+test("nested intelligence tasks share one text lease and close it once", async () => {
+  const { runner, calls } = fixture();
+  const outer = await acquireTextPhase(runner, { staysResident: false });
+  const inner = await acquireTextPhase(runner, { staysResident: false });
+  assert.deepEqual(calls, ["park:true", "release"]);
+  await inner();
+  assert.equal(calls.filter((call) => call === "releaseTextPhase").length, 0);
+  await outer();
+  assert.equal(calls.filter((call) => call === "releaseTextPhase").length, 1);
+});
+
 test("a failed model release closes the text lease and never claims the phase", async () => {
   const { runner, calls } = fixture({ releaseError: new Error("release not confirmed") });
   await assert.rejects(acquireTextPhase(runner, { staysResident: true }), /release not confirmed/);

@@ -51,6 +51,7 @@ import { createLocalObserverComplete, type ObserverCapability } from "./local-ob
 import { createLocalStudioComplete } from "./local-studio.ts";
 import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
 import { writerOutputProblems } from "./output-contracts.ts";
+import { qwen4Profile } from "./qwen4-quality.ts";
 import { extractRequiredDialogue, validateDialogueContract } from "./dialogue-contract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -649,6 +650,7 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
     const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, { prompt, mode, media, signal, h3Dialogue,
       singleLine: target.kind === "lines", allowedPictures: pictures, allowedAudios: next.audio_mode === "locked" ? 0 : audios,
       validateOutput: (value) => writerOutputProblems(enhancer.id, mode, value),
+      quality: qwen4Profile(enhancer.id === "ltx-prompt-generator" ? "ltx" : "prompt-writer"),
       ...(writerOptions ?? {}),
       ...(audit ? { audit: { segment: i + 1, brief: draft, references, save: (receipt: WriterReceipt) => {
         audit.segments.push(receipt);
@@ -1789,6 +1791,7 @@ async function runStandalonePromptEnhancer(app: App, values: Values, signal?: Ab
     const text = await writeWorkspacePrompt(session.writer, app, {
       prompt, mode, media, imagesFirst: true, maxChars: localPromptMaxChars(), promptCacheKey: session.cacheKey,
       validateOutput: (value) => writerOutputProblems(app.id, mode, value),
+      quality: qwen4Profile(app.id === "ltx-prompt-generator" ? "ltx" : "prompt-writer"),
       audit: { segment: 1, brief: prompt, references, save: (receipt) => receipts.push(receipt) },
     });
     return { text, writer: receipts.map(compactWriterReceipt) };
@@ -1870,6 +1873,9 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         const prepared = entry.render?.workspacePreparation as {
           preparationId: string; prompts: ReturnType<typeof workspacePromptHashes>;
         } | undefined;
+        // Final GPU handoff: the writer phase above may have reloaded Halogen after the earlier
+        // park. The render must start only after Halogen is verified gone and its GTT is released.
+        await halogen.parkForComfy(controller.signal);
         controller.signal.throwIfAborted();
         const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset, prepared
           ? graph => verifyWorkspaceGraph(app, runValues, graph, prepared.prompts) : undefined);

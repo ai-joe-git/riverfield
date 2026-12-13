@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { applyInputs, resolveValues, type FileValue } from "./runner.ts";
 import { extractRequiredDialogue, validateDialogueContract, type RequiredDialogueLine } from "./dialogue-contract.ts";
+import { qwen4OutputChars, qwen4RequestParameters, type Qwen4QualityProfile } from "./qwen4-quality.ts";
 
 export const writerSamplingKeys = ["temperature", "top_k", "top_p", "min_p", "repetition_penalty", "presence_penalty", "seed"] as const;
 type SamplingKey = typeof writerSamplingKeys[number];
@@ -214,6 +215,10 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
   maxTokens?: number;
   /** Deterministic family contract; returning problems rejects the prompt before downstream use. */
   validateOutput?: (text: string) => string[];
+  /** Official Qwen4 thinking profile. It replaces the ComfyUI workflow's inference controls. */
+  quality?: Qwen4QualityProfile;
+  /** Audit hook that sees the raw response before a contract rejection. */
+  onResponse?: (meta: { rawResponse: any; requestParameters: Record<string, unknown>; model: string; systemSha256: string; userSha256: string }) => void;
   promptCacheKey?: string;
   /** Native H3 accepts its writer's scene formatting. Compare optional quoted words for the audit. */
   h3Dialogue?: string[];
@@ -224,18 +229,27 @@ export async function writeWorkspacePrompt(writer: WorkspaceWriter, enhancer: Ap
     if (!Number.isSafeInteger(input.maxTokens) || input.maxTokens < 1) throw new InputError("Invalid native writer token budget.");
     requestParameters.max_tokens = Math.min(Number(requestParameters.max_tokens ?? input.maxTokens), input.maxTokens);
   }
+  if (input.quality) {
+    Object.assign(requestParameters, qwen4RequestParameters(input.quality));
+    // The embedded MTP head is the checkpoint's drafter; do not let the legacy workflow's
+    // `mtp:off` mapping suppress it. Sampling quality is controlled by the Qwen4 profile.
+    delete requestParameters.drafter;
+    differences.push(`Qwen4 official thinking profile: reasoning_effort=${input.quality.reasoningEffort}, temperature=1.0, top_p=0.95, top_k=20, min_p=0, presence_penalty=0, repetition_penalty=1, thinking on, preserve_thinking on.`);
+  }
   if (input.audit?.references.some(reference => reference.kind === "audio"))
     differences.push("The render carries standalone audio. The text writer does not receive audio bytes.");
   if (Object.keys(input.media).some(key => key.startsWith("video")))
     throw new InputError("This local writer path accepts image references. Video reference enhancement needs Riverfield's video-capable enhancer.");
   const images = Object.entries(input.media).filter(([key]) => /^image\d+$/.test(key)).sort(([a], [b]) => Number(a.slice(5)) - Number(b.slice(5))).map(([, value]) => value as FileValue);
-  const maxChars = input.maxChars ?? 12000;
+  const maxChars = input.maxChars ?? (input.quality ? qwen4OutputChars(input.quality) : 12000);
   if (!Number.isSafeInteger(maxChars) || maxChars < 1)
     throw new Error("The writer's maximum output length must be a positive integer.");
   const { rawResponse, choice } = await writeWorkspaceCompletion(writer, {
     system, prompt: input.prompt, images, requestParameters, signal: input.signal,
+    ...(input.quality ? { timeoutMs: 30 * 60_000 } : {}),
     imagesFirst: input.imagesFirst, promptCacheKey: input.promptCacheKey,
   }, request);
+  input.onResponse?.({ rawResponse, requestParameters, model: writer.model, systemSha256: writerHash(system), userSha256: writerHash(input.prompt) });
   const normalized = normalizeWorkspaceText(choice?.message?.content);
   const text = input.singleLine ? normalized.replace(/\s*\r?\n\s*/g, " ") : normalized;
   if (choice?.finish_reason === "length" || !text || text.length > maxChars)

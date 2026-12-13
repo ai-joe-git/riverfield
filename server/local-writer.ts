@@ -5,6 +5,7 @@ import { validateWorkspaceWriter, writerHash, writerSamplingKeys, writeWorkspace
   type WorkspaceWriter, type WriterReceipt, type WriterReference } from "./workspace-writer.ts";
 import type { FileValue } from "./runner.ts";
 import type { HalogenRuntime, HalogenStatus } from "./halogen-runtime.ts";
+import { qwen4RequestParameters, type Qwen4QualityProfile } from "./qwen4-quality.ts";
 
 /** Native Halogen is opt-out; a missing/invalid BlackRiver selection is reported by the
  *  runtime and never silently replaced by a different checkpoint. */
@@ -31,6 +32,8 @@ export type LocalWriterReceipt = {
   cachedTokens?: number;
   promptTokens?: number;
   completionTokens?: number;
+  reasoningTokens?: number;
+  answerTokens?: number;
 };
 
 export function workspaceWriterFromHalogen(status: HalogenStatus): WorkspaceWriter | null {
@@ -88,7 +91,8 @@ export function localWriterCacheKey(appId: string, mode: string, system: string)
 
 export function compactWriterReceipt(receipt: WriterReceipt): LocalWriterReceipt {
   const raw = receipt.rawResponse as { usage?: unknown; timings?: unknown; choices?: Array<{ finish_reason?: string }> } | null | undefined;
-  const usage = raw?.usage as { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
+  const usage = raw?.usage as { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; completion_tokens_details?: { reasoning_tokens?: number } } | undefined;
+  const reasoningTokens = usage?.completion_tokens_details?.reasoning_tokens;
   const finishReason = raw?.choices?.[0]?.finish_reason;
   return {
     backend: receipt.backend,
@@ -108,6 +112,8 @@ export function compactWriterReceipt(receipt: WriterReceipt): LocalWriterReceipt
     ...(raw?.timings !== undefined ? { timings: raw.timings } : {}),
     ...(usage?.prompt_tokens !== undefined ? { promptTokens: usage.prompt_tokens } : {}),
     ...(usage?.completion_tokens !== undefined ? { completionTokens: usage.completion_tokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+    ...(usage?.completion_tokens !== undefined && reasoningTokens !== undefined ? { answerTokens: Math.max(0, usage.completion_tokens - reasoningTokens) } : {}),
     ...(usage?.prompt_tokens_details?.cached_tokens !== undefined ? { cachedTokens: usage.prompt_tokens_details.cached_tokens } : {}),
   };
 }
@@ -125,6 +131,8 @@ export type LocalTextInput = {
   presencePenalty?: number;
   repetitionPenalty?: number;
   thinking?: boolean;
+  /** Official Qwen4 thinking profile; replaces the legacy sampling/thinking fields. */
+  quality?: Qwen4QualityProfile;
   responseFormat?: Record<string, unknown>;
   cachePolicy?: "default" | "no_store";
   imagesFirst?: boolean;
@@ -137,34 +145,41 @@ export type LocalTextInput = {
  *  call this instead of carrying their own OpenAI HTTP client. */
 export async function localText(writer: WorkspaceWriter, input: LocalTextInput,
   request: typeof fetch = fetch): Promise<{ text: string; rawResponse: any; choice: any; receipt: LocalWriterReceipt }> {
-  const parameters: Record<string, unknown> = {
-    stream: false,
-    max_tokens: input.maxTokens ?? writer.tokenCap ?? 4096,
-    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
-    ...(input.topP !== undefined ? { top_p: input.topP } : {}),
-    ...(input.topK !== undefined ? { top_k: input.topK } : {}),
-    ...(input.minP !== undefined ? { min_p: input.minP } : {}),
-    ...(input.seed !== undefined ? { seed: input.seed } : {}),
-    ...(input.presencePenalty !== undefined ? { presence_penalty: input.presencePenalty } : {}),
-    ...(input.repetitionPenalty !== undefined ? { repetition_penalty: input.repetitionPenalty } : {}),
-    ...(input.thinking !== undefined && writer.enableThinking ? { enable_thinking: input.thinking } : {}),
-    ...(input.thinking === false && writer.reasoningNone ? { reasoning_effort: "none" } : {}),
-    ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
-    ...(input.cachePolicy ? { prompt_cache_policy: input.cachePolicy } : {}),
-  };
+  const parameters: Record<string, unknown> = input.quality
+    ? {
+        ...qwen4RequestParameters(input.quality),
+        ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
+        ...(input.cachePolicy ? { prompt_cache_policy: input.cachePolicy } : {}),
+      }
+    : {
+        stream: false,
+        max_tokens: input.maxTokens ?? writer.tokenCap ?? 4096,
+        ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+        ...(input.topP !== undefined ? { top_p: input.topP } : {}),
+        ...(input.topK !== undefined ? { top_k: input.topK } : {}),
+        ...(input.minP !== undefined ? { min_p: input.minP } : {}),
+        ...(input.seed !== undefined ? { seed: input.seed } : {}),
+        ...(input.presencePenalty !== undefined ? { presence_penalty: input.presencePenalty } : {}),
+        ...(input.repetitionPenalty !== undefined ? { repetition_penalty: input.repetitionPenalty } : {}),
+        ...(input.thinking !== undefined && writer.enableThinking ? { enable_thinking: input.thinking } : {}),
+        ...(input.thinking === false && writer.reasoningNone ? { reasoning_effort: "none" } : {}),
+        ...(input.responseFormat ? { response_format: input.responseFormat } : {}),
+        ...(input.cachePolicy ? { prompt_cache_policy: input.cachePolicy } : {}),
+      };
   const result = await writeWorkspaceCompletion(writer, {
     system: input.system,
     prompt: input.prompt,
     images: input.images ?? [],
     requestParameters: parameters,
     signal: input.signal,
-    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : input.quality ? { timeoutMs: 30 * 60_000 } : {}),
     imagesFirst: input.imagesFirst,
     promptCacheKey: input.promptCacheKey,
   }, request);
   const text = String(result.choice?.message?.content ?? "");
   const raw = result.rawResponse as { usage?: any; timings?: any } | null | undefined;
   const usage = raw?.usage;
+  const reasoningTokens = usage?.completion_tokens_details?.reasoning_tokens;
   return {
     text, rawResponse: result.rawResponse, choice: result.choice,
     receipt: {
@@ -181,6 +196,9 @@ export async function localText(writer: WorkspaceWriter, input: LocalTextInput,
       ...(raw?.timings !== undefined ? { timings: raw.timings } : {}),
       ...(Number.isFinite(usage?.prompt_tokens) ? { promptTokens: Number(usage.prompt_tokens) } : {}),
       ...(Number.isFinite(usage?.completion_tokens) ? { completionTokens: Number(usage.completion_tokens) } : {}),
+      ...(Number.isFinite(reasoningTokens) ? { reasoningTokens: Number(reasoningTokens) } : {}),
+      ...(Number.isFinite(usage?.completion_tokens) && Number.isFinite(reasoningTokens)
+        ? { answerTokens: Math.max(0, Number(usage.completion_tokens) - Number(reasoningTokens)) } : {}),
       ...(Number.isFinite(usage?.prompt_tokens_details?.cached_tokens) ? { cachedTokens: Number(usage.prompt_tokens_details.cached_tokens) } : {}),
     },
   };

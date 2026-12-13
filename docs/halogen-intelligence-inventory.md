@@ -14,18 +14,18 @@ contract and output checks pass.
 | Shared client (`server/workspace-writer.ts` + `server/local-writer.ts`) | implemented; image-first option, configurable output bound, MTP mapping, prefix-cache policy, receipts |
 | Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract; default enabled |
 | Director prompt jobs / `/prompts` / `prepare-prompts` | implemented through the same contract; external `workspace_writer` preserved |
-| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; A/B recorded, but the target model produced 9 sentences against the 4–8 sentence contract, so the flag stays off until bounded correction passes |
-| Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_VISUAL=1` and `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON=1`; ComfyUI retained when native video/audio is requested |
+| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; revalidated with official Qwen4 HIGH, still 9 sentences against the 4–8 contract, so the flag stays off |
+| Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_VISUAL=1` and `RIVERFIELD_HALOGEN_OBSERVER_COMPARISON=1`; XHIGH comparison accepted on the real Akari/Daichi pair; ComfyUI retained when native video/audio is requested |
 | Locked-block asset analysis | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_ASSET=1`; small A/B recorded |
-| Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1`; focused A/B recorded |
+| Reference QA and derivative QA | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA=1`; XHIGH accepts the correct sheet and rejects the wrong-character sheet with grounded defects |
 | Senior continuity review | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY=1` |
-| Studio writer / production design / screenplay | native adapter wired behind `RIVERFIELD_HALOGEN_STUDIO=1`; design JSON A/B recorded, but the creative direction diverged and the flag stays off pending a quality gate |
-| LTX prompt generator and LTX Director | same writer adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; focused A/B pending |
+| Studio writer / production design / screenplay | native adapter wired behind `RIVERFIELD_HALOGEN_STUDIO=1`; open and locked-medium designs now parse under official Qwen4 HIGH/XHIGH, but the flag stays off pending explicit quality approval |
 | H3/Director inline enhancers | the standard `prompt_enhancer:true` path now uses the validated native writer and prunes the inline `enh_gen` branch; the graph remains the fallback |
 | Image prompt expanders | not migrated; each is embedded in a diffusion workflow with a switch or template that must be pruned/re-bound, and several use model-specific upsamplers. See the technical blockers below. |
 | SFX/audio prompt writers | not migrated |
 | Context isolation probe (`scripts/verify-halogen-isolation.ts`) | implemented; run pending |
-| A/B prompt-enhancer validation (`scripts/validate-halogen-prompt-enhancer.ts`) | implemented; run in progress |
+| A/B prompt-enhancer validation (`scripts/validate-halogen-prompt-enhancer.ts`) | implemented; recorded |
+| Official Qwen4 revalidation (`scripts/validate-qwen4-quality.ts`, `scripts/validate-qwen4-reference-qa.ts`) | recorded in `docs/validation/qwen4-quality/RESULTS.md` |
 
 ## Scope rule
 
@@ -95,6 +95,46 @@ These are conditioning encoders, not autoregressive text generators:
 - VAE/audio VAE, latent upscalers, SLA, DWD UltraFrame, `apply-overlay`, `wireH3TextEncoder`,
   `wireHyperFlowAlternative`.
 
+## Qwen4 quality-first inference profile
+
+All native Halogen intelligence tasks now use the official Qwen4 thinking-mode inference
+parameters, not the ComfyUI Qwen3.8/Qwen3.5 workflow values:
+
+- `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`, `presence_penalty=0.0`,
+  `repetition_penalty=1.0`.
+- `enable_thinking=true`, `preserve_thinking=true`, `reasoning_effort=high`.
+- `reasoning_effort=xhigh` for independent reference QA, visual observation, comparison,
+  senior continuity and complex Studio review/repair.
+- `max_tokens` is a reasoning-plus-answer budget; `max_thinking_tokens` caps reasoning; the
+  server reserves its native answer room (15% of `max_tokens`, minimum 1024).
+- The ComfyUI `max_length` 3000/4096 is no longer the entire generation budget.
+- Only final `message.content` reaches prompt consumers, JSON parsers or renders.
+
+Evidence: `docs/validation/qwen4-quality/RUNTIME.md` and `effective-prompt.json`.
+
+### Audit fixes in the migrated path
+
+- **Latin-script dialogue** is no longer assumed to be English. Script detection resolves
+  Japanese, Chinese, Korean, Cyrillic, Arabic, Hebrew, Thai and Devanagari text; a Latin-script
+  line leaves the language unresolved and must carry a script-compatible tag that stays
+  consistent across the brief's untagged lines. A `[Japanese]` tag on Latin text is rejected.
+- **Speaker attribution** only falls back to a name when exactly one assigned character is named
+  in the immediate clause. Two names are an ambiguous attribution and are rejected instead of
+  guessed; reusing one `Sx` token for two speakers is rejected.
+- **GPU telemetry fails closed.** Halogen refuses to start when RAM or GTT telemetry is missing,
+  and a parked render requires a *measured* GTT drop (`gttReleaseVerified`) plus a successful
+  container listing. `RIVERFIELD_ALLOW_UNVERIFIED_GPU=1` is an explicit opt-out.
+- **Container absence is verified**, not inferred from a failed `podman inspect`: `stopOwned`
+  and `parkForComfy` require `podman ps -a` to succeed and to omit the container.
+- **Final resource handoff** happens immediately before the render submit: the writer phase may
+  reload Halogen after the initial park, so `startRun` parks again and waits for verified release
+  before `Runner.submit`.
+- **Text-phase leases are reentrant in one process**, so a prompt job that holds the phase can
+  run a nested observer/reference-QA task without a self-conflict; the outermost release closes
+  the gateway lease once.
+- **Rejected writer output is preserved** next to the validation result so a contract rejection
+  is auditable, not just an error string.
+
 ## Rollout flags
 
 | Flag | Default | Meaning |
@@ -112,6 +152,7 @@ These are conditioning encoders, not autoregressive text generators:
 | `RIVERFIELD_HALOGEN_MIN_FREE_GIB` | `48` | Runtime preflight reservation. |
 | `RIVERFIELD_HALOGEN_START_TIMEOUT_MS` | `600000` | Maximum cold start wait. |
 | `RIVERFIELD_HALOGEN_ALLOW_COEXIST` | `0` | Permit an external Halogen instance to stay resident during a heavy ComfyUI render. Unsafe by default. |
+| `RIVERFIELD_ALLOW_UNVERIFIED_GPU` | `0` | Permit a start or park when RAM/GTT telemetry is unavailable. Unsafe; release must still be verified when telemetry returns. |
 
 ## Migration order
 

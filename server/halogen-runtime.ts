@@ -292,6 +292,13 @@ export function verifyHalogenIdentity(health: HalogenHealth | null, models: Halo
 
 type ContainerRow = { name: string; status: string; image: string };
 
+/** GTT release is proven only by a measured drop. Unknown samples never prove a release. */
+export function gttReleaseVerified(beforeMb: number | null | undefined, afterMb: number | null | undefined, baselineMb: number | null | undefined): boolean {
+  if (typeof beforeMb !== "number" || typeof afterMb !== "number") return false;
+  if (afterMb <= beforeMb - 4 * 1024) return true;
+  return typeof baselineMb === "number" && afterMb <= baselineMb + 4 * 1024;
+}
+
 export class HalogenRuntime {
   private configCache: HalogenLaunchConfig | null = null;
   private starting: Promise<HalogenStatus> | null = null;
@@ -331,14 +338,22 @@ export class HalogenRuntime {
   async health(timeout = 2500): Promise<HalogenHealth | null> { return this.json<HalogenHealth>("/health", timeout); }
   async models(timeout = 2500): Promise<HalogenModels | null> { return this.json<HalogenModels>("/v1/models", timeout); }
 
-  private async containers(): Promise<ContainerRow[]> {
+  /** `null` means the engine could not be queried. A missing listing must never be mistaken
+   *  for proof that the container is absent. */
+  private async containers(): Promise<ContainerRow[] | null> {
     const config = this.config();
     const result = await this.exec(config.engine, ["ps", "-a", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}"], { timeout: 8000, allowFailure: true });
-    if (result.code !== 0) return [];
+    if (result.code !== 0) return null;
     return result.stdout.split(/\r?\n/).map((line) => {
       const [name = "", status = "", image = ""] = line.split("\t");
       return { name: name.trim(), status: status.trim(), image: image.trim() };
     }).filter((row) => row.name);
+  }
+
+  /** Verify absence from a successful full listing, not from a failed inspect. */
+  private async verifiedAbsent(name: string): Promise<boolean> {
+    const rows = await this.containers();
+    return rows !== null && !rows.some((row) => row.name === name);
   }
 
   private static running(row: ContainerRow | undefined) { return !!row && /^Up\b/i.test(row.status); }
@@ -358,8 +373,9 @@ export class HalogenRuntime {
   async status(): Promise<HalogenStatus> {
     const config = this.config();
     const [health, models, rows] = await Promise.all([this.health(1800), this.models(2200), this.containers()]);
-    const own = rows.find((row) => row.name === config.container);
-    const foreign = rows.find((row) => (HALOGEN_FOREIGN_CONTAINERS as readonly string[]).includes(row.name));
+    if (rows === null) this.env; // a failed listing is reported as external/unknown below
+    const own = rows?.find((row) => row.name === config.container);
+    const foreign = rows?.find((row) => (HALOGEN_FOREIGN_CONTAINERS as readonly string[]).includes(row.name));
     const ready = !!health && health.status === "ok" && health.engine?.responds !== false;
     const containerRunning = HalogenRuntime.running(own);
     const external = ready && !containerRunning || (!own && HalogenRuntime.running(foreign));
@@ -380,12 +396,18 @@ export class HalogenRuntime {
 
   private preflight(config: HalogenLaunchConfig): void {
     const sample = sampleResources();
+    const unverified = this.env.RIVERFIELD_ALLOW_UNVERIFIED_GPU === "1";
     const minFreeGiB = Number(this.env.RIVERFIELD_HALOGEN_MIN_FREE_GIB || 48);
-    if (Number.isFinite(sample.ramAvailableMb) && (sample.ramAvailableMb as number) < minFreeGiB * 1024)
+    if (!Number.isFinite(sample.ramAvailableMb)) {
+      if (!unverified) throw new Error("System memory telemetry is unavailable; refusing to start Halogen without a verified free-memory floor. Set RIVERFIELD_ALLOW_UNVERIFIED_GPU=1 only if you accept an unmeasured start.");
+    } else if ((sample.ramAvailableMb as number) < minFreeGiB * 1024) {
       throw new Error(`Halogen needs about ${minFreeGiB} GiB free; only ${Math.round((sample.ramAvailableMb as number) / 1024)} GiB is available. Release ComfyUI models first.`);
+    }
     const total = gttTotalMb();
-    if (total && typeof sample.gttUsedMb === "number") {
-      const freeGiB = (total - sample.gttUsedMb) / 1024;
+    if (!total || !Number.isFinite(sample.gttUsedMb)) {
+      if (!unverified) throw new Error("GPU GTT telemetry is unavailable; refusing to start Halogen without a verified free-VRAM floor. Set RIVERFIELD_ALLOW_UNVERIFIED_GPU=1 only if you accept an unmeasured start.");
+    } else {
+      const freeGiB = (total - (sample.gttUsedMb as number)) / 1024;
       if (freeGiB < 18)
         throw new Error(`Halogen needs about 18 GiB free GTT; only ${freeGiB.toFixed(1)} GiB is available. Stop other GPU workloads first.`);
     }
@@ -453,7 +475,10 @@ export class HalogenRuntime {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const state = await this.inspect(config.container, "{{.State.Status}}");
-      if (!state || !/^(running|up|restarting|paused)$/i.test(state)) return true;
+      if (!state || !/^(running|up|restarting|paused)$/i.test(state)) {
+        // Inspect can fail for reasons other than absence; require a successful listing too.
+        if (await this.verifiedAbsent(config.container)) return true;
+      }
       if (Date.now() >= deadline) return false;
       await this.sleep(500);
     }
@@ -462,7 +487,11 @@ export class HalogenRuntime {
   async stopOwned(): Promise<{ stopped: boolean; external: boolean; verifiedGone: boolean }> {
     const config = this.config();
     const state = await this.inspect(config.container, "{{.State.Status}}");
-    if (!state) return { stopped: false, external: false, verifiedGone: true };
+    if (!state) {
+      // Never report "gone" unless a successful container listing proves it.
+      const absent = await this.verifiedAbsent(config.container);
+      return { stopped: false, external: false, verifiedGone: absent };
+    }
     if (!await this.owned(config.container)) return { stopped: false, external: true, verifiedGone: false };
     await this.exec(config.engine, ["stop", "-t", "30", config.container], { timeout: 60000, allowFailure: true });
     await this.exec(config.engine, ["rm", "-f", config.container], { timeout: 30000, allowFailure: true });
@@ -487,25 +516,28 @@ export class HalogenRuntime {
       throw new Error(`Halogen answers on ${status.config.apiBase} but is not a Riverfield-owned container. Refusing to stop it.`);
     }
     const beforeStopGtt = sampleResources().gttUsedMb ?? null;
+    const unverified = this.env.RIVERFIELD_ALLOW_UNVERIFIED_GPU === "1";
     const stopped = await this.stopOwned();
     const deadline = Date.now() + 60_000;
     let lastState = "";
     let lastHealth = true;
     let lastGtt = beforeStopGtt;
+    let lastAbsent = false;
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
       lastState = await this.inspect(status.config.container, "{{.State.Status}}");
       lastHealth = !!(await this.health(1200));
-      lastGtt = sampleResources().gttUsedMb ?? lastGtt;
-      const containerGone = !lastState || !/^(running|up|restarting|paused)$/i.test(lastState);
-      const gttReleased = lastGtt === null || beforeStopGtt === null
-        || lastGtt <= beforeStopGtt - 4 * 1024
-        || (this.baselineGttMb !== null && lastGtt <= this.baselineGttMb + 4 * 1024);
-      if (stopped.verifiedGone && containerGone && !lastHealth && gttReleased)
+      const sample = sampleResources();
+      lastGtt = sample.gttUsedMb ?? lastGtt;
+      lastAbsent = await this.verifiedAbsent(status.config.container);
+      const containerGone = lastAbsent && (!lastState || !/^(running|up|restarting|paused)$/i.test(lastState));
+      // Release is only proven by a measured drop. Unknown telemetry is not a release.
+      const gttReleased = gttReleaseVerified(beforeStopGtt, sample.gttUsedMb, this.baselineGttMb);
+      if (stopped.verifiedGone && containerGone && !lastHealth && (gttReleased || unverified))
         return { parked: stopped.stopped, external: false, coexisting: false };
       await this.sleep(500);
     }
-    throw new Error(`Halogen did not release the GPU cleanly (container ${lastState || "gone"}, API ${lastHealth ? "answering" : "gone"}, GTT ${lastGtt ?? "unknown"} MB vs ${beforeStopGtt ?? "unknown"} MB before stop). ComfyUI was not started.`);
+    throw new Error(`Halogen did not release the GPU cleanly (container ${lastState || (lastAbsent ? "absent" : "unverified")}, API ${lastHealth ? "answering" : "gone"}, GTT ${lastGtt ?? "unmeasured"} MB vs ${beforeStopGtt ?? "unmeasured"} MB before stop). ComfyUI was not started.`);
   }
 
   async logs(lines = 160): Promise<string> {

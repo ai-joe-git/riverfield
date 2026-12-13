@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { loadRegistry, repoRoot } from "../server/registry.ts";
 import { resolveNativeWriter } from "../server/workspace-writer.ts";
 import { createLocalStudioComplete } from "../server/local-studio.ts";
+import { qwen4Profile } from "../server/qwen4-quality.ts";
 import type { HalogenRuntime, HalogenStatus } from "../server/halogen-runtime.ts";
 import type { Runner } from "../server/runner.ts";
 
@@ -54,9 +55,11 @@ test("the Studio mode uses its exact installed system prompt and caps at the nat
     const complete = createLocalStudioComplete({ halogen, runner, app })!;
     assert.equal(await complete({ mode: "design", prompt: "COMMISSION: a room", maxTokens: 300 }), '{"title":"ok"}');
     assert.equal(bodies[0].messages[0].content, resolveNativeWriter(app, "design").system);
-    assert.equal(bodies[0].max_tokens, 300);
+    assert.equal(bodies[0].max_tokens, qwen4Profile("studio").maxTokens);
+    assert.equal(bodies[0].reasoning_effort, "high");
+    assert.equal(bodies[0].enable_thinking, true);
     await complete({ mode: "outline", prompt: "COMMISSION: an episode", maxTokens: 9000 });
-    assert.equal(bodies[1].max_tokens, resolveNativeWriter(app, "outline").maxTokens);
+    assert.equal(bodies[1].max_tokens, qwen4Profile("studio").maxTokens);
     assert.equal(bodies[1].messages.length, 2);
     assert.equal(JSON.stringify(bodies[1]).includes("COMMISSION: a room"), false);
   } finally {

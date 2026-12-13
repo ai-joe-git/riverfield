@@ -10,6 +10,7 @@ import { acquireTextPhase } from "./text-phase.ts";
 import { HalogenRuntime } from "./halogen-runtime.ts";
 import { localWriterEnabled, resolveLocalWriter } from "./local-writer.ts";
 import { writeWorkspacePrompt } from "./workspace-writer.ts";
+import { qwen4OutputChars, qwen4Profile } from "./qwen4-quality.ts";
 import type { StudioWriteMode } from "./studio-writer.ts";
 
 export type LocalStudioComplete = (request: { mode: StudioWriteMode; prompt: string; maxTokens?: number; model?: string }) => Promise<string>;
@@ -26,13 +27,16 @@ export function createLocalStudioComplete({ halogen, runner, app }: {
       await halogen.ensure();
       const writer = await resolveLocalWriter(halogen);
       if (!writer) throw new Error("Halogen is not serving the target writer.");
-      const maxTokens = Number.isSafeInteger(request.maxTokens) && request.maxTokens! > 0 ? request.maxTokens : undefined;
+      const task = request.mode === "design_qa" || request.mode === "design_adjudicate" || request.mode === "design_patch"
+        ? "studio-review" as const
+        : request.mode === "repair" || request.mode === "revise" ? "studio-repair" as const : "studio" as const;
+      const quality = qwen4Profile(task);
       return await writeWorkspacePrompt(writer, app, {
         mode: request.mode,
         prompt: request.prompt,
         media: {},
-        ...(maxTokens ? { maxTokens } : {}),
-        maxChars: Math.max(12_000, (maxTokens ?? 3000) * 8),
+        quality,
+        maxChars: qwen4OutputChars(quality),
       });
     } finally {
       await release().catch(() => undefined);

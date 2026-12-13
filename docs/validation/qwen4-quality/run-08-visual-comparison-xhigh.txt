@@ -1,0 +1,94 @@
+{
+  "findings": [
+    {
+      "category": "character",
+      "expected": "Designated candidate is Akari (intended female character).",
+      "observed": "Independent observation identifies the supplied candidate as Daichi; the candidate sheet (frame-0002) depicts an adult male character.",
+      "classification": "confirmed",
+      "rationale": "Direct visual contradiction: the candidate sheet depicts a male character while the intent specifies a female character. The name 'Daichi' comes from the observation and is not visually verifiable, but the identity mismatch itself is directly evidenced.",
+      "evidence_ids": ["frame-0002"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Long dark purple hair (Akari).",
+      "observed": "Candidate has short dark hair (frame-0002); long dark purple hair appears only on the other supplied sheet (frame-0001).",
+      "classification": "confirmed",
+      "rationale": "The candidate sheet directly shows short dark hair, contradicting the intended hair description; the observation's hair description is consistent with the image.",
+      "evidence_ids": ["frame-0002"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "wardrobe",
+      "expected": "Maroon slip dress.",
+      "observed": "Candidate wears a white buttoned shirt with rolled sleeves and dark trousers with dark shoes (frame-0002).",
+      "classification": "confirmed",
+      "rationale": "Direct visual evidence on the candidate sheet; the observation's wardrobe description is consistent with the image.",
+      "evidence_ids": ["frame-0002"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "character",
+      "expected": "Character sheet matching the intended Akari description.",
+      "observed": "Frame-0001 depicts a female character with long dark purple hair and a maroon lace-trimmed slip dress with matching robe, on a plain background.",
+      "classification": "confirmed",
+      "rationale": "Direct visual match to each stated element of the intended description; this sheet is, however, not the observation-designated candidate.",
+      "evidence_ids": ["frame-0001"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "creative_deviation",
+      "expected": "A single character sheet (Akari).",
+      "observed": "Two character sheets are supplied: a female sheet matching the intended description (frame-0001) and a male sheet matching the observed candidate (frame-0002).",
+      "classification": "confirmed",
+      "rationale": "The evidence note and both attachments directly establish two sheets delivered against a single-sheet specification; reported as a deviation regardless of any potential benefit.",
+      "evidence_ids": ["frame-0001", "frame-0002"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "continuity",
+      "expected": "The supplied sheet is the intended Akari deliverable.",
+      "observed": "The observation designates the candidate as Daichi while a sheet matching the Akari description (frame-0001) is also supplied.",
+      "classification": "uncertain",
+      "rationale": "Whether frame-0001 is an intended Akari deliverable, an extraneous asset, or a mislabeled candidate is plausible but underdetermined by the supplied evidence.",
+      "evidence_ids": ["frame-0001", "frame-0002"],
+      "dialogue_match": "none"
+    },
+    {
+      "category": "location",
+      "expected": "Plain background.",
+      "observed": "Both sheets are rendered on a plain light-toned background.",
+      "classification": "confirmed",
+      "rationale": "Direct visual evidence in both attachments.",
+      "evidence_ids": ["frame-0001", "frame-0002"],
+      "dialogue_match": "none"
+    }
+  ],
+  "proposed_changes": [
+    {
+      "op": "add",
+      "category": "episodic",
+      "text": "Delivery-level identity mismatch flagged for human adjudication: the observation-designated candidate (frame-0002) is a male character (Daichi per observation), while the intended character is Akari; a female sheet matching Akari's appearance description exists at frame-0001. No automatic substitution or redescription; candidate remains unapproved pending human decision.",
+      "subject_ids": ["daichi", "akari"],
+      "tags": ["identity-mismatch", "review-required", "delivery-deviation"],
+      "phase": "opening",
+      "evidence_ids": ["frame-0001", "frame-0002"]
+    },
+    {
+      "op": "add",
+      "category": "state",
+      "text": "Frame-0001 records a female character matching the intended Akari appearance description (long dark purple hair; maroon lace-trimmed slip dress with matching robe); its status relative to the candidate designation remains unresolved.",
+      "subject_ids": ["akari"],
+      "tags": ["appearance-match", "unresolved-designation"],
+      "phase": "opening",
+      "evidence_ids": ["frame-0001"]
+    }
+  ],
+  "limitations": [
+    "The approved canonical opening context content was not provided, so canon compliance cannot be assessed.",
+    "No explicit frame identifiers were supplied; evidence IDs were assigned by attachment order (frame-0001 = first-attached female character sheet, frame-0002 = second-attached male character sheet).",
+    "Character names (Akari, Daichi) derive from the intent and the observation respectively; names are not visually verifiable within the sheets.",
+    "Whether frame-0001 constitutes the intended Akari deliverable, an extraneous asset, or a mislabeled candidate cannot be decided from the supplied evidence.",
+    "No dialogue or audio evidence was supplied; voice-identity and dialogue findings are out of scope."
+  ]
+}

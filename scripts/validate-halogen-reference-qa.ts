@@ -81,8 +81,15 @@ try {
   const loadMs = performance.now() - loadStart;
   if (!before?.ready) modelStarts++;
   results.push({ label: "B-load", loadMs, modelStarts });
-  results.push(await run("B-cold", async () => (await local(values)).text));
-  results.push(await run("B-warm", async () => (await local(values)).text));
+  for (const label of ["B-cold", "B-warm"]) {
+    let receipt: { reasoningTokens?: number; answerTokens?: number } | undefined;
+    const row = await run(label, async () => {
+      const result = await local(values);
+      receipt = result.receipt;
+      return result.text;
+    });
+    results.push({ ...row, reasoningTokens: receipt?.reasoningTokens ?? null, answerTokens: receipt?.answerTokens ?? null });
+  }
   writeFileSync(join(directory, "results.json"), JSON.stringify({
     schema: 1, createdAt: new Date().toISOString(), systemPromptHash: createHash("sha256").update(REFERENCE_QA_SYSTEM).digest("hex"),
     referenceHash: hash, prompt, loadMs, modelStarts, results,

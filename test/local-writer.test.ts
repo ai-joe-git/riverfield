@@ -4,6 +4,7 @@ import { loadRegistry, repoRoot } from "../server/registry.ts";
 import { resolveNativeWriter, validateWorkspaceWriter, workspaceWriterParameters, writerHash,
   writeWorkspaceCompletion, writeWorkspacePrompt, type WriterReceipt } from "../server/workspace-writer.ts";
 import { compactWriterReceipt, localPromptEnhancerEligible, localText, workspaceWriterFromHalogen } from "../server/local-writer.ts";
+import { qwen4Profile } from "../server/qwen4-quality.ts";
 import type { HalogenStatus } from "../server/halogen-runtime.ts";
 
 const app = loadRegistry(repoRoot()).apps.find((row) => row.id === "prompt-enhancer")!;
@@ -95,6 +96,35 @@ test("the prompt enhancer uses image-first content, its own system prompt and an
   assert.equal(body.prompt_cache_policy, "default");
 });
 
+test("the Halogen path applies the official Qwen4 thinking parameters and budgets", async () => {
+  const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png" };
+  const quality = qwen4Profile("prompt-writer");
+  let body: any;
+  const text = await writeWorkspacePrompt(writer, app, {
+    mode: "t2va", prompt: "A quiet room.", media: { image1: png }, imagesFirst: true, quality,
+    validateOutput: () => [],
+  }, async (_url, init) => {
+    body = JSON.parse(String(init?.body));
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: "integrated_multimodal_description: A room.\noverall_soundscape: Rain.\nnon_diegetic_music: N/A." } }],
+      usage: { prompt_tokens: 3763, completion_tokens: 900, prompt_tokens_details: { cached_tokens: 3500 }, completion_tokens_details: { reasoning_tokens: 500 } } });
+  });
+  assert.match(text, /integrated_multimodal_description/);
+  assert.equal(body.temperature, 1.0);
+  assert.equal(body.top_p, 0.95);
+  assert.equal(body.top_k, 20);
+  assert.equal(body.min_p, 0);
+  assert.equal(body.presence_penalty, 0);
+  assert.equal(body.repetition_penalty, 1);
+  assert.equal(body.enable_thinking, true);
+  assert.equal(body.reasoning_effort, "high");
+  assert.equal(body.preserve_thinking, true);
+  assert.equal(body.max_tokens, quality.maxTokens);
+  assert.equal(body.max_thinking_tokens, quality.maxThinkingTokens);
+  assert.equal(body.seed, 0);
+  assert.equal(body.drafter, undefined);
+  assert.equal(body.prompt_cache_policy, "default");
+});
+
 test("the default writer contract remains text-first with its 12,000-character bound", async () => {
   const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png" };
   let body: any;
@@ -108,11 +138,22 @@ test("the default writer contract remains text-first with its 12,000-character b
     Response.json({ choices: [{ finish_reason: "stop", message: { content: "x".repeat(12_001) } }] })), /12,000-character limit/);
 });
 
-test("multimodal receipts carry the ordered reference SHA-256 identities", async () => {
+test("multimodal receipts carry ordered reference hashes and reasoning accounting", async () => {
   const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png", type: "image/png" };
-  const result = await localText(writer, { system: "system", prompt: "observe", images: [png], maxTokens: 16 }, async () =>
-    Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }));
+  const quality = qwen4Profile("observer");
+  let body: any;
+  const result = await localText(writer, { system: "system", prompt: "observe", images: [png], quality }, async (_url, init) => {
+    body = JSON.parse(String(init?.body));
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }],
+      usage: { prompt_tokens: 10, completion_tokens: 120, prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 100 } } });
+  });
   assert.deepEqual(result.receipt.references, [{ slot: "image1", kind: "image", sha256: writerHash(png.bytes) }]);
+  assert.equal(body.reasoning_effort, "high");
+  assert.equal(body.enable_thinking, true);
+  assert.equal(body.max_tokens, quality.maxTokens);
+  assert.equal(result.receipt.reasoningTokens, 100);
+  assert.equal(result.receipt.answerTokens, 20);
 });
 
 test("MTP mode and cache policy are explicit, and every call is a fresh two-message context", async () => {

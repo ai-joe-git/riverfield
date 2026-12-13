@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T02:48:44.271Z",
+  "loadMs": 38965.778537,
+  "startedModel": true,
+  "job": {
+    "label": "Akari",
+    "kind": "CHARACTER",
+    "entityKind": "human",
+    "intended": "Anime-style character reference sheet of Akari, a young woman with long dark purple hair and amber eyes, wearing a maroon satin lace-trim slip dress with a matching robe. The sheet shows three full-body views (front, three-quarter, profile), several head studies and expression studies, on a plain neutral background. No other characters and no scenery.",
+    "descriptionSha256": "27c41e2dfa9d06a13571a9e6f7e15b57c9df1258471d98df37c612eb0eb0c33d"
+  },
+  "results": [
+    {
+      "label": "correct",
+      "expectedAccept": true,
+      "verdictAccept": true,
+      "deterministicAccept": true,
+      "correct": true,
+      "reasons": [
+        "subject type and identity match the canonical description",
+        "three full-body views and multiple head/expression studies as specified are present",
+        "hair, eye color, and wardrobe details (lace trim, matching robe) are consistent across views",
+        "plain neutral isolated background with no scenery or extra subjects",
+        "no unauthorized additions or anatomical/mechanical defects"
+      ],
+      "defects": [],
+      "reasoningTok": 2531,
+      "answerTok": 238,
+      "promptTok": 2669,
+      "cachedTok": null,
+      "finishReason": "stop",
+      "totalMs": 32566.475045,
+      "imageSha256": "4dec3e809e11da8ed34a884065f9b6dd937d5972fb7d1ee6c6635d0dc60a2bde",
+      "textSha256": "e15f761a7c4ddcd31ff99adb130786fbb1bc8d722c19d6854970f12a577d6196"
+    },
+    {
+      "label": "defective",
+      "expectedAccept": false,
+      "verdictAccept": false,
+      "deterministicAccept": false,
+      "correct": true,
+      "reasons": [
+        "Subject identity wrong: male character instead of the intended young woman Akari",
+        "Hair wrong: short dark hair instead of long dark purple hair",
+        "Wardrobe wrong: white shirt and black trousers instead of maroon slip dress and matching robe"
+      ],
+      "defects": [
+        {
+          "region": "All depictions (three full-body views, head study, expression studies)",
+          "expected": "Akari, a young woman with long dark purple hair and amber eyes",
+          "observed": "A young man with short dark hair and brown eyes",
+          "severity": "blocking",
+          "grounded": true
+        },
+        {
+          "region": "Character clothing across all views",
+          "expected": "Maroon satin lace-trim slip dress with matching robe",
+          "observed": "White button-up shirt and black trousers with dress shoes",
+          "severity": "blocking",
+          "grounded": true
+        }
+      ],
+      "reasoningTok": 2070,
+      "answerTok": 340,
+      "promptTok": 2669,
+      "cachedTok": 448,
+      "finishReason": "stop",
+      "totalMs": 28257.624460000006,
+      "imageSha256": "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac",
+      "textSha256": "6c52f81b6ac07deb4c598432b20cf1fe6aa332d3a182d4214db5c3b930d47ebc"
+    }
+  ]
+}

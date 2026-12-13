@@ -1,0 +1,80 @@
+{
+  "style": "Gouache on cold-press watercolor paper, painted flat by hand; visible paper grain and tooth read through every thin wash, dry-brush scumbling for steam and crumb. Edges are hand-cut and slightly wobbly: confident ink contour underpaint kept soft where light lands, frayed where it does not. No airbrushing, no software gradients. Palette: cream, flour white, butter yellow, crust amber, terracotta tile, pre-dawn blue-grey, one sodium streetlamp orange; saturation held moderate, warm interior against cool exterior. Lighting model: a single low sun through shop glass, long soft shadows, warm bounce off tile. Camera language: locked-off and slow hand-painted pans, 35–50mm equivalent framing, shallow painted depth of field, grain preserved, no photographic flare.",
+  "entities": [
+    {
+      "key": "BAKER",
+      "label": "Baker",
+      "kind": "human",
+      "description": "Human, woman in her late fifties, short and broad-shouldered, thick forearms permanently dusted white with flour. Painted in flat gouache shapes with visible grain. Wears a faded rose-and-white striped apron tied twice at the back over a rolled-sleeve work shirt and soft cloth trousers; hair pinned flat under a checked headscarf. Face: heavy-lidded, calm, crow's feet, no makeup, reading tiredness as competence rather than distress. Hands: large, capable, cracked nails, a flour-dusted wrist. Distinguishing marks: pale burn scar on the left wrist, chipped navy thumbnail. Wear: apron thinned and stained at the hem with decades of flour; shoe soles glossy with polish from the same floor.",
+      "voice": "Nonverbal only: breath, cloth rustle, the soft scrape of a peel on tile; no speech."
+    },
+    {
+      "key": "CYCLIST",
+      "label": "Tired Cyclist",
+      "kind": "human",
+      "description": "Human, man in his thirties, lanky and hollow-cheeked, arriving before opening because he rode all night. Painted in flat gouache shapes with visible grain. Wears a sun-bleached green cycling jersey with a drooping back pocket, creased dark trousers, one muddy shin, and a cracked grey helmet pushed back off damp hair. Face: bloodshot eyes, grey stubble, a slow half-smile that is the film's light comedy; shoulders slumped forward. Hands: chapped, calloused palms, a bruised knuckle, trembling slightly on the bars. Distinguishing marks: a folded high-vis vest lashed under the saddle strap, a paper bakery permit stub in his pocket. Wear: jersey collar stretched, mud dried in stiff ridges on the trouser cuffs.",
+      "voice": "Nonverbal only: exhales, bicycle ticks cooling, glove leather creak; no speech."
+    }
+  ],
+  "settings": [
+    {
+      "key": "NEIGHBOURHOOD_BAKERY",
+      "label": "Tiny Neighbourhood Bakery",
+      "description": "One small ground-floor corner shop on a narrow residential street, painted as gouache on cold-press paper with the paper tooth showing through the pale washes. Geography: a single room barely wider than the counter is deep, recessed behind a hand-lettered shopfront, with a front step and two paving slabs outside and a single parked bicycle space at the kerb. Architecture: cream-painted timber shopfront, fogged plate glass, chipped terracotta tiles underfoot, plaster walls the colour of weak tea, one exposed low brick chimney breast hiding the oven. Light sources: one low pre-dawn sun raking through the front glass and casting long warm shapes across the tiles, a bare caged bulb over the counter still burning from the night shift, one sodium streetlamp outside going orange and then out. Layout: door at left, counter across the middle, window stool at right, oven bay at the back behind a half-wall, flour sacks stacked under the back window.",
+      "zones": [
+        "Front step and pavement",
+        "Shopfront threshold and door",
+        "Sales counter",
+        "Window stool",
+        "Back oven bay",
+        "Flour store corner"
+      ],
+      "fixtures": [
+        "deck oven",
+        "serving counter",
+        "glass display case",
+        "cooling racks",
+        "door bell",
+        "hand-lettered opening hours board",
+        "chalkboard price list",
+        "till and card reader",
+        "key ring on a nail by the door",
+        "flour sacks and wheat bin",
+        "oven peel",
+        "sink and drain board"
+      ]
+    }
+  ],
+  "props": [
+    {
+      "key": "FIRST_LOAF",
+      "label": "First Loaf",
+      "kind": "object",
+      "description": "One round country loaf, roughly 30cm across, the first out of the oven: deep amber crust blazed darker along the bladed scoring, dusted with flour, still ticking and giving off a painted dry-brush halo of steam. Surface rendered with visible paper grain in the crust mottling; a corner is slightly underbaked and pale. Held in both hands it is far too large and too precious for either character's tiredness. Set on the counter it throws a small warm highlight on the tiles. Condition changes only by a single broken crust shard shared between them.",
+      "critical": true
+    },
+    {
+      "key": "BICYCLE",
+      "label": "Commuter Bicycle",
+      "kind": "object",
+      "description": "Old step-through steel city bicycle, faded teal paint chipped to grey along the chainstay and footplate, upright handlebars wrapped in black tape peeling at the left grip, upright dynamo lamp dim and yellowed, black rear rack with a frayed elastic strap, mud-caked tyres, a cracked but intact bell. Lean it against the kerb; its shadow is one of the long soft shapes across the paving slabs.",
+      "critical": false
+    },
+    {
+      "key": "OPENING_KEY",
+      "label": "Bakery Key",
+      "kind": "object",
+      "description": "Small brass key on a worn leather fob and a paper tag bearing the shop's own hand-painted number, tarnished at the bow, warm from being carried in a pocket. Used only in the first beat: the turn in the lock, the bell, the light coming on.",
+      "critical": true
+    }
+  ],
+  "constraints": [
+    "no spoken dialogue",
+    "no narration",
+    "no live-action photography",
+    "no 3D render or CGI",
+    "no airbrushed or software-gradient finish; hand-painted gouache on cold-press paper with visible grain in every frame",
+    "runtime exactly 60 seconds",
+    "title 'First Loaf' appears only as hand-painted gouache lettering; no digital text overlays or captions"
+  ]
+}

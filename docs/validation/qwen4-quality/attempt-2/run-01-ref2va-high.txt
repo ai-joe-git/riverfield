@@ -1,0 +1,1 @@
+The writer violated the spoken-dialogue contract: expected 2 spoken line(s), found 3; spoken line 1 changed: expected "You actually came.", got "引用 differently"; spoken line 1 language is [Japanese], expected [en]; spoken line 2 changed: expected "I said I would.", got "You actually came."; extra spoken line 3: I said I would.. No render was submitted.

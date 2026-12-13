@@ -1,0 +1,708 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T02:42:49.687Z",
+  "loadMs": 12403.955205,
+  "modelStarts": 1,
+  "health": {
+    "status": "ok",
+    "model": "qwen4-35b-a3b-abliterated",
+    "endpoints": [
+      "/v1/chat/completions",
+      "/v1/completions",
+      "/v1/messages",
+      "/v1/messages/count_tokens",
+      "/v1/models",
+      "/v1/responses"
+    ],
+    "cache_counters": "/cache",
+    "metrics": "/metrics",
+    "context": 1048576,
+    "capability_probe": "ok",
+    "rope_scaling": null,
+    "indexer_budget": 2048,
+    "vision": {
+      "enabled": true,
+      "endpoints": [
+        "/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses"
+      ],
+      "input": "data: URL or bare base64 in an image content part; http(s) URLs are refused",
+      "max_pixels": 3686400,
+      "size_multiple": 32
+    },
+    "version": {
+      "api": "0.23.1",
+      "engine": "0.23.1",
+      "match": true
+    },
+    "modes": [
+      "all",
+      "engine",
+      "api",
+      "bench",
+      "sweep",
+      "convert",
+      "inspect",
+      "verify",
+      "ppl",
+      "niah"
+    ],
+    "checkpoint_format": "hgn",
+    "chat_template": {
+      "path": "/models/presets/qwen4-35b-a3b-ht4-abliterated-mtp1207-a0b1fc88a8a1/tokenizer/chat_template.jinja",
+      "sha256": "fa5c7fb06ab489f810663114f507c0473460162d89721c3b6b85081a1b65da4f",
+      "probe": "passed",
+      "thinking_control": true
+    },
+    "engine": {
+      "responds": true,
+      "probe_s": 1.001
+    },
+    "busy": false,
+    "slots": 1,
+    "slot_ctx": 1048576,
+    "kv_pool_positions": 1048576,
+    "kv_cache": "int8",
+    "in_flight": 0,
+    "busy_for_s": 0,
+    "queued": 0,
+    "longest_wait_s": 0,
+    "decode": "greedy at temperature 0 (the default); sampled at temperature > 0",
+    "drafters_available": [
+      "serial",
+      "mtp"
+    ],
+    "drafter_default": "mtp",
+    "prompt_lookup": {
+      "ngram": 3,
+      "chain": 3,
+      "applies_to": "greedy requests with the mtp drafter, or with no head at all (HALOGEN_MTP=0)"
+    },
+    "shortlist_draft_head": false,
+    "drafter_weights_loaded": true,
+    "prompt_cache": {
+      "enabled": true,
+      "cap_mb": 32,
+      "mode": 2,
+      "snapshot_align": 64,
+      "bitwise_identical_to_cold": false
+    },
+    "composable_context": {
+      "enabled": false
+    },
+    "tool_calls": {
+      "wire_format": "qwen-xml (<function=>/<parameter=>)",
+      "streaming": true,
+      "tool_choice": [
+        "auto",
+        "none",
+        "required",
+        "{type: function, function: {name}}"
+      ],
+      "forced_call_is_a_prefill": true,
+      "required_is_exact": "named tool_choice, one tool, or any strict tool",
+      "parallel_tool_calls": true,
+      "constrained_decoding": "strict tools only",
+      "forced_call_disables_thinking": true,
+      "argument_types_need_schema": true
+    },
+    "supported": [
+      "reasoning_effort",
+      "enable_thinking",
+      "preserve_thinking",
+      "max_thinking_tokens",
+      "thinking_budget_tokens",
+      "thinking_budget",
+      "thinking_token_budget",
+      "reasoning",
+      "thinking",
+      "tools",
+      "tool_choice",
+      "parallel_tool_calls",
+      "stop",
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens",
+      "stream",
+      "stream_options",
+      "return_progress"
+    ],
+    "token_budget_aliases": [
+      "max_tokens",
+      "max_completion_tokens",
+      "max_output_tokens"
+    ],
+    "max_tokens_default": 8192,
+    "reasoning_effort_default": "high",
+    "reasoning_effort_values": [
+      "high",
+      "low",
+      "max",
+      "medium",
+      "minimal",
+      "none",
+      "off",
+      "xhigh"
+    ],
+    "token_budget_covers_reasoning": true,
+    "max_thinking_tokens_default": null,
+    "thinking_answer_room": "max(1024, 15% of max_tokens)",
+    "end_of_turn_guard": true,
+    "answer_guard": true,
+    "stop_ids": [
+      248044,
+      248046
+    ],
+    "thinking_control_aliases": [
+      "thinking_budget_tokens",
+      "thinking_budget",
+      "thinking_token_budget",
+      "reasoning.{enabled,effort,max_tokens}",
+      "thinking.{type,budget_tokens}"
+    ],
+    "server_defaults": {
+      "HALOGEN_TEMPERATURE": 1,
+      "HALOGEN_TOP_P": 0.95,
+      "HALOGEN_TOP_K": 20
+    },
+    "server_defaults_rule": "a field the request sends always wins; a default fills only a field the request omits. A request that sends temperature 0 decodes greedy and takes no sampling default",
+    "chat_template_kwargs": [
+      "reasoning_effort",
+      "enable_thinking",
+      "preserve_thinking"
+    ],
+    "error_format": "openai",
+    "accepted_but_ignored": [
+      "n"
+    ],
+    "not_implemented": [],
+    "structured_output": {
+      "enabled": true,
+      "reason": null,
+      "response_format": [
+        "json_schema",
+        "json_object"
+      ],
+      "text.format": [
+        "json_schema",
+        "json_object"
+      ],
+      "routes": [
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/responses",
+        "/v1/messages"
+      ],
+      "sampling": "any temperature: each token is drawn from the model's distribution over the tokens the schema allows next (top_p, top_k and min_p act on that distribution); logprobs with a schema are a 400",
+      "images": "a schema applies to a request with images as to any other",
+      "thinking": "the reasoning block is unconstrained; the final text is constrained after </think>",
+      "tools": "a request with tools may open a <tool_call> instead of the JSON (the schema binds the final text; a call is held to its tool's schema when the tool is strict)",
+      "keys": "object keys are emitted in schema order",
+      "enum": "an enum of up to 128 members is enforced exactly; a longer one holds that value to its members' JSON type (the other keywords stay enforced), counted in /metrics and named in the request's log line",
+      "strict_tools": {
+        "enabled": true,
+        "declared_by": [
+          "chat: tools[].function.strict",
+          "responses: tools[].strict",
+          "messages: tools[].strict"
+        ],
+        "guarantee": "when any tool is strict, a call names a declared tool, and a strict tool's arguments match its parameter schema",
+        "arguments": "keys in any order, each at most once; extra keys are refused unless the schema allows them inside an argument; a string argument cannot contain the line </parameter>",
+        "parallel_tool_calls": "false allows one call when a tool on the request is strict",
+        "accepted_not_enforced": [
+          "minimum",
+          "maximum",
+          "exclusiveMinimum",
+          "exclusiveMaximum",
+          "multipleOf",
+          "pattern",
+          "format",
+          "title",
+          "description",
+          "default",
+          "examples"
+        ],
+        "not_enforced": "a strict tool whose schema uses a refused keyword, allows extra keys at the top or has more than 32 parameters, and every strict tool on a request with logprobs or more than 128 tools, is called as without strict; counted in /metrics and named in the request's log line",
+        "thinking": "a call written inside the reasoning block is not held to a schema"
+      },
+      "enforced": [
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "minItems",
+        "maxItems",
+        "minLength",
+        "maxLength",
+        "enum",
+        "const",
+        "anyOf",
+        "oneOf (as anyOf)",
+        "type: [..., \"null\"]",
+        "$ref",
+        "$defs"
+      ],
+      "accepted_not_enforced": [
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "title",
+        "description",
+        "default",
+        "examples"
+      ],
+      "refused": [
+        "pattern",
+        "format",
+        "allOf",
+        "not",
+        "if",
+        "then",
+        "else",
+        "patternProperties",
+        "dependentRequired",
+        "dependentSchemas",
+        "uniqueItems",
+        "contains",
+        "propertyNames",
+        "unevaluatedProperties",
+        "unevaluatedItems",
+        "minProperties",
+        "maxProperties",
+        "prefixItems"
+      ]
+    },
+    "sampling": {
+      "implemented": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "seed",
+        "presence_penalty",
+        "frequency_penalty",
+        "repetition_penalty",
+        "logit_bias",
+        "logprobs",
+        "top_logprobs"
+      ],
+      "decode": "temperature absent samples at the server's default of 1 (HALOGEN_TEMPERATURE); temperature 0 is greedy: a forward pass and an argmax, byte-identical to serial greedy decode. temperature > 0 samples from the filtered target on the same drafter the request would otherwise get; with the MTP drafter the speculative accept/reject rule emits exactly the target distribution",
+      "filters": "top_k, top_p and min_p compose as an intersection (the HF/vLLM convention); top_p >= 1 and top_k = 0 disable a filter. A sampled request that omits top_k or top_p takes the operator's default, else the model's (filter_defaults)",
+      "filter_defaults": {
+        "top_k": 20,
+        "top_p": 0.95,
+        "source": "generation_config.json"
+      },
+      "seed": "reproduces a request on the same drafter; a sampled MTP run and a sampled serial run agree in distribution, not token for token",
+      "penalties": "presence and frequency count GENERATED tokens only; repetition_penalty scales every id in the prompt or the output (vLLM's rule); applied on both drafters",
+      "logprobs": "a sampled request carries the chosen token's logprob on every token; at temperature 0, and with top_logprobs (up to 20) at any temperature, the first generated token only, so those need max_tokens 1",
+      "not_implemented": [
+        "logprobs with stream=true",
+        "logprobs past the first token at temperature 0",
+        "n > 1"
+      ]
+    },
+    "max_tokens_cap": 1048576,
+    "max_tokens_over_cap": "400"
+  },
+  "cache": {
+    "entries": 7,
+    "bytes": 238495628,
+    "last_entry_bytes": 34070804,
+    "max_entries": 7,
+    "hits": 1,
+    "misses": 8,
+    "stores": 27,
+    "evicted": 20,
+    "prompt_tokens_saved": 448,
+    "store_ms_total": 104.5,
+    "restore_ms_total": 2.3,
+    "last_store_ms": 0,
+    "last_restore_ms": 0,
+    "refused": 0,
+    "rows_copied": 1,
+    "rows_copied_ms": 0.1,
+    "superseded": 0,
+    "composable_context": {
+      "chunks": 0,
+      "bytes": 0,
+      "stored": 0,
+      "composed": 0,
+      "evicted": 0,
+      "composed_tokens": 0
+    },
+    "disk": {
+      "on": false,
+      "records": 0,
+      "lineages": 0,
+      "bytes": 0,
+      "budget_bytes": 0,
+      "hits": 0,
+      "misses": 0,
+      "persisted": 0,
+      "branches": 0,
+      "evicted": 0,
+      "skipped": 0,
+      "restore_ms_total": 0,
+      "restored_bytes": 0,
+      "cut_back": 0
+    },
+    "tapped": 14,
+    "full_hits": 0,
+    "pool": {
+      "waiting_for_room": 0,
+      "waiting_s": 0,
+      "relocated": 0,
+      "cold_resorts": 0,
+      "positions": 1048576,
+      "used": 373248,
+      "busy_regions": 0,
+      "held_regions": 5,
+      "room_clamped": 0,
+      "moved": 0,
+      "packed": 0,
+      "taken_over": 0,
+      "grown": 0,
+      "grown_moved": 0,
+      "usage_ratio": 0.356
+    },
+    "dropped": 0,
+    "cache_root": "-",
+    "rerendered": 0,
+    "hit_rate": 0.1111,
+    "token_hit_rate": 0.0145,
+    "snapshot_places": [
+      "system_end",
+      "first_message_lead",
+      "last_user_start",
+      "history_end"
+    ]
+  },
+  "officialSources": [
+    "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF",
+    "https://huggingface.co/Quat3rnion/Qwen4-35B-A3B-abliterated-Halogen",
+    "https://github.com/peonist-ai/halogen-flash-server"
+  ],
+  "profiles": {
+    "high": {
+      "temperature": 1,
+      "topP": 0.95,
+      "topK": 20,
+      "minP": 0,
+      "presencePenalty": 0,
+      "repetitionPenalty": 1,
+      "enableThinking": true,
+      "preserveThinking": true,
+      "seed": 0,
+      "task": "prompt-writer",
+      "reasoningEffort": "high",
+      "maxTokens": 57344,
+      "maxThinkingTokens": 32768,
+      "description": "H3/T2VA/Ref2VA prompt writing; high reasoning, ample final-answer room.",
+      "answerRoom": 8601
+    },
+    "xhigh": {
+      "temperature": 1,
+      "topP": 0.95,
+      "topK": 20,
+      "minP": 0,
+      "presencePenalty": 0,
+      "repetitionPenalty": 1,
+      "enableThinking": true,
+      "preserveThinking": true,
+      "seed": 0,
+      "task": "prompt-writer",
+      "reasoningEffort": "xhigh",
+      "maxTokens": 57344,
+      "maxThinkingTokens": 32768,
+      "description": "H3/T2VA/Ref2VA prompt writing; high reasoning, ample final-answer room.",
+      "answerRoom": 8601
+    }
+  },
+  "results": [
+    {
+      "label": "ref2va-high",
+      "totalMs": 19807.495899999994,
+      "error": "The writer violated the spoken-dialogue contract: expected 2 spoken line(s), found 3; spoken line 1 changed: expected \"You actually came.\", got \"引用 differently\"; spoken line 1 language is [Japanese], expected [en]; spoken line 2 changed: expected \"I said I would.\", got \"You actually came.\"; extra spoken line 3: I said I would.. No render was submitted.",
+      "validity": {
+        "accepted": false
+      },
+      "semanticValidity": {
+        "valid": true
+      },
+      "textSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "textLength": 0,
+      "reasoningTokens": 348,
+      "answerTokens": 924,
+      "promptTokens": 9604,
+      "cachedTokens": null,
+      "finishReason": "stop",
+      "requestParameters": {
+        "stream": false,
+        "max_tokens": 57344,
+        "temperature": 1,
+        "top_k": 20,
+        "top_p": 0.95,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "presence_penalty": 0,
+        "seed": 0,
+        "enable_thinking": true,
+        "reasoning_effort": "high",
+        "prompt_cache_policy": "default",
+        "preserve_thinking": true,
+        "max_thinking_tokens": 32768
+      }
+    },
+    {
+      "label": "ref2va-xhigh",
+      "totalMs": 50849.202647000006,
+      "error": "The writer violated the spoken-dialogue contract: spoken line 1 has no speaker ID; spoken line 2 has no speaker ID. No render was submitted.",
+      "validity": {
+        "accepted": false
+      },
+      "semanticValidity": {
+        "valid": true
+      },
+      "textSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "textLength": 0,
+      "reasoningTokens": 3510,
+      "answerTokens": 1115,
+      "promptTokens": 9605,
+      "cachedTokens": null,
+      "finishReason": "stop",
+      "requestParameters": {
+        "stream": false,
+        "max_tokens": 57344,
+        "temperature": 1,
+        "top_k": 20,
+        "top_p": 0.95,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "presence_penalty": 0,
+        "seed": 0,
+        "enable_thinking": true,
+        "reasoning_effort": "xhigh",
+        "prompt_cache_policy": "default",
+        "preserve_thinking": true,
+        "max_thinking_tokens": 32768
+      }
+    },
+    {
+      "label": "ltx-high",
+      "totalMs": 8587.088557999989,
+      "error": "The writer violated its output contract: LTX expects 4-8 sentences, found 9. No render was submitted.",
+      "validity": {
+        "accepted": false
+      },
+      "semanticValidity": {
+        "valid": true
+      },
+      "textSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "textLength": 0,
+      "reasoningTokens": 261,
+      "answerTokens": 377,
+      "promptTokens": 301,
+      "cachedTokens": null,
+      "finishReason": "stop",
+      "requestParameters": {
+        "stream": false,
+        "max_tokens": 40960,
+        "temperature": 1,
+        "top_k": 20,
+        "top_p": 0.95,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "presence_penalty": 0,
+        "seed": 0,
+        "enable_thinking": true,
+        "reasoning_effort": "high",
+        "prompt_cache_policy": "default",
+        "preserve_thinking": true,
+        "max_thinking_tokens": 24576
+      }
+    },
+    {
+      "label": "studio-open-high",
+      "totalMs": 27486.58977800001,
+      "validity": {
+        "accepted": true
+      },
+      "semanticValidity": {
+        "valid": true,
+        "entities": 2,
+        "style": "Hand-painted 2D animation with a gouache-and-coloured-pencil feel: chalky, layered brush fills and visible paper tooth; no hard black outlines — contours drawn "
+      },
+      "textSha256": "dcb2d9f1385fa4632799c45f5937656aa07979d200f6cdb049b99b1eec65f940",
+      "textLength": 4819,
+      "reasoningTokens": 913,
+      "answerTokens": 1212,
+      "promptTokens": 723,
+      "cachedTokens": null,
+      "finishReason": "stop",
+      "requestParameters": {
+        "stream": false,
+        "max_tokens": 73728,
+        "temperature": 1,
+        "top_k": 20,
+        "top_p": 0.95,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "presence_penalty": 0,
+        "seed": 0,
+        "enable_thinking": true,
+        "reasoning_effort": "high",
+        "prompt_cache_policy": "default",
+        "preserve_thinking": true,
+        "max_thinking_tokens": 49152
+      }
+    },
+    {
+      "label": "studio-locked-xhigh",
+      "totalMs": 46210.77957700001,
+      "validity": {
+        "accepted": true
+      },
+      "semanticValidity": {
+        "valid": true,
+        "entities": 2,
+        "style": "Gouache on cold-press watercolor paper, painted flat by hand; visible paper grain and tooth read through every thin wash, dry-brush scumbling for steam and crum"
+      },
+      "textSha256": "80a1b84ff98aaee285ae5e5c0cab880ef0e58da443471abb3cbb897e13faadc2",
+      "textLength": 6341,
+      "reasoningTokens": 2665,
+      "answerTokens": 1582,
+      "promptTokens": 759,
+      "cachedTokens": null,
+      "finishReason": "stop",
+      "requestParameters": {
+        "stream": false,
+        "max_tokens": 73728,
+        "temperature": 1,
+        "top_k": 20,
+        "top_p": 0.95,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "presence_penalty": 0,
+        "seed": 0,
+        "enable_thinking": true,
+        "reasoning_effort": "xhigh",
+        "prompt_cache_policy": "default",
+        "preserve_thinking": true,
+        "max_thinking_tokens": 49152
+      }
+    },
+    {
+      "label": "reference-qa-correct-xhigh",
+      "totalMs": 65861.562645,
+      "validity": {
+        "accepted": true
+      },
+      "semanticValidity": {
+        "valid": false,
+        "missing": [],
+        "accept": false,
+        "defects": 1
+      },
+      "textSha256": "e506d6522f134ad1d296be178b9e8416fccff3651eddb1f2475f356efaa599b4",
+      "textLength": 1525,
+      "reasoningTokens": null,
+      "answerTokens": null,
+      "promptTokens": null,
+      "cachedTokens": null,
+      "finishReason": null,
+      "requestParameters": {
+        "stream": false,
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0,
+        "presence_penalty": 0,
+        "repetition_penalty": 1,
+        "enable_thinking": true,
+        "preserve_thinking": true,
+        "reasoning_effort": "xhigh",
+        "max_tokens": 73728,
+        "max_thinking_tokens": 49152,
+        "seed": 0
+      }
+    },
+    {
+      "label": "reference-qa-defective-xhigh",
+      "totalMs": 68023.20406099997,
+      "validity": {
+        "accepted": true
+      },
+      "semanticValidity": {
+        "valid": true,
+        "missing": [],
+        "accept": false,
+        "defects": 4
+      },
+      "textSha256": "188d454b1c46f9f433d12efa157c0d6aed9b1211d0c27219cf4a6d7a6862b113",
+      "textLength": 1406,
+      "reasoningTokens": null,
+      "answerTokens": null,
+      "promptTokens": null,
+      "cachedTokens": null,
+      "finishReason": null,
+      "requestParameters": {
+        "stream": false,
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0,
+        "presence_penalty": 0,
+        "repetition_penalty": 1,
+        "enable_thinking": true,
+        "preserve_thinking": true,
+        "reasoning_effort": "xhigh",
+        "max_tokens": 73728,
+        "max_thinking_tokens": 49152,
+        "seed": 0
+      }
+    },
+    {
+      "label": "visual-comparison-xhigh",
+      "totalMs": 129108.46445700002,
+      "validity": {
+        "accepted": true
+      },
+      "semanticValidity": {
+        "valid": true,
+        "keys": [
+          "findings",
+          "proposed_changes",
+          "limitations"
+        ]
+      },
+      "textSha256": "b4a50f9036f9972e6e984ce171c1f089e17e00371814745b61184ad3a96534c5",
+      "textLength": 5650,
+      "reasoningTokens": null,
+      "answerTokens": null,
+      "promptTokens": null,
+      "cachedTokens": null,
+      "finishReason": null,
+      "requestParameters": {
+        "stream": false,
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0,
+        "presence_penalty": 0,
+        "repetition_penalty": 1,
+        "enable_thinking": true,
+        "preserve_thinking": true,
+        "reasoning_effort": "xhigh",
+        "max_tokens": 73728,
+        "max_thinking_tokens": 49152,
+        "seed": 0
+      }
+    }
+  ]
+}

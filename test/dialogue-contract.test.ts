@@ -29,12 +29,30 @@ test("a complete, correctly tagged, independently assigned dialogue passes", () 
   assert.deepEqual(validateDialogueContract(valid, extractRequiredDialogue(brief)), { ok: true, problems: [] });
 });
 
-test("a missing line and a wrong language tag are contract violations", () => {
+test("a missing line and a script-incompatible language tag are contract violations", () => {
   const result = validateDialogueContract(badLanguageAndMissing, extractRequiredDialogue(brief));
   assert.equal(result.ok, false);
   assert.match(result.problems.join(" "), /expected 2 spoken line\(s\), found 1/);
-  assert.match(result.problems.join(" "), /language is \[Japanese\], expected \[en\]/);
+  assert.match(result.problems.join(" "), /tagged \[Japanese\] but its text is not written in that script/);
   assert.match(result.problems.join(" "), /missing spoken line 2/);
+});
+
+test("Latin-script dialogue is not assumed to be English", () => {
+  const french = `Use the references.\nDialogue: Akari: "Je ne sais pas." Daichi: "Moi non plus."`;
+  const frenchRendered = `subject_definitions: Akari is <Subject 1>. Daichi is <Subject 2>.
+detailed_description: <Subject 1> (S1) says: <d>[French] Je ne sais pas.</d> <Subject 2> (S2) replies: <d>[French] Moi non plus.</d>`;
+  assert.deepEqual(validateDialogueContract(frenchRendered, extractRequiredDialogue(french)), { ok: true, problems: [] });
+  const mixed = frenchRendered.replace("[French] Moi non plus.", "[English] Moi non plus.");
+  assert.match(validateDialogueContract(mixed, extractRequiredDialogue(french)).problems.join(" "),
+    /language is \[English\], but the brief's other untagged lines use \[fr\]/);
+});
+
+test("ambiguous name-only attribution is rejected instead of guessed", () => {
+  const filler = "The room is quiet and the window light is soft. ".repeat(40);
+  const ambiguous = `subject_definitions: Akari is <Subject 1>. Daichi is <Subject 2>.
+detailed_description: ${filler}Akari and Daichi both turn toward the camera. They speak together: <d>[English] You actually came.</d>`;
+  const result = validateDialogueContract(ambiguous, extractRequiredDialogue(brief));
+  assert.match(result.problems.join(" "), /spoken line 1 has no speaker ID/);
 });
 
 test("reordered lines, rewritten text and shared speaker IDs are rejected", () => {

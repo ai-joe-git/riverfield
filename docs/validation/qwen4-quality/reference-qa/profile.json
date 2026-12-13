@@ -1,0 +1,17 @@
+{
+  "temperature": 1,
+  "topP": 0.95,
+  "topK": 20,
+  "minP": 0,
+  "presencePenalty": 0,
+  "repetitionPenalty": 1,
+  "enableThinking": true,
+  "preserveThinking": true,
+  "seed": 0,
+  "task": "reference-qa",
+  "reasoningEffort": "xhigh",
+  "maxTokens": 73728,
+  "maxThinkingTokens": 49152,
+  "description": "Independent reference-image QA; xhigh reasoning.",
+  "answerRoom": 11059
+}

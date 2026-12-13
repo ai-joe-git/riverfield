@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createLocalObserverComplete } from "../server/local-observer.ts";
+import { qwen4Profile } from "../server/qwen4-quality.ts";
 import type { HalogenRuntime, HalogenStatus } from "../server/halogen-runtime.ts";
 import type { Runner } from "../server/runner.ts";
 
@@ -54,27 +55,25 @@ test("native video or audio is refused instead of being silently omitted", async
   }
 });
 
-test("a truncated observer answer is retried once with a larger token budget", async () => {
+test("the observer uses the official Qwen4 thinking budget and rejects a truncated answer", async () => {
   const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;
   process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
   const bodies: any[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
-    bodies.push(body);
-    const truncated = bodies.length === 1;
-    return Response.json({
-      choices: [{ finish_reason: truncated ? "length" : "stop", message: { content: truncated ? "incomplete description that ends at" : "A complete description." } }],
-      usage: { prompt_tokens: 20, completion_tokens: 10 }, timings: { prompt_n: 20, predicted_n: 10, cache_n: 0 },
-    });
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ finish_reason: "length", message: { content: "incomplete" } }],
+      usage: { prompt_tokens: 20, completion_tokens: 10 }, timings: { prompt_n: 20, predicted_n: 10 } });
   }) as typeof fetch;
   try {
     const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
-    const result = await complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
-      temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png });
-    assert.equal(result.text, "A complete description.");
-    assert.deepEqual(bodies.map((body) => body.max_tokens), [1200, 2400]);
-    assert.equal(result.receipt?.finishReason, "stop");
+    await assert.rejects(complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
+      temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png }), /output token limit/);
+    assert.equal(bodies.length, 1);
+    assert.equal(bodies[0].max_tokens, qwen4Profile("observer").maxTokens);
+    assert.equal(bodies[0].max_thinking_tokens, qwen4Profile("observer").maxThinkingTokens);
+    assert.equal(bodies[0].reasoning_effort, "high");
+    assert.equal(bodies[0].enable_thinking, true);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
@@ -82,7 +81,7 @@ test("a truncated observer answer is retried once with a larger token budget", a
   }
 });
 
-test("an unbalanced quoted phrase is retried, then rejected if it persists", async () => {
+test("an unbalanced quoted phrase is rejected without a retry", async () => {
   const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;
   process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
@@ -96,7 +95,7 @@ test("an unbalanced quoted phrase is retried, then rejected if it persists", asy
     const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
     await assert.rejects(complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
       temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png }), /unbalanced/);
-    assert.equal(bodies.length, 2);
+    assert.equal(bodies.length, 1);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;

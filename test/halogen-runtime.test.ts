@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   buildHalogenRunArgs, locateHalogenPreset, readHgnModelId, readHalogenLaunchConfig,
-  verifyHalogenIdentity, HALOGEN_TARGET_MODEL_ID, HALOGEN_TARGET_PRESET,
+  verifyHalogenIdentity, gttReleaseVerified, HALOGEN_TARGET_MODEL_ID, HALOGEN_TARGET_PRESET,
   type HalogenLaunchConfig,
 } from "../server/halogen-runtime.ts";
 
@@ -103,4 +103,13 @@ test("the launch selection is read from BlackRiver without rewriting it", () => 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("GPU release telemetry fails closed when a sample is missing", () => {
+  assert.equal(gttReleaseVerified(20_000, 10_000, null), true);
+  assert.equal(gttReleaseVerified(20_000, 1_500, 1_000), true);
+  assert.equal(gttReleaseVerified(20_000, 19_000, null), false);
+  assert.equal(gttReleaseVerified(null, 10_000, null), false);
+  assert.equal(gttReleaseVerified(20_000, null, null), false);
+  assert.equal(gttReleaseVerified(20_000, 19_000, null), false);
 });

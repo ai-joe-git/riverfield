@@ -18,6 +18,7 @@ import { localWriterCacheKey, resolveLocalWriter } from "../server/local-writer.
 import { acquireTextPhase } from "../server/text-phase.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
 import { extractRequiredDialogue, validateDialogueContract } from "../server/dialogue-contract.ts";
+import { qwen4Profile, qwen4RequestParameters } from "../server/qwen4-quality.ts";
 
 const root = repoRoot();
 const app = loadRegistry(root).apps.find((row) => row.id === "prompt-enhancer");
@@ -68,6 +69,9 @@ type Run = {
   loadMs: number | null;
   firstProgressMs: number | null;
   firstTokenMs: number | null;
+  firstReasoningMs: number | null;
+  reasoningTokens: number | null;
+  answerTokens: number | null;
   totalMs: number;
   text: string;
   promptTokens: number | null;
@@ -132,7 +136,7 @@ async function runComfy(fixture: typeof fixtures[number], phase: "cold" | "warm"
   const totalMs = now() - t0;
   return {
     backend: "comfyui", fixture: fixture.id, phase, startedAt, loadMs: null,
-    firstProgressMs, firstTokenMs, totalMs, text,
+    firstProgressMs, firstTokenMs, firstReasoningMs: null, reasoningTokens: null, answerTokens: null, totalMs, text,
     promptTokens: null, completionTokens: null, cachedTokens: null, promptPerSecond: null, predictedPerSecond: null,
     timings: { jobStartedAt: job.startedAt?.toISOString() ?? null, jobCompletedAt: job.completedAt?.toISOString() ?? null },
     usage: null, finishReason: text ? "stop" : null, errors: [], validity: validity(fixture.mode, text, fixture.prompt),
@@ -143,7 +147,9 @@ async function runHalogen(fixture: typeof fixtures[number], phase: "cold" | "war
   const writer = await resolveLocalWriter(halogen);
   if (!writer) throw new Error("Halogen did not expose the target writer.");
   const native = resolveNativeWriter(app, fixture.mode);
-  const { requestParameters, differences } = workspaceWriterParameters(writer, native);
+  const quality = qwen4Profile("prompt-writer");
+  const requestParameters = qwen4RequestParameters(quality);
+  const differences = [`official Qwen4 thinking profile: reasoning_effort=${quality.reasoningEffort}, sampling temperature 1.0/top_p 0.95/top_k 20, thinking and preserve_thinking on`];
   const content = workspaceChatContent(writer, prompt, Object.values(fixture.images), { imagesFirst: true });
   const body = {
     model: writer.model, ...requestParameters, stream: true, stream_options: { include_usage: true },
@@ -159,7 +165,7 @@ async function runHalogen(fixture: typeof fixtures[number], phase: "cold" | "war
   if (!response.ok || !response.body) throw new Error(`Halogen returned HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "", text = "", firstTokenMs: number | null = null, finishReason: string | null = null;
+  let buffer = "", text = "", firstTokenMs: number | null = null, firstReasoningMs: number | null = null, finishReason: string | null = null;
   let usage: any = null, timings: any = null;
   for (;;) {
     const { value, done } = await reader.read();
@@ -174,6 +180,8 @@ async function runHalogen(fixture: typeof fixtures[number], phase: "cold" | "war
         let json: any;
         try { json = JSON.parse(payload); } catch { continue; }
         const choice = json?.choices?.[0];
+        const reasoningDelta = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+        if (typeof reasoningDelta === "string" && reasoningDelta && firstReasoningMs === null) firstReasoningMs = now() - t0;
         const delta = choice?.delta?.content;
         if (typeof delta === "string" && delta) {
           if (firstTokenMs === null) firstTokenMs = now() - t0;
@@ -190,7 +198,7 @@ async function runHalogen(fixture: typeof fixtures[number], phase: "cold" | "war
   const cached = Number(timings?.cache_n ?? usage?.prompt_tokens_details?.cached_tokens ?? 0);
   return {
     backend: "halogen", fixture: fixture.id, phase, startedAt, loadMs: null,
-    firstProgressMs: null, firstTokenMs, totalMs, text,
+    firstProgressMs: null, firstTokenMs, firstReasoningMs, reasoningTokens: Number(usage?.completion_tokens_details?.reasoning_tokens ?? 0) || null, answerTokens: Number(usage?.completion_tokens ?? 0) > 0 ? Math.max(0, Number(usage.completion_tokens) - Number(usage?.completion_tokens_details?.reasoning_tokens ?? 0)) : null, totalMs, text,
     promptTokens: Number(usage?.prompt_tokens ?? timings?.prompt_n ?? 0) || null,
     completionTokens: Number(usage?.completion_tokens ?? timings?.predicted_n ?? 0) || null,
     cachedTokens: Number.isFinite(cached) ? cached : null,

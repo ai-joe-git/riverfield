@@ -48,17 +48,53 @@ export function normalizeLanguageTag(tag: string | undefined): string | undefine
   return LANGUAGE_ALIASES[base] || base || undefined;
 }
 
-/** The language the authored text itself requires when the brief gives no tag. */
-export function inferLanguage(text: string): string {
-  if (/[\u3040-\u30ff]/u.test(text)) return "ja";
-  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
-  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
-  if (/[\u0590-\u05ff]/u.test(text)) return "he";
-  if (/[\u0e00-\u0e7f]/u.test(text)) return "th";
-  if (/[\u0900-\u097f]/u.test(text)) return "hi";
-  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
-  return "en";
+/** The script a language is normally written in. Latin-script languages are grouped because
+ *  the text alone cannot distinguish English from French, Spanish or Portuguese. */
+const LANGUAGE_SCRIPTS: Record<string, string> = {
+  en: "latin", fr: "latin", es: "latin", de: "latin", it: "latin", pt: "latin",
+  nl: "latin", pl: "latin", tr: "latin", vi: "latin",
+  ja: "japanese", zh: "han", ko: "hangul", ru: "cyrillic", uk: "cyrillic",
+  ar: "arabic", he: "hebrew", th: "thai", hi: "devanagari",
+};
+
+function scriptOfText(text: string): Set<string> {
+  const scripts = new Set<string>();
+  if (/[A-Za-z\u00c0-\u024f]/u.test(text)) scripts.add("latin");
+  if (/[\u3040-\u30ff]/u.test(text)) scripts.add("japanese");
+  if (/[\u4e00-\u9fff]/u.test(text)) scripts.add("han");
+  if (/[\uac00-\ud7af]/u.test(text)) scripts.add("hangul");
+  if (/[\u0400-\u04ff]/u.test(text)) scripts.add("cyrillic");
+  if (/[\u0600-\u06ff]/u.test(text)) scripts.add("arabic");
+  if (/[\u0590-\u05ff]/u.test(text)) scripts.add("hebrew");
+  if (/[\u0e00-\u0e7f]/u.test(text)) scripts.add("thai");
+  if (/[\u0900-\u097f]/u.test(text)) scripts.add("devanagari");
+  return scripts;
+}
+
+/** The language the authored text itself requires when the brief gives no tag. A Latin-script
+ *  line does not reveal English versus French or Spanish, so it stays unresolved instead of
+ *  pretending to be English. */
+export function inferLanguage(text: string): string | undefined {
+  const scripts = scriptOfText(text);
+  if (scripts.has("japanese")) return "ja";
+  if (scripts.has("hangul")) return "ko";
+  if (scripts.has("cyrillic")) return "ru";
+  if (scripts.has("arabic")) return "ar";
+  if (scripts.has("hebrew")) return "he";
+  if (scripts.has("thai")) return "th";
+  if (scripts.has("devanagari")) return "hi";
+  if (scripts.has("han")) return "zh";
+  return undefined;
+}
+
+/** Whether a language tag is compatible with the script actually written. */
+export function languageMatchesText(language: string | undefined, text: string): boolean {
+  const script = language ? LANGUAGE_SCRIPTS[language] : undefined;
+  if (!script) return true;
+  const scripts = scriptOfText(text);
+  if (script === "japanese") return scripts.has("japanese") || scripts.has("han");
+  if (script === "han") return scripts.has("han");
+  return scripts.has(script);
 }
 
 function requiredFromLine(raw: string): RequiredDialogueLine | undefined {
@@ -109,8 +145,12 @@ export function extractRenderedDialogue(prompt: string): RenderedDialogueLine[] 
     const before = text.slice(Math.max(0, at - 800), at);
     let speakerId = [...before.matchAll(/\((S\d+(?:,S\d+)*)\)/g)].at(-1)?.[1];
     if (!speakerId) {
-      const named = assignments.filter((row) => row.at < at && before.slice(-320).includes(row.name)).sort((a, b) => b.at - a.at)[0];
-      speakerId = named?.id;
+      // A name only assigns the speaker when exactly one assigned character is named in the
+      // immediate clause. Two names would make the attribution a guess, so it is rejected.
+      const clause = before.slice(-200);
+      const named = assignments.filter((row) => row.at < at && clause.includes(row.name));
+      const names = [...new Set(named.map((row) => row.name))];
+      if (names.length === 1) speakerId = named.sort((a, b) => b.at - a.at)[0].id;
     }
     rendered.push({ ...(match[1] ? { language: match[1].trim() } : {}), text: spoken, ...(speakerId ? { speakerId } : {}), index: rendered.length + 1 });
   }
@@ -121,6 +161,8 @@ export function validateDialogueContract(prompt: string, required: RequiredDialo
   if (!required.length) return { ok: true, problems: [] };
   const rendered = extractRenderedDialogue(prompt);
   const problems: string[] = [];
+  /** First tag used for an untyped Latin-script brief; later lines must agree with it. */
+  let latinLanguage: string | undefined;
   if (rendered.length !== required.length)
     problems.push(`expected ${required.length} spoken line(s), found ${rendered.length}`);
   const speakerMap = new Map<string, string>();
@@ -135,8 +177,14 @@ export function validateDialogueContract(prompt: string, required: RequiredDialo
     const expectedLanguage = normalizeLanguageTag(want.language) || inferLanguage(want.text);
     const actualLanguage = normalizeLanguageTag(got.language);
     if (!actualLanguage) problems.push(`spoken line ${index + 1} has no [Language] tag`);
-    else if (actualLanguage !== expectedLanguage)
-      problems.push(`spoken line ${index + 1} language is [${got.language}], expected [${expectedLanguage}]`);
+    else if (!languageMatchesText(actualLanguage, got.text))
+      problems.push(`spoken line ${index + 1} is tagged [${got.language}] but its text is not written in that script`);
+    else if (expectedLanguage) {
+      if (actualLanguage !== expectedLanguage)
+        problems.push(`spoken line ${index + 1} language is [${got.language}], expected [${expectedLanguage}]`);
+    } else if (!latinLanguage) latinLanguage = actualLanguage;
+    else if (actualLanguage !== latinLanguage)
+      problems.push(`spoken line ${index + 1} language is [${got.language}], but the brief's other untagged lines use [${latinLanguage}]`);
     if (!got.speakerId) problems.push(`spoken line ${index + 1} has no speaker ID`);
     else if (want.speaker) {
       const previous = speakerMap.get(want.speaker);

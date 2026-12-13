@@ -9,6 +9,7 @@ import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { acquireTextPhase } from "./text-phase.ts";
 import { HalogenRuntime } from "./halogen-runtime.ts";
 import { localText, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
+import { qwen4Profile } from "./qwen4-quality.ts";
 
 export type ObserverCapability = "asset" | "reference-qa" | "continuity" | "visual" | "comparison";
 export type LocalObserverComplete = (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number; receipt?: LocalWriterReceipt }>;
@@ -61,30 +62,19 @@ export function createLocalObserverComplete({ halogen, runner, capability }: {
       const images = Array.from({ length: 9 }, (_, index) => values[`frame${index + 1}`]).filter(isFileValue) as FileValue[];
       const system = String(values.system_prompt ?? "");
       const prompt = String(values.prompt ?? "");
-      const requested = Number(values.max_output_tokens ?? 4096);
-      const complete = (maxTokens: number) => localText(writer, {
-        system, prompt, images, maxTokens,
-        temperature: Number(values.temperature ?? 0.1),
-        topP: Number(values.top_p ?? 0.9),
-        topK: Number(values.top_k ?? 64),
-        seed: Number(values.seed ?? 0),
-        thinking: values.thinking === true,
+      const quality = qwen4Profile(capability === "asset" ? "observer" : capability);
+      const result = await localText(writer, {
+        system, prompt, images,
+        quality,
         imagesFirst: true,
         promptCacheKey: localWriterCacheKey("observer", "json", system),
         signal,
       });
-      let maxOutputTokens = Number.isSafeInteger(requested) && requested > 0 ? requested : 4096;
-      let result = await complete(maxOutputTokens);
-      let problem = observerTextProblem(result.text, result.choice?.finish_reason, jsonOutput);
-      if (problem && maxOutputTokens < 8192) {
-        maxOutputTokens = Math.min(8192, Math.max(maxOutputTokens * 2, maxOutputTokens + 512));
-        result = await complete(maxOutputTokens);
-        problem = observerTextProblem(result.text, result.choice?.finish_reason, jsonOutput);
-      }
+      const problem = observerTextProblem(result.text, result.choice?.finish_reason, jsonOutput);
       if (problem)
         throw new Error(`The native observer returned an incomplete description (${problem}); the task was not accepted.`);
       const text = result.text.trim();
-      return { text, maxOutputTokens, receipt: result.receipt };
+      return { text, maxOutputTokens: quality.answerRoom, receipt: result.receipt };
     } finally {
       await release().catch(() => undefined);
     }
