@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LOG = Path(os.environ.get("RIVERFIELD_LOG", "/tmp/opencode/riverfield"))
 LEASE = LOG / "diagnostics/lease.json"
 MANIFEST = ROOT / "profiles/h3-model-hashes.json"
+APPROVED = ROOT / "profiles/h3-approved-models.json"
 WATCH = ROOT / "local/watch-h3-run.py"
 PROFILE = ROOT / "profiles/h3-optimized.json"
 
@@ -59,7 +60,18 @@ def prompt_state(base: str, prompt_id: str | None) -> str:
 
 
 def acquire(base: str, label: str, ttl: float) -> tuple[bool, str]:
+    import fcntl
     LEASE.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(LEASE.with_suffix(".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)          # one whole inspect -> replace transaction
+    try:
+        return _acquire_locked(base, label, ttl)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+
+def _acquire_locked(base: str, label: str, ttl: float) -> tuple[bool, str]:
     if LEASE.exists():
         try:
             old = json.loads(LEASE.read_text())
@@ -97,8 +109,11 @@ def model_hashes(verify: bool) -> list[str]:
     """Persistent cache keyed on size+mtime; only changed files are rehashed."""
     profile = json.loads(PROFILE.read_text())
     cache = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {"files": {}}
+    approved = json.loads(APPROVED.read_text()).get("files", {}) if APPROVED.exists() else {}
     problems, dirty = [], False
     for rel, meta in profile["models"].items():
+        if rel.startswith("_"):
+            continue
         path = Path("/home/zardoz/comfyui-vanilla-gfx1151/ComfyUI/models") / rel
         if not path.is_file():
             problems.append(f"missing model {rel}")
@@ -106,11 +121,19 @@ def model_hashes(verify: bool) -> list[str]:
         st = path.stat()
         entry = cache["files"].get(rel) or {}
         stamp = {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
-        if entry.get("sha256") and entry.get("size") == st.st_size and entry.get("mtime_ns") == st.st_mtime_ns:
-            continue
-        if verify:
-            cache["files"][rel] = {**stamp, "sha256": sha256(path), "hashedAt": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        current = entry.get("sha256") if (entry.get("size") == st.st_size
+                                          and entry.get("mtime_ns") == st.st_mtime_ns) else None
+        if current is None and verify:
+            current = sha256(path)
+            cache["files"][rel] = {**stamp, "sha256": current, "hashedAt": time.strftime("%Y-%m-%dT%H:%M:%S")}
             dirty = True
+        if current is None:
+            problems.append(f"model hash not computed: {rel}")
+            continue
+        if not approved.get(rel):
+            problems.append(f"model not approved: {rel}")
+        elif approved[rel] != current:
+            problems.append(f"model changed, explicit approval required: {rel}")
         else:
             problems.append(f"model hash not verified: {rel}")
     if dirty:
@@ -125,6 +148,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=2400.0)
     ap.add_argument("--base", default="http://127.0.0.1:8189")
     ap.add_argument("--verify-models", action="store_true")
+    ap.add_argument("--worker-pid", type=int, default=None)
     a = ap.parse_args()
 
     ok, detail = acquire(a.base, a.label, a.timeout)
@@ -149,9 +173,12 @@ def main() -> int:
         src = ROOT / ref["source"]
         if not src.is_file() or sha256(src) != ref["sha256"]:
             return fail(f"reference hash mismatch: {ref['source']}")
-    env_problems = worker_env_problems(a.base, spec.get("workerEnv") or {})
+    env_problems = worker_env_problems(spec.get("workerEnv") or {}, a.worker_pid)
     if env_problems:
         return fail("; ".join(env_problems))
+    graph_problems = graph_problems_for(a.request, graph)
+    if graph_problems:
+        return fail("; ".join(graph_problems))
     model_problems = model_hashes(a.verify_models)
     if model_problems:
         return fail("; ".join(model_problems))
@@ -171,7 +198,10 @@ def main() -> int:
                                stdin=subprocess.DEVNULL, start_new_session=True)
     time.sleep(2)
     if watcher.poll() is not None:
-        return fail("watchdog exited at startup; prompt admitted, lease kept")
+        cancel(a.base, prompt_id)
+        state = prompt_state(a.base, prompt_id)
+        print(f"watchdog mort; annulation demandée, état {state}, lease conservé")
+        return 1
     print(f"watchdog pid {watcher.pid} log {log}")
 
     started = time.time()
@@ -183,6 +213,11 @@ def main() -> int:
             print(f"terminal {status}")
             LEASE.unlink(missing_ok=True)
             return 0 if status == "success" else 2
+        if watcher.poll() is not None:
+            cancel(a.base, prompt_id)
+            print(f"watchdog interrompu pendant le run; annulation demandée, état "
+                  f"{prompt_state(a.base, prompt_id)}, lease conservé")
+            return 1
         if state == "unknown":
             print("état incertain: lease conservé")
             return 3
@@ -201,16 +236,58 @@ def cancel(base: str, prompt_id: str) -> None:
         print("timeout: aucun prompt à interrompre")
 
 
-def worker_env_problems(base: str, expected: dict) -> list[str]:
+def worker_pid() -> int | None:
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmd = (entry / "cmdline").read_bytes().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "main.py" in cmd and "8189" in cmd:
+            return int(entry.name)
+    return None
+
+
+def worker_env_problems(expected: dict, pid: int | None = None) -> list[str]:
+    """Read the managed worker's own environment; an unreadable value fails closed."""
+    pid = pid or worker_pid()
+    if not pid:
+        return ["managed worker not found"]
     try:
-        stats = _http(f"{base}/system_stats")
-    except Exception:  # noqa: BLE001
-        return ["worker unreachable"]
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return [f"worker {pid} environment unreadable"]
+    env = {}
+    for chunk in raw.split(b"\0"):
+        if b"=" in chunk:
+            key, value = chunk.split(b"=", 1)
+            env[key.decode()] = value.decode("utf-8", "replace")
     problems = []
     for key, want in expected.items():
-        got = os.environ.get(key) if stats.get("_local") else None
-        if got is not None and got != want:
+        got = env.get(key)
+        if got is None:
+            problems.append(f"{key} absent from the worker environment")
+        elif got != want:
             problems.append(f"{key}={got!r} expected {want!r}")
+    return problems
+
+
+def graph_problems_for(request_path, graph) -> list[str]:
+    """Normalized graph (nonce masked) must equal the approved profile hash."""
+    profile = json.loads(PROFILE.read_text())
+    normalized = json.loads(json.dumps(graph))
+    for node in ("guard", "release"):
+        if node in normalized:
+            normalized[node]["inputs"]["nonce"] = "<nonce>"
+    digest = hashlib.sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    problems = []
+    if digest != profile["graph"].get("normalizedSha256"):
+        problems.append("submitted graph differs from the approved profile")
+    prompt = graph["13"]["inputs"].get("prompt") or ""
+    spec = json.loads(Path(request_path).read_text())
+    if hashlib.sha256(prompt.encode()).hexdigest() != spec.get("promptSha256"):
+        problems.append("prompt sha256 mismatch")
     return problems
 
 

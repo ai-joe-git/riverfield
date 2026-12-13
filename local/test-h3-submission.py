@@ -114,5 +114,66 @@ class SubmissionTests(unittest.TestCase):
         p13 = spec["graph"]["13"]["inputs"]["prompt"]
         self.assertNotEqual(hashlib.sha256(p13.encode()).hexdigest(), spec["promptSha256"])
 
+
+# ---- end-to-end main() against the mocked backend ----
+import subprocess, sys as _sys
+
+class MainPathTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        SubmissionTests.setUpClass.__func__(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def setUp(self):
+        State.queue_running, State.queue_pending, State.history = [], [], {}
+        State.deleted.clear(); State.interrupted.clear()
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.mod = load()
+        self.mod.LOG = root
+        self.mod.LEASE = root / "lease.json"
+        spec = json.loads((ROOT / "forensics/it006/smoke/request-smoke-124-vlm768-cf.json").read_text())
+        profile = json.loads((ROOT / "profiles/h3-optimized.json").read_text())
+        profile["models"] = {}
+        (root / "profile.json").write_text(json.dumps(profile))
+        self.mod.PROFILE = root / "profile.json"
+        self.mod.APPROVED = root / "approved.json"
+        self.mod.MANIFEST = root / "cache.json"
+        self.request = root / "request.json"; self.request.write_text(json.dumps(spec))
+        self.worker = subprocess.Popen([_sys.executable, "-c", "import time; time.sleep(120)"],
+                                       env={**os.environ, **spec["workerEnv"]})
+        self.mod.time.sleep = lambda *_a, **_k: None          # no 10 s waits
+        State.history["h3-e2e-1"] = {"status": {"status_str": "success"}}
+
+    def tearDown(self):
+        self.worker.kill(); self.worker.wait(); self.tmp.cleanup()
+
+    def run_main(self, worker_pid):
+        argv = ["submit", "--request", str(self.request), "--label", "e2e",
+                "--base", self.base, "--worker-pid", str(worker_pid), "--timeout", "60"]
+        old = _sys.argv; _sys.argv = argv
+        try:
+            return self.mod.main()
+        finally:
+            _sys.argv = old
+
+    def test_main_refuses_when_the_worker_env_lacks_a_switch(self):
+        import os as _os
+        env = {k: v for k, v in _os.environ.items() if not k.startswith("RIVERFIELD_TE_")}
+        worker = subprocess.Popen([_sys.executable, "-c", "import time; time.sleep(120)"], env=env)
+        try:
+            self.assertEqual(self.run_main(worker.pid), 1)
+            self.assertTrue(self.mod.LEASE.exists(), "lease must be kept on a failed admission")
+        finally:
+            worker.kill(); worker.wait()
+
+    def test_main_submits_and_clears_the_lease_on_terminal(self):
+        (self.mod.APPROVED).write_text(json.dumps({"files": {}}))
+        self.assertEqual(self.run_main(self.worker.pid), 0)
+        self.assertFalse(self.mod.LEASE.exists())
+
 if __name__ == "__main__":
     unittest.main()

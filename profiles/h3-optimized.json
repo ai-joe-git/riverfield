@@ -20,7 +20,8 @@
   "template": "forensics/it006/smoke/request-smoke-124-vlm768-cf.json",
   "sha256": "b1e3ce841add5ba1d82dd88ea0628976f8d4bac138a902131d8c887b3d1fe77b",
   "promptSha256": "284d6881bc58ed9c9ef5183b696b7b3eeb9bc079ab6642c370da6f0e2ac8b8b1",
-  "nodes": 29
+  "nodes": 29,
+  "normalizedSha256": "cdb3b673287fccf6af0f5ca585372424d629585526efe7096392d44c1e7bb11f"
  },
  "conditioning": {
   "low": "640x352",
@@ -76,7 +77,8 @@
   "latent_upscale_models/h3_upscaler_lms_v0.1.safetensors": {
    "bytes": 690593048,
    "present": true
-  }
+  },
+  "_approvedManifest": "profiles/h3-approved-models.json"
  },
  "references": [
   {
