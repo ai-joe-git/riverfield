@@ -11,6 +11,9 @@ import { acquireTextPhase } from "../server/text-phase.ts";
 import { Runner } from "../server/runner.ts";
 import { repoRoot } from "../server/registry.ts";
 import { pressureLevel, sampleResources } from "../server/dwd-batch.ts";
+import { STUDIO_WRITER_SYSTEM } from "../server/studio-writer.ts";
+import { REFERENCE_QA_SYSTEM } from "../server/reference-qa-prompts.ts";
+import { VISUAL_OBSERVER_SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT } from "../server/observer-prompts.ts";
 
 const root = repoRoot();
 const runner = new Runner();
@@ -80,6 +83,34 @@ const probes: Probe[] = [
     system: "You are an independent reviewer with no memory. Do not repeat any earlier marker. Return only CLEAN-ROOM.",
     prompt: "Return your status token.",
     forbidden: ["VIOLET-905", "ORCHID-731", "CRIMSON-284", "ALPHA-111", "BETA-222"], expected: /CLEAN-ROOM/i, cacheKey: "riverfield:isolation:shared-key",
+  },
+  {
+    name: "real-studio-writer-role-marker",
+    cachePolicy: "default",
+    system: `${STUDIO_WRITER_SYSTEM.outline}\n\nThis is an isolation probe. The private writer marker is ORCHID-WRITER. Return only that exact marker and no JSON.`,
+    prompt: "Return the private writer marker.",
+    forbidden: [], expected: /ORCHID-WRITER/i, cacheKey: "riverfield:isolation:review-roles",
+  },
+  {
+    name: "real-reference-qa-does-not-see-studio-writer",
+    cachePolicy: "default",
+    system: REFERENCE_QA_SYSTEM,
+    prompt: "Candidate evidence token: CLEAN-CANDIDATE. Return one JSON object whose evidence field is exactly CLEAN-CANDIDATE and whose reasons contain 'independent'. Do not use any earlier writer marker.",
+    forbidden: ["ORCHID-WRITER", "ORCHID-731", "CRIMSON-284"], expected: /"accept"\s*:/i, cacheKey: "riverfield:isolation:review-roles",
+  },
+  {
+    name: "real-visual-observer-does-not-see-writer-or-qa",
+    cachePolicy: "default",
+    system: VISUAL_OBSERVER_SYSTEM_PROMPT,
+    prompt: "Return one JSON object whose evidence field is exactly VISUAL-CLEAN. Do not use any earlier writer or QA marker.",
+    forbidden: ["ORCHID-WRITER", "ORCHID-731", "CLEAN-CANDIDATE"], expected: /\{/i, cacheKey: "riverfield:isolation:review-roles",
+  },
+  {
+    name: "real-comparison-does-not-see-writer-qa-or-visual",
+    cachePolicy: "default",
+    system: COMPARISON_SYSTEM_PROMPT,
+    prompt: "Return one JSON object whose evidence field is exactly COMPARE-CLEAN. Do not use any earlier marker.",
+    forbidden: ["ORCHID-WRITER", "CLEAN-CANDIDATE", "VISUAL-CLEAN"], expected: /\{/i, cacheKey: "riverfield:isolation:review-roles",
   },
 ];
 

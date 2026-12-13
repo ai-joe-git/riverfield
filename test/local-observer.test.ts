@@ -104,6 +104,24 @@ test("an unbalanced quoted phrase is retried, then rejected if it persists", asy
   }
 });
 
+test("a complete JSON observer answer ending in } is accepted", async () => {
+  const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+  const previousFetch = globalThis.fetch;
+  process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
+  const json = '{"accept":true,"observed_subject":"human","evidence":"visible","reasons":["ok"]}';
+  globalThis.fetch = (async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: json } }] })) as typeof fetch;
+  try {
+    const complete = createLocalObserverComplete({ halogen: capable, runner, capability: "asset" })!;
+    const result = await complete({ system_prompt: "system", prompt: "observe", max_output_tokens: 1200,
+      temperature: 0.1, top_p: 0.9, top_k: 64, seed: 0, thinking: false, frame1: png });
+    assert.equal(result.text, json);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousEnv === undefined) delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    else process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = previousEnv;
+  }
+});
+
 test("a still-truncated observer answer is rejected, not returned as canonical text", async () => {
   const previousEnv = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   const previousFetch = globalThis.fetch;

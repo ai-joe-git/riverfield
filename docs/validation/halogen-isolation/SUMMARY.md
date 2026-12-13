@@ -17,8 +17,12 @@ No assistant message, reasoning block, tool call or previous production context 
 | No-store writer `VIOLET-905` | returned by the writer |
 | No-store independent reviewer | `CLEAN-ROOM`, none of the earlier markers |
 | Shared `prompt_cache_key` across unrelated roles | no leak; the key is not an isolation boundary |
+| Real Studio writer role (`STUDIO_WRITER_SYSTEM.outline`) | writer marker `ORCHID-WRITER` |
+| Real reference-QA role (`REFERENCE_QA_SYSTEM`) | valid verdict JSON, no writer marker |
+| Real visual-observer role (`VISUAL_OBSERVER_SYSTEM_PROMPT`) | JSON evidence `VISUAL-CLEAN`, no writer or QA marker |
+| Real comparison role (`COMPARISON_SYSTEM_PROMPT`) | JSON evidence `COMPARE-CLEAN`, no writer, QA or visual marker |
 
-All eight probes passed. The resident model started once and stayed loaded.
+All twelve probes passed. The resident model started once and stayed loaded.
 
 ## Interpretation
 

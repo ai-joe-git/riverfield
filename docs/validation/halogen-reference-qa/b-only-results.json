@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T02:06:07.639Z",
+  "systemPromptHash": "2b841d43fec69d2e186c0f7a8fa9039d13e3571f3ba5caa94a26adb9f356a102",
+  "referenceHash": "4dec3e809e11da8ed34a884065f9b6dd937d5972fb7d1ee6c6635d0dc60a2bde",
+  "prompt": "CATEGORY: CHARACTER\nEXPECTED ENTITY TYPE: character\nINTENDED DESCRIPTION:\nAkari, a young woman with long dark purple hair, amber eyes, a maroon satin slip dress and matching robe, shown in a four-view character turnaround on a plain neutral background.\nISOLATED TRANSFERABLE STYLE:\nClean 2D anime character sheet, soft cinematic lighting, accurate materials and palette.\nThe image must show the intended character entity as a reference sheet. A character must keep its own anatomy. No other characters and no scenery. Return the JSON verdict now.",
+  "loadMs": 11361.874174,
+  "modelStarts": 1,
+  "results": [
+    {
+      "label": "B-load",
+      "loadMs": 11361.874174,
+      "modelStarts": 1
+    },
+    {
+      "label": "B-cold",
+      "totalMs": 7873.001132999998,
+      "text": "```json\n{\n  \"accept\": true,\n  \"observed_subject\": \"Akari, a young woman with long dark purple hair, amber eyes, wearing a maroon satin slip dress and matching robe, shown in multiple views and facial expressions.\",\n  \"observed_type\": \"human\",\n  \"matches_description\": true,\n  \"matches_style\": true,\n  \"background_isolated\": true,\n  \"turnaround_consistent\": true,\n  \"extra_subjects\": [],\n  \"unauthorized_additions\": [],\n  \"defects\": [],\n  \"evidence\": \"The image displays the character Akari with the specified hair color, eye color, and clothing (maroon satin slip dress and robe) across front, side, and back views, as well as facial expression close-ups, all set against a plain neutral background.\",\n  \"reasons\": [\n    \"Subject matches the intended description of Akari.\",\n    \"All required attributes (hair, eyes, clothing) are present and consistent.\",\n    \"Background is isolated and plain.\",\n    \"Turnaround views are consistent.\",\n    \"No extra subjects or unauthorized additions found.\"\n  ]\n}\n```",
+      "error": "",
+      "validity": {
+        "valid": true,
+        "missing": [],
+        "accept": true,
+        "defects": 0,
+        "reasons": 5
+      }
+    },
+    {
+      "label": "B-warm",
+      "totalMs": 5648.546614000003,
+      "text": "```json\n{\n  \"accept\": true,\n  \"observed_subject\": \"Akari, a young woman with long dark purple hair, amber eyes, wearing a maroon satin slip dress and matching robe, shown in multiple views and facial expressions.\",\n  \"observed_type\": \"human\",\n  \"matches_description\": true,\n  \"matches_style\": true,\n  \"background_isolated\": true,\n  \"turnaround_consistent\": true,\n  \"extra_subjects\": [],\n  \"unauthorized_additions\": [],\n  \"defects\": [],\n  \"evidence\": \"The image displays the character Akari with the specified hair color, eye color, and clothing (maroon satin slip dress and robe) across front, side, and back views, as well as facial expression close-ups, all set against a plain neutral background.\",\n  \"reasons\": [\n    \"Subject matches the intended description of Akari.\",\n    \"All required attributes (hair, eyes, clothing) are present and consistent.\",\n    \"Background is isolated and plain.\",\n    \"Turnaround views are consistent.\",\n    \"No extra subjects or unauthorized additions found.\"\n  ]\n}\n```",
+      "error": "",
+      "validity": {
+        "valid": true,
+        "missing": [],
+        "accept": true,
+        "defects": 0,
+        "reasons": 5
+      }
+    }
+  ]
+}

@@ -21,11 +21,15 @@ const CAPABILITY_FLAGS: Record<ObserverCapability, string> = {
   comparison: "RIVERFIELD_HALOGEN_OBSERVER_COMPARISON",
 };
 
-function observerTextProblem(text: string, finishReason?: string): string {
+function observerTextProblem(text: string, finishReason?: string, jsonOutput = false): string {
   const trimmed = text.trim();
   if (!trimmed) return "empty output";
   if (finishReason === "length") return "output token limit";
-  if (trimmed.length > 200 && !/[.!?…]["'”’)\]]?$/.test(trimmed)) return "missing terminal punctuation";
+  if (jsonOutput && trimmed.startsWith("{") && !trimmed.endsWith("}") && !trimmed.endsWith("```"))
+    return "incomplete JSON object";
+  if (!jsonOutput && trimmed.length > 200
+    && !/[.!?…]["'”’)\]}`]*$/.test(trimmed)
+    && !/["'”’)\]}`]+$/.test(trimmed)) return "missing terminal punctuation";
   const pairs: Array<[string, string]> = [['"', '"'], ["“", "”"], ["‘", "’"], ["(", ")"], ["[", "]"]];
   for (const [open, close] of pairs) {
     const left = trimmed.split(open).length - 1;
@@ -38,6 +42,7 @@ function observerTextProblem(text: string, finishReason?: string): string {
 export function createLocalObserverComplete({ halogen, runner, capability }: {
   halogen: HalogenRuntime; runner: Runner; capability: ObserverCapability;
 }): LocalObserverComplete | undefined {
+  const jsonOutput = capability !== "asset";
   if (!localWriterEnabled()) return undefined;
   // Each observer capability has its own validation gate. An asset-transcription pass does not
   // authorize reference QA, visual comparison or continuity review.
@@ -70,11 +75,11 @@ export function createLocalObserverComplete({ halogen, runner, capability }: {
       });
       let maxOutputTokens = Number.isSafeInteger(requested) && requested > 0 ? requested : 4096;
       let result = await complete(maxOutputTokens);
-      let problem = observerTextProblem(result.text, result.choice?.finish_reason);
+      let problem = observerTextProblem(result.text, result.choice?.finish_reason, jsonOutput);
       if (problem && maxOutputTokens < 8192) {
         maxOutputTokens = Math.min(8192, Math.max(maxOutputTokens * 2, maxOutputTokens + 512));
         result = await complete(maxOutputTokens);
-        problem = observerTextProblem(result.text, result.choice?.finish_reason);
+        problem = observerTextProblem(result.text, result.choice?.finish_reason, jsonOutput);
       }
       if (problem)
         throw new Error(`The native observer returned an incomplete description (${problem}); the task was not accepted.`);
