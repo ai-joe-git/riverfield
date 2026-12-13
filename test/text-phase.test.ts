@@ -99,3 +99,46 @@ test("a failed model release closes the text lease and never claims the phase", 
   await assert.rejects(acquireTextPhase(runner, { staysResident: true }), /release not confirmed/);
   assert.deepEqual(calls, ["release", "releaseTextPhase"]);
 });
+
+test("two simultaneous acquisitions reserve one ownership and the second waits", async () => {
+  const { runner, calls } = fixture();
+  const firstPromise = acquireTextPhase(runner, { staysResident: false });
+  const secondPromise = acquireTextPhase(runner, { staysResident: false });
+  const first = await firstPromise;
+  assert.deepEqual(calls, ["park:true", "release"]);
+  let secondSettled = false;
+  void secondPromise.then(() => { secondSettled = true; });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(secondSettled, false);
+  await first();
+  const second = await secondPromise;
+  assert.equal(secondSettled, true);
+  assert.equal(calls.filter((call) => call === "releaseTextPhase").length, 1);
+  await second();
+  assert.equal(calls.filter((call) => call === "releaseTextPhase").length, 2);
+});
+
+test("ownership is retained until the asynchronous release completes", async () => {
+  const calls: string[] = [];
+  let finishClose!: () => void;
+  const closing = new Promise<void>((resolve) => { finishClose = resolve; });
+  const runner: TextPhaseRunner = {
+    async workspaceComfy() { calls.push("park"); return new Response("{}", { status: 200 }); },
+    async release() { calls.push("release"); return { released: true }; },
+    async releaseTextPhase() { calls.push("close-start"); await closing; calls.push("close-end"); },
+  };
+  const first = await acquireTextPhase(runner, { staysResident: false });
+  const release = first();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(calls, ["park", "release", "close-start"]);
+  assert.equal(textPhaseState()?.releasing, true);
+  let acquired = false;
+  const secondPromise = acquireTextPhase(runner, { staysResident: false }).then((value) => { acquired = true; return value; });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(acquired, false);
+  finishClose();
+  await release;
+  await secondPromise;
+  assert.equal(acquired, true);
+  assert.deepEqual(calls, ["park", "release", "close-start", "close-end", "park", "release"]);
+});

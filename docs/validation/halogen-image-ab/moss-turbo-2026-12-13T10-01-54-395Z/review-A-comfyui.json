@@ -1,0 +1,25 @@
+{
+  "semantic_fidelity": 4,
+  "visual_quality": 4,
+  "character_identity": 4,
+  "edit_precision": 4,
+  "preservation": 5,
+  "defects": [
+    {
+      "severity": "blocking",
+      "description": "Visible text: 'VELA-6' is engraved on the side of the robot's copper body, violating the explicit 'no text' requirement."
+    },
+    {
+      "severity": "warning",
+      "description": "Wheel layout reads as two closely paired wheels on one side plus one on the other; the count of three black rubber wheels is technically met, but the arrangement looks axle-like rather than a clean tricycle configuration."
+    }
+  ],
+  "blocking": true,
+  "reasons": [
+    "VELA-6 largely matches canonical facts: palm-sized brushed-copper triangular body with a single circular cyan optical eye and three black wheels visible; the engraved 'VELA-6' marking is an unauthorized text element.",
+    "MOSS matches: bright green tree frog with golden eyes and cream-toned underside/throat, natural limbs.",
+    "Wilting seedling with browning leaves sits in a terracotta planter as required.",
+    "Setting complies: abandoned desert greenhouse with curved/arched glass roof, long oak workbench with water capsule/glass vessel, warm afternoon sunlight with visible dust motes, and a convincing practical miniature macro aesthetic.",
+    "The explicit 'no text' outcome is failed by the visible model designation on the robot, which blocks acceptance; otherwise all required outcomes are met with high visual quality."
+  ]
+}

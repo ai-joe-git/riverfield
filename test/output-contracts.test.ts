@@ -36,3 +36,9 @@ test("the LTX format repair is bounded to a sentence-count failure", () => {
   assert.equal(ltxCorrection(["LTX expects one flowing paragraph"]), null);
   assert.equal(ltxCorrection(["LTX expects 4-8 sentences, found 9", "LTX expects one flowing paragraph"]), null);
 });
+
+test("H3 and LTX reject Markdown headings before diffusion conditioning", () => {
+  const h3 = "integrated_multimodal_description: [Shot 1] A room.\noverall_soundscape: Rain.\nnon_diegetic_music: N/A.";
+  assert.match(h3PromptProblems("t2va", `# Shot\n${h3}`).join(" "), /Markdown heading/);
+  assert.match(ltxPromptProblems("## Scene\nA shot. Another shot. A third. A fourth.").join(" "), /Markdown heading/);
+});

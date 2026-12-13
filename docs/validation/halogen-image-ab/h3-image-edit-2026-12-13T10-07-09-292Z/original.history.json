@@ -1,0 +1,430 @@
+{
+ "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef": {
+  "prompt": [
+   0,
+   "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef",
+   {
+    "1": {
+     "class_type": "UNETLoader",
+     "inputs": {
+      "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+     },
+     "_meta": {
+      "title": "Load Diffusion Model"
+     }
+    },
+    "2": {
+     "class_type": "CLIPLoader",
+     "inputs": {
+      "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "type": "minimax",
+      "device": "default"
+     },
+     "_meta": {
+      "title": "Text encoder"
+     }
+    },
+    "3": {
+     "class_type": "VAELoader",
+     "inputs": {
+      "vae_name": "p-h3-image_vae_int8_convrot.safetensors"
+     },
+     "_meta": {
+      "title": "Load VAE"
+     }
+    },
+    "4": {
+     "class_type": "CLIPLoader",
+     "inputs": {
+      "clip_name": "p-h3-image_prompt_upsampler_w4a8.safetensors",
+      "type": "minimax",
+      "device": "default"
+     },
+     "_meta": {
+      "title": "Prompt upsampler model"
+     }
+    },
+    "6": {
+     "class_type": "ImageScaleToTotalPixels",
+     "inputs": {
+      "image": [
+       "26",
+       0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 4,
+      "resolution_steps": 32
+     },
+     "_meta": {
+      "title": "Scale Image to Total Pixels"
+     }
+    },
+    "8": {
+     "class_type": "PreviewAny",
+     "inputs": {
+      "source": [
+       "23",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "Upsampled prompt"
+     }
+    },
+    "9": {
+     "class_type": "PH3ImageConditioning",
+     "inputs": {
+      "clip": [
+       "h3_platos_key",
+       0
+      ],
+      "vae": [
+       "3",
+       0
+      ],
+      "images.image_1": [
+       "40",
+       0
+      ],
+      "prompt": [
+       "8",
+       0
+      ],
+      "width": [
+       "27",
+       0
+      ],
+      "height": [
+       "27",
+       1
+      ]
+     },
+     "_meta": {
+      "title": "p-h3-image Conditioning"
+     }
+    },
+    "10": {
+     "class_type": "BasicGuider",
+     "inputs": {
+      "model": [
+       "18",
+       0
+      ],
+      "conditioning": [
+       "9",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "Basic Guider"
+     }
+    },
+    "11": {
+     "class_type": "KSamplerSelect",
+     "inputs": {
+      "sampler_name": "er_sde"
+     },
+     "_meta": {
+      "title": "KSamplerSelect"
+     }
+    },
+    "12": {
+     "class_type": "RandomNoise",
+     "inputs": {
+      "noise_seed": 20261213
+     },
+     "_meta": {
+      "title": "RandomNoise"
+     }
+    },
+    "13": {
+     "class_type": "ManualSigmas",
+     "inputs": {
+      "sigmas": "1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"
+     },
+     "_meta": {
+      "title": "ManualSigmas"
+     }
+    },
+    "14": {
+     "class_type": "SamplerCustomAdvanced",
+     "inputs": {
+      "noise": [
+       "12",
+       0
+      ],
+      "guider": [
+       "10",
+       0
+      ],
+      "sampler": [
+       "11",
+       0
+      ],
+      "sigmas": [
+       "13",
+       0
+      ],
+      "latent_image": [
+       "9",
+       1
+      ]
+     },
+     "_meta": {
+      "title": "SamplerCustomAdvanced"
+     }
+    },
+    "15": {
+     "class_type": "VAEDecode",
+     "inputs": {
+      "samples": [
+       "14",
+       0
+      ],
+      "vae": [
+       "3",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "VAE Decode"
+     }
+    },
+    "16": {
+     "class_type": "SaveImage",
+     "inputs": {
+      "images": [
+       "15",
+       0
+      ],
+      "filename_prefix": "riverfield/h3-image-edit"
+     },
+     "_meta": {
+      "title": "Save Image"
+     }
+    },
+    "18": {
+     "class_type": "MiniMaxH3SigmaShift",
+     "inputs": {
+      "model": [
+       "19",
+       0
+      ],
+      "shift_video": 1,
+      "shift_audio": 1
+     },
+     "_meta": {
+      "title": "ModelSamplingMiniMaxH3 (keep at 1.0)"
+     }
+    },
+    "19": {
+     "class_type": "LoraLoaderModelOnly",
+     "inputs": {
+      "model": [
+       "1",
+       0
+      ],
+      "lora_name": "p-h3-image_lora_bf16.safetensors",
+      "strength_model": 1
+     },
+     "_meta": {
+      "title": "Load LoRA"
+     }
+    },
+    "23": {
+     "class_type": "ComfySwitchNode",
+     "inputs": {
+      "on_false": [
+       "24",
+       0
+      ],
+      "on_true": [
+       "29",
+       0
+      ],
+      "switch": true
+     },
+     "_meta": {
+      "title": "If/Else Switch"
+     }
+    },
+    "24": {
+     "class_type": "PrimitiveStringMultiline",
+     "inputs": {
+      "value": "Drape a burgundy satin robe over Akari's shoulders and add a small brass room key on a thin ribbon around her neck. Keep her face, hair, amber eyes, expression, pose, body, the maroon slip dress beneath, the four-view character-sheet layout, panel spacing and plain neutral background exactly unchanged. Change nothing else."
+     },
+     "_meta": {
+      "title": "Text (Prompt)"
+     }
+    },
+    "26": {
+     "class_type": "LoadImage",
+     "inputs": {
+      "image": "Suite_404_Akari_Sheet_Qwen21_Base_2MP.png"
+     },
+     "_meta": {
+      "title": "Load Image"
+     }
+    },
+    "27": {
+     "class_type": "GetImageSize",
+     "inputs": {
+      "image": [
+       "40",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "Get Image Size"
+     }
+    },
+    "29": {
+     "class_type": "TextGenerateV2",
+     "inputs": {
+      "clip": [
+       "4",
+       0
+      ],
+      "images.image1": [
+       "41",
+       0
+      ],
+      "prompt": [
+       "24",
+       0
+      ],
+      "max_length": 1536,
+      "sampling_mode": "off",
+      "thinking": true,
+      "use_default_template": true,
+      "mtp": "auto"
+     },
+     "_meta": {
+      "title": "Generate Text"
+     }
+    },
+    "40": {
+     "class_type": "ComfySwitchNode",
+     "inputs": {
+      "on_false": [
+       "26",
+       0
+      ],
+      "on_true": [
+       "6",
+       0
+      ],
+      "switch": false
+     },
+     "_meta": {
+      "title": "Use custom resolution"
+     }
+    },
+    "41": {
+     "class_type": "ImageScaleToTotalPixels",
+     "inputs": {
+      "image": [
+       "26",
+       0
+      ],
+      "upscale_method": "lanczos",
+      "megapixels": 0.97,
+      "resolution_steps": 32
+     },
+     "_meta": {
+      "title": "Upsampler source at 0.97 MP"
+     }
+    },
+    "h3_platos_key": {
+     "class_type": "PlatosKeyPatchCLIP",
+     "inputs": {
+      "clip": [
+       "2",
+       0
+      ],
+      "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "strength": 1,
+      "key_path_override": "",
+      "apply_to_pooled": false,
+      "inject_token0_sink": true
+     },
+     "_meta": {
+      "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
+     }
+    }
+   },
+   {
+    "client_id": "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef",
+    "create_time": 1797156458161
+   },
+   [
+    "16",
+    "8"
+   ]
+  ],
+  "outputs": {
+   "8": {
+    "text": [
+     "subject_definitions:\nAkari is the anime character in the character sheet.\nThe robe is a burgundy satin garment draped over her shoulders.\nThe key is a small brass room key on a ribbon.\n\nsummary:\n[keyframe completion] The target is a single still frame, an edited version of the character sheet, in which Akari wears a burgundy satin robe and a brass key on a ribbon.\n\nretention_analysis:\nAkari (character sheet): partially_preserved - face, hair, pose, and layout kept\nThe robe: attribute_transfer - draped over shoulders\nThe key: weak_reference - added at collarbone\n\ndetailed_description:\nAnime character design style. [Shot 1] The four-view character sheet layout and plain neutral background remain unchanged. Akari wears an open-front burgundy satin robe draped over her shoulders, matching the existing slip dress. A small brass room key hangs from a thin ribbon around her neck at the collarbone. Her face, hair, amber eyes, expression, and all views stay identical. The camera is static and nothing moves; the frame holds this single still image.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A"
+    ]
+   },
+   "16": {
+    "images": [
+     {
+      "filename": "h3-image-edit_00052_.png",
+      "subfolder": "riverfield",
+      "type": "output",
+      "metadata": {
+       "kind": "image",
+       "width": 1920,
+       "height": 1088
+      }
+     }
+    ]
+   }
+  },
+  "status": {
+   "status_str": "success",
+   "completed": true,
+   "messages": [
+    [
+     "execution_start",
+     {
+      "prompt_id": "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef",
+      "timestamp": 1797156458161
+     }
+    ],
+    [
+     "execution_cached",
+     {
+      "nodes": [],
+      "prompt_id": "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef",
+      "timestamp": 1797156458162
+     }
+    ],
+    [
+     "execution_success",
+     {
+      "prompt_id": "aeeb8b25-7b97-46df-8cca-f1e4a089a0ef",
+      "timestamp": 1797156746195
+     }
+    ]
+   ]
+  },
+  "meta": {
+   "8": {
+    "node_id": "8",
+    "display_node": "8",
+    "parent_node": null,
+    "real_node_id": "8"
+   },
+   "16": {
+    "node_id": "16",
+    "display_node": "16",
+    "parent_node": null,
+    "real_node_id": "16"
+   }
+  }
+ }
+}

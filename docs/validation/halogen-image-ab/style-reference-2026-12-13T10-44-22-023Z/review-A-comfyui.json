@@ -1,0 +1,24 @@
+{
+  "semantic_fidelity": 4,
+  "visual_quality": 4,
+  "character_identity": 5,
+  "edit_precision": 4,
+  "preservation": 5,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The reference's burgundy-marble-with-white-veining stone surface is replicated on the fabric curtains, reading as marble texture on cloth rather than drape; the reference surface language is applied to an inappropriate material."
+    },
+    {
+      "severity": "warning",
+      "description": "The candidate's execution is a glossy, highly finished anime rendering with smooth gradients; the reference's flatter, visibly painterly brush texture is only partially transferred, though palette, warm brass light and night mood are well reproduced."
+    }
+  ],
+  "blocking": false,
+  "reasons": [
+    "All required outcomes are met: Akari is the sole visible person with long dark violet hair, amber eyes, and a maroon satin slip dress; the setting is an ornate burgundy bathroom at night with brass sconces/fixtures and rain visible on the window.",
+    "No text appears in the image and no canonical facts are contradicted or lost.",
+    "The candidate borrows the reference's burgundy/mauve palette, gold-brass accents, and warm lamplight without copying the reference's specific room, bathtub, vanity, or toilet, satisfying the style-transfer-only constraint.",
+    "Palette and mood transfer is strong, but the medium is rendered in a more polished generic-anime finish than the reference's painterly texture, and the marble-vein surface pattern is misapplied to curtain fabric, keeping scores at 4 rather than 5."
+  ]
+}

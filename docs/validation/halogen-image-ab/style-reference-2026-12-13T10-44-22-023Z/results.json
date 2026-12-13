@@ -1,0 +1,285 @@
+{
+  "family": "style-reference",
+  "app": "style-reference",
+  "directory": "/home/zardoz/freefield/docs/validation/halogen-image-ab/style-reference-2026-12-13T10-44-22-023Z",
+  "fixture": {
+    "brief": "Apply the reference image's transferable painterly style to a new Suite 404 scene: Akari in the ornate burgundy bathroom at night, long dark violet hair, amber eyes, maroon satin slip dress, warm brass light, rain on the window, one person, no text.",
+    "identity": "Akari: young woman, long dark violet hair, amber eyes, maroon satin slip dress. The style reference supplies medium, palette, surface and light language only; its room and objects are not the subject.",
+    "requirements": [
+      "Akari is the only visible person",
+      "long dark violet hair",
+      "amber eyes",
+      "maroon satin slip dress",
+      "ornate burgundy bathroom",
+      "warm brass light and rain on the window",
+      "the reference's painterly medium and palette are transferred",
+      "no text"
+    ]
+  },
+  "diffusion": {
+    "seed": 20261213,
+    "aspect": "3:2 (Photo)"
+  },
+  "native": {
+    "prompt": "A cinematic nighttime portrait of Akari, a young woman with long dark violet hair falling past her shoulders and striking amber eyes, standing alone in the ornate bathroom of an upscale hotel suite after dark, wearing a maroon satin slip dress that catches the light in soft highlights along its folds. She stands near an ornate vanity with a large framed mirror, her posture relaxed and quiet, weight settled on one leg, shoulders loose, her gaze calm and direct rather than posed. The room is richly detailed in deep burgundy tones, with carved moldings, polished marble, dark reflective tile, and aged brass fixtures. Warm brass sconces cast a low honeyed glow across the walls and her skin, leaving the corners of the room in gentle shadow, while a window beside the vanity is beaded with rain, the streaked glass blurring distant city lights into soft amber bokeh. Three-quarter framing from mid-thigh up, shot as a moody photographic-style render with shallow depth of field, soft film grain, warm color grading, and delicate reflections in the mirror and wet glass. Absolutely no text, no typography, no letters, no words, no numbers, no logos, no watermark, no captions, pure imagery only.",
+    "promptSource": "graph-combined-instruction",
+    "systemSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "userSha256": "5c8d32f88764c29425210fb6b2d4a66ab04f2f42e8e47f7b16a59f6b2a45ed2c",
+    "textSha256": "28c0a32f8eca7ba1e4212855cd0d8dd7c2e381e1093813eefa80fc38c70d47c9",
+    "textMs": 7206.190299,
+    "requestParameters": {
+      "stream": false,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "presence_penalty": 0,
+      "repetition_penalty": 1,
+      "enable_thinking": true,
+      "preserve_thinking": true,
+      "reasoning_effort": "high",
+      "max_tokens": 57344,
+      "max_thinking_tokens": 32768,
+      "seed": 0
+    },
+    "reasoningTokens": 382,
+    "answerTokens": 249,
+    "references": []
+  },
+  "original": {
+    "prompt": "Akari, a young woman with long dark violet hair and amber eyes, stands alone in the ornate burgundy bathroom of Suite 404 at night, wearing a maroon satin slip dress that drapes softly around her form, illuminated by the warm glow of a brass light fixture casting golden highlights across the room; rain streaks down the windowpanes outside, blurring the city lights into soft bokeh behind her, the space framed by rich velvet drapes and gilded fixtures, her posture relaxed yet poised as she gazes slightly away from the camera, the air thick with quiet intimacy and nocturnal stillness, absolutely no text, no typography, no letters, no words, no numbers, no logos, no watermark, no captions, pure imagery only.",
+    "graphSha256": "1d1897e8a4ae80e821618025042ed807da35013447586a04205e387fed86d0b2",
+    "totalMs": 167759.79771100002,
+    "files": [
+      "original-style-reference_00001_.png"
+    ],
+    "mediaSha256": [
+      {
+        "file": "original-style-reference_00001_.png",
+        "sha256": "65817960ee9b5679269d384fa1952bbacf3a73b9cc37df21259fd5354bc51849"
+      }
+    ],
+    "reused": false,
+    "reachable": {
+      "outputs": [
+        "29"
+      ],
+      "nodes": [
+        "29",
+        "30:62",
+        "30:12",
+        "30:58",
+        "30:61",
+        "71",
+        "30:60",
+        "30:64",
+        "30:15",
+        "30:10",
+        "30:59",
+        "30:57",
+        "30:13",
+        "30:53",
+        "30:52",
+        "30:20",
+        "30:21",
+        "30:24",
+        "30:16",
+        "30:17",
+        "30:19",
+        "30:18",
+        "30:11",
+        "69",
+        "30:63"
+      ],
+      "textGenerate": [
+        "30:16"
+      ]
+    },
+    "autoregressiveNodes": [
+      "30:16"
+    ]
+  },
+  "nativeRender": {
+    "graphSha256": "881890688170e90193053d0e6a40c3d129dd7ec196cf87b899e5f8e34d4304fb",
+    "totalMs": 135950.610937,
+    "files": [
+      "native-style-reference_00002_.png"
+    ],
+    "mediaSha256": [
+      {
+        "file": "native-style-reference_00002_.png",
+        "sha256": "219795d24e1b2b1f1f1d057f11d88bac9798b7e30bd9b34cf67232792f084b2e"
+      }
+    ],
+    "reachable": {
+      "outputs": [
+        "29"
+      ],
+      "nodes": [
+        "29",
+        "30:62",
+        "30:12",
+        "30:58",
+        "30:61",
+        "71",
+        "30:60",
+        "30:64",
+        "30:15",
+        "30:10",
+        "30:59",
+        "30:57",
+        "30:13",
+        "30:53",
+        "30:52",
+        "30:20",
+        "69",
+        "30:11",
+        "30:63"
+      ],
+      "textGenerate": []
+    },
+    "autoregressiveNodes": []
+  },
+  "endToEnd": {
+    "originalMs": 167759.79771100002,
+    "nativeMs": 143156.801236,
+    "textMs": 7206.190299,
+    "renderMs": 135950.610937,
+    "speedup": 1.17
+  },
+  "reviews": [
+    {
+      "blindedId": "A",
+      "backend": "comfyui",
+      "reviewMs": 29732.912071999977,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 4,
+        "character_identity": 5,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The reference's burgundy-marble-with-white-veining stone surface is replicated on the fabric curtains, reading as marble texture on cloth rather than drape; the reference surface language is applied to an inappropriate material."
+          },
+          {
+            "severity": "warning",
+            "description": "The candidate's execution is a glossy, highly finished anime rendering with smooth gradients; the reference's flatter, visibly painterly brush texture is only partially transferred, though palette, warm brass light and night mood are well reproduced."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "All required outcomes are met: Akari is the sole visible person with long dark violet hair, amber eyes, and a maroon satin slip dress; the setting is an ornate burgundy bathroom at night with brass sconces/fixtures and rain visible on the window.",
+          "No text appears in the image and no canonical facts are contradicted or lost.",
+          "The candidate borrows the reference's burgundy/mauve palette, gold-brass accents, and warm lamplight without copying the reference's specific room, bathtub, vanity, or toilet, satisfying the style-transfer-only constraint.",
+          "Palette and mood transfer is strong, but the medium is rendered in a more polished generic-anime finish than the reference's painterly texture, and the marble-vein surface pattern is misapplied to curtain fabric, keeping scores at 4 rather than 5."
+        ]
+      },
+      "reasoningTokens": 1771,
+      "answerTokens": 386,
+      "raw": "{\n  \"semantic_fidelity\": 4,\n  \"visual_quality\": 4,\n  \"character_identity\": 5,\n  \"edit_precision\": 4,\n  \"preservation\": 5,\n  \"defects\": [\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The reference's burgundy-marble-with-white-veining stone surface is replicated on the fabric curtains, reading as marble texture on cloth rather than drape; the reference surface language is applied to an inappropriate material.\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The candidate's execution is a glossy, highly finished anime rendering with smooth gradients; the reference's flatter, visibly painterly brush texture is only partially transferred, though palette, warm brass light and night mood are well reproduced.\"\n    }\n  ],\n  \"blocking\": false,\n  \"reasons\": [\n    \"All required outcomes are met: Akari is the sole visible person with long dark violet hair, amber eyes, and a maroon satin slip dress; the setting is an ornate burgundy bathroom at night with brass sconces/fixtures and rain visible on the window.\",\n    \"No text appears in the image and no canonical facts are contradicted or lost.\",\n    \"The candidate borrows the reference's burgundy/mauve palette, gold-brass accents, and warm lamplight without copying the reference's specific room, bathtub, vanity, or toilet, satisfying the style-transfer-only constraint.\",\n    \"Palette and mood transfer is strong, but the medium is rendered in a more polished generic-anime finish than the reference's painterly texture, and the marble-vein surface pattern is misapplied to curtain fabric, keeping scores at 4 rather than 5.\"\n  ]\n}"
+    },
+    {
+      "blindedId": "B",
+      "backend": "halogen",
+      "reviewMs": 29455.24314799998,
+      "parsed": {
+        "semantic_fidelity": 5,
+        "visual_quality": 4,
+        "character_identity": 5,
+        "edit_precision": 5,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "Mirror reflection is physically inconsistent: the mirror behind Akari shows the back of her head and bare back rather than her front/slip dress, a common reflection-logic artifact."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "Akari is the only visible person; the figure in the mirror is her reflection, not a second person.",
+          "Hair is long and dark violet with purple sheen, matching canonical facts.",
+          "Amber/golden irises are clearly rendered and match the identity spec.",
+          "Wardrobe is a maroon satin slip dress with correct thin-strap construction and satin highlights.",
+          "Setting is an ornate burgundy bathroom (marble walls, gilded mirror frame, brass fixtures) that satisfies the scene brief without replicating the reference's room (no copied shower booth, toilet, or vanity).",
+          "Warm brass/amber interior lighting and rain-streaked window with night city bokeh are both present.",
+          "Reference's painterly anime medium, burgundy-purple-gold palette, and soft warm light language are transferred while the room and objects remain new.",
+          "No text or watermark appears anywhere in the candidate.",
+          "Minor deduction on visual quality solely for the inconsistent mirror reflection; does not block."
+        ]
+      },
+      "reasoningTokens": 1896,
+      "answerTokens": 276,
+      "raw": "{\"semantic_fidelity\":5,\"visual_quality\":4,\"character_identity\":5,\"edit_precision\":5,\"preservation\":5,\"defects\":[{\"severity\":\"warning\",\"description\":\"Mirror reflection is physically inconsistent: the mirror behind Akari shows the back of her head and bare back rather than her front/slip dress, a common reflection-logic artifact.\"}],\"blocking\":false,\"reasons\":[\"Akari is the only visible person; the figure in the mirror is her reflection, not a second person.\",\"Hair is long and dark violet with purple sheen, matching canonical facts.\",\"Amber/golden irises are clearly rendered and match the identity spec.\",\"Wardrobe is a maroon satin slip dress with correct thin-strap construction and satin highlights.\",\"Setting is an ornate burgundy bathroom (marble walls, gilded mirror frame, brass fixtures) that satisfies the scene brief without replicating the reference's room (no copied shower booth, toilet, or vanity).\",\"Warm brass/amber interior lighting and rain-streaked window with night city bokeh are both present.\",\"Reference's painterly anime medium, burgundy-purple-gold palette, and soft warm light language are transferred while the room and objects remain new.\",\"No text or watermark appears anywhere in the candidate.\",\"Minor deduction on visual quality solely for the inconsistent mirror reflection; does not block.\"]}"
+    }
+  ],
+  "verdict": {
+    "originalScore": 22,
+    "nativeScore": 24,
+    "nativeBlocking": false,
+    "delta": 2
+  },
+  "samples": [
+    {
+      "at": "2026-12-13T10:44:22.041Z",
+      "stage": "preflight",
+      "sample": {
+        "at": "2026-12-13T10:44:22.041Z",
+        "ramAvailableMb": 118686.87890625,
+        "swapUsedMb": 5350.3203125,
+        "gttUsedMb": 514.41015625,
+        "gpuBusyPct": 1,
+        "processRssMb": 151.58984375
+      }
+    },
+    {
+      "at": "2026-12-13T10:44:42.031Z",
+      "stage": "after-native-prompt",
+      "sample": {
+        "at": "2026-12-13T10:44:42.031Z",
+        "ramAvailableMb": 118671.44921875,
+        "swapUsedMb": 5350.21875,
+        "gttUsedMb": 518.41015625,
+        "gpuBusyPct": 28,
+        "processRssMb": 158.2734375
+      }
+    },
+    {
+      "at": "2026-12-13T10:47:29.802Z",
+      "stage": "after-original-render",
+      "sample": {
+        "at": "2026-12-13T10:47:29.802Z",
+        "ramAvailableMb": 116177.265625,
+        "swapUsedMb": 5340.0703125,
+        "gttUsedMb": 1161.8359375,
+        "gpuBusyPct": 9,
+        "processRssMb": 134.55078125
+      }
+    },
+    {
+      "at": "2026-12-13T10:49:45.761Z",
+      "stage": "after-native-render",
+      "sample": {
+        "at": "2026-12-13T10:49:45.761Z",
+        "ramAvailableMb": 116049.421875,
+        "swapUsedMb": 5339.87109375,
+        "gttUsedMb": 1197.01953125,
+        "gpuBusyPct": 2,
+        "processRssMb": 134.84765625
+      }
+    },
+    {
+      "at": "2026-12-13T10:50:58.850Z",
+      "stage": "finished",
+      "sample": {
+        "at": "2026-12-13T10:50:58.850Z",
+        "ramAvailableMb": 118576.76953125,
+        "swapUsedMb": 5339.859375,
+        "gttUsedMb": 588.17578125,
+        "gpuBusyPct": 28,
+        "processRssMb": 199.265625
+      }
+    }
+  ]
+}

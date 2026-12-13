@@ -1,0 +1,31 @@
+```json
+{
+  "semantic_fidelity": 4,
+  "coverage": 5,
+  "blocking": false,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "Creak characterization drifts from the source: description specifies 'a faint wooden creak' (singular, low-level detail under the rain bed); candidate renders 'intermittent sharp timber creaks' (plural, prominent). This raises the creak above the rain bed and risks breaking the 'quiet attic' intimacy; recommend 'occasional faint timber creak'."
+    },
+    {
+      "severity": "warning",
+      "description": "Thunder trigger is loosely specified: description says thunder rolls 'after each gust'; candidate says thunder rolls 'between gusts that swell the downpour'. The causal/sequential relationship (roll following each gust) is not explicitly bound, so the generator may place thunder arbitrarily rather than following gusts."
+    },
+    {
+      "severity": "warning",
+      "description": "Additive tonal detail ('metallic ringing overtones', 'hollow resonance transmitted through the roof deck', 'brief bright ringing decay' on the bucket) is not in the source description. Plausible and physically consistent with a tin roof and metal bucket, but it is extrapolated coloration that could brighten/energize a mix intended to be dry and close."
+    }
+  ],
+  "reasons": [
+    "Heavy rain on a tin roof: covered — 'Rain hammering a corrugated tin roof', with gust swells reinforcing heaviness.",
+    "Close, dry rain texture: covered — 'at close, dry range, hard granular pellet impacts' matches both proximity and dryness constraints.",
+    "Distant slow thunder: covered — 'slow low thunder rolls distant and muffled'; only the after-each-gust sequencing is loosely stated.",
+    "Wooden creak and bucket drips: covered — rafters' timber creaks plus sparse droplets into a metal bucket with resonant decay; fidelity suffers on the 'faint' and singular qualifiers.",
+    "No music: explicitly negated in the prompt.",
+    "No voices: explicitly negated in the prompt.",
+    "Eight seconds: duration explicitly stated as 'Length: 8 seconds'.",
+    "No forbidden content introduced (no music/voice/instrumental language), so nothing is blocking; all deductions are non-blocking tonal and timing fidelity drift."
+  ]
+}
+```

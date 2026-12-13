@@ -1,0 +1,142 @@
+{
+ "9": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "18:8",
+    0
+   ],
+   "filename_prefix": "riverfield/create-image"
+  },
+  "_meta": {
+   "title": "Save Image"
+  }
+ },
+ "18:1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "flux3-image-klein-int8-convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Load Diffusion Model"
+  }
+ },
+ "18:2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
+   "type": "flux3",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Load CLIP"
+  }
+ },
+ "18:3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "flux2-vae.safetensors"
+  },
+  "_meta": {
+   "title": "Load VAE"
+  }
+ },
+ "18:4": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "18:2",
+    0
+   ],
+   "text": "Full-color cinematic film still, anamorphic night interior with 35 mm film grain, shot as a shallow-focus medium profile framing at window height. In the center of frame, a young Japanese woman in her twenties stands at a tall rain-streaked window of an ornate burgundy Tokyo hotel bedroom, body turned three-quarters away from the camera, her left palm flat against the glass, her head in profile toward the street below. She has fair skin, long dark violet hair falling loose past her waist and damp at the ends, and amber eyes; she wears a maroon satin slip dress with thin shoulder straps and a matching maroon satin robe slipping off her shoulders to hang behind her elbows. Warm lamplight from a small brass-shaded bedside lamp at frame-right rakes the left side of her face and the satin folds, while cold blue-green neon from the rain outside fills the right side of the frame and beads on the glass. On the window sill in the lower foreground sits a single folded white letter, creased along one line, its envelope flap unsealed. Midground: a carved burgundy wood writing desk with a rotary telephone, a room-service tray holding a chipped ceramic cup, and a keycard left face-down on the desk corner. Background, about a sixth of the frame: heavy damask curtains half drawn, a gilt mirror edge, an air-conditioning grille, and beyond the glass the defocused silhouettes of wet high-rise facades and signage glow reduced to soft colored discs of magenta, cyan and sodium orange with rounded bokeh. Slight imperfections remain: one loose thread on the robe hem, water droplets tracking down the pane in uneven streaks, and a scuffed heel mark on the patterned carpet. No legible text anywhere in the frame."
+  },
+  "_meta": {
+   "title": "Positive Prompt"
+  }
+ },
+ "18:5": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "18:2",
+    0
+   ],
+   "text": ""
+  },
+  "_meta": {
+   "title": "Negative Prompt (empty = reference default)"
+  }
+ },
+ "18:6": {
+  "class_type": "EmptyFlux2LatentImage",
+  "inputs": {
+   "batch_size": 1,
+   "width": 1248,
+   "height": 832
+  },
+  "_meta": {
+   "title": "Empty Flux 2 Latent"
+  }
+ },
+ "18:7": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "18:1",
+    0
+   ],
+   "positive": [
+    "18:4",
+    0
+   ],
+   "negative": [
+    "18:5",
+    0
+   ],
+   "latent_image": [
+    "ff_res",
+    0
+   ],
+   "seed": 20261213,
+   "steps": 15,
+   "cfg": 1,
+   "sampler_name": "er_sde",
+   "scheduler": "simple",
+   "denoise": 1
+  },
+  "_meta": {
+   "title": "KSampler"
+  }
+ },
+ "18:8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "18:7",
+    0
+   ],
+   "vae": [
+    "18:3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VAE Decode"
+  }
+ },
+ "ff_res": {
+  "class_type": "LatentUpscaleBy",
+  "inputs": {
+   "samples": [
+    "18:6",
+    0
+   ],
+   "upscale_method": "nearest-exact",
+   "scale_by": 2
+  },
+  "_meta": {
+   "title": "Resolution (1K, 1.5K, 2K)"
+  }
+ }
+}

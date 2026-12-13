@@ -755,7 +755,10 @@ async function beginNativeWriter({ signal, appId, mode, system }: { signal?: Abo
   }
 }
 
-type ImageTextResult = { branch: ImageTextBranch; text: string; model: string; rawResponse: any; requestParameters: Record<string, unknown> };
+type ImageTextResult = { branch: ImageTextBranch; text: string; model: string; rawResponse: any;
+  requestParameters: Record<string, unknown>; systemSha256: string; userSha256: string;
+  references: Array<{ slot: string; name?: string; sha256: string }>;
+  renderReferences: Array<{ slot: string; name?: string; sha256: string }>; reasoningTokens?: number; answerTokens?: number };
 
 /** Run one image/audio prompt-expansion branch on the resident Halogen writer. The workflow's
  *  exact system and user prompts are read from its final graph; no new instruction is invented. */
@@ -773,6 +776,13 @@ async function generateImageText(app: App, values: Values, branch: ImageTextBran
     return { fallbackReason: `prompt preview: ${(error as Error).message}` };
   }
   const images = (branch.media ?? []).map((id) => values[id]).filter(isFileValue);
+  const references = (branch.media ?? []).flatMap((slot) => {
+    const value = values[slot];
+    return isFileValue(value) ? [{ slot, ...(value.name ? { name: value.name } : {}), sha256: writerHash(value.bytes) }] : [];
+  });
+  const renderReferences = Object.entries(values).flatMap(([slot, value]) =>
+    isFileValue(value) && /^(image|style|photo|reference)/i.test(slot)
+      ? [{ slot, ...(value.name ? { name: value.name } : {}), sha256: writerHash(value.bytes) }] : []);
   const session = await beginNativeWriter({ signal, appId: app.id, mode: branch.family, system: prompt.system });
   if ("fallbackReason" in session) return { fallbackReason: session.fallbackReason };
   try {
@@ -785,7 +795,12 @@ async function generateImageText(app: App, values: Values, branch: ImageTextBran
     if (choice?.finish_reason === "length")
       throw new Error(`The local ${branch.family} prompt writer hit its token limit; the render was not submitted.`);
     const text = imageTextOutput(branch, String(choice?.message?.content ?? ""));
-    return { branch, text, model: session.writer.model, rawResponse, requestParameters };
+    const usage = rawResponse?.usage as { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } } | undefined;
+    const reasoningTokens = usage?.completion_tokens_details?.reasoning_tokens;
+    const answerTokens = usage?.completion_tokens !== undefined && reasoningTokens !== undefined ? Math.max(0, usage.completion_tokens - reasoningTokens) : undefined;
+    return { branch, text, model: session.writer.model, rawResponse, requestParameters,
+      systemSha256: writerHash(prompt.system), userSha256: writerHash(prompt.user), references, renderReferences,
+      ...(reasoningTokens !== undefined ? { reasoningTokens } : {}), ...(answerTokens !== undefined ? { answerTokens } : {}) };
   } finally {
     await session.release().catch(() => undefined);
   }
@@ -1942,8 +1957,12 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
           } else {
             imageText = generated;
             history.setRender(entry, { ...(entry.render ?? {}), imageText: {
-              backend: "halogen", family: generated.branch.family, model: generated.model,
-              textSha256: writerHash(generated.text), requestParameters: generated.requestParameters } });
+              backend: "halogen", family: generated.branch.family, promptSource: generated.branch.promptSource,
+              model: generated.model, systemSha256: generated.systemSha256, userSha256: generated.userSha256,
+              textSha256: writerHash(generated.text), references: generated.references, renderReferences: generated.renderReferences,
+              requestParameters: generated.requestParameters,
+              ...(generated.reasoningTokens !== undefined ? { reasoningTokens: generated.reasoningTokens } : {}),
+              ...(generated.answerTokens !== undefined ? { answerTokens: generated.answerTokens } : {}) } });
           }
         }
         // Riverfield owns the canonical identity bytes: enforce pure T2V, strip any copy an LLM

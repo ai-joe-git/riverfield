@@ -1,0 +1,277 @@
+{
+  "family": "h3-image",
+  "app": "h3-image",
+  "directory": "/home/zardoz/freefield/docs/validation/halogen-image-ab/h3-image-2026-12-13T09-36-34-681Z",
+  "fixture": {
+    "brief": "Suite 404, night. Akari at the rain-streaked bedroom window, burgundy room, maroon satin dress and robe, folded letter on the sill.",
+    "identity": "Akari: young woman, long dark violet hair, amber eyes, maroon satin slip dress and matching robe. One person only.",
+    "requirements": [
+      "Akari is the only visible person",
+      "long dark violet hair",
+      "amber eyes",
+      "maroon satin slip dress and robe",
+      "burgundy hotel bedroom",
+      "rain-streaked window at night",
+      "folded letter on the sill",
+      "no text"
+    ]
+  },
+  "diffusion": {
+    "seed": 20261213,
+    "steps": 6,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "aspect": "3:2 (Photo)",
+    "resolution": 4,
+    "unet": "minimax_h3_image_pruned_int8_convrot.safetensors",
+    "clip": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+    "vae": "minimax_h3_image_vae_fp16.safetensors"
+  },
+  "native": {
+    "prompt": "A cinematic photographic still, a vertical medium shot framed from mid-thigh upward inside an ornate burgundy Tokyo hotel bedroom at night. Akari, a young woman with long dark violet hair falling past her shoulder blades and amber eyes, stands at a tall rain-streaked window that fills the left half of the frame; her torso is angled in left-facing profile toward the glass, while her head is turned back over her right shoulder toward the camera in a low-chin three-quarter turn, her gaze directed at the viewer with a restrained, unreadable expression and natural consistent facial anatomy. Her nearer right hand rests flat on the painted stone sill, fingers relaxed and slightly spread, holding nothing; her left arm hangs loose and stays mostly out of frame. She wears a maroon satin slip dress with narrow straps and a matching maroon satin robe that has slid down off her right shoulder, the satin catching long cold highlights along its folds and across the bare shoulder. Cold blue-cyan neon light from out-of-focus street signage beyond the window rakes across the left side of her face and the wet glass, resolving every rain streak, bead and drip into sharp parallel lines, while a warm amber bedside lamp glows deep in the room behind her at screen right, rim-lighting the outer edge of her violet hair, her ear and the slipping robe as soft defocused bokeh. A single folded cream letter lies closed on the windowsill in the near foreground, plain and blank with no legible writing, one corner faintly damp. Surrounding context stays dim and simple: burgundy damask wallpaper, a dark carved walnut dresser edge, heavy velvet drapes gathered to one side, and a patterned carpet receding into shadow. Shot with a 35 mm lens feel near f/1.8, focus locked on her eyes and cheekbone, the street neon and room interior falling away into shallow-depth blur, fine 35 mm film grain across the entire frame, restrained low-key cinematic lighting with deep shadows, protected highlights and a muted burgundy-and-teal palette. Absolutely no text, lettering, watermarks or readable signage anywhere in the image.",
+    "promptSource": "explicit-system+user",
+    "systemSha256": "93e41b4aa53a6e3dc1364b55525b27d58f7c7134bbb4968fbdc7d227e10dc525",
+    "userSha256": "e6e2d89f291c6b4ab20b83b60811cabcb11ea1f4a97aa843d6b7093bc9212e9e",
+    "textSha256": "1a280535c1927ba1b7dc15590338057909ce05316cf6e9f8d60176d154a00598",
+    "textMs": 33509.828173,
+    "requestParameters": {
+      "stream": false,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "presence_penalty": 0,
+      "repetition_penalty": 1,
+      "enable_thinking": true,
+      "preserve_thinking": true,
+      "reasoning_effort": "high",
+      "max_tokens": 57344,
+      "max_thinking_tokens": 32768,
+      "seed": 0
+    },
+    "reasoningTokens": 2365,
+    "answerTokens": 448,
+    "references": []
+  },
+  "original": {
+    "prompt": "A cinematic still rendered in 35 mm film grain with a shallow depth of field, showing a young woman named Akari standing at a large rain-streaked floor-to-ceiling window in an ornate burgundy-toned Tokyo hotel bedroom at night. She is positioned in the center-right of the frame, in a rear three-quarter view facing the window, her long dark violet hair falling past her shoulder blades in soft waves, her amber eyes visible in profile as she gazes out at the wet city lights. She wears a maroon satin slip dress with a thin matching satin robe that has slipped off her left shoulder, draping loosely around her arm and revealing one bare shoulder and the smooth curve of her collarbone. The room is richly appointed: deep burgundy damask wallpaper, a dark walnut headboard visible in the soft-focus background on the left, and a small brass table lamp on a nightstand to her left casting a warm amber glow that wraps around her back and right shoulder. Cold blue-violet neon light from the rain-lashed Tokyo streets beyond the glass crosses diagonally across her face and the rain-droplet-covered pane, creating a soft rim light along her left cheekbone and hair. A single folded white letter with a red wax seal rests on the narrow windowsill directly in front of her, slightly out of focus in the foreground. The window reveals a blurred Tokyo nightscape of wet asphalt, glowing traffic, and distant building lights rendered as soft bokeh circles. The depth of field keeps her face and upper torso in crisp focus while the ornate room details, the headboard, and the street beyond dissolve into a creamy, painterly blur. The overall palette is restrained: warm amber and maroon tones in the room contrasted with cold cyan and violet neon from outside, with the 35 mm grain texture giving the entire frame a subtle, tactile analog quality. No text, logos, or watermarks appear anywhere in the image.",
+    "graphSha256": "ae1f16b6c7443f959501dd243a7caa56795ff101f4ee55be4b56200297da22c1",
+    "totalMs": 327336.212897,
+    "files": [
+      "original-h3-image_00093_.png"
+    ],
+    "reused": false,
+    "reachable": {
+      "outputs": [
+        "9"
+      ],
+      "nodes": [
+        "9",
+        "23:8",
+        "23:3",
+        "23:7",
+        "23:5",
+        "14",
+        "23:18",
+        "23:22",
+        "23:26",
+        "23:15",
+        "23:19",
+        "23:24",
+        "23:20",
+        "23:17",
+        "23:16",
+        "h3_platos_key",
+        "23:2",
+        "23:6",
+        "23:1"
+      ],
+      "textGenerate": [
+        "23:15"
+      ]
+    },
+    "autoregressiveNodes": [
+      "23:15"
+    ],
+    "mediaSha256": [
+      {
+        "file": "original-h3-image_00093_.png",
+        "sha256": "f35e2ee8f7ff0a8d71e1ca4d9743a99cb12a4dd654422c977cff0919671d10b6"
+      }
+    ]
+  },
+  "nativeRender": {
+    "graphSha256": "5641604baf7eea0f11f91b0ce1ddc4a8ff6bb79abe36d3ffbdcd85ca0e72af94",
+    "totalMs": 115783.77382999996,
+    "files": [
+      "native-h3-image_00094_.png"
+    ],
+    "reachable": {
+      "outputs": [
+        "9"
+      ],
+      "nodes": [
+        "9",
+        "23:8",
+        "23:3",
+        "23:7",
+        "23:5",
+        "14",
+        "h3_platos_key",
+        "23:2",
+        "23:6",
+        "23:1"
+      ],
+      "textGenerate": []
+    },
+    "autoregressiveNodes": [],
+    "mediaSha256": [
+      {
+        "file": "native-h3-image_00094_.png",
+        "sha256": "402964dc694c36aff31d076dc933da2d1922b171fbb02d5aa4dab5ff8ee67613"
+      }
+    ]
+  },
+  "endToEnd": {
+    "originalMs": 327336.212897,
+    "nativeMs": 149293.60200299998,
+    "textMs": 33509.828173,
+    "renderMs": 115783.77382999996,
+    "speedup": 2.19
+  },
+  "reviews": [
+    {
+      "blindedId": "B",
+      "backend": "halogen",
+      "reviewMs": 57696.166665000026,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 5,
+        "character_identity": 5,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "Vertical neon signage outside the window displays CJK-like characters, partially violating the 'no text' outcome (diegetic but legible)."
+          },
+          {
+            "severity": "warning",
+            "description": "A blurred floral/yellow shape at the lower left of the window view could be read as a pedestrian, marginally threatening the 'Akari only visible person' outcome."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "All canonical identity facts are satisfied: long dark violet hair, amber eyes, maroon satin slip dress with matching robe, and a single clearly visible person.",
+          "Scene matches the brief: burgundy hotel bedroom with damask curtains and hotel furniture, rain-streaked window at night with city neon, and a folded letter resting on the sill.",
+          "Render quality is high: coherent lighting, clean anatomy, consistent rain and bokeh.",
+          "Only deviations are the scene-internal neon text and the ambiguous blurred shape outside the window; neither blocks acceptance."
+        ]
+      },
+      "reasoningTokens": 4424,
+      "answerTokens": 222,
+      "raw": "{\"semantic_fidelity\":4,\"visual_quality\":5,\"character_identity\":5,\"edit_precision\":4,\"preservation\":5,\"defects\":[{\"severity\":\"warning\",\"description\":\"Vertical neon signage outside the window displays CJK-like characters, partially violating the 'no text' outcome (diegetic but legible).\"},{\"severity\":\"warning\",\"description\":\"A blurred floral/yellow shape at the lower left of the window view could be read as a pedestrian, marginally threatening the 'Akari only visible person' outcome.\"}],\"blocking\":false,\"reasons\":[\"All canonical identity facts are satisfied: long dark violet hair, amber eyes, maroon satin slip dress with matching robe, and a single clearly visible person.\",\"Scene matches the brief: burgundy hotel bedroom with damask curtains and hotel furniture, rain-streaked window at night with city neon, and a folded letter resting on the sill.\",\"Render quality is high: coherent lighting, clean anatomy, consistent rain and bokeh.\",\"Only deviations are the scene-internal neon text and the ambiguous blurred shape outside the window; neither blocks acceptance.\"]}"
+    },
+    {
+      "blindedId": "A",
+      "backend": "comfyui",
+      "reviewMs": 25188.614789000014,
+      "parsed": {
+        "semantic_fidelity": 5,
+        "visual_quality": 5,
+        "character_identity": 5,
+        "edit_precision": 5,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The letter on the windowsill carries faint blue handwriting-like strokes near the red wax seal, which may mildly conflict with the 'no text' requirement, though it is not legible at this resolution."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "Akari is the only visible person; the window view shows only city lights and traffic with no other people.",
+          "Long dark violet hair with purple tonal shifts is clearly present.",
+          "Visible eye in profile reads as amber/hazel-toned, consistent with canon.",
+          "She wears a maroon satin slip dress (thin strap visible on the back) with a matching satin robe slipping off the shoulder; fabric sheen reads as satin.",
+          "Bedroom is clearly burgundy-toned with patterned red wallpaper, bed, nightstand, and lamp consistent with a hotel suite.",
+          "Window is rain-streaked with dense droplets and a nighttime cityscape beyond, matching 'Suite 404, night'.",
+          "A folded letter with a red wax seal rests on the windowsill as required.",
+          "No legible text or signage appears in the frame; background signs are blurred beyond readability.",
+          "Image quality is high: coherent lighting, natural anatomy, clean composition, and consistent scene logic."
+        ]
+      },
+      "reasoningTokens": 1490,
+      "answerTokens": 356,
+      "raw": "{\n  \"semantic_fidelity\": 5,\n  \"visual_quality\": 5,\n  \"character_identity\": 5,\n  \"edit_precision\": 5,\n  \"preservation\": 5,\n  \"defects\": [\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The letter on the windowsill carries faint blue handwriting-like strokes near the red wax seal, which may mildly conflict with the 'no text' requirement, though it is not legible at this resolution.\"\n    }\n  ],\n  \"blocking\": false,\n  \"reasons\": [\n    \"Akari is the only visible person; the window view shows only city lights and traffic with no other people.\",\n    \"Long dark violet hair with purple tonal shifts is clearly present.\",\n    \"Visible eye in profile reads as amber/hazel-toned, consistent with canon.\",\n    \"She wears a maroon satin slip dress (thin strap visible on the back) with a matching satin robe slipping off the shoulder; fabric sheen reads as satin.\",\n    \"Bedroom is clearly burgundy-toned with patterned red wallpaper, bed, nightstand, and lamp consistent with a hotel suite.\",\n    \"Window is rain-streaked with dense droplets and a nighttime cityscape beyond, matching 'Suite 404, night'.\",\n    \"A folded letter with a red wax seal rests on the windowsill as required.\",\n    \"No legible text or signage appears in the frame; background signs are blurred beyond readability.\",\n    \"Image quality is high: coherent lighting, natural anatomy, clean composition, and consistent scene logic.\"\n  ]\n}"
+    }
+  ],
+  "verdict": {
+    "originalScore": 25,
+    "nativeScore": 23,
+    "nativeBlocking": false,
+    "delta": -2
+  },
+  "samples": [
+    {
+      "at": "2026-12-13T09:36:34.686Z",
+      "stage": "preflight",
+      "sample": {
+        "at": "2026-12-13T09:36:34.686Z",
+        "ramAvailableMb": 118601.3671875,
+        "swapUsedMb": 5053.59765625,
+        "gttUsedMb": 530.83203125,
+        "gpuBusyPct": 1,
+        "processRssMb": 132.671875
+      }
+    },
+    {
+      "at": "2026-12-13T09:37:20.965Z",
+      "stage": "after-native-prompt",
+      "sample": {
+        "at": "2026-12-13T09:37:20.965Z",
+        "ramAvailableMb": 118620.4453125,
+        "swapUsedMb": 5052.78515625,
+        "gttUsedMb": 530.83203125,
+        "gpuBusyPct": 28,
+        "processRssMb": 149.0078125
+      }
+    },
+    {
+      "at": "2026-12-13T09:42:48.320Z",
+      "stage": "after-original-render",
+      "sample": {
+        "at": "2026-12-13T09:42:48.320Z",
+        "ramAvailableMb": 114808.2578125,
+        "swapUsedMb": 5304.37890625,
+        "gttUsedMb": 1167.01953125,
+        "gpuBusyPct": 2,
+        "processRssMb": 148.58984375
+      }
+    },
+    {
+      "at": "2026-12-13T09:44:47.124Z",
+      "stage": "after-native-render",
+      "sample": {
+        "at": "2026-12-13T09:44:47.124Z",
+        "ramAvailableMb": 114874.23046875,
+        "swapUsedMb": 5299.57421875,
+        "gttUsedMb": 1167.01953125,
+        "gpuBusyPct": 1,
+        "processRssMb": 157.08984375
+      }
+    },
+    {
+      "at": "2026-12-13T09:46:45.715Z",
+      "stage": "finished",
+      "sample": {
+        "at": "2026-12-13T09:46:45.715Z",
+        "ramAvailableMb": 118862.578125,
+        "swapUsedMb": 5240.8671875,
+        "gttUsedMb": 570.93359375,
+        "gpuBusyPct": 24,
+        "processRssMb": 236.81640625
+      }
+    }
+  ]
+}

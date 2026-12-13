@@ -1,0 +1,304 @@
+{
+  "family": "h3-image-edit",
+  "app": "h3-image-edit",
+  "directory": "/home/zardoz/freefield/docs/validation/halogen-image-ab/h3-image-edit-2026-12-13T09-48-36-434Z",
+  "fixture": {
+    "brief": "Edit the supplied Akari character sheet: drape a burgundy satin robe over her shoulders and add a small brass room key on a thin ribbon around her neck. Preserve her face, hair, eyes, expression, pose, body, the maroon slip dress, the four-view sheet layout, panel spacing and the plain background. Change nothing else.",
+    "identity": "Akari: young woman, long dark violet hair, amber eyes, maroon satin slip dress. The sheet has four views on a plain neutral background.",
+    "requirements": [
+      "burgundy satin robe added over the shoulders",
+      "small brass room key on a thin ribbon added",
+      "face, hair, amber eyes and expression unchanged",
+      "pose and body unchanged",
+      "maroon slip dress unchanged",
+      "four-view sheet layout and panel spacing unchanged",
+      "plain neutral background unchanged",
+      "no other changes"
+    ]
+  },
+  "diffusion": {
+    "seed": 20261213,
+    "steps": 8,
+    "sampler": "er_sde",
+    "scheduler": "simple",
+    "resolution": 4,
+    "unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "clip": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+    "vae": "p-h3-image_vae_int8_convrot.safetensors"
+  },
+  "native": {
+    "prompt": "Done. The two additions have been applied to every view while leaving the rest of the sheet pixel\u2011identical:\n\n- **Robe:** A burgundy satin robe is now draped properly over both shoulders (front view, both side views), its glossy folds falling down the arms and back, sitting *on* the shoulders rather than slipping off them. The maroon lace\u2011trim slip dress remains visible at the neckline and beneath the robe exactly as before.\n- **Room key:** A thin dark ribbon is tied around Akari's neck, with a small brass room key hanging as a pendant at the center of her collarbone. It appears consistently in all full\u2011body views and in each head/expression panel.\n\nEverything else is unchanged: her face, long wavy purple hair, amber eyes, each expression, pose, body, the maroon slip dress, the four\u2011view full\u2011body layout on the left, the six head panels on the right, the panel spacing, and the plain neutral background are all preserved. No other elements were added, removed, or altered.",
+    "promptSource": "graph-user-only",
+    "systemSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "userSha256": "6d5de551d1ae63b8569004b6d035c98e3b1357e79e796a59ad30f00eb8b1e49e",
+    "textSha256": "3211c19d4d9e7a365b8ecf9e05fcad9fae22e234a0a1fe159509805ee030f8de",
+    "textMs": 13618.444981999999,
+    "requestParameters": {
+      "stream": false,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "presence_penalty": 0,
+      "repetition_penalty": 1,
+      "enable_thinking": true,
+      "preserve_thinking": true,
+      "reasoning_effort": "high",
+      "max_tokens": 57344,
+      "max_thinking_tokens": 32768,
+      "seed": 0
+    },
+    "reasoningTokens": 790,
+    "answerTokens": 221,
+    "references": [
+      {
+        "slot": "image",
+        "name": "Suite_404_Akari_Sheet_Qwen21_Base_2MP.png",
+        "sha256": "a8329728724a9c20f83ebaa6347854b72631ea48743a802da130f7afdb2e750d"
+      }
+    ]
+  },
+  "original": {
+    "prompt": "subject_definitions:\nAkari is the anime character in the character sheet.\nThe robe is a burgundy satin garment draped over her shoulders.\nThe key is a small brass room key on a ribbon.\n\nsummary:\n[keyframe completion] The target is a single still frame, an edited version of the character sheet, in which Akari wears a burgundy satin robe and a brass key on a ribbon.\n\nretention_analysis:\nAkari (character sheet): partially_preserved - face, hair, pose, and layout kept\nThe robe: attribute_transfer - draped over shoulders\nThe key: weak_reference - added at collarbone\n\ndetailed_description:\nAnime character design style. [Shot 1] The four-view character sheet layout and plain neutral background remain unchanged. Akari wears an open-front burgundy satin robe draped over her shoulders, matching the existing slip dress. A small brass room key hangs from a thin ribbon around her neck at the collarbone. Her face, hair, amber eyes, expression, and all views stay identical. The camera is static and nothing moves; the frame holds this single still image.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A",
+    "graphSha256": "a28ea74112356b9e65977f681770d0f4c77f3a5c8965bf7cf7697a106cd16416",
+    "totalMs": 316947.922883,
+    "files": [
+      "original-h3-image-edit_00050_.png"
+    ],
+    "reused": false,
+    "reachable": {
+      "outputs": [
+        "16"
+      ],
+      "nodes": [
+        "16",
+        "15",
+        "3",
+        "14",
+        "9",
+        "27",
+        "40",
+        "6",
+        "26",
+        "8",
+        "23",
+        "29",
+        "24",
+        "41",
+        "4",
+        "h3_platos_key",
+        "2",
+        "13",
+        "11",
+        "10",
+        "18",
+        "19",
+        "1",
+        "12"
+      ],
+      "textGenerate": [
+        "29"
+      ]
+    },
+    "autoregressiveNodes": [
+      "29"
+    ],
+    "mediaSha256": [
+      {
+        "file": "original-h3-image-edit_00050_.png",
+        "sha256": "cbfca73f5deef9b013b896625535cd9820ad8421fa901332ad527dcd02160c3d"
+      }
+    ]
+  },
+  "nativeRender": {
+    "graphSha256": "c771f9b59398fad72467c52ba2e8159f26f7191b1b23eaa269d1c77632f01667",
+    "totalMs": 231018.57317599998,
+    "files": [
+      "native-h3-image-edit_00051_.png"
+    ],
+    "reachable": {
+      "outputs": [
+        "16"
+      ],
+      "nodes": [
+        "16",
+        "15",
+        "3",
+        "14",
+        "9",
+        "27",
+        "40",
+        "6",
+        "26",
+        "h3_platos_key",
+        "2",
+        "13",
+        "11",
+        "10",
+        "18",
+        "19",
+        "1",
+        "12"
+      ],
+      "textGenerate": []
+    },
+    "autoregressiveNodes": [],
+    "mediaSha256": [
+      {
+        "file": "native-h3-image-edit_00051_.png",
+        "sha256": "a1b597009d8858430c232bb1a7a5872290cde0ec9b05ebf33149681b030e73bb"
+      }
+    ]
+  },
+  "endToEnd": {
+    "originalMs": 316947.922883,
+    "nativeMs": 244637.01815799996,
+    "textMs": 13618.444981999999,
+    "renderMs": 231018.57317599998,
+    "speedup": 1.3
+  },
+  "reviews": [
+    {
+      "blindedId": "A",
+      "backend": "comfyui",
+      "reviewMs": 59993.277607000084,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 5,
+        "character_identity": 5,
+        "edit_precision": 4,
+        "preservation": 4,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The brass key is rendered as a fairly large skeleton-key pendant hanging to mid-chest; the requirement specifies a *small* key on a thin ribbon."
+          },
+          {
+            "severity": "warning",
+            "description": "The key and ribbon appear only in the front view; the side and back views show no hint of the ribbon at the neck where it would be partially visible."
+          },
+          {
+            "severity": "warning",
+            "description": "The robe is re-rendered as a fully closed, full-length garment in the side and back views, so the maroon slip dress (and its lace trim) that was visible in the source side views is now entirely hidden."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "Burgundy satin robe is now worn over the shoulders in all three body views, replacing the source's off-shoulder draping as requested.",
+          "Brass key on a thin dark ribbon/cord is added around the neck in the front view, though it reads larger than 'small'.",
+          "All six facial-expression panels are identical to the source: same hair, amber eyes, expressions, and positions.",
+          "Full-body poses, leg positions, maroon heels, and front-view slip dress with lace trim are preserved; face and hair are unchanged.",
+          "Four-panel-plus-expression-grid layout, panel spacing, and plain neutral background are unchanged; no extraneous content introduced.",
+          "Artwork quality remains clean and stylistically consistent with the source; deviations are minor and non-blocking."
+        ]
+      },
+      "reasoningTokens": 4291,
+      "answerTokens": 322,
+      "raw": "{\"semantic_fidelity\":4,\"visual_quality\":5,\"character_identity\":5,\"edit_precision\":4,\"preservation\":4,\"defects\":[{\"severity\":\"warning\",\"description\":\"The brass key is rendered as a fairly large skeleton-key pendant hanging to mid-chest; the requirement specifies a *small* key on a thin ribbon.\"},{\"severity\":\"warning\",\"description\":\"The key and ribbon appear only in the front view; the side and back views show no hint of the ribbon at the neck where it would be partially visible.\"},{\"severity\":\"warning\",\"description\":\"The robe is re-rendered as a fully closed, full-length garment in the side and back views, so the maroon slip dress (and its lace trim) that was visible in the source side views is now entirely hidden.\"}],\"blocking\":false,\"reasons\":[\"Burgundy satin robe is now worn over the shoulders in all three body views, replacing the source's off-shoulder draping as requested.\",\"Brass key on a thin dark ribbon/cord is added around the neck in the front view, though it reads larger than 'small'.\",\"All six facial-expression panels are identical to the source: same hair, amber eyes, expressions, and positions.\",\"Full-body poses, leg positions, maroon heels, and front-view slip dress with lace trim are preserved; face and hair are unchanged.\",\"Four-panel-plus-expression-grid layout, panel spacing, and plain neutral background are unchanged; no extraneous content introduced.\",\"Artwork quality remains clean and stylistically consistent with the source; deviations are minor and non-blocking.\"]}"
+    },
+    {
+      "blindedId": "B",
+      "backend": "halogen",
+      "reviewMs": 57703.00621200004,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 4,
+        "character_identity": 5,
+        "edit_precision": 4,
+        "preservation": 4,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The ribbon-and-key accessory appears only in the front full-body view; the ribbon around the neck is not visible in the side view or in any of the six expression panels, where the neck and upper chest are shown, leaving the requested addition inconsistently applied across the sheet."
+          },
+          {
+            "severity": "warning",
+            "description": "In the side and rear views the robe is rendered as a fully closed coat that completely hides the maroon slip dress (which was visible in those views in the source), so preservation of the dress cannot be verified outside the front view."
+          },
+          {
+            "severity": "warning",
+            "description": "The robe's satin rendering uses very bright, near-white highlight streaks and a lighter, more magenta-leaning tone than a typical deep burgundy, making the fabric read slightly glossy/cheaper than specified, though it remains recognizably burgundy satin."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "Both required edits are present: the satin robe is now worn draped over the shoulders in all body views, and a small brass key on a thin dark ribbon is visible at the neck in the front view.",
+          "All six expression panels, face designs, amber eyes, hair, poses and body proportions are pixel-consistent with the source; no identity drift is evident.",
+          "The four-view layout, panel spacing, figure sizing and plain off-white background are unchanged from the source.",
+          "The accessory is inconsistently applied (front view only) and the slip dress is fully obscured in the side and rear views, preventing full confirmation of the 'dress unchanged' requirement; these are non-blocking consistency issues rather than failures of the core edit."
+        ]
+      },
+      "reasoningTokens": 3976,
+      "answerTokens": 446,
+      "raw": "{\n  \"semantic_fidelity\": 4,\n  \"visual_quality\": 4,\n  \"character_identity\": 5,\n  \"edit_precision\": 4,\n  \"preservation\": 4,\n  \"defects\": [\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The ribbon-and-key accessory appears only in the front full-body view; the ribbon around the neck is not visible in the side view or in any of the six expression panels, where the neck and upper chest are shown, leaving the requested addition inconsistently applied across the sheet.\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"In the side and rear views the robe is rendered as a fully closed coat that completely hides the maroon slip dress (which was visible in those views in the source), so preservation of the dress cannot be verified outside the front view.\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The robe's satin rendering uses very bright, near-white highlight streaks and a lighter, more magenta-leaning tone than a typical deep burgundy, making the fabric read slightly glossy/cheaper than specified, though it remains recognizably burgundy satin.\"\n    }\n  ],\n  \"blocking\": false,\n  \"reasons\": [\n    \"Both required edits are present: the satin robe is now worn draped over the shoulders in all body views, and a small brass key on a thin dark ribbon is visible at the neck in the front view.\",\n    \"All six expression panels, face designs, amber eyes, hair, poses and body proportions are pixel-consistent with the source; no identity drift is evident.\",\n    \"The four-view layout, panel spacing, figure sizing and plain off-white background are unchanged from the source.\",\n    \"The accessory is inconsistently applied (front view only) and the slip dress is fully obscured in the side and rear views, preventing full confirmation of the 'dress unchanged' requirement; these are non-blocking consistency issues rather than failures of the core edit.\"\n  ]\n}"
+    }
+  ],
+  "verdict": {
+    "originalScore": 22,
+    "nativeScore": 21,
+    "nativeBlocking": false,
+    "delta": -1
+  },
+  "samples": [
+    {
+      "at": "2026-12-13T09:48:36.445Z",
+      "stage": "preflight",
+      "sample": {
+        "at": "2026-12-13T09:48:36.445Z",
+        "ramAvailableMb": 118881.98046875,
+        "swapUsedMb": 5238.71484375,
+        "gttUsedMb": 570.93359375,
+        "gpuBusyPct": 1,
+        "processRssMb": 131.9453125
+      }
+    },
+    {
+      "at": "2026-12-13T09:49:02.826Z",
+      "stage": "after-native-prompt",
+      "sample": {
+        "at": "2026-12-13T09:49:02.826Z",
+        "ramAvailableMb": 118833.32421875,
+        "swapUsedMb": 5238.52734375,
+        "gttUsedMb": 570.93359375,
+        "gpuBusyPct": 27,
+        "processRssMb": 170.3203125
+      }
+    },
+    {
+      "at": "2026-12-13T09:54:19.816Z",
+      "stage": "after-original-render",
+      "sample": {
+        "at": "2026-12-13T09:54:19.816Z",
+        "ramAvailableMb": 117622.60546875,
+        "swapUsedMb": 7421.5859375,
+        "gttUsedMb": 1192.93359375,
+        "gpuBusyPct": 2,
+        "processRssMb": 86.59765625
+      }
+    },
+    {
+      "at": "2026-12-13T09:58:13.870Z",
+      "stage": "after-native-render",
+      "sample": {
+        "at": "2026-12-13T09:58:13.870Z",
+        "ramAvailableMb": 117035.171875,
+        "swapUsedMb": 7342.14453125,
+        "gttUsedMb": 1194.93359375,
+        "gpuBusyPct": 2,
+        "processRssMb": 95.59765625
+      }
+    },
+    {
+      "at": "2026-12-13T10:00:46.015Z",
+      "stage": "finished",
+      "sample": {
+        "at": "2026-12-13T10:00:46.015Z",
+        "ramAvailableMb": 119169.5,
+        "swapUsedMb": 5772.28125,
+        "gttUsedMb": 568.93359375,
+        "gpuBusyPct": 27,
+        "processRssMb": 174.91015625
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "semantic_fidelity": 4,
+  "coverage": 4,
+  "blocking": false,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The 'close' (intimate, near-field/mic-proximity) qualifier on the rain texture is dropped. The prompt retains only 'dry, percussive texture', which constrains timbre but leaves spatial proximity unspecified; a renderer may place the rain bed wide or distant instead of immediately overhead/close."
+    },
+    {
+      "severity": "warning",
+      "description": "The 'quiet attic' setting is omitted entirely. Nothing establishes the small, enclosed interior that would justify the muffled, distant character of the thunder and the audibility of faint creaks and drips, nor the overall quiet baseline the description calls for."
+    },
+    {
+      "severity": "warning",
+      "description": "A stray bare '8' appears on its own line before the prose, duplicating the 'Length: 8 seconds' field at the end. This is a leftover artifact that may be parsed as content or as a malformed instruction."
+    },
+    {
+      "severity": "warning",
+      "description": "'Percussive' is an interpretive addition not present in the source description ('close and dry'). It is a plausible reading but slightly re-shapes the intended texture toward attack emphasis rather than tonal dryness."
+    }
+  ],
+  "reasons": [
+    "All six required sound elements are named: heavy rain hammering a tin roof, dry rain texture, slow distant thunder rolling after each gust, faint wooden creak, water dripping into a metal bucket, and the 8-second duration.",
+    "Both forbidden elements ('no music', 'no voices') are explicitly negated, so leakage risk is low.",
+    "The causal detail 'after each gust' is preserved, maintaining the intended rhythmic relationship between rain and thunder rather than random thunder placement.",
+    "Not blocking because no required sound is absent and no forbidden content is present; the gaps are attribute/context omissions (proximity, interior setting) plus a formatting artifact, all correctable without rewriting the prompt's core content.",
+    "Scored 4 rather than 5 on both axes: one half of a required descriptor ('close') is unrepresented, the acoustic setting that frames the scene is missing, and the stray '8' indicates sloppy prompt hygiene."
+  ]
+}

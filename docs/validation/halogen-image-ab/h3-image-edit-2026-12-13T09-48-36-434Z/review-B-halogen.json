@@ -1,0 +1,28 @@
+{
+  "semantic_fidelity": 4,
+  "visual_quality": 4,
+  "character_identity": 5,
+  "edit_precision": 4,
+  "preservation": 4,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The ribbon-and-key accessory appears only in the front full-body view; the ribbon around the neck is not visible in the side view or in any of the six expression panels, where the neck and upper chest are shown, leaving the requested addition inconsistently applied across the sheet."
+    },
+    {
+      "severity": "warning",
+      "description": "In the side and rear views the robe is rendered as a fully closed coat that completely hides the maroon slip dress (which was visible in those views in the source), so preservation of the dress cannot be verified outside the front view."
+    },
+    {
+      "severity": "warning",
+      "description": "The robe's satin rendering uses very bright, near-white highlight streaks and a lighter, more magenta-leaning tone than a typical deep burgundy, making the fabric read slightly glossy/cheaper than specified, though it remains recognizably burgundy satin."
+    }
+  ],
+  "blocking": false,
+  "reasons": [
+    "Both required edits are present: the satin robe is now worn draped over the shoulders in all body views, and a small brass key on a thin dark ribbon is visible at the neck in the front view.",
+    "All six expression panels, face designs, amber eyes, hair, poses and body proportions are pixel-consistent with the source; no identity drift is evident.",
+    "The four-view layout, panel spacing, figure sizing and plain off-white background are unchanged from the source.",
+    "The accessory is inconsistently applied (front view only) and the slip dress is fully obscured in the side and rear views, preventing full confirmation of the 'dress unchanged' requirement; these are non-blocking consistency issues rather than failures of the core edit."
+  ]
+}

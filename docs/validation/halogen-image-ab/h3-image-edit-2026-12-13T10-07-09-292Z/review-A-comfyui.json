@@ -1,0 +1,23 @@
+{
+  "semantic_fidelity": 5,
+  "visual_quality": 5,
+  "character_identity": 5,
+  "edit_precision": 4,
+  "preservation": 5,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The brass key and its thin ribbon are only depicted in the front full-body view; in the side and rear-side views the ribbon is not even faintly visible around the neck, making accessory coverage slightly inconsistent across the sheet (plausible under the closed robe collar, but expected to peek out)."
+    }
+  ],
+  "blocking": false,
+  "reasons": [
+    "Burgundy satin robe is now worn draped over the shoulders in all three full-body views, with satin-appropriate shading; this fulfills the primary edit request.",
+    "Small brass key on a thin dark ribbon/cord is added and clearly visible on the chest of the front view, hanging over the slip's lace neckline.",
+    "Face, long dark violet hair, amber eyes, earrings, and all six expression panels (including the laughing panel) are pixel-consistent with the source; character identity is fully maintained.",
+    "Pose, stance, foot placement, and burgundy heels are unchanged in every full-body view; the sleeves covering the arms is a direct consequence of the requested shoulder-drape, not a pose change.",
+    "Maroon satin slip dress with lace neckline is preserved, only partially occluded by the new robe; its hem remains visible below the robe hem.",
+    "Sheet composition is intact: three full-body views left, expression panel grid right, identical panel positions and spacing, plain off-white neutral background untouched.",
+    "No unrelated content was added or removed; the only imperfection is the accessory's absence in side/rear views (warning, not blocking)."
+  ]
+}

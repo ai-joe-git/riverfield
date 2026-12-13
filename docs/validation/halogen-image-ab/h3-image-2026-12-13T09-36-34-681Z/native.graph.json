@@ -1,0 +1,156 @@
+{
+ "9": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "23:8",
+    0
+   ],
+   "filename_prefix": "riverfield/h3-image"
+  },
+  "_meta": {
+   "title": "Save Image"
+  }
+ },
+ "14": {
+  "class_type": "ResolutionSelector",
+  "inputs": {
+   "aspect_ratio": "3:2 (Photo)",
+   "megapixels": 4,
+   "multiple": 32
+  },
+  "_meta": {
+   "title": "Resolution Selector"
+  }
+ },
+ "23:1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "minimax_h3_image_pruned_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Load Diffusion Model"
+  }
+ },
+ "23:2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "type": "minimax",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Load CLIP"
+  }
+ },
+ "23:3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+  },
+  "_meta": {
+   "title": "Load VAE"
+  }
+ },
+ "23:5": {
+  "class_type": "MiniMaxH3ImageConditioning",
+  "inputs": {
+   "clip": [
+    "h3_platos_key",
+    0
+   ],
+   "vae": [
+    "23:3",
+    0
+   ],
+   "prompt": "A cinematic photographic still, a vertical medium shot framed from mid-thigh upward inside an ornate burgundy Tokyo hotel bedroom at night. Akari, a young woman with long dark violet hair falling past her shoulder blades and amber eyes, stands at a tall rain-streaked window that fills the left half of the frame; her torso is angled in left-facing profile toward the glass, while her head is turned back over her right shoulder toward the camera in a low-chin three-quarter turn, her gaze directed at the viewer with a restrained, unreadable expression and natural consistent facial anatomy. Her nearer right hand rests flat on the painted stone sill, fingers relaxed and slightly spread, holding nothing; her left arm hangs loose and stays mostly out of frame. She wears a maroon satin slip dress with narrow straps and a matching maroon satin robe that has slid down off her right shoulder, the satin catching long cold highlights along its folds and across the bare shoulder. Cold blue-cyan neon light from out-of-focus street signage beyond the window rakes across the left side of her face and the wet glass, resolving every rain streak, bead and drip into sharp parallel lines, while a warm amber bedside lamp glows deep in the room behind her at screen right, rim-lighting the outer edge of her violet hair, her ear and the slipping robe as soft defocused bokeh. A single folded cream letter lies closed on the windowsill in the near foreground, plain and blank with no legible writing, one corner faintly damp. Surrounding context stays dim and simple: burgundy damask wallpaper, a dark carved walnut dresser edge, heavy velvet drapes gathered to one side, and a patterned carpet receding into shadow. Shot with a 35 mm lens feel near f/1.8, focus locked on her eyes and cheekbone, the street neon and room interior falling away into shallow-depth blur, fine 35 mm film grain across the entire frame, restrained low-key cinematic lighting with deep shadows, protected highlights and a muted burgundy-and-teal palette. Absolutely no text, lettering, watermarks or readable signage anywhere in the image.",
+   "width": [
+    "14",
+    0
+   ],
+   "height": [
+    "14",
+    1
+   ]
+  },
+  "_meta": {
+   "title": "MiniMax H3 Image Conditioning"
+  }
+ },
+ "23:6": {
+  "class_type": "ConditioningZeroOut",
+  "inputs": {
+   "conditioning": [
+    "23:5",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Conditioning Zero Out"
+  }
+ },
+ "23:7": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "23:1",
+    0
+   ],
+   "positive": [
+    "23:5",
+    0
+   ],
+   "negative": [
+    "23:6",
+    0
+   ],
+   "latent_image": [
+    "23:5",
+    1
+   ],
+   "seed": 20261213,
+   "steps": 6,
+   "cfg": 1,
+   "sampler_name": "euler",
+   "scheduler": "simple",
+   "denoise": 1
+  },
+  "_meta": {
+   "title": "KSampler"
+  }
+ },
+ "23:8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "23:7",
+    0
+   ],
+   "vae": [
+    "23:3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VAE Decode"
+  }
+ },
+ "h3_platos_key": {
+  "class_type": "PlatosKeyPatchCLIP",
+  "inputs": {
+   "clip": [
+    "23:2",
+    0
+   ],
+   "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "strength": 1,
+   "key_path_override": "",
+   "apply_to_pooled": false,
+   "inject_token0_sink": true
+  },
+  "_meta": {
+   "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
+  }
+ }
+}

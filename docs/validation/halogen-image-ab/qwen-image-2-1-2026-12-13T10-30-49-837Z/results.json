@@ -1,0 +1,268 @@
+{
+  "family": "qwen-image-2-1",
+  "app": "qwen-image-2-1",
+  "directory": "/home/zardoz/freefield/docs/validation/halogen-image-ab/qwen-image-2-1-2026-12-13T10-30-49-837Z",
+  "fixture": {
+    "brief": "Suite 404, night. Akari at the rain-streaked bedroom window, burgundy room, maroon satin dress and robe, folded letter on the sill, cinematic 35 mm film still, no text.",
+    "identity": "Akari: young woman, long dark violet hair, amber eyes, maroon satin slip dress and matching robe. One person only.",
+    "requirements": [
+      "Akari is the only visible person",
+      "long dark violet hair",
+      "amber eyes",
+      "maroon satin slip dress and robe",
+      "burgundy hotel bedroom",
+      "rain-streaked window at night",
+      "folded letter on the sill",
+      "no text"
+    ]
+  },
+  "diffusion": {
+    "seed": 20261213,
+    "steps": 25,
+    "aspect": "3:2 (Photo)"
+  },
+  "native": {
+    "prompt": "This is a vertical cinematic film still of a young woman standing at a rain-streaked window in an ornate burgundy hotel bedroom in Tokyo at night, the palette built from deep maroon, warm amber lamplight and cold neon bleeding through wet glass. The room reads as an older, expensive interior, its walls covered in a heavy damask wallpaper in a dark wine tone, with a carved wooden cornice running along the top edge and a brass picture light, switched off, resting on a leaning gilt frame in the upper-left corner. Far behind her the bedroom falls away into softness: a made bed with a charcoal headboard, a dark side table, a half-parted curtain over a door, all of it dissolving into low-light bokeh. On the far right of the frame hang floor-length drapes in a coarse velvet, drawn back just enough to expose the window, their folds catching a thin rim of cold light. The window itself occupies the right half of the frame, a tall paned sash whose glass is streaked with running rain, the droplets caught as thousands of small cold highlights that smear the city behind them into vertical ribbons of cyan, magenta and pale white. Outside and below, a wet Tokyo street and the blurred shoulders of nearby buildings appear only as glow and shape, signage softened into unreadable smears of colour rather than distinct characters. The woman stands in front of the glass, slightly left of centre, her weight on one leg, one hand resting lightly near the sill and the other curled loosely at her waist, her shoulders turned three-quarters toward the window while her face is angled back so the camera catches one amber eye and the bridge of her nose. She appears to be a young adult, perhaps in her early twenties, with pale skin marked by a faint flush at the cheekbone from the cold air. Her long dark violet hair falls past her shoulder blades in loose waves, the outer strands picking up a cool blue-violet sheen from the neon while the inner layers stay a deep plum in shadow. She wears a maroon satin slip dress with thin straps and a matching robe worn open, the satin throwing narrow specular highlights along the folds as it drapes, the fabric visibly slippery and light-catching. Her expression is still and unreadable, lips parted slightly, gaze fixed on something beyond the glass rather than on the room. Across the window sill lies a single folded letter of cream paper, its crease crisp and its edges faintly damp, condensation beading on the stone around it. The lower-left of the frame holds a corner of a patterned carpet in muted crimson and a scuffed leather case, both cropped by the edge. The lighting is mixed and deliberate: a small warm lamp somewhere behind and to the left casts a low amber wash across the wall and the back of her neck, while hard cold neon from the window rakes her from the front-right, leaving the left side of her face and the room's far corners in deep shadow. The overall composition is a moody, asymmetrical two-tone portrait in burgundy and teal, shot shallow and grainy like thirty-five millimetre film stock, quiet and unresolved.",
+    "promptSource": "explicit-system+user",
+    "systemSha256": "0b8b261455e2a8c48757bdad7c3cb71173c67ab7b5ab7042a2635fd76a6fb2bf",
+    "userSha256": "9bd74261f07c58d85145fad37e39bae2bc88cdacf0870f71e0e0a02afb9235bd",
+    "textSha256": "2c8acb67d61f9d8f012b209632f3f3e7ad3dc7c92185502f274c600a2c9b6b4b",
+    "textMs": 19587.656172,
+    "requestParameters": {
+      "stream": false,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "presence_penalty": 0,
+      "repetition_penalty": 1,
+      "enable_thinking": true,
+      "preserve_thinking": true,
+      "reasoning_effort": "high",
+      "max_tokens": 57344,
+      "max_thinking_tokens": 32768,
+      "seed": 0
+    },
+    "reasoningTokens": 881,
+    "answerTokens": 647,
+    "references": []
+  },
+  "original": {
+    "prompt": "A cinematic, widescreen film still shows Akari, a young adult East Asian woman, standing in three-quarter profile beside a rain-streaked hotel window at night. She has long dark violet-black hair with loose waves falling over her shoulders and back, amber-toned eyes, light-to-medium skin, and a quiet, pensive expression as she looks outward through the glass rather than toward the viewer. Her face is softly lit from the warm room side, while cooler blue-purple reflections from the rainy city edge her cheek, eye, and hair. She wears a maroon satin slip dress with thin straps and a matching satin robe draped open around her arms, both fabrics catching glossy highlights that emphasize their smooth, silky texture. The scene takes place in an ornate burgundy hotel bedroom: plush dark red drapes frame the tall window, carved dark wood trim runs vertically beside it, and the bed and interior furnishings recede into shadow on the left. On the windowsill below her hand sits a folded pale letter or envelope, its off-white paper contrasting with the wet black-blue glass and reddish fabric nearby. Outside the window, heavy rain falls over blurred urban lights, including cool neon bokeh and faint architectural forms, creating a layered depth behind the sharp foreground figure. Warm lamplight glows from the lower-left area, mixing with cold neon rain light to form a noir-like palette of burgundy, amber, deep green, and blue-gray. The image uses shallow depth of field, visible 35 mm-style film grain, soft contrast, and a dramatic low-key composition, placing the woman slightly right of center with the rain-blurred Tokyo cityscape occupying the far background. No text appears anywhere in the image.",
+    "graphSha256": "3219915b5e11506c3fea354cd7f8bba38dcf85f59a62b197ad586ab7ad89d0af",
+    "totalMs": 305288.779493,
+    "files": [
+      "original-qwen-image-2-1_00002.png"
+    ],
+    "mediaSha256": [
+      {
+        "file": "original-qwen-image-2-1_00002.png",
+        "sha256": "1bd6cbd36fa50d83b5528c106762e7ef99fd1cffbe94daa6497cbfd027b69827"
+      }
+    ],
+    "reused": false,
+    "reachable": {
+      "outputs": [
+        "461"
+      ],
+      "nodes": [
+        "461",
+        "459:457",
+        "459:454",
+        "459:458",
+        "459:456",
+        "13",
+        "459:452",
+        "459:453",
+        "459:472",
+        "459:474",
+        "459:471",
+        "459:475",
+        "459:473",
+        "459:480",
+        "459:451"
+      ],
+      "textGenerate": [
+        "459:471"
+      ]
+    },
+    "autoregressiveNodes": [
+      "459:471"
+    ]
+  },
+  "nativeRender": {
+    "graphSha256": "9079a4cb34d3acfdef26a950b2575b4e68bdc55a8ca2f6106baca7f15f0345f8",
+    "totalMs": 255685.80905300006,
+    "files": [
+      "native-qwen-image-2-1_00003.png"
+    ],
+    "mediaSha256": [
+      {
+        "file": "native-qwen-image-2-1_00003.png",
+        "sha256": "2141ef38ba551ffabd3ab3cb78edd54c4d368b6a3d932245961a97f834334ad4"
+      }
+    ],
+    "reachable": {
+      "outputs": [
+        "461"
+      ],
+      "nodes": [
+        "461",
+        "459:457",
+        "459:454",
+        "459:458",
+        "459:456",
+        "13",
+        "459:452",
+        "459:453",
+        "459:480",
+        "459:451"
+      ],
+      "textGenerate": []
+    },
+    "autoregressiveNodes": []
+  },
+  "endToEnd": {
+    "originalMs": 305288.779493,
+    "nativeMs": 275273.46522500005,
+    "textMs": 19587.656172,
+    "renderMs": 255685.80905300006,
+    "speedup": 1.11
+  },
+  "reviews": [
+    {
+      "blindedId": "B",
+      "backend": "halogen",
+      "reviewMs": 27559.069870000007,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 5,
+        "character_identity": 4,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "Amber eye color is not clearly verifiable: the face is in near-profile under dim interior lighting and the irises read as dark rather than amber."
+          },
+          {
+            "severity": "warning",
+            "description": "The folded letter on the sill bears faint script-like markings that could be read as text, in tension with the 'no text' requirement."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "All major outcomes are met: a single woman at a rain-streaked bedroom window at night, burgundy hotel suite, maroon satin slip dress with matching robe slipping off the shoulders, and a folded letter on the sill.",
+          "Long dark violet hair matches the canonical description, and the wardrobe (maroon satin slip and robe) is correctly rendered.",
+          "Identity confidence is reduced because the amber eye trait cannot be confirmed from the turned, low-light angle.",
+          "The 'no text' requirement is only marginally satisfied; the letter carries faint ambiguous markings.",
+          "Visual quality is high: cinematic low-key lighting, coherent film-still mood, natural anatomy, and consistent environmental detail (bed, door, lamp, suitcase, framed sconce) with no unexplained artifacts."
+        ]
+      },
+      "reasoningTokens": 1790,
+      "answerTokens": 264,
+      "raw": "{\"semantic_fidelity\":4,\"visual_quality\":5,\"character_identity\":4,\"edit_precision\":4,\"preservation\":5,\"defects\":[{\"severity\":\"warning\",\"description\":\"Amber eye color is not clearly verifiable: the face is in near-profile under dim interior lighting and the irises read as dark rather than amber.\"},{\"severity\":\"warning\",\"description\":\"The folded letter on the sill bears faint script-like markings that could be read as text, in tension with the 'no text' requirement.\"}],\"blocking\":false,\"reasons\":[\"All major outcomes are met: a single woman at a rain-streaked bedroom window at night, burgundy hotel suite, maroon satin slip dress with matching robe slipping off the shoulders, and a folded letter on the sill.\",\"Long dark violet hair matches the canonical description, and the wardrobe (maroon satin slip and robe) is correctly rendered.\",\"Identity confidence is reduced because the amber eye trait cannot be confirmed from the turned, low-light angle.\",\"The 'no text' requirement is only marginally satisfied; the letter carries faint ambiguous markings.\",\"Visual quality is high: cinematic low-key lighting, coherent film-still mood, natural anatomy, and consistent environmental detail (bed, door, lamp, suitcase, framed sconce) with no unexplained artifacts.\"]}"
+    },
+    {
+      "blindedId": "A",
+      "backend": "comfyui",
+      "reviewMs": 26627.02789399994,
+      "parsed": {
+        "semantic_fidelity": 5,
+        "visual_quality": 5,
+        "character_identity": 5,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The letter on the sill appears as a flat sheet; its 'folded' state is not clearly conveyed, though its presence and placement match the requirement."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "Single person present: only Akari is visible in frame.",
+          "Long dark violet hair: clearly rendered with visible violet tones under the warm side light.",
+          "Amber eyes: visible in profile with amber/honey iris tone under the warm lighting.",
+          "Maroon satin slip dress and matching robe: spaghetti-strap satin slip and slipping robe both present with correct sheen and color.",
+          "Burgundy hotel bedroom: burgundy walls, drapes, bedding, and period furniture establish the suite interior.",
+          "Rain-streaked window at night: rain streaks and wet glass with nighttime city bokeh are clearly depicted.",
+          "Folded letter on the sill: a letter rests on the sill under her hand, satisfying placement (fold ambiguity noted as warning).",
+          "No text: no legible or rendered text anywhere in the image.",
+          "Cinematic 35 mm film still aesthetic achieved via color grading, grain, and lighting; image quality is high with no artifacts."
+        ]
+      },
+      "reasoningTokens": 1710,
+      "answerTokens": 266,
+      "raw": "{\"semantic_fidelity\":5,\"visual_quality\":5,\"character_identity\":5,\"edit_precision\":4,\"preservation\":5,\"defects\":[{\"severity\":\"warning\",\"description\":\"The letter on the sill appears as a flat sheet; its 'folded' state is not clearly conveyed, though its presence and placement match the requirement.\"}],\"blocking\":false,\"reasons\":[\"Single person present: only Akari is visible in frame.\",\"Long dark violet hair: clearly rendered with visible violet tones under the warm side light.\",\"Amber eyes: visible in profile with amber/honey iris tone under the warm lighting.\",\"Maroon satin slip dress and matching robe: spaghetti-strap satin slip and slipping robe both present with correct sheen and color.\",\"Burgundy hotel bedroom: burgundy walls, drapes, bedding, and period furniture establish the suite interior.\",\"Rain-streaked window at night: rain streaks and wet glass with nighttime city bokeh are clearly depicted.\",\"Folded letter on the sill: a letter rests on the sill under her hand, satisfying placement (fold ambiguity noted as warning).\",\"No text: no legible or rendered text anywhere in the image.\",\"Cinematic 35 mm film still aesthetic achieved via color grading, grain, and lighting; image quality is high with no artifacts.\"]}"
+    }
+  ],
+  "verdict": {
+    "originalScore": 24,
+    "nativeScore": 22,
+    "nativeBlocking": false,
+    "delta": -2
+  },
+  "samples": [
+    {
+      "at": "2026-12-13T10:30:49.854Z",
+      "stage": "preflight",
+      "sample": {
+        "at": "2026-12-13T10:30:49.854Z",
+        "ramAvailableMb": 118964.2109375,
+        "swapUsedMb": 5620.4375,
+        "gttUsedMb": 570.93359375,
+        "gpuBusyPct": 1,
+        "processRssMb": 149.625
+      }
+    },
+    {
+      "at": "2026-12-13T10:31:25.312Z",
+      "stage": "after-native-prompt",
+      "sample": {
+        "at": "2026-12-13T10:31:25.312Z",
+        "ramAvailableMb": 118880.75390625,
+        "swapUsedMb": 5621.78125,
+        "gttUsedMb": 570.93359375,
+        "gpuBusyPct": 26,
+        "processRssMb": 157.76953125
+      }
+    },
+    {
+      "at": "2026-12-13T10:36:30.617Z",
+      "stage": "after-original-render",
+      "sample": {
+        "at": "2026-12-13T10:36:30.617Z",
+        "ramAvailableMb": 116416.5234375,
+        "swapUsedMb": 5615.69921875,
+        "gttUsedMb": 1108.61328125,
+        "gpuBusyPct": 2,
+        "processRssMb": 139.62890625
+      }
+    },
+    {
+      "at": "2026-12-13T10:40:49.324Z",
+      "stage": "after-native-render",
+      "sample": {
+        "at": "2026-12-13T10:40:49.324Z",
+        "ramAvailableMb": 115975.98828125,
+        "swapUsedMb": 5369.58203125,
+        "gttUsedMb": 1054.92578125,
+        "gpuBusyPct": 1,
+        "processRssMb": 141.12890625
+      }
+    },
+    {
+      "at": "2026-12-13T10:41:57.453Z",
+      "stage": "finished",
+      "sample": {
+        "at": "2026-12-13T10:41:57.453Z",
+        "ramAvailableMb": 118845.984375,
+        "swapUsedMb": 5352.01171875,
+        "gttUsedMb": 514.41015625,
+        "gpuBusyPct": 27,
+        "processRssMb": 170.23046875
+      }
+    }
+  ]
+}

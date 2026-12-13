@@ -2,10 +2,10 @@
 // Halogen writer. It is the same contract the Studio already used: park the on-demand ComfyUI
 // worker, release its cached models, let the text engine run, then close the text lease.
 //
-// Leases are reentrant only inside one explicit operation group. A prompt-writer task can run a
-// nested asset analysis or reference QA against the same resident model, but an unrelated task
-// waits for the group to finish instead of silently joining it. A release always checks its own
-// group token, so it can never close another operation's lease.
+// Ownership is reserved synchronously before any asynchronous acquisition, and an active lease
+// stays owned until its asynchronous close completes. Nested work joins only its own operation
+// group; an unrelated concurrent operation waits. A release checks its group token, so it can
+// never close another operation's lease.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
@@ -30,20 +30,22 @@ export type TextPhaseRelease = (() => Promise<void>) & {
   run<T>(work: () => Promise<T>): Promise<T>;
 };
 
-type Active = { group: string; count: number; close: () => Promise<void> };
+type Active = { group: string; count: number; close: () => Promise<void>; releasing: boolean };
+type Claim = { group: string; done: Promise<void> };
 type Waiter = { resolve: () => void; reject: (error: unknown) => void; signal?: AbortSignal; onAbort?: () => void };
 
 const groups = new AsyncLocalStorage<string>();
 let active: Active | null = null;
+let claiming: Claim | null = null;
 const waiting: Waiter[] = [];
 
-/** Diagnostic state for tests and `/api/gpu`; null means no text phase is claimed. */
 export function currentTextGroup(): string | undefined {
   return groups.getStore();
 }
 
-export function textPhaseState(): { group: string; count: number } | null {
-  return active ? { group: active.group, count: active.count } : null;
+/** Diagnostic state for tests and `/api/gpu`; null means no text phase is claimed. */
+export function textPhaseState(): { group: string; count: number; releasing: boolean } | null {
+  return active ? { group: active.group, count: active.count, releasing: active.releasing } : null;
 }
 
 function wakeNext() {
@@ -69,19 +71,22 @@ function waitForTurn(signal?: AbortSignal): Promise<void> {
   });
 }
 
-function releaseFor(group: string, close: () => Promise<void>): TextPhaseRelease {
+function releaseFor(group: string, close: () => Promise<void>, claim?: () => void): TextPhaseRelease {
   let released = false;
   const release = async () => {
     if (released) return;
     released = true;
     if (!active || active.group !== group) return;
+    if (active.releasing) return;
     active.count -= 1;
     if (active.count > 0) return;
+    active.releasing = true;
     const current = active;
-    active = null;
     try {
       await current.close();
     } finally {
+      if (active === current) active = null;
+      claim?.();
       wakeNext();
     }
   };
@@ -96,19 +101,29 @@ function releaseFor(group: string, close: () => Promise<void>): TextPhaseRelease
 export async function acquireTextPhase(runner: TextPhaseRunner, { signal, staysResident, group: requested }: TextPhaseOptions): Promise<TextPhaseRelease> {
   const inherited = groups.getStore();
   const group = requested ?? inherited ?? randomUUID();
-  if (active?.group === group) {
-    active.count += 1;
-    return releaseFor(group, active.close);
-  }
-  // An unrelated operation owns the GPU. Wait for its group to close rather than merging.
-  while (active) {
-    if (active.group === group) {
+  for (;;) {
+    if (active && active.group === group && !active.releasing) {
       active.count += 1;
       return releaseFor(group, active.close);
     }
+    if (claiming?.group === group) {
+      await claiming.done;
+      continue;
+    }
+    if (!active && !claiming) break;
     signal?.throwIfAborted();
     await waitForTurn(signal);
   }
+
+  // Reserve ownership synchronously before the first await. A second caller sees `claiming` and
+  // waits instead of starting another park/release pair.
+  let resolveClaim!: () => void;
+  const done = new Promise<void>((resolve) => { resolveClaim = resolve; });
+  claiming = { group, done };
+  const claim = () => {
+    if (claiming?.done === done) claiming = null;
+    resolveClaim();
+  };
   const lease = randomUUID();
   let closed = false;
   const close = async () => {
@@ -122,10 +137,14 @@ export async function acquireTextPhase(runner: TextPhaseRunner, { signal, staysR
       if (!response.ok) throw new Error(`ComfyUI could not release the text phase (HTTP ${response.status}).`);
     }
     await runner.release(signal, lease);
-    active = { group, count: 1, close };
-    return releaseFor(group, close);
+    active = { group, count: 1, close, releasing: false };
+    return releaseFor(group, close, claim);
   } catch (error) {
     await close().catch(() => undefined);
+    claim();
+    wakeNext();
     throw error;
+  } finally {
+    claim();
   }
 }

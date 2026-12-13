@@ -1,0 +1,21 @@
+subject_definitions:
+Akari is the anime character in the character sheet.
+The robe is a burgundy satin garment draped over her shoulders.
+The key is a small brass room key on a ribbon.
+
+summary:
+[keyframe completion] The target is a single still frame, an edited version of the character sheet, in which Akari wears a burgundy satin robe and a brass key on a ribbon.
+
+retention_analysis:
+Akari (character sheet): partially_preserved - face, hair, pose, and layout kept
+The robe: attribute_transfer - draped over shoulders
+The key: weak_reference - added at collarbone
+
+detailed_description:
+Anime character design style. [Shot 1] The four-view character sheet layout and plain neutral background remain unchanged. Akari wears an open-front burgundy satin robe draped over her shoulders, matching the existing slip dress. A small brass room key hangs from a thin ribbon around her neck at the collarbone. Her face, hair, amber eyes, expression, and all views stay identical. The camera is static and nothing moves; the frame holds this single still image.
+
+overall_soundscape:
+N/A
+
+non_diegetic_music:
+N/A

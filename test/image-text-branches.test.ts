@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { loadRegistry, repoRoot } from "../server/registry.ts";
 import { applyInputs, resolveValues, type Values } from "../server/runner.ts";
 import {
-  IMAGE_TEXT_BRANCHES, imageTextBranch, imageTextEnabled, imageTextOutput, imageTextPrompt,
+  IMAGE_TEXT_BRANCHES, imageTextBranch, imageTextEnabled, imageTextOutput, imageTextPrompt, sanitizeImageText,
   resolveGraphText, rewireImageTextBranch, toggleRequested,
 } from "../server/image-text-branches.ts";
 
@@ -70,7 +70,8 @@ test("JSON branches extract only the caption and reject missing or invalid outpu
   assert.match(String((() => { try { imageTextOutput(h3, "not json"); } catch (error) { return (error as Error).message; } })()), /JSON object/);
   const moss = imageTextBranch("moss-image")!;
   assert.equal(imageTextOutput(moss, " A finished image caption. "), "A finished image caption.");
-  assert.throws(() => imageTextOutput(moss, "Here is the caption: a chair."), /preamble|code fence/);
+  assert.throws(() => imageTextOutput(moss, "Here is the caption: a chair."), /preamble|conversational|code fence/);
+  assert.throws(() => imageTextOutput(moss, "Done. The two additions have been applied to every view."), /conversational/);
 });
 
 test("family gates need both the master image flag and the family flag", () => {
@@ -78,6 +79,22 @@ test("family gates need both the master image flag and the family flag", () => {
   assert.equal(imageTextEnabled("h3-image", { RIVERFIELD_HALOGEN_IMAGE: "0", RIVERFIELD_HALOGEN_IMAGE_H3: "1" }), false);
   assert.equal(imageTextEnabled("h3-image", { RIVERFIELD_HALOGEN_IMAGE: "1", RIVERFIELD_HALOGEN_IMAGE_H3: "1" }), true);
   assert.equal(imageTextEnabled("unknown", { RIVERFIELD_HALOGEN_IMAGE: "1" }), false);
+  assert.equal(imageTextEnabled("h3-image", { RIVERFIELD_HALOGEN: "0", RIVERFIELD_HALOGEN_IMAGE: "1", RIVERFIELD_HALOGEN_IMAGE_H3: "1" }), false);
+  assert.equal(imageTextEnabled("h3-image", {}), true);
+  assert.equal(imageTextEnabled("h3-image-edit", {}), false);
+  assert.equal(imageTextEnabled("moss-turbo", {}), true);
+  assert.equal(imageTextEnabled("moss-image", {}), false);
+  assert.equal(imageTextEnabled("create-image", {}), true);
+});
+
+test("headings, labels and Markdown wrappers are removed before diffusion conditioning", () => {
+  assert.equal(sanitizeImageText("# Caption\nA quiet room with a red chair."), "A quiet room with a red chair.");
+  assert.equal(sanitizeImageText("**Prompt:** A quiet room with a red chair."), "A quiet room with a red chair.");
+  assert.equal(sanitizeImageText("```text\nA quiet room with a red chair.\n```"), "A quiet room with a red chair.");
+  assert.equal(sanitizeImageText("**A quiet room with a red chair.**"), "A quiet room with a red chair.");
+  assert.equal(sanitizeImageText("# Caption\n## Another heading\nA room."), "A room.");
+  assert.throws(() => sanitizeImageText("A room.\n## Heading inside the prompt\nMore."), /Markdown heading/);
+  assert.throws(() => sanitizeImageText("A room.\n```js\ncode\n```"), /code fence|heading/);
 });
 
 test("the app toggle is read from booleans, strings and numbers", () => {

@@ -1,0 +1,29 @@
+{
+  "semantic_fidelity": 4,
+  "visual_quality": 4,
+  "character_identity": 5,
+  "edit_precision": 4,
+  "preservation": 4,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The added brass key reads as a small gold ring/locket in the six head close-ups; the key shape (round bow with shaft) is only discernible in the full-body front view, making the requested 'brass room key' inconsistent and ambiguous across panels."
+    },
+    {
+      "severity": "warning",
+      "description": "Background shifted from the source's pale pink-tinted white to a warmer cream/ivory tone with faint grain, violating the requirement that the plain background remain unchanged."
+    },
+    {
+      "severity": "warning",
+      "description": "In the side and rear-angle views the robe is fully worn (sleeved and closed over the body) rather than draped over the shoulders; it completely obscures the maroon slip dress and the original arm/hand placement, so preservation of the dress and pose in those views cannot be verified."
+    }
+  ],
+  "blocking": false,
+  "reasons": [
+    "Both requested edits are present: a burgundy satin robe sits over the shoulders in the front view, and a neck ribbon with a brass key pendant appears in all views including the face panels.",
+    "Face, hair, amber eyes, expressions (gentle smile, worried, frowning, laughing), earrings, and the six-panel head grid match the source closely; character identity is fully preserved.",
+    "Four-view sheet layout, panel arrangement, and the lace-trimmed maroon slip in the front view are retained; poses and body in visible regions match the source.",
+    "Deviations: the key pendant is ambiguous/ring-like in head panels, the background tone changed, and the robe in side/rear views is fully worn rather than draped, hiding the original slip and arm position.",
+    "No blocking failures: the edit satisfies the core requirement while preserving identity, layout, and the essential unchanged elements."
+  ]
+}

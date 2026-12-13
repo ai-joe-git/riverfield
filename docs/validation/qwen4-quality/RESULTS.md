@@ -98,8 +98,10 @@ and private support nodes are removed, the diffusion/audio consumer receives the
 samplers, conditioning, VAE and upscalers remain untouched. The test also checks the exact system
 and user chains and the ordered reference inputs.
 
-The families remain behind their gates (`RIVERFIELD_HALOGEN_IMAGE` plus the per-family flag) until
-image/audio quality is approved. No render was submitted.
+The families were subsequently rendered A/B and reviewed blind with Qwen4 XHIGH. See
+`docs/validation/halogen-image-ab/README.md`: H3 Image, MOSS Turbo, Flux3, Qwen Image and Krea2
+Style Reference are enabled; H3 Image Edit and the unvalidated variants remain off; SFX's prompt
+path is validated but its audio awaits an audio-capable review.
 
 ## Decisions
 

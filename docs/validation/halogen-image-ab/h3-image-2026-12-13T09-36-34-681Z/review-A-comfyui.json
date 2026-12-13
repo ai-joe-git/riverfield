@@ -1,0 +1,25 @@
+{
+  "semantic_fidelity": 5,
+  "visual_quality": 5,
+  "character_identity": 5,
+  "edit_precision": 5,
+  "preservation": 5,
+  "defects": [
+    {
+      "severity": "warning",
+      "description": "The letter on the windowsill carries faint blue handwriting-like strokes near the red wax seal, which may mildly conflict with the 'no text' requirement, though it is not legible at this resolution."
+    }
+  ],
+  "blocking": false,
+  "reasons": [
+    "Akari is the only visible person; the window view shows only city lights and traffic with no other people.",
+    "Long dark violet hair with purple tonal shifts is clearly present.",
+    "Visible eye in profile reads as amber/hazel-toned, consistent with canon.",
+    "She wears a maroon satin slip dress (thin strap visible on the back) with a matching satin robe slipping off the shoulder; fabric sheen reads as satin.",
+    "Bedroom is clearly burgundy-toned with patterned red wallpaper, bed, nightstand, and lamp consistent with a hotel suite.",
+    "Window is rain-streaked with dense droplets and a nighttime cityscape beyond, matching 'Suite 404, night'.",
+    "A folded letter with a red wax seal rests on the windowsill as required.",
+    "No legible text or signage appears in the frame; background signs are blurred beyond readability.",
+    "Image quality is high: coherent lighting, natural anatomy, clean composition, and consistent scene logic."
+  ]
+}

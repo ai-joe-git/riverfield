@@ -18,6 +18,7 @@ export function h3PromptProblems(mode: string, text: string): string[] {
     if (index > 0 && positions[index - 1].at >= 0 && row.at < positions[index - 1].at) problems.push(`${row.name} is out of order`);
   }
   if (/^```/.test(text.trim())) problems.push("the prompt is wrapped in a code fence");
+  if (/(^|\n)\s*#{1,6}\s+/.test(text)) problems.push("the prompt contains a Markdown heading");
   if (/^(sure|here|as an ai|i can)/i.test(text.trim())) problems.push("the prompt starts with a preamble");
   return problems;
 }
@@ -41,6 +42,7 @@ export function ltxPromptProblems(text: string): string[] {
   const sentences = ltxSentenceCount(trimmed);
   if (sentences < 4 || sentences > 8) problems.push(`LTX expects 4-8 sentences, found ${sentences}`);
   if (/```/.test(trimmed)) problems.push("the prompt is wrapped in a code fence");
+  if (/(^|\n)\s*#{1,6}\s+/.test(trimmed)) problems.push("the prompt contains a Markdown heading");
   if (/^(sure|here|as an ai|i can)/i.test(trimmed)) problems.push("the prompt starts with a preamble");
   return problems;
 }

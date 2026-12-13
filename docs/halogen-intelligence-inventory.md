@@ -22,8 +22,8 @@ existing fallback.
 | Senior continuity review | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY=1` |
 | Studio writer / production design / screenplay | native by default. Outline (60 s, 3 scenes/9 shots, validation clean), repair, revision, design QA, patch, adjudication and full design repair all returned valid parses under the official profile. |
 | H3/Director inline enhancers | the standard `prompt_enhancer:true` path now uses the validated native writer and prunes the inline `enh_gen` branch; the graph remains the fallback |
-| Image prompt expanders | `server/image-text-branches.ts` describes H3 Image, H3 Image Edit, H3 Image Edit MiniMax, MOSS (3 apps), Flux3 (`create-image`), Qwen Image, Krea2 (`styles`, `style-reference`) and SFX. Each reads the graph's exact system/user prompt, keeps ordered images, rewires the diffusion/audio consumer and deletes the autoregressive branch. Gated per family; no render validation yet. |
-| SFX/audio prompt writer | native branch wired behind the per-family image gate; no audio render validation yet |
+| Image prompt expanders | `server/image-text-branches.ts` describes H3 Image, H3 Image Edit, H3 Image Edit MiniMax, MOSS (3 apps), Flux3 (`create-image`), Qwen Image, Krea2 (`styles`, `style-reference`) and SFX. Each reads the graph's exact system/user prompt, keeps ordered images, rewires the diffusion/audio consumer and deletes the autoregressive branch. Blind A/B renders validated H3 Image, MOSS Turbo, Flux3, Qwen Image and Krea2 Style Reference; they are enabled. H3 Image Edit failed preservation and stays off, as do the unvalidated variants. |
+| SFX/audio prompt writer | native prompt path validated; audio files and measurements saved, but Qwen4 cannot hear audio, so the branch stays off pending an audio-capable/human review. |
 | Context isolation probe (`scripts/verify-halogen-isolation.ts`) | implemented; run pending |
 | A/B prompt-enhancer validation (`scripts/validate-halogen-prompt-enhancer.ts`) | implemented; recorded |
 | Official Qwen4 revalidation (`scripts/validate-qwen4-quality.ts`, `scripts/validate-qwen4-reference-qa.ts`) | recorded in `docs/validation/qwen4-quality/RESULTS.md` |
@@ -124,14 +124,20 @@ consumer directly. The AR node and every private support node are deleted; no di
 conditioning, VAE, sampler, upscaler or model-specific node is changed.
 
 - H3 Image and H3 Image Edit MiniMax preserve their JSON `expanded_caption` contract.
-- H3 Image Edit uses its exact edit instruction; it has no explicit system prompt in the graph.
+- H3 Image Edit has no explicit system prompt in its graph. Its exact edit instruction is preserved
+  and a replacement system instruction asks for a target-image description; this is recorded as
+  `replacement-system+user`, not as semantic equivalence with the p-h3 checkpoint's learned
+  template. An answer that says "Done" or reports what it did is rejected.
 - MOSS and Flux3 use their explicit upsampler system prompts.
 - Qwen Image keeps `system_prompt` `459:475` and the authored user prompt.
 - Krea2 `styles`/`style-reference` preserve the concatenated instruction/user text and the style
   suffix switch.
 - SFX preserves the category system prompt, the user input and the target audio length.
 
-The family gates default to off. No image or audio render is submitted without separate approval.
+The master image gate also honours `RIVERFIELD_HALOGEN=0`. Each app records the prompt source:
+`explicit-system+user`, `replacement-system+user`, `graph-user-only` or
+`graph-combined-instruction`. Only the first three families are quality-validated; the remaining
+gates stay off until their own downstream validation.
 
 ### Audit fixes in the migrated path
 
@@ -169,12 +175,17 @@ The family gates default to off. No image or audio render is submitted without s
 | `RIVERFIELD_HALOGEN_OBSERVER_REFERENCE_QA` | `0` | Enable native reference-image QA. |
 | `RIVERFIELD_HALOGEN_OBSERVER_CONTINUITY` | `0` | Enable the native senior continuity reviewer. |
 | `RIVERFIELD_HALOGEN_STUDIO` | enabled | Studio writer/design/screenplay family. Set `0` to keep Studio text on the harness/ComfyUI path. |
-| `RIVERFIELD_HALOGEN_IMAGE` | `0` | Master gate for the image/audio prompt-expansion branches. |
-| `RIVERFIELD_HALOGEN_IMAGE_H3` | `0` | H3 Image, H3 Image Edit and H3 Image Edit MiniMax. |
-| `RIVERFIELD_HALOGEN_IMAGE_MOSS` | `0` | MOSS Image, MOSS Turbo and MOSS Turbo Jib Mix. |
-| `RIVERFIELD_HALOGEN_IMAGE_FLUX3` | `0` | Flux3 `create-image` (and future Flux3 prompt upsamplers). |
-| `RIVERFIELD_HALOGEN_IMAGE_QWEN` | `0` | Qwen Image 2.1. |
-| `RIVERFIELD_HALOGEN_IMAGE_KREA2` | `0` | Krea2 `styles` and `style-reference`. |
+| `RIVERFIELD_HALOGEN_IMAGE` | enabled | Master gate for the image/audio prompt-expansion branches. Set `RIVERFIELD_HALOGEN=0` too to disable all text and image branches. |
+| `RIVERFIELD_HALOGEN_IMAGE_H3` | enabled | H3 Image (validated). |
+| `RIVERFIELD_HALOGEN_IMAGE_H3_EDIT` | `0` | H3 Image Edit. |
+| `RIVERFIELD_HALOGEN_IMAGE_H3_MINIMAX` | `0` | H3 Image Edit MiniMax. |
+| `RIVERFIELD_HALOGEN_IMAGE_MOSS` | enabled | MOSS Turbo (validated). |
+| `RIVERFIELD_HALOGEN_IMAGE_MOSS_IMAGE` | `0` | MOSS Image. |
+| `RIVERFIELD_HALOGEN_IMAGE_MOSS_JIB` | `0` | MOSS Turbo Jib Mix. |
+| `RIVERFIELD_HALOGEN_IMAGE_FLUX3` | enabled | Flux3 `create-image` (validated). |
+| `RIVERFIELD_HALOGEN_IMAGE_QWEN` | enabled | Qwen Image 2.1 (validated). |
+| `RIVERFIELD_HALOGEN_IMAGE_KREA2` | enabled | Krea2 `style-reference` (validated). |
+| `RIVERFIELD_HALOGEN_IMAGE_KREA2_STYLES` | `0` | Krea2 `styles`. |
 | `RIVERFIELD_HALOGEN_IMAGE_SFX` | `0` | Stable Audio 3 SFX prompt expansion. |
 | `RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS` | `32000` | Per-prompt completeness bound for the prompt-writer family. |
 | `RIVERFIELD_HALOGEN_MIN_FREE_GIB` | `48` | Runtime preflight reservation. |

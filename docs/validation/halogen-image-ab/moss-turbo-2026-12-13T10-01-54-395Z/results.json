@@ -1,0 +1,280 @@
+{
+  "family": "moss-turbo",
+  "app": "moss-turbo",
+  "directory": "/home/zardoz/freefield/docs/validation/halogen-image-ab/moss-turbo-2026-12-13T10-01-54-395Z",
+  "fixture": {
+    "brief": "The Last Drop: VELA-6 (copper triangular robot with one cyan eye and three black rubber wheels) and MOSS (bright green tree frog, golden eyes, cream throat) beside a wilting seedling in a terracotta planter, abandoned desert greenhouse, curved glass roof, oak workbench, warm afternoon sun, water capsule, practical miniature macro look, no text.",
+    "identity": "VELA-6: palm-sized non-humanoid brushed-copper triangular robot, one circular cyan optical eye, three small black rubber wheels. MOSS: real small bright green tree frog, golden eyes, cream throat, natural limbs. One seedling in a terracotta planter.",
+    "requirements": [
+      "VELA-6 is a copper triangular robot with one cyan eye and three wheels",
+      "MOSS is a bright green tree frog with golden eyes and cream throat",
+      "wilting seedling in a terracotta planter",
+      "abandoned desert greenhouse with curved glass roof",
+      "long oak workbench",
+      "warm afternoon sunlight and dust",
+      "practical miniature macro look",
+      "no text"
+    ]
+  },
+  "diffusion": {
+    "seed": 20261213,
+    "steps": 8,
+    "aspect": "3:2 (Photo)",
+    "cfg": 1.5
+  },
+  "native": {
+    "prompt": "Cinematic still: premium practical miniature macro photography of two small figures on a dusty oak workbench inside a derelict desert greenhouse. In the left foreground sits VELA-6, a palm-sized maintenance robot built as a rounded triangular wedge of brushed copper, its panels streaked with fine scratches and heat patina, one circular optical eye glowing cool cyan behind a recessed glass lens with a faint hexagonal iris texture; three small black rubber wheels with worn treads sit beneath its chassis on a dull silver axle plate, resting flat on the scratched wood. Beside it, slightly right of centre and a few centimetres nearer the lens, MOSS is a bright green tree frog with smooth glossy skin, faintly mottled along the flanks, golden eyes with vertical dark pupils, and a cream-coloured throat; his splayed toe pads press against the rim of a small terracotta planter.\n\nInside that chipped, unglazed planter a single seedling droops, its two pale leaves curled and brown at the edges, soil cracked and dry around the stem. A clear water capsule, a small transparent dome of liquid with a visible surface tension gleam, stands upright on the bench a hand's width behind the frog, refracting the wood grain behind it into a warped amber smear.\n\nThe long oak workbench recedes into soft focus, its surface scarred and furred with fine dust; beyond it the greenhouse stretches empty, weathered pale terracotta brick walls and a curved glass roof held by dark metal ribs, several panes clouded with grime or missing entirely so that hazy desert light pours through in visible shafts. Dust motes hang and drift inside those shafts, each one a tiny point of warm light.\n\nShot low at bench height with a macro lens at very shallow depth of field, the robot's eye and the frog's head sit closest to focus while everything behind them melts into creamy bokeh. Warm late-afternoon sunlight rakes in from the upper right at a low angle, hard and honey-gold, catching the copper's grain and casting a long soft shadow of the planter; the frog's skin picks up a wet rim highlight, and the cyan eye reads cool against all the amber. Muted palette of ochre, dust brown and terracotta, gentle filmic contrast, fine organic grain, quiet melancholy atmosphere, no lettering anywhere in frame.",
+    "promptSource": "explicit-system+user",
+    "systemSha256": "87d45638f0c17ad25d38c24a63c7aa7a71316388eb40065c09850e8801b55f85",
+    "userSha256": "60cd114569fb2878a5d50f44db5d73547569dee41eda13182d64da0915c3f66e",
+    "textSha256": "59549261ad6facc957a31d6c5490d54f2ac00dba8fcbd631806e20980e441b17",
+    "textMs": 8919.207343,
+    "requestParameters": {
+      "stream": false,
+      "temperature": 1,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0,
+      "presence_penalty": 0,
+      "repetition_penalty": 1,
+      "enable_thinking": true,
+      "preserve_thinking": true,
+      "reasoning_effort": "high",
+      "max_tokens": 57344,
+      "max_thinking_tokens": 32768,
+      "seed": 0
+    },
+    "reasoningTokens": 175,
+    "answerTokens": 498,
+    "references": []
+  },
+  "original": {
+    "prompt": "Cinematic still from The Last Drop: VELA-6, a palm-sized brushed-copper triangular maintenance robot featuring a single circular cyan optical eye and three small black rubber wheels, standing alongside MOSS, a bright green tree frog with golden eyes and a cream-colored throat, next to a wilting seedling in a small terracotta planter. The scene is set inside a single abandoned desert greenhouse characterized by weathered pale terracotta brick walls and a curved glass roof reinforced with dark metal ribs. A long oak workbench sits in the midground, scattered with dust motes dancing in warm afternoon sunlight that streams through the glass, illuminating a clear water capsule resting on the surface. The atmosphere is defined by premium practical miniature macro cinematography with a shallow depth of field that keeps the robot, frog, and seedling in sharp focus while the background greenhouse structure softens into a gentle blur. The lighting casts a golden, dusty glow across the brushed copper texture of the robot and the moist skin of the frog, highlighting the delicate veins of the wilting plant and the translucency of the water capsule. The composition frames the tiny figures against the vast, decaying architecture of the desert greenhouse, emphasizing their small scale and the quiet stillness of the moment. No text appears in the image, allowing the visual storytelling to rely entirely on the interplay of light, texture, and the poignant presence of the robot and frog tending to the dying plant. The overall tone evokes a sense of solitude and delicate care within a forgotten industrial space.",
+    "graphSha256": "a1d040a00ced5e20a1bd50b4e29ed47886545c8d6695c574ff6b205ba68dd629",
+    "totalMs": 94694.618701,
+    "files": [
+      "original-moss-turbo_00084_.png"
+    ],
+    "reused": false,
+    "reachable": {
+      "outputs": [
+        "9"
+      ],
+      "nodes": [
+        "9",
+        "18:8",
+        "18:3",
+        "18:7",
+        "18:6",
+        "19",
+        "18:5",
+        "18:2",
+        "18:4",
+        "18:13",
+        "18:16",
+        "18:11",
+        "18:17",
+        "18:14",
+        "18:24",
+        "18:15",
+        "18:28",
+        "18:1"
+      ],
+      "textGenerate": [
+        "18:11"
+      ]
+    },
+    "autoregressiveNodes": [
+      "18:11"
+    ],
+    "mediaSha256": [
+      {
+        "file": "original-moss-turbo_00084_.png",
+        "sha256": "1301837c4e2210dd50d7926eced8f5eda2d1900ad5cb178e420c46fb7ef0a6d3"
+      }
+    ]
+  },
+  "nativeRender": {
+    "graphSha256": "251e5b421554c5f4a492a778043e63d7d98e76ed257ab009c149cbcfaaf3a7b8",
+    "totalMs": 55585.680206000005,
+    "files": [
+      "native-moss-turbo_00085_.png"
+    ],
+    "reachable": {
+      "outputs": [
+        "9"
+      ],
+      "nodes": [
+        "9",
+        "18:8",
+        "18:3",
+        "18:7",
+        "18:6",
+        "19",
+        "18:5",
+        "18:2",
+        "18:4",
+        "18:24",
+        "18:15",
+        "18:28",
+        "18:1"
+      ],
+      "textGenerate": []
+    },
+    "autoregressiveNodes": [],
+    "mediaSha256": [
+      {
+        "file": "native-moss-turbo_00085_.png",
+        "sha256": "f6dcbc953a7c6f8b4e95a232190f1ed1fb58982f9f51380eabb63dce5fd809a8"
+      }
+    ]
+  },
+  "endToEnd": {
+    "originalMs": 94694.618701,
+    "nativeMs": 64504.88754900001,
+    "textMs": 8919.207343,
+    "renderMs": 55585.680206000005,
+    "speedup": 1.47
+  },
+  "reviews": [
+    {
+      "blindedId": "A",
+      "backend": "comfyui",
+      "reviewMs": 43251.983875000005,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 4,
+        "character_identity": 4,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "blocking",
+            "description": "Visible text: 'VELA-6' is engraved on the side of the robot's copper body, violating the explicit 'no text' requirement."
+          },
+          {
+            "severity": "warning",
+            "description": "Wheel layout reads as two closely paired wheels on one side plus one on the other; the count of three black rubber wheels is technically met, but the arrangement looks axle-like rather than a clean tricycle configuration."
+          }
+        ],
+        "blocking": true,
+        "reasons": [
+          "VELA-6 largely matches canonical facts: palm-sized brushed-copper triangular body with a single circular cyan optical eye and three black wheels visible; the engraved 'VELA-6' marking is an unauthorized text element.",
+          "MOSS matches: bright green tree frog with golden eyes and cream-toned underside/throat, natural limbs.",
+          "Wilting seedling with browning leaves sits in a terracotta planter as required.",
+          "Setting complies: abandoned desert greenhouse with curved/arched glass roof, long oak workbench with water capsule/glass vessel, warm afternoon sunlight with visible dust motes, and a convincing practical miniature macro aesthetic.",
+          "The explicit 'no text' outcome is failed by the visible model designation on the robot, which blocks acceptance; otherwise all required outcomes are met with high visual quality."
+        ]
+      },
+      "reasoningTokens": 3251,
+      "answerTokens": 364,
+      "raw": "{\n  \"semantic_fidelity\": 4,\n  \"visual_quality\": 4,\n  \"character_identity\": 4,\n  \"edit_precision\": 4,\n  \"preservation\": 5,\n  \"defects\": [\n    {\n      \"severity\": \"blocking\",\n      \"description\": \"Visible text: 'VELA-6' is engraved on the side of the robot's copper body, violating the explicit 'no text' requirement.\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"Wheel layout reads as two closely paired wheels on one side plus one on the other; the count of three black rubber wheels is technically met, but the arrangement looks axle-like rather than a clean tricycle configuration.\"\n    }\n  ],\n  \"blocking\": true,\n  \"reasons\": [\n    \"VELA-6 largely matches canonical facts: palm-sized brushed-copper triangular body with a single circular cyan optical eye and three black wheels visible; the engraved 'VELA-6' marking is an unauthorized text element.\",\n    \"MOSS matches: bright green tree frog with golden eyes and cream-toned underside/throat, natural limbs.\",\n    \"Wilting seedling with browning leaves sits in a terracotta planter as required.\",\n    \"Setting complies: abandoned desert greenhouse with curved/arched glass roof, long oak workbench with water capsule/glass vessel, warm afternoon sunlight with visible dust motes, and a convincing practical miniature macro aesthetic.\",\n    \"The explicit 'no text' outcome is failed by the visible model designation on the robot, which blocks acceptance; otherwise all required outcomes are met with high visual quality.\"\n  ]\n}"
+    },
+    {
+      "blindedId": "B",
+      "backend": "halogen",
+      "reviewMs": 31956.131066,
+      "parsed": {
+        "semantic_fidelity": 4,
+        "visual_quality": 5,
+        "character_identity": 4,
+        "edit_precision": 4,
+        "preservation": 5,
+        "defects": [
+          {
+            "severity": "warning",
+            "description": "The greenhouse's glass roof reads as angular/gabled straight panels rather than the specified curved glass roof."
+          },
+          {
+            "severity": "warning",
+            "description": "VELA-6's three wheels are inconsistent in size \u2014 the center wheel is markedly smaller than the two outer wheels \u2014 deviating from the canonical 'three small black rubber wheels.'"
+          },
+          {
+            "severity": "warning",
+            "description": "The 'abandoned desert' context is only loosely conveyed; brick walls and lush background shelving read more like an old conservatory than a desert site."
+          }
+        ],
+        "blocking": false,
+        "reasons": [
+          "VELA-6 is a palm-sized non-humanoid brushed-copper triangular robot with one circular cyan optical eye and three visible black wheels; identity core holds, though wheel sizing is inconsistent.",
+          "MOSS is a bright green tree frog with golden eyes and a cream throat with natural limbs, correctly placed beside the planter.",
+          "The wilting seedling with browning drooping leaves sits in a terracotta planter as required; the water capsule is also present.",
+          "Long wooden workbench, warm afternoon sunlight, hazy atmosphere, and a convincing practical miniature macro look (shallow depth of field, tilt-shift bokeh) are achieved; no text appears anywhere.",
+          "No extraneous or contradictory content beyond the brief was introduced; nothing unrelated needed preservation is disturbed.",
+          "The only substantive miss is the curved glass roof reading as angular, which prevents full semantic and edit precision compliance but does not block."
+        ]
+      },
+      "reasoningTokens": 2327,
+      "answerTokens": 420,
+      "raw": "{\n  \"semantic_fidelity\": 4,\n  \"visual_quality\": 5,\n  \"character_identity\": 4,\n  \"edit_precision\": 4,\n  \"preservation\": 5,\n  \"defects\": [\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The greenhouse's glass roof reads as angular/gabled straight panels rather than the specified curved glass roof.\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"VELA-6's three wheels are inconsistent in size \u2014 the center wheel is markedly smaller than the two outer wheels \u2014 deviating from the canonical 'three small black rubber wheels.'\"\n    },\n    {\n      \"severity\": \"warning\",\n      \"description\": \"The 'abandoned desert' context is only loosely conveyed; brick walls and lush background shelving read more like an old conservatory than a desert site.\"\n    }\n  ],\n  \"blocking\": false,\n  \"reasons\": [\n    \"VELA-6 is a palm-sized non-humanoid brushed-copper triangular robot with one circular cyan optical eye and three visible black wheels; identity core holds, though wheel sizing is inconsistent.\",\n    \"MOSS is a bright green tree frog with golden eyes and a cream throat with natural limbs, correctly placed beside the planter.\",\n    \"The wilting seedling with browning drooping leaves sits in a terracotta planter as required; the water capsule is also present.\",\n    \"Long wooden workbench, warm afternoon sunlight, hazy atmosphere, and a convincing practical miniature macro look (shallow depth of field, tilt-shift bokeh) are achieved; no text appears anywhere.\",\n    \"No extraneous or contradictory content beyond the brief was introduced; nothing unrelated needed preservation is disturbed.\",\n    \"The only substantive miss is the curved glass roof reading as angular, which prevents full semantic and edit precision compliance but does not block.\"\n  ]\n}"
+    }
+  ],
+  "verdict": {
+    "originalScore": 21,
+    "nativeScore": 22,
+    "nativeBlocking": false,
+    "delta": 1
+  },
+  "samples": [
+    {
+      "at": "2026-12-13T10:01:54.407Z",
+      "stage": "preflight",
+      "sample": {
+        "at": "2026-12-13T10:01:54.407Z",
+        "ramAvailableMb": 119065.3125,
+        "swapUsedMb": 5725.66015625,
+        "gttUsedMb": 568.93359375,
+        "gpuBusyPct": 1,
+        "processRssMb": 132.5078125
+      }
+    },
+    {
+      "at": "2026-12-13T10:02:16.079Z",
+      "stage": "after-native-prompt",
+      "sample": {
+        "at": "2026-12-13T10:02:16.079Z",
+        "ramAvailableMb": 118988.82421875,
+        "swapUsedMb": 5724.01171875,
+        "gttUsedMb": 568.93359375,
+        "gpuBusyPct": 27,
+        "processRssMb": 153.78125
+      }
+    },
+    {
+      "at": "2026-12-13T10:03:50.787Z",
+      "stage": "after-original-render",
+      "sample": {
+        "at": "2026-12-13T10:03:50.787Z",
+        "ramAvailableMb": 116364.23046875,
+        "swapUsedMb": 5704.62109375,
+        "gttUsedMb": 1207.28125,
+        "gpuBusyPct": 22,
+        "processRssMb": 139.64453125
+      }
+    },
+    {
+      "at": "2026-12-13T10:04:49.389Z",
+      "stage": "after-native-render",
+      "sample": {
+        "at": "2026-12-13T10:04:49.389Z",
+        "ramAvailableMb": 116303.05078125,
+        "swapUsedMb": 5702.87109375,
+        "gttUsedMb": 1205.28125,
+        "gpuBusyPct": 1,
+        "processRssMb": 140.39453125
+      }
+    },
+    {
+      "at": "2026-12-13T10:06:17.509Z",
+      "stage": "finished",
+      "sample": {
+        "at": "2026-12-13T10:06:17.509Z",
+        "ramAvailableMb": 118857.10546875,
+        "swapUsedMb": 5694.7109375,
+        "gttUsedMb": 568.93359375,
+        "gpuBusyPct": 27,
+        "processRssMb": 151.64453125
+      }
+    }
+  ]
+}

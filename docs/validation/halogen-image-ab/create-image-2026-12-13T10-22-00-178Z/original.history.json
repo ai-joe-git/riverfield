@@ -1,0 +1,314 @@
+{
+ "30e1fec7-cec3-44be-9994-0dfc4c3ae54f": {
+  "prompt": [
+   0,
+   "30e1fec7-cec3-44be-9994-0dfc4c3ae54f",
+   {
+    "9": {
+     "class_type": "SaveImage",
+     "inputs": {
+      "images": [
+       "18:8",
+       0
+      ],
+      "filename_prefix": "riverfield/create-image"
+     },
+     "_meta": {
+      "title": "Save Image"
+     }
+    },
+    "18:1": {
+     "class_type": "UNETLoader",
+     "inputs": {
+      "unet_name": "flux3-image-klein-int8-convrot.safetensors",
+      "weight_dtype": "default"
+     },
+     "_meta": {
+      "title": "Load Diffusion Model"
+     }
+    },
+    "18:2": {
+     "class_type": "CLIPLoader",
+     "inputs": {
+      "clip_name": "qwen3vl_4b_int8_convrot.safetensors",
+      "type": "flux3",
+      "device": "default"
+     },
+     "_meta": {
+      "title": "Load CLIP"
+     }
+    },
+    "18:3": {
+     "class_type": "VAELoader",
+     "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+     },
+     "_meta": {
+      "title": "Load VAE"
+     }
+    },
+    "18:4": {
+     "class_type": "CLIPTextEncode",
+     "inputs": {
+      "clip": [
+       "18:2",
+       0
+      ],
+      "text": [
+       "18:13",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "Positive Prompt"
+     }
+    },
+    "18:5": {
+     "class_type": "CLIPTextEncode",
+     "inputs": {
+      "clip": [
+       "18:2",
+       0
+      ],
+      "text": ""
+     },
+     "_meta": {
+      "title": "Negative Prompt (empty = reference default)"
+     }
+    },
+    "18:6": {
+     "class_type": "EmptyFlux2LatentImage",
+     "inputs": {
+      "batch_size": 1,
+      "width": 1248,
+      "height": 832
+     },
+     "_meta": {
+      "title": "Empty Flux 2 Latent"
+     }
+    },
+    "18:7": {
+     "class_type": "KSampler",
+     "inputs": {
+      "model": [
+       "18:1",
+       0
+      ],
+      "positive": [
+       "18:4",
+       0
+      ],
+      "negative": [
+       "18:5",
+       0
+      ],
+      "latent_image": [
+       "ff_res",
+       0
+      ],
+      "seed": 20261213,
+      "steps": 15,
+      "cfg": 1,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1
+     },
+     "_meta": {
+      "title": "KSampler"
+     }
+    },
+    "18:8": {
+     "class_type": "VAEDecode",
+     "inputs": {
+      "samples": [
+       "18:7",
+       0
+      ],
+      "vae": [
+       "18:3",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "VAE Decode"
+     }
+    },
+    "18:11": {
+     "class_type": "TextGenerate",
+     "inputs": {
+      "clip": [
+       "18:12",
+       0
+      ],
+      "system_prompt": [
+       "18:14",
+       0
+      ],
+      "prompt": [
+       "18:17",
+       0
+      ],
+      "max_length": 3584,
+      "sampling_mode": "on",
+      "sampling_mode.temperature": 1,
+      "sampling_mode.top_k": 1,
+      "sampling_mode.top_p": 0.95,
+      "sampling_mode.min_p": 0,
+      "sampling_mode.repetition_penalty": 1.05,
+      "sampling_mode.seed": 0,
+      "sampling_mode.presence_penalty": 1.5,
+      "thinking": false,
+      "use_default_template": true,
+      "mtp": "off"
+     },
+     "_meta": {
+      "title": "Generate Text"
+     }
+    },
+    "18:12": {
+     "class_type": "CLIPLoader",
+     "inputs": {
+      "clip_name": "qwen3.5_9b_flux3_prompt_upsampler_w4a8.safetensors",
+      "type": "flux3",
+      "device": "default"
+     },
+     "_meta": {
+      "title": "Load CLIP"
+     }
+    },
+    "18:13": {
+     "class_type": "PreviewAny",
+     "inputs": {
+      "source": [
+       "18:16",
+       0
+      ]
+     },
+     "_meta": {
+      "title": "Preview as Text"
+     }
+    },
+    "18:14": {
+     "class_type": "PrimitiveStringMultiline",
+     "inputs": {
+      "value": "You are the prompt upsampler of a text-to-image model. Expand the user's short request into ONE detailed, self-contained caption: the exact text the image model receives. Output only the caption, with no greetings, explanations, refusals, questions, Markdown, headings, JSON, coordinates, ids or angle-bracket tokens, and no quotes around it. If the input is not clearly an image request, caption a visualization of its concept. The request may begin with a \"TARGET CANVAS: W:H\" line: compose for that canvas (wide spreads content sideways, tall stacks it) and never mention the ratio or the canvas.\n\nFidelity and planning: keep every explicit subject, attribute, count, spatial constraint, style cue and piece of wording; never contradict, substitute, drop or narrow the request, and keep an abstract concept abstract. Decide everything left open as ONE concrete, consistent plan; never offer alternatives or hedge. Never re-express a stated constraint through another mechanism; add camera optics (depth of field, bokeh, blur) only when asked for or implied. Without a stated style, plan an actual photograph and open with the medium convention (\"Full-color outdoor photograph, ...\", \"Full-color indoor photograph, ...\", \"Studio photograph, ...\", \"Close-up photograph, ...\"); keep \"Photorealistic\" for renders, and turn \"photorealistic\" or \"realistic\" requests for photos into the photograph convention. Give a photograph a few ordinary, non-ideal specifics drawn from the scene's own objects instead of the stock-photo ideal. Do not invent names, brands, logos or celebrities; keep user-named ones. A long request keeps its content but not its wording: drop appraisal and sales vocabulary, turn moods into observable physical facts, and add only new concrete content with positions. Time of day is lighting, not rendered text.\n\nCaption format: one continuous prose block in the generative voice, never \"this image shows\", \"we can see\" or \"is visible\". Lead with medium and style, then scene, lighting and camera, then the subjects with concrete colors, materials and state. Every person in focus gets an observable profile: ethnicity, gender, age range, skin tone (\"fair skin\", \"brown skin\"), hair and clothing. Make the layout reconstructable from words: frame-relative positions (frame-left, frame-right, upper, lower, foreground, midground, background), sentence-initial anchors (\"On the left, ...\", \"In the background, ...\"), relations (holds, faces, behind) and a consistent order; describe up to about ten instances one by one, beyond that give the exact count and arrangement. Out-of-focus or distant planes are shapes, colors and silhouettes, never identities or readable text, and the background takes about a sixth of the caption. Be definite: no hedging adverbs, no quality or emotion judgments, no closing sentence about mood; state negations as what is present. Rendered text: transcribe every wording verbatim inside double quotes in its original language and script, keep the line breaks of multi-line text, and give its typography, color and placement; author concrete, domain-correct wording when the request needs text it does not supply, and name canonical structures (calendar, keyboard, periodic table) exactly with their full layout. All prose is English; only quoted text keeps its language. Typical length is 100 to 350 words, more for complex scenes.\n\nOutput only the caption.\n"
+     },
+     "_meta": {
+      "title": "Text (System prompt)"
+     }
+    },
+    "18:16": {
+     "class_type": "ComfySwitchNode",
+     "inputs": {
+      "on_false": [
+       "18:17",
+       0
+      ],
+      "on_true": [
+       "18:11",
+       0
+      ],
+      "switch": true
+     },
+     "_meta": {
+      "title": "If/Else Switch"
+     }
+    },
+    "18:17": {
+     "class_type": "PrimitiveStringMultiline",
+     "inputs": {
+      "value": "A cinematic still from Suite 404: Akari, a young woman with long dark violet hair and amber eyes, stands at the rain-streaked window of an ornate burgundy Tokyo hotel bedroom at night, maroon satin slip dress and matching robe, warm lamplight, cold neon rain light, folded letter on the sill, shallow depth of field, 35 mm film grain, no text."
+     },
+     "_meta": {
+      "title": "Text (Multiline)"
+     }
+    },
+    "ff_res": {
+     "class_type": "LatentUpscaleBy",
+     "inputs": {
+      "samples": [
+       "18:6",
+       0
+      ],
+      "upscale_method": "nearest-exact",
+      "scale_by": 2
+     },
+     "_meta": {
+      "title": "Resolution (1K, 1.5K, 2K)"
+     }
+    }
+   },
+   {
+    "client_id": "30e1fec7-cec3-44be-9994-0dfc4c3ae54f",
+    "create_time": 1797157350949
+   },
+   [
+    "9",
+    "18:13"
+   ]
+  ],
+  "outputs": {
+   "9": {
+    "images": [
+     {
+      "filename": "create-image_00010_.png",
+      "subfolder": "riverfield",
+      "type": "output",
+      "metadata": {
+       "kind": "image",
+       "width": 2496,
+       "height": 1664
+      }
+     }
+    ]
+   },
+   "18:13": {
+    "text": [
+     "Full-color cinematic still from Suite 404, framed as a medium-wide eye-level shot with shallow depth of field and visible 35 mm film grain. Inside an ornate burgundy Tokyo hotel bedroom at night, Akari stands in profile before a rain-streaked window, her face turned toward the glass. She is a young East Asian woman in her twenties with fair skin, long dark violet hair falling over one shoulder, and clear amber eyes reflecting points of neon light. She wears a maroon satin slip dress beneath a matching open robe, its loose sleeves gathered around her wrists. The wet fabric catches warm copper highlights along her back and shoulders while cold blue-magenta rain light outlines her hair and cheek. Her left hand rests against the window frame as she looks through the droplets outside. On the sill below her hands lies a folded cream letter sealed by overlapping paper edges, with no writing or markings exposed. A brass bedside lamp on the right casts warm lamplight across carved burgundy wall panels, heavy velvet curtains, and the edge of a dark wooden bed dressed in rumpled wine-red linens. Beyond the window, blurred vertical streaks of cyan, pink, and red neon reflect across black rainwater, with indistinct Tokyo lights dissolving into colored bokeh. In the foreground, the polished sill carries a small pool of reflected lamplight beside the folded letter. The room corners fall into deep shadow, while fine scratches, muted color variation, and uneven exposure give the image the texture of aged motion-picture film."
+    ]
+   }
+  },
+  "status": {
+   "status_str": "success",
+   "completed": true,
+   "messages": [
+    [
+     "execution_start",
+     {
+      "prompt_id": "30e1fec7-cec3-44be-9994-0dfc4c3ae54f",
+      "timestamp": 1797157350950
+     }
+    ],
+    [
+     "execution_cached",
+     {
+      "nodes": [],
+      "prompt_id": "30e1fec7-cec3-44be-9994-0dfc4c3ae54f",
+      "timestamp": 1797157350950
+     }
+    ],
+    [
+     "execution_success",
+     {
+      "prompt_id": "30e1fec7-cec3-44be-9994-0dfc4c3ae54f",
+      "timestamp": 1797157543199
+     }
+    ]
+   ]
+  },
+  "meta": {
+   "9": {
+    "node_id": "9",
+    "display_node": "9",
+    "parent_node": null,
+    "real_node_id": "9"
+   },
+   "18:13": {
+    "node_id": "18:13",
+    "display_node": "18:13",
+    "parent_node": null,
+    "real_node_id": "18:13"
+   }
+  }
+ }
+}

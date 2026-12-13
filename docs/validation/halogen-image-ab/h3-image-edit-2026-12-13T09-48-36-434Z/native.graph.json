@@ -1,0 +1,289 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "weight_dtype": "default"
+  },
+  "_meta": {
+   "title": "Load Diffusion Model"
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+   "type": "minimax",
+   "device": "default"
+  },
+  "_meta": {
+   "title": "Text encoder"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "p-h3-image_vae_int8_convrot.safetensors"
+  },
+  "_meta": {
+   "title": "Load VAE"
+  }
+ },
+ "6": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": [
+    "26",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "megapixels": 4,
+   "resolution_steps": 32
+  },
+  "_meta": {
+   "title": "Scale Image to Total Pixels"
+  }
+ },
+ "9": {
+  "class_type": "PH3ImageConditioning",
+  "inputs": {
+   "clip": [
+    "h3_platos_key",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ],
+   "images.image_1": [
+    "40",
+    0
+   ],
+   "prompt": "Done. The two additions have been applied to every view while leaving the rest of the sheet pixel‑identical:\n\n- **Robe:** A burgundy satin robe is now draped properly over both shoulders (front view, both side views), its glossy folds falling down the arms and back, sitting *on* the shoulders rather than slipping off them. The maroon lace‑trim slip dress remains visible at the neckline and beneath the robe exactly as before.\n- **Room key:** A thin dark ribbon is tied around Akari's neck, with a small brass room key hanging as a pendant at the center of her collarbone. It appears consistently in all full‑body views and in each head/expression panel.\n\nEverything else is unchanged: her face, long wavy purple hair, amber eyes, each expression, pose, body, the maroon slip dress, the four‑view full‑body layout on the left, the six head panels on the right, the panel spacing, and the plain neutral background are all preserved. No other elements were added, removed, or altered.",
+   "width": [
+    "27",
+    0
+   ],
+   "height": [
+    "27",
+    1
+   ]
+  },
+  "_meta": {
+   "title": "p-h3-image Conditioning"
+  }
+ },
+ "10": {
+  "class_type": "BasicGuider",
+  "inputs": {
+   "model": [
+    "18",
+    0
+   ],
+   "conditioning": [
+    "9",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Basic Guider"
+  }
+ },
+ "11": {
+  "class_type": "KSamplerSelect",
+  "inputs": {
+   "sampler_name": "er_sde"
+  },
+  "_meta": {
+   "title": "KSamplerSelect"
+  }
+ },
+ "12": {
+  "class_type": "RandomNoise",
+  "inputs": {
+   "noise_seed": 20261213
+  },
+  "_meta": {
+   "title": "RandomNoise"
+  }
+ },
+ "13": {
+  "class_type": "ManualSigmas",
+  "inputs": {
+   "sigmas": "1.0, 0.984753, 0.967905, 0.951688, 0.925372, 0.881923, 0.810083, 0.528718, 0.0"
+  },
+  "_meta": {
+   "title": "ManualSigmas"
+  }
+ },
+ "14": {
+  "class_type": "SamplerCustomAdvanced",
+  "inputs": {
+   "noise": [
+    "12",
+    0
+   ],
+   "guider": [
+    "10",
+    0
+   ],
+   "sampler": [
+    "11",
+    0
+   ],
+   "sigmas": [
+    "13",
+    0
+   ],
+   "latent_image": [
+    "9",
+    1
+   ]
+  },
+  "_meta": {
+   "title": "SamplerCustomAdvanced"
+  }
+ },
+ "15": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "14",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "VAE Decode"
+  }
+ },
+ "16": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "15",
+    0
+   ],
+   "filename_prefix": "riverfield/h3-image-edit"
+  },
+  "_meta": {
+   "title": "Save Image"
+  }
+ },
+ "18": {
+  "class_type": "MiniMaxH3SigmaShift",
+  "inputs": {
+   "model": [
+    "19",
+    0
+   ],
+   "shift_video": 1,
+   "shift_audio": 1
+  },
+  "_meta": {
+   "title": "ModelSamplingMiniMaxH3 (keep at 1.0)"
+  }
+ },
+ "19": {
+  "class_type": "LoraLoaderModelOnly",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "lora_name": "p-h3-image_lora_bf16.safetensors",
+   "strength_model": 1
+  },
+  "_meta": {
+   "title": "Load LoRA"
+  }
+ },
+ "26": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": {
+    "low": {
+     "baseUrl": "http://127.0.0.1:8000",
+     "ownsTransport": true,
+     "defaultTimeoutMs": 30000,
+     "userAgent": "comfy-sdk-typescript/0.5.0 (node v24.20.0) app/riverfield"
+    },
+    "source": {
+     "contentType": "image/png",
+     "filePath": "Suite_404_Akari_Sheet_Qwen21_Base_2MP.png"
+    },
+    "idempotencyKey": "263c600c-ddb5-43d0-ab5f-707466ba0c26",
+    "hashValue": "blake3:8bd6970a568b44aba8b67f4c47c4b018502ddd4588676de074ecd0241380f796",
+    "idValue": "85d6f340-de49-4965-a39c-e18808cfe99a",
+    "createdNewValue": false
+   }
+  },
+  "_meta": {
+   "title": "Load Image"
+  }
+ },
+ "27": {
+  "class_type": "GetImageSize",
+  "inputs": {
+   "image": [
+    "40",
+    0
+   ]
+  },
+  "_meta": {
+   "title": "Get Image Size"
+  }
+ },
+ "40": {
+  "class_type": "ComfySwitchNode",
+  "inputs": {
+   "on_false": [
+    "26",
+    0
+   ],
+   "on_true": [
+    "6",
+    0
+   ],
+   "switch": false
+  },
+  "_meta": {
+   "title": "Use custom resolution"
+  }
+ },
+ "41": {
+  "class_type": "ImageScaleToTotalPixels",
+  "inputs": {
+   "image": [
+    "26",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "megapixels": 0.97,
+   "resolution_steps": 32
+  },
+  "_meta": {
+   "title": "Upsampler source at 0.97 MP"
+  }
+ },
+ "h3_platos_key": {
+  "class_type": "PlatosKeyPatchCLIP",
+  "inputs": {
+   "clip": [
+    "2",
+    0
+   ],
+   "key_file": "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+   "strength": 1,
+   "key_path_override": "",
+   "apply_to_pooled": false,
+   "inject_token0_sink": true
+  },
+  "_meta": {
+   "title": "Plato's Key Patch CLIP (H3 Plug & Play)"
+  }
+ }
+}
