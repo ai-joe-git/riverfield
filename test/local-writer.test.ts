@@ -48,6 +48,15 @@ test("a verified Halogen status becomes the existing WorkspaceWriter contract", 
 
 test("only the standalone text-only Prompt Enhancer is eligible for the native path", () => {
   assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "t2va", prompt: "A shot." }), true);
+  assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), false);
+  const previous = process.env.RIVERFIELD_HALOGEN_LTX;
+  process.env.RIVERFIELD_HALOGEN_LTX = "1";
+  try {
+    assert.equal(localPromptEnhancerEligible("ltx-prompt-generator", { prompt_mode: "t2v", prompt: "A shot." }), true);
+  } finally {
+    if (previous === undefined) delete process.env.RIVERFIELD_HALOGEN_LTX;
+    else process.env.RIVERFIELD_HALOGEN_LTX = previous;
+  }
   assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "t2va", prompt: "A shot.", video1: {} }), false);
   assert.equal(localPromptEnhancerEligible("h3-dwd-t2v", { prompt_mode: "t2va", prompt: "A shot." }), false);
   assert.equal(localPromptEnhancerEligible("prompt-enhancer", { prompt_mode: "t2va", prompt: "  " }), false);

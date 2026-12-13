@@ -12,12 +12,13 @@ contract and output checks pass.
 |---|---|
 | Persistent runtime (`server/halogen-runtime.ts`) | implemented; exact optimized launch read from BlackRiver; owned container; foreign attach/detect; preflight |
 | Shared client (`server/workspace-writer.ts` + `server/local-writer.ts`) | implemented; image-first option, configurable output bound, MTP mapping, prefix-cache policy, receipts |
-| Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract |
+| Standalone Prompt Enhancer | implemented through the existing `writeWorkspacePrompt` contract; default enabled |
 | Director prompt jobs / `/prompts` / `prepare-prompts` | implemented through the same contract; external `workspace_writer` preserved |
-| Observer visual/comparison | native completion adapter wired; ComfyUI retained when native video/audio is requested |
-| Locked-block asset analysis | native completion adapter wired |
-| Reference QA and derivative QA | native completion adapter wired |
-| Senior continuity review | native completion adapter wired |
+| LTX prompt generator / LTX Director | same adapter wired behind `RIVERFIELD_HALOGEN_LTX=1`; its own prompt A/B is pending |
+| Observer visual/comparison | native completion adapter wired behind `RIVERFIELD_HALOGEN_OBSERVER=1`; ComfyUI retained when native video/audio is requested |
+| Locked-block asset analysis | native completion adapter wired behind the same observer flag; small A/B recorded |
+| Reference QA and derivative QA | native completion adapter wired behind the same observer flag |
+| Senior continuity review | native completion adapter wired behind the same observer flag |
 | Studio writer / production design / screenplay | not migrated |
 | LTX prompt generator and Director inline enhancers | not migrated |
 | Image prompt expanders | not migrated; require per-model contract validation |
@@ -92,6 +93,18 @@ These are conditioning encoders, not autoregressive text generators:
   `TextGenerateV2`.
 - VAE/audio VAE, latent upscalers, SLA, DWD UltraFrame, `apply-overlay`, `wireH3TextEncoder`,
   `wireHyperFlowAlternative`.
+
+## Rollout flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `RIVERFIELD_HALOGEN` | enabled | Master switch for the managed Halogen writer. Set `0` to keep all text work on ComfyUI. |
+| `RIVERFIELD_HALOGEN_LTX` | `0` | Enable the LTX prompt-writer family after its own prompt contract is validated. |
+| `RIVERFIELD_HALOGEN_OBSERVER` | `0` | Enable the observer/asset/reference/continuity family after its contract is validated. |
+| `RIVERFIELD_HALOGEN_PROMPT_MAX_CHARS` | `32000` | Per-prompt completeness bound for the prompt-writer family. |
+| `RIVERFIELD_HALOGEN_MIN_FREE_GIB` | `48` | Runtime preflight reservation. |
+| `RIVERFIELD_HALOGEN_START_TIMEOUT_MS` | `600000` | Maximum cold start wait. |
+| `RIVERFIELD_HALOGEN_ALLOW_COEXIST` | `0` | Permit an external Halogen instance to stay resident during a heavy ComfyUI render. Unsafe by default. |
 
 ## Migration order
 

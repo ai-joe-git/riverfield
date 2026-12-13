@@ -25,6 +25,7 @@ export type LocalWriterReceipt = {
   cachePolicy?: string;
   cacheKey?: string;
   differences: string[];
+  finishReason?: string;
   usage?: unknown;
   timings?: unknown;
   cachedTokens?: number;
@@ -64,10 +65,18 @@ export function hasNativeVideo(values: Record<string, unknown>): boolean {
   return ["video1", "video2", "video3"].some((slot) => values[slot] !== undefined && values[slot] !== null && values[slot] !== "");
 }
 
-/** The standalone Prompt Enhancer is a text-only app; Director segments are handled by the
- *  caller because a mixed timeline keeps ComfyUI for video references. */
+/** The prompt-enhancer family is validated for H3 first. LTX uses the same writer contract but
+ *  its own specialized prompts, so it stays behind an explicit flag until its A/B is recorded. */
+export function localPromptFamilyEnabled(appId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (appId === "prompt-enhancer") return true;
+  if (appId === "ltx-prompt-generator") return ["1", "true", "yes", "on"].includes(String(env.RIVERFIELD_HALOGEN_LTX ?? "0").toLowerCase());
+  return false;
+}
+
+/** Standalone text-only prompt writers. Director segments are handled by the caller because a
+ *  mixed timeline keeps ComfyUI for video references. */
 export function localPromptEnhancerEligible(appId: string, values: Record<string, unknown>): boolean {
-  return appId === "prompt-enhancer"
+  return localPromptFamilyEnabled(appId)
     && typeof values.prompt_mode === "string" && values.prompt_mode.length > 0
     && typeof values.prompt === "string" && values.prompt.trim().length > 0
     && !hasNativeVideo(values);
@@ -78,8 +87,9 @@ export function localWriterCacheKey(appId: string, mode: string, system: string)
 }
 
 export function compactWriterReceipt(receipt: WriterReceipt): LocalWriterReceipt {
-  const raw = receipt.rawResponse as { usage?: unknown; timings?: unknown } | null | undefined;
+  const raw = receipt.rawResponse as { usage?: unknown; timings?: unknown; choices?: Array<{ finish_reason?: string }> } | null | undefined;
   const usage = raw?.usage as { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | undefined;
+  const finishReason = raw?.choices?.[0]?.finish_reason;
   return {
     backend: receipt.backend,
     model: receipt.model,
@@ -92,6 +102,7 @@ export function compactWriterReceipt(receipt: WriterReceipt): LocalWriterReceipt
     contextPolicy: "fresh-system+user",
     ...(typeof receipt.requestParameters.prompt_cache_policy === "string" ? { cachePolicy: receipt.requestParameters.prompt_cache_policy } : {}),
     ...(receipt.promptCacheKey ? { cacheKey: receipt.promptCacheKey } : {}),
+    ...(finishReason ? { finishReason } : {}),
     differences: receipt.differences,
     ...(raw?.usage !== undefined ? { usage: raw.usage } : {}),
     ...(raw?.timings !== undefined ? { timings: raw.timings } : {}),
@@ -163,6 +174,7 @@ export async function localText(writer: WorkspaceWriter, input: LocalTextInput,
       references: [], requestParameters: parameters, contextPolicy: "fresh-system+user",
       ...(input.cachePolicy ? { cachePolicy: input.cachePolicy } : {}),
       ...(input.promptCacheKey ? { cacheKey: input.promptCacheKey } : {}),
+      ...(typeof result.choice?.finish_reason === "string" ? { finishReason: result.choice.finish_reason } : {}),
       differences: [],
       ...(raw?.usage !== undefined ? { usage: raw.usage } : {}),
       ...(raw?.timings !== undefined ? { timings: raw.timings } : {}),

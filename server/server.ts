@@ -45,7 +45,7 @@ import { validateWorkspaceObserver } from "./workspace-observer.ts";
 // web/examples/ holds one example per app, written by lab/publish.py; /api/apps carries it along.
 import { validateWorkspaceWriter, validateWriterReferences, writeWorkspacePrompt, writerHash, validateWorkspaceImages, resolveNativeWriter, nativeDialogueLines, plainDirectorDraft, type WorkspaceWriter, type WriterReceipt } from "./workspace-writer.ts";
 import { HalogenRuntime } from "./halogen-runtime.ts";
-import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
+import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localPromptFamilyEnabled, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
 import { acquireTextPhase } from "./text-phase.ts";
 import { createLocalObserverComplete } from "./local-observer.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -739,7 +739,7 @@ function startPromptJob(app: App, rawValues: Record<string, unknown>, index: num
         let session: NativeWriterSession | null = null;
         // Video references stay on ComfyUI for this first integration. Only a timeline with no
         // native video input is eligible for the local Halogen writer.
-        if (!hasNativeVideo(values as Record<string, unknown>)) {
+        if (!hasNativeVideo(values as Record<string, unknown>) && localPromptFamilyEnabled(enhancer.id)) {
           const system = resolveNativeWriter(enhancer, mode).system;
           session = await beginNativeWriter({ appId: app.id, mode, system });
         }
@@ -3138,7 +3138,7 @@ const server = createServer(async (req, res) => {
           const mode = String(values.prompt_mode ?? (values.flex_mode === "ref2va" ? "ref2va" : "t2va"));
           let session: NativeWriterSession | null = null;
           let fallbackReason = "";
-          if (!hasNativeVideo(values as Record<string, unknown>)) {
+          if (!hasNativeVideo(values as Record<string, unknown>) && localPromptFamilyEnabled(enhancer.id)) {
             const system = resolveNativeWriter(enhancer, mode).system;
             session = await beginNativeWriter({ appId: app.id, mode, system });
           }
@@ -3547,6 +3547,8 @@ const server = createServer(async (req, res) => {
         let session: NativeWriterSession | null = null;
         const sessionState: { release: (() => Promise<void>) | null } = { release: null };
         const ensureSession = async (): Promise<{ writer: WorkspaceWriter; release: () => Promise<void>; cacheKey: string }> => {
+          if (!localPromptFamilyEnabled(enhancer.id))
+            throw new InputError(`The native ${enhancer.id} writer family is not enabled; select the active BlackRiver local model or enable its Halogen validation flag.`);
           if (!session) {
             const mode = "ref2va";
             session = await beginNativeWriter({ signal: controller.signal, appId: app.id, mode, system: resolveNativeWriter(enhancer, mode).system });
@@ -3797,7 +3799,7 @@ const server = createServer(async (req, res) => {
               }
             }
           }
-          const localPromptOnly = app.id === "prompt-enhancer" && localWriterEnabled()
+          const localPromptOnly = localWriterEnabled()
             && localPromptEnhancerEligible(app.id, resolved as Record<string, unknown>) && halogen.configured();
           if (!localPromptOnly) {
             try {

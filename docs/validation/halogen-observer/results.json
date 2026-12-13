@@ -1,0 +1,297 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-13T01:27:11.334Z",
+  "model": "qwen3.8-27b-heretic-w4a8",
+  "promptHash": "16a29a5fd8dc0863520f4a0e4ed88a42635fa32824a7e733b512d716eedf4576",
+  "referenceHashes": {
+    "akari": "4dec3e809e11da8ed34a884065f9b6dd937d5972fb7d1ee6c6635d0dc60a2bde",
+    "daichi": "6534135b292d9cabbb594be8388028dd3f83d3aef25805be2d0771f7afc2f5ac"
+  },
+  "loadMs": 14501.971252000018,
+  "modelStarts": 1,
+  "results": [
+    {
+      "label": "A-cold",
+      "asset": "akari",
+      "totalMs": 65669.238073,
+      "text": "Long dark purple hair with a centre part, amber-brown eyes, small closed or open mouth, no headwear, torso garment is a deep maroon slip dress with lace trim at the neckline and thin straps, no visible buttons or collar, front details include a fitted bodice and flowing skirt, hands are bare with natural skin tone, legs are not visible beneath the long dress, silhouette word: elegant.",
+      "validity": {
+        "length": 387,
+        "empty": false,
+        "listOrHeading": false,
+        "preamble": false,
+        "namesTheSubject": false,
+        "paragraph": true
+      },
+      "model": "qwen3.8-27b-heretic-w4a8"
+    },
+    {
+      "label": "A-warm",
+      "asset": "akari",
+      "totalMs": 70646.216874,
+      "text": "Long dark purple hair with a centre part, amber-brown eyes, small closed or open mouth, no headwear, torso garment is a deep maroon slip dress with lace trim at the neckline and thin straps, no visible buttons or collar, front details include a fitted bodice and flowing skirt, hands are bare with natural skin tone, legs are not visible beneath the long dress, silhouette word: elegant.",
+      "validity": {
+        "length": 387,
+        "empty": false,
+        "listOrHeading": false,
+        "preamble": false,
+        "namesTheSubject": false,
+        "paragraph": true
+      },
+      "model": "qwen3.8-27b-heretic-w4a8"
+    },
+    {
+      "label": "B-load",
+      "loadMs": 14501.971252000018,
+      "modelStarts": 1
+    },
+    {
+      "label": "B-cold",
+      "asset": "akari",
+      "totalMs": 7346.036110999994,
+      "text": "Oval head geometry with long, dark purple hair featuring lighter violet highlights and a center part. Large amber eyes with distinct highlights and defined upper lashes. A small mouth with pink lips. No headwear is present. The torso is covered by a burgundy slip dress with thin spaghetti straps and lace trim along the neckline, worn beneath a matching burgundy robe with wide sleeves. There are no visible pockets or front button details. Hands are bare with a light skin tone. The legs are covered by the long burgundy dress extending downwards. The recognisable silhouette is long dark hair.",
+      "validity": {
+        "length": 596,
+        "empty": false,
+        "listOrHeading": false,
+        "preamble": false,
+        "namesTheSubject": false,
+        "paragraph": true
+      },
+      "receipt": {
+        "backend": "halogen",
+        "model": "qwen4-35b-a3b-abliterated",
+        "runtimeVersion": "0.23.1",
+        "systemSha256": "5e9bc03d384b2d7edb40e715606a53ed88cefebd4ee4ececbe26fbabda82ef4f",
+        "userSha256": "16a29a5fd8dc0863520f4a0e4ed88a42635fa32824a7e733b512d716eedf4576",
+        "finalPromptSha256": "5e763cda2e3dcbc4ed76e4a18c1dd0439c832ca40a2e0d088f58a1578f69882a",
+        "references": [],
+        "requestParameters": {
+          "stream": false,
+          "max_tokens": 1200,
+          "temperature": 0.1,
+          "top_p": 0.9,
+          "top_k": 0,
+          "seed": 0,
+          "enable_thinking": false,
+          "reasoning_effort": "none"
+        },
+        "contextPolicy": "fresh-system+user",
+        "cacheKey": "riverfield:observer:json:5e9bc03d384b2d7e",
+        "finishReason": "stop",
+        "differences": [],
+        "usage": {
+          "prompt_tokens": 2334,
+          "completion_tokens": 117,
+          "total_tokens": 2451,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 2334,
+          "predicted_n": 117,
+          "prompt_ms": 1053.1,
+          "predicted_ms": 1946.3,
+          "prompt_per_second": 2216.314,
+          "predicted_per_second": 60.114,
+          "cache_n": 0,
+          "disk_restore_n": 0,
+          "disk_restore_ms": 0,
+          "draft_n": 239,
+          "draft_n_accepted": 65,
+          "speculation": {
+            "drafter": "mtp",
+            "rounds": 52,
+            "head": {
+              "rounds": 52,
+              "drafted": 239,
+              "accepted": 65
+            },
+            "lookup": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            },
+            "grammar": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            }
+          }
+        },
+        "promptTokens": 2334,
+        "completionTokens": 117
+      },
+      "model": "qwen3.8-27b-heretic-w4a8"
+    },
+    {
+      "label": "B-warm",
+      "asset": "akari",
+      "totalMs": 5187.488379999995,
+      "text": "Oval head geometry with long, dark purple hair featuring lighter violet highlights and a center part. Large amber eyes with distinct highlights and defined upper lashes. A small mouth with pink lips. No headwear is present. The torso is covered by a burgundy slip dress with thin spaghetti straps and lace trim along the neckline, worn beneath a matching burgundy robe with wide sleeves. There are no visible pockets or front button details. Hands are bare with a light skin tone. The legs are covered by the long burgundy dress extending downwards. The recognisable silhouette is long dark hair.",
+      "validity": {
+        "length": 596,
+        "empty": false,
+        "listOrHeading": false,
+        "preamble": false,
+        "namesTheSubject": false,
+        "paragraph": true
+      },
+      "receipt": {
+        "backend": "halogen",
+        "model": "qwen4-35b-a3b-abliterated",
+        "runtimeVersion": "0.23.1",
+        "systemSha256": "5e9bc03d384b2d7edb40e715606a53ed88cefebd4ee4ececbe26fbabda82ef4f",
+        "userSha256": "16a29a5fd8dc0863520f4a0e4ed88a42635fa32824a7e733b512d716eedf4576",
+        "finalPromptSha256": "5e763cda2e3dcbc4ed76e4a18c1dd0439c832ca40a2e0d088f58a1578f69882a",
+        "references": [],
+        "requestParameters": {
+          "stream": false,
+          "max_tokens": 1200,
+          "temperature": 0.1,
+          "top_p": 0.9,
+          "top_k": 0,
+          "seed": 0,
+          "enable_thinking": false,
+          "reasoning_effort": "none"
+        },
+        "contextPolicy": "fresh-system+user",
+        "cacheKey": "riverfield:observer:json:5e9bc03d384b2d7e",
+        "finishReason": "stop",
+        "differences": [],
+        "usage": {
+          "prompt_tokens": 2334,
+          "completion_tokens": 117,
+          "total_tokens": 2451,
+          "prompt_tokens_details": {
+            "cached_tokens": 2334
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 0,
+          "predicted_n": 117,
+          "prompt_ms": 0.4,
+          "predicted_ms": 1902.7,
+          "prompt_per_second": 0,
+          "predicted_per_second": 61.492,
+          "cache_n": 2334,
+          "disk_restore_n": 0,
+          "disk_restore_ms": 0,
+          "draft_n": 236,
+          "draft_n_accepted": 65,
+          "speculation": {
+            "drafter": "mtp",
+            "rounds": 52,
+            "head": {
+              "rounds": 52,
+              "drafted": 236,
+              "accepted": 65
+            },
+            "lookup": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            },
+            "grammar": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            }
+          }
+        },
+        "promptTokens": 2334,
+        "completionTokens": 117,
+        "cachedTokens": 2334
+      },
+      "model": "qwen3.8-27b-heretic-w4a8"
+    },
+    {
+      "label": "B-different-image",
+      "asset": "daichi",
+      "totalMs": 7420.901082999975,
+      "text": "A young male character with messy, dark hair featuring subtle purple highlights and a slightly angular face shape. He has large, expressive brown eyes with prominent eyelashes and a small, neutral mouth. He is not wearing any headwear. His torso is covered by a white, long-sleeved button-down shirt with the top buttons undone, revealing a bit of his chest, and the sleeves are rolled up to his elbows. The shirt has a classic collar and no visible pockets or front details other than the buttons. His hands are bare with a light skin tone. He wears dark, straight-leg trousers that appear to be black or dark charcoal, paired with dark brown dress shoes. The recognisable silhouette word for him at ten metres is \"disheveled.",
+      "validity": {
+        "length": 727,
+        "empty": false,
+        "listOrHeading": false,
+        "preamble": false,
+        "namesTheSubject": false,
+        "paragraph": true
+      },
+      "receipt": {
+        "backend": "halogen",
+        "model": "qwen4-35b-a3b-abliterated",
+        "runtimeVersion": "0.23.1",
+        "systemSha256": "5e9bc03d384b2d7edb40e715606a53ed88cefebd4ee4ececbe26fbabda82ef4f",
+        "userSha256": "16a29a5fd8dc0863520f4a0e4ed88a42635fa32824a7e733b512d716eedf4576",
+        "finalPromptSha256": "acf7912f1ed2bc00eccb087ea8b55a6bcdd9510680398a17b75ce78bcc98069f",
+        "references": [],
+        "requestParameters": {
+          "stream": false,
+          "max_tokens": 1200,
+          "temperature": 0.1,
+          "top_p": 0.9,
+          "top_k": 0,
+          "seed": 0,
+          "enable_thinking": false,
+          "reasoning_effort": "none"
+        },
+        "contextPolicy": "fresh-system+user",
+        "cacheKey": "riverfield:observer:json:5e9bc03d384b2d7e",
+        "finishReason": "stop",
+        "differences": [],
+        "usage": {
+          "prompt_tokens": 2334,
+          "completion_tokens": 152,
+          "total_tokens": 2486,
+          "prompt_tokens_details": {
+            "cached_tokens": 128
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "timings": {
+          "prompt_n": 2206,
+          "predicted_n": 152,
+          "prompt_ms": 893.7,
+          "predicted_ms": 2290.9,
+          "prompt_per_second": 2468.39,
+          "predicted_per_second": 66.349,
+          "cache_n": 128,
+          "disk_restore_n": 0,
+          "disk_restore_ms": 0,
+          "draft_n": 293,
+          "draft_n_accepted": 92,
+          "speculation": {
+            "drafter": "mtp",
+            "rounds": 60,
+            "head": {
+              "rounds": 60,
+              "drafted": 293,
+              "accepted": 92
+            },
+            "lookup": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            },
+            "grammar": {
+              "rounds": 0,
+              "drafted": 0,
+              "accepted": 0
+            }
+          }
+        },
+        "promptTokens": 2334,
+        "completionTokens": 152,
+        "cachedTokens": 128
+      },
+      "model": "qwen3.8-27b-heretic-w4a8"
+    }
+  ]
+}

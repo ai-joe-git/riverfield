@@ -12,6 +12,20 @@ import { localText, localWriterCacheKey, localWriterEnabled, resolveLocalWriter,
 
 export type LocalObserverComplete = (values: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; jobId?: string; maxOutputTokens?: number; receipt?: LocalWriterReceipt }>;
 
+function observerTextProblem(text: string, finishReason?: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "empty output";
+  if (finishReason === "length") return "output token limit";
+  if (trimmed.length > 200 && !/[.!?…]["'”’)\]]?$/.test(trimmed)) return "missing terminal punctuation";
+  const pairs: Array<[string, string]> = [['"', '"'], ["“", "”"], ["‘", "’"], ["(", ")"], ["[", "]"]];
+  for (const [open, close] of pairs) {
+    const left = trimmed.split(open).length - 1;
+    const right = trimmed.split(close).length - 1;
+    if (open === close ? left % 2 !== 0 : left !== right) return `unbalanced ${open}${close}`;
+  }
+  return "";
+}
+
 export function createLocalObserverComplete({ halogen, runner }: { halogen: HalogenRuntime; runner: Runner }): LocalObserverComplete | undefined {
   if (!localWriterEnabled()) return undefined;
   // The observer family is migrated after the prompt-enhancer A/B. Until its own contract
@@ -30,11 +44,10 @@ export function createLocalObserverComplete({ halogen, runner }: { halogen: Halo
       if (!writer) throw new Error("Halogen is not serving the target writer.");
       const images = Array.from({ length: 9 }, (_, index) => values[`frame${index + 1}`]).filter(isFileValue) as FileValue[];
       const system = String(values.system_prompt ?? "");
-      const result = await localText(writer, {
-        system,
-        prompt: String(values.prompt ?? ""),
-        images,
-        maxTokens: Number(values.max_output_tokens ?? 4096),
+      const prompt = String(values.prompt ?? "");
+      const requested = Number(values.max_output_tokens ?? 4096);
+      const complete = (maxTokens: number) => localText(writer, {
+        system, prompt, images, maxTokens,
         temperature: Number(values.temperature ?? 0.1),
         topP: Number(values.top_p ?? 0.9),
         topK: Number(values.top_k ?? 64),
@@ -44,7 +57,18 @@ export function createLocalObserverComplete({ halogen, runner }: { halogen: Halo
         promptCacheKey: localWriterCacheKey("observer", "json", system),
         signal,
       });
-      return { text: result.text, receipt: result.receipt };
+      let maxOutputTokens = Number.isSafeInteger(requested) && requested > 0 ? requested : 4096;
+      let result = await complete(maxOutputTokens);
+      let problem = observerTextProblem(result.text, result.choice?.finish_reason);
+      if (problem && maxOutputTokens < 8192) {
+        maxOutputTokens = Math.min(8192, Math.max(maxOutputTokens * 2, maxOutputTokens + 512));
+        result = await complete(maxOutputTokens);
+        problem = observerTextProblem(result.text, result.choice?.finish_reason);
+      }
+      if (problem)
+        throw new Error(`The native observer returned an incomplete description (${problem}); the task was not accepted.`);
+      const text = result.text.trim();
+      return { text, maxOutputTokens, receipt: result.receipt };
     } finally {
       await release().catch(() => undefined);
     }
