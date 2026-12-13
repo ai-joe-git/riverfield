@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "verifiedAt": "2026-12-13T11:35:00.000Z",
+  "productionId": "suite-404",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "episodeId": "suite-404-s01-e26",
+  "episodeNumber": 26,
+  "episodeTitle": "The Silent Karaoke",
+  "previousEpisodeId": "suite-404-s01e01",
+  "previousTitle": "SUITE 404",
+  "idempotentRerun": true,
+  "allocationEvents": 1,
+  "sceneCreationEvents": 4,
+  "sceneUpdateEvents": 4,
+  "episodesTotal": 26,
+  "preservedEpisode": {
+    "id": "suite-404-s01e01",
+    "number": 1,
+    "title": "Passion Max",
+    "scenes": 16
+  },
+  "restoredBlocks": [
+    {
+      "id": "lb-character-daichi-character-sheet",
+      "label": "Daichi Character Sheet",
+      "version": 3,
+      "status": "draft",
+      "assetIds": [
+        "suite404-official-daichi-character-sheet"
+      ],
+      "textSha": "9f28d5d9bfd93c403f745482de119572e2d284dcee0b66fcc36dc444d2728559"
+    },
+    {
+      "id": "lb-character-yumi-akari-friend-character-sheet",
+      "label": "Yumi Akari Friend Character Sheet",
+      "version": 4,
+      "status": "draft",
+      "assetIds": [
+        "suite404-asset-20261124-223056504-786b-1"
+      ],
+      "textSha": "1e48b4c81e3e7566d57b35ef262e5234244683258ac07c7f12e93cc46ecb05ec"
+    }
+  ],
+  "archivedDuplicateBlocks": [
+    "lb-prop-lyric-screen",
+    "lb-prop-microphone",
+    "lb-setting-karaoke-lounge",
+    "lb-style-studio-style"
+  ],
+  "canonicalBlocks": {
+    "akari": {
+      "id": "lb-character-akari-character-sheet",
+      "label": "Akari Character Sheet",
+      "version": 1,
+      "status": "draft",
+      "assetIds": [
+        "suite404-official-akari-character-sheet"
+      ],
+      "textSha": "86d30582bc2fe73f77f94550e32a5dc4aaf767a5d6a0be6071ea5a025407f3ae"
+    },
+    "daichi": {
+      "id": "lb-character-daichi-character-sheet",
+      "label": "Daichi Character Sheet",
+      "version": 3,
+      "status": "draft",
+      "assetIds": [
+        "suite404-official-daichi-character-sheet"
+      ],
+      "textSha": "9f28d5d9bfd93c403f745482de119572e2d284dcee0b66fcc36dc444d2728559"
+    },
+    "karaoke": {
+      "id": "lb-setting-suite-404-karaoke-lounge-master",
+      "label": "Suite 404 Karaoke Lounge Master",
+      "version": 1,
+      "status": "draft",
+      "assetIds": [
+        "suite404-asset-20261125-004432649-6383-1"
+      ],
+      "textSha": "3c40328fa28822d2f27f400d7978acd8bc85a4a03478503ae552fd9dc0cf19d6"
+    },
+    "microphone": {
+      "id": "lb-prop-karaoke-microphone-prop",
+      "label": "Karaoke Microphone Prop",
+      "version": 1,
+      "status": "draft",
+      "assetIds": [
+        "suite404-asset-20261124-235658992-0df9-1"
+      ],
+      "textSha": "89a97488e6da2fb6683ae727c9ae08f1808517fb26b89db6deaa08ac3d7f46bd"
+    },
+    "style": {
+      "id": "lb-style-suite-404-anime-style",
+      "label": "SUITE 404 Anime Style",
+      "version": 1,
+      "status": "draft",
+      "assetIds": [],
+      "textSha": "8f52c5593156a9dfb7abc3c0b18dc7fc4b9967ae0aa7dd15086b7fc2714c5513"
+    }
+  },
+  "scenes": [
+    {
+      "id": "suite-404-e26-sc001",
+      "title": "The Grand Entrance",
+      "episodeId": "suite-404-s01-e26",
+      "characters": [
+        "DAICHI",
+        "AKARI"
+      ]
+    },
+    {
+      "id": "suite-404-e26-sc002",
+      "title": "The Static Void",
+      "episodeId": "suite-404-s01-e26",
+      "characters": [
+        "DAICHI",
+        "AKARI"
+      ]
+    },
+    {
+      "id": "suite-404-e26-sc003",
+      "title": "The Invisible Belt",
+      "episodeId": "suite-404-s01-e26",
+      "characters": [
+        "DAICHI",
+        "AKARI"
+      ]
+    },
+    {
+      "id": "suite-404-e26-sc004",
+      "title": "The Natural Note",
+      "episodeId": "suite-404-s01-e26",
+      "characters": [
+        "DAICHI",
+        "AKARI"
+      ]
+    }
+  ],
+  "run": {
+    "status": "paused",
+    "stage": "awaiting_human",
+    "title": "The Silent Karaoke",
+    "episodeId": "suite-404-s01-e26",
+    "delivery": null,
+    "intelligenceReceipts": 0,
+    "progress": {
+      "stage": "write",
+      "sceneIndex": 0,
+      "scenesTotal": 4,
+      "completedScenes": 0,
+      "percent": 0,
+      "message": "Recovered to S01E26 (The Silent Karaoke) after an episode-scoping error; paused before writing.",
+      "updatedAt": "2026-12-13T11:30:50.419Z"
+    }
+  },
+  "noMediaGenerated": true,
+  "studioResumed": false
+}

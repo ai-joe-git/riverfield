@@ -322,8 +322,12 @@ export class HalogenRuntime {
     return this.configCache;
   }
 
-  configured(): boolean {
-    try { this.config(); return true; } catch { return false; }
+  configured(): boolean { return this.configurationError() === null; }
+
+  /** The exact reason the managed launch selection is unusable, or null. Never swallowed. */
+  configurationError(force = false): string | null {
+    try { this.config(force); return null; }
+    catch (error) { return (error as Error).message || String(error); }
   }
 
   private async json<T>(path: string, timeout: number): Promise<T | null> {

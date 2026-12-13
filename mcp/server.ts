@@ -519,19 +519,21 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     inputSchema: {
       brief: z.string().min(8).max(64000).describe("The commission. Example: 'Create a hilarious new 3-minute episode of The Big Bang Theory.' A long source script is accepted up to 64k characters; the writer still works from bounded scene contexts."),
       duration_seconds: z.number().min(20).max(36000).optional().describe("Target runtime. Default 180. The final cut is reported against this; it is never padded."),
-      title: z.string().max(160).optional().describe("Optional production title override."),
+      title: z.string().max(160).optional().describe("Optional production title override for a new production. When production_id is supplied, this is the new episode's title (or pass episode_title)."),
+      episode_title: z.string().max(160).optional().describe("Optional title of the new episode inside an existing production. Never renames the production or an existing episode."),
       production_id: z.string().max(160).optional().describe("Continue an existing Production Engine universe instead of resolving one."),
       request_id: z.string().max(200).optional().describe("Idempotency key; retry returns the same studio."),
       options: studioOptionsShape.optional(),
     },
-  }, async ({ brief, duration_seconds, title, production_id, request_id, options }) => {
+  }, async ({ brief, duration_seconds, title, episode_title, production_id, request_id, options }) => {
     try {
       // Self-contained by default: no harness model, no mandatory text tasks. Any MCP client can
       // commission; a harness may opt into its own LLM with text_tasks:true.
       const mergedOptions = { ...(options ?? {}) };
       return text(await call("/api/studio", { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" },
         body: JSON.stringify({ brief, ...(duration_seconds !== undefined ? { duration_seconds } : {}), ...(title ? { title } : {}),
-          ...(production_id ? { production_id } : {}), ...(request_id ? { command_key: request_id } : {}), options: mergedOptions }) }), true);
+          ...(episode_title ? { episode_title } : {}), ...(production_id ? { production_id } : {}),
+          ...(request_id ? { command_key: request_id } : {}), options: mergedOptions }) }), true);
     } catch (e) { return fail(e); }
   });
 

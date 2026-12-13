@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-13",
+  "principle": "Autonomous Studio intelligence resolves Halogen at execution time. A missing backend is a HALOGEN_UNAVAILABLE/HALOGEN_REQUIRED failure, never a ComfyUI autoregressive fallback.",
+  "backend": {
+    "required": "Halogen Qwen4-35B-A3B writer family",
+    "resolution": "assertStudioHalogen() + resolveLocalWriter() per request",
+    "receipts": "StudioState.intelligence[] (backend, model, runtime, task, tokens, timings)",
+    "legacy": "Only when allowLegacyText is set by a test or RIVERFIELD_STUDIO_LEGACY=1"
+  },
+  "routes": [
+    { "task": "style_direction", "system": "STUDIO_ART_DIRECTOR_SYSTEM", "adapter": "localText", "quality": "studio", "legacy": "deriveStyle only with allowLegacyText" },
+    { "task": "production_design", "system": "studio-writer design mode", "adapter": "localComplete", "quality": "studio", "legacy": "studio-writer app only with allowLegacyText" },
+    { "task": "production_design_qa", "system": "studio-writer design_qa mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
+    { "task": "design_adjudicate", "system": "studio-writer design_adjudicate mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
+    { "task": "design_patch", "system": "studio-writer design_patch mode", "adapter": "localComplete", "quality": "studio-review", "legacy": "only with allowLegacyText" },
+    { "task": "screenplay_outline", "system": "STUDIO_WRITER_SYSTEM.outline/outline_silent", "adapter": "localComplete", "quality": "studio", "legacy": "only with allowLegacyText" },
+    { "task": "screenplay_repair", "system": "STUDIO_WRITER_SYSTEM.repair", "adapter": "localComplete", "quality": "studio-repair", "legacy": "only with allowLegacyText" },
+    { "task": "screenplay_revise", "system": "STUDIO_WRITER_SYSTEM.revise", "adapter": "localComplete", "quality": "studio-repair", "legacy": "only with allowLegacyText" },
+    { "task": "h3_prompt", "system": "native H3 t2va/ref2va writer system", "adapter": "localText", "quality": "prompt-writer", "legacy": "prompt-enhancer only with allowLegacyText" },
+    { "task": "asset_analysis", "system": "locked identity observer", "adapter": "localObserver(asset)", "quality": "observer", "legacy": "disabled; HALOGEN_REQUIRED" },
+    { "task": "qa_observation", "system": "image QA observer", "adapter": "localObserver / studioTextTasks", "quality": "visual", "legacy": "disabled; HALOGEN_REQUIRED" },
+    { "task": "reference_qa", "system": "REFERENCE_QA_SYSTEM", "adapter": "localObserver(reference-qa)", "quality": "reference-qa", "legacy": "disabled; HALOGEN_REQUIRED" },
+    { "task": "comparison", "system": "comparison observer", "adapter": "localObserver(comparison)", "quality": "comparison", "legacy": "disabled; HALOGEN_REQUIRED" },
+    { "task": "continuity", "system": "continuity observer", "adapter": "localObserver(continuity)", "quality": "continuity", "legacy": "disabled; HALOGEN_REQUIRED" }
+  ],
+  "not_intelligence": [
+    "diffusion text encoders (H3/Flux/Qwen-Image conditioning)",
+    "PLATO and vision conditioning",
+    "ASR transcription",
+    "VAE decode/encode"
+  ],
+  "evidence": {
+    "tests": [
+      "test/studio-intelligence-routing.test.ts: the real Studio service fails closed without a native intelligence backend",
+      "test/studio-intelligence-routing.test.ts: Studio complete records the actual native backend receipt",
+      "test/studio-intelligence-routing.test.ts: pause aborts the in-flight Studio task and prevents a checkpoint transition",
+      "test/studio-service.test.ts: a stopped QA defect leaves a resumable run and never delivers bad media"
+    ],
+    "previousIncident": {
+      "symptom": "ComfyUI loaded qwen3.5_9b_uncensored_w4a8.safetensors and ran studio-writer at ~7 tok/s",
+      "rootCause": [
+        "createLocalStudioComplete returned undefined when halogen.configured() was false",
+        "configured() swallowed the configuration exception",
+        "server.ts captured the adapter once during initialization",
+        "StudioService.complete() silently used Runner.generateText",
+        "compileScene used runner.generateText and warning-only fallbacks",
+        "style direction used deriveStyle and observers/asset analysis had ComfyUI fallbacks"
+      ],
+      "fix": "execution-time resolution, fail-closed errors, no configured() capture, no warning-only fallback"
+    }
+  }
+}

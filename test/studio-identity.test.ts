@@ -46,17 +46,45 @@ test("a named franchise resolves from its tested characters, not a fuzzy title",
   assert.equal(resolveFranchise("Scene 1: The Office Window. She watches the frozen sun.", loaded).franchise, undefined);
 });
 
-test("a production is created once and re-resolved by title", () => {
+test("a production is created once but every commission allocates the next episode", () => {
   const { store } = fixture();
   const brief = "Create a hilarious new 3-minute episode of The Big Bang Theory.";
   const first = resolveProduction(store, { brief, title: "The Big Bang Theory" });
   assert.equal(first.created, true);
+  assert.equal(first.episodeNumber, 1);
   const second = resolveProduction(store, { brief, title: "The Big Bang Theory" });
   assert.equal(second.created, false);
   assert.equal(second.productionId, first.productionId);
   assert.equal(second.seasonId, first.seasonId);
-  assert.equal(second.episodeId, first.episodeId);
+  assert.equal(second.episodeNumber, 2);
+  assert.notEqual(second.episodeId, first.episodeId);
+  assert.equal(store.snapshot(first.productionId).episodes.length, 2);
+});
+
+test("an explicit existing production allocates the next episode and preserves its title", () => {
+  const { store } = fixture();
+  const first = resolveProduction(store, { brief: "First commission", title: "SUITE 404" });
+  for (let n = 2; n <= 25; n += 1)
+    store.createEpisode(first.productionId, { seasonId: first.seasonId, number: n, title: `Episode ${n}` }, actor);
+  const next = resolveProduction(store, { brief: "The Silent Karaoke", title: "The Silent Karaoke", existingProductionId: first.productionId });
+  assert.equal(next.created, false);
+  assert.equal(next.seasonNumber, 1);
+  assert.equal(next.episodeNumber, 26);
+  assert.equal(next.episodeId, `${first.seasonId}-e26`);
+  assert.equal(next.episodeTitle, "The Silent Karaoke");
+  assert.equal(store.snapshot(first.productionId).episodes.filter((episode) => episode.number <= 25).length, 25);
+});
+
+test("episode allocation is idempotent for a command key and never reuses a number", () => {
+  const { store } = fixture();
+  const first = resolveProduction(store, { brief: "Retry commission", title: "SUITE 404", commandKey: "mcp-request-1" });
+  const retry = resolveProduction(store, { brief: "Retry commission", title: "SUITE 404", commandKey: "mcp-request-1" });
+  assert.equal(retry.episodeId, first.episodeId);
+  assert.equal(retry.episodeNumber, 1);
   assert.equal(store.snapshot(first.productionId).episodes.length, 1);
+  const different = resolveProduction(store, { brief: "Another commission", title: "SUITE 404", commandKey: "mcp-request-2" });
+  assert.equal(different.episodeNumber, 2);
+  assert.notEqual(different.episodeId, first.episodeId);
 });
 
 test("the cast is the named library characters plus tested good cast, never the unusable ones", () => {
@@ -156,4 +184,32 @@ test("typed segment identities resolve to registry keys", () => {
   assert.deepEqual(segmentIdentities({ characters: ["SHELDON_COOPER", "UNKNOWN"] }, identity), {
     characters: ["SHELDON_COOPER"], setting: "APARTMENT", style: "STUDIO_STYLE",
   });
+});
+
+test("existing canonical reference blocks win over a same-named text stub or library alias", () => {
+  const { store } = fixture();
+  const production = resolveProduction(store, { brief: "SUITE 404", title: "SUITE 404" });
+  const canonical = store.recordLockedBlock(production.productionId, {
+    kind: "CHARACTER", key: "AKARI_CHARACTER_SHEET", label: "Akari Character Sheet",
+    text: "AKARI CHARACTER SHEET — canonical long purple hair and amber eyes.",
+    source: { method: "asset-analysis", assetIds: ["akari-official"], assetHashes: { "akari-official": "hash" } },
+  }, actor, "canonical-akari").lockedBlocks;
+  store.recordLockedBlock(production.productionId, {
+    kind: "CHARACTER", key: "YUMI_AKARI_FRIEND_CHARACTER_SHEET", label: "Yumi Akari Friend Character Sheet",
+    text: "YUMI AKARI FRIEND CHARACTER SHEET — a different friend with short brown hair.",
+    aliases: ["Akari", "Yumi"],
+  }, actor, "yumi");
+  const snapshot = store.snapshot(production.productionId);
+  const cast = resolveCast({ brief: "Akari waits in the karaoke lounge.", library: { characters: [] }, snapshot });
+  assert.equal(cast.cast.find((row) => /akari/i.test(row.name))?.blockId, "lb-character-akari-character-sheet");
+
+  const identity = ensureIdentityBlocks(store, {
+    productionId: production.productionId, episodeId: production.episodeId,
+    cast: [{ key: "AKARI", name: "Akari", description: "A generated appearance that must not win.", source: "design", recurring: true }],
+    style: "", settings: [],
+  });
+  const block = store.snapshot(production.productionId).lockedBlocks[canonical["lb-character-akari-character-sheet"].id];
+  assert.equal(identity.cast[0].blockId, block.id);
+  assert.match(block.text, /canonical long purple hair/);
+  assert.doesNotMatch(block.text, /generated appearance/);
 });

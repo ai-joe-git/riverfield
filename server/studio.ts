@@ -15,11 +15,11 @@ import type { Runner } from "./runner.ts";
 import { ProductionRunEngine, sceneRenderCount, type AutonomyVerdict, type RunAdapters, type RunContext } from "./production-run.ts";
 import { buildRunQaExpectations, evaluateObservationReport, type RunQaResult } from "./run-qa.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
-import { declaresOriginalProduction, ensureIdentityBlocks, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
+import { declaresOriginalProduction, ensureIdentityBlocks, identityName, loadCharacterLibrary, resolveCast, resolveFranchise, resolveProduction, segmentIdentities, type CharacterLibrary } from "./studio-identity.ts";
 import { planActs, scaffoldScenes, slugifyTitle, validateScreenplay } from "./studio-plan.ts";
 import { StudioWriter, STUDIO_WRITER_SYSTEM, STUDIO_ART_DIRECTOR_SYSTEM, type StudioComplete } from "./studio-writer.ts";
-import type { LocalStudioComplete } from "./local-studio.ts";
-import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, fallbackDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
+import type { LocalStudioComplete, LocalStudioText } from "./local-studio.ts";
+import { PRODUCTION_DESIGN_SYSTEM, bindSetting, designPrompt, parseProductionDesign, normalizeEntityKey, isPlaceholderIdentity, settingMatchesLocation, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, applyDesignPatches, blockingDesignFindings, designPatchPrompt, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, deterministicDesignPatches, mergeDesignFindings, parseDesignPatches, parseDesignQa, type DesignFinding, type DesignQaReport } from "./studio-design-qa.ts";
 import { studioTextTasks } from "./studio-text-tasks.ts";
 import { compileScene } from "./studio-compile.ts";
@@ -42,8 +42,12 @@ export type StudioDependencies = {
   outDir: string;
   /** Native writer app id (defaults to the dedicated studio writer). */
   writerApp?: string;
-  /** Native Halogen completion for the Studio writer family, when its validation gate is on. */
+  /** Native Halogen completion for the Studio writer family, resolved at execution time. */
   localComplete?: LocalStudioComplete;
+  /** Native Halogen completion for arbitrary exact system/user tasks (style, H3 prompts, QA). */
+  localText?: LocalStudioText;
+  /** Test/offline escape hatch only. The production server never sets it. */
+  allowLegacyText?: boolean;
   enhancerApp?: string;
   /** Installed H3 writer checkpoints, tried in order. */
   enhancerModels?: string[];
@@ -67,6 +71,7 @@ export type CommissionInput = {
   brief: string;
   durationSeconds?: number;
   title?: string;
+  episodeTitle?: string;
   options?: Partial<StudioOptions>;
   commandKey?: string;
   productionId?: string;
@@ -177,10 +182,18 @@ const receiptStatus = (run: ProductionRun): StudioReceipt["status"] => {
   return "running";
 };
 
+const episodeSlugOf = (studio: Pick<StudioState, "episodeId" | "episodeNumber">): string => {
+  const fromId = /e(\d+)$/.exec(studio.episodeId ?? "")?.[1];
+  const number = studio.episodeNumber ?? Number(fromId) ?? 1;
+  return `e${String(Number.isInteger(number) && number > 0 ? number : 1).padStart(2, "0")}`;
+};
+
 export class StudioService {
   private readonly deps: StudioDependencies;
   private readonly active = new Map<string, Promise<void>>();
   private readonly transientRetries = new Map<string, number>();
+  private readonly paused = new Set<string>();
+  private readonly aborts = new Map<string, AbortController>();
   private readonly library: CharacterLibrary;
 
   constructor(deps: StudioDependencies) {
@@ -211,6 +224,32 @@ export class StudioService {
     };
   }
 
+  /** Pause is a hard gate, not a status hint: it aborts the in-flight intelligence request and
+   *  every later task checks it before submitting anything or writing a checkpoint. */
+  private signalFor(studio: StudioState): AbortSignal {
+    const existing = this.aborts.get(studio.studioId);
+    if (existing) return existing.signal;
+    const controller = new AbortController();
+    this.aborts.set(studio.studioId, controller);
+    return controller.signal;
+  }
+
+  private assertActive(studio: StudioState): void {
+    if (this.paused.has(studio.studioId))
+      throw new Error("STUDIO_PAUSED: the Studio was paused; no further intelligence task or checkpoint transition is allowed.");
+    const run = this.run(studio.productionId, studio.studioId);
+    if (["paused", "canceled", "failed"].includes(run.status))
+      throw new Error(`STUDIO_${run.status.toUpperCase()}: the Studio is not running; the intelligence task was not submitted.`);
+  }
+
+  private recordIntelligence(studio: StudioState, receipt: import("./studio-intelligence.ts").StudioIntelligenceReceipt): void {
+    let current: StudioState;
+    try { current = this.run(studio.productionId, studio.studioId).studio!; } catch { return; }
+    this.patch(current, studio.studioId, {
+      intelligence: [...(current.intelligence ?? []), receipt].slice(-200),
+    }, `intelligence:${receipt.task}`);
+  }
+
   /** Register a commission durably. It does not render: the driver writes, compiles and renders. */
   commission(input: CommissionInput): StudioReceipt {
     if (input.commandKey) {
@@ -238,6 +277,7 @@ export class StudioService {
     const franchise = resolveFranchise(brief, this.library, productions);
     const identity = resolveProduction(this.deps.store, {
       brief, ...(input.title || franchise.franchise ? { title: input.title || franchise.franchise } : {}),
+      ...(input.episodeTitle ? { episodeTitle: input.episodeTitle } : {}),
       ...(franchise.franchise ? { franchise: franchise.franchise } : {}),
       ...(input.productionId ? { existingProductionId: input.productionId } : {}),
       style: options.style,
@@ -264,7 +304,8 @@ export class StudioService {
     if (franchise.franchise) identityState.franchise = franchise.franchise;
     const scaffold = planActs(durationSeconds);
     const produced = slugifyTitle(identity.title);
-    const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug: "e01" });
+    const episodeSlug = `e${String(identity.episodeNumber).padStart(2, "0")}`;
+    const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug });
     const scenePlans: StudioScenePlan[] = placeholders.map((scene, index) => ({
       id: scene.id, number: scene.number, act: scene.act, title: scene.title,
       location: "", characters: castResolution.cast.slice(0, 2).map((row) => row.key),
@@ -283,7 +324,8 @@ export class StudioService {
     const runId = `studio-${identity.productionId}-${Date.now().toString(36)}`;
     const runScenes: ProductionRunScene[] = scenePlans.map((scene) => this.runScene(identity.productionId, scene, options, identityState));
     const studio: StudioState = {
-      version: STUDIO_VERSION, ...(options.textTasks ? { shotContract: 1 as const } : {}), studioId: runId, productionId: identity.productionId, episodeId: identity.episodeId,
+      version: STUDIO_VERSION, ...(options.textTasks ? { shotContract: 1 as const } : {}), studioId: runId, productionId: identity.productionId,
+      seasonId: identity.seasonId, episodeId: identity.episodeId, episodeTitle: identity.episodeTitle, episodeNumber: identity.episodeNumber,
       title: identity.title, logline: brief, brief, requestedDurationSeconds: durationSeconds,
       plannedDurationSeconds: scaffold.acts.reduce((sum, act) => sum + act.seconds, 0), options,
       identity: identityState, actCount: scaffold.actCount, scenes: scenePlans,
@@ -300,7 +342,7 @@ export class StudioService {
       createdAt: now(), updatedAt: now(),
     };
     this.deps.store.createProductionRun(identity.productionId, {
-      id: runId, title: identity.title, brief, profile: options.profile, episodeId: identity.episodeId,
+      id: runId, title: identity.episodeTitle, brief, profile: options.profile, seasonId: identity.seasonId, episodeId: identity.episodeId,
       scenePlan: runScenes, selectedApplications: [options.app], referenceAssets: [],
       renderConfig: { profile: options.profile, prompt_enhancer: false, conditioning: options.pureT2V ? "t2v" : "ref2va" },
       budget: {
@@ -348,7 +390,7 @@ export class StudioService {
     }
     return {
       studioId: studio.studioId, productionId: studio.productionId, episodeId: studio.episodeId, runId: run.id,
-      status, stage, title: studio.title,
+      status, stage, title: studio.episodeTitle ?? studio.title,
       requestedDurationSeconds: studio.requestedDurationSeconds,
       ...(studio.plannedDurationSeconds ? { plannedDurationSeconds: studio.plannedDurationSeconds } : {}),
       progress: { completedScenes: studio.progress.completedScenes, scenesTotal: studio.progress.scenesTotal, percent: studio.progress.percent },
@@ -378,6 +420,7 @@ export class StudioService {
         ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
       })),
       qa: studio.qa,
+      intelligence: studio.intelligence ?? [],
       ...(studio.design ? { design: studio.design } : {}),
       ...(studio.designQa ? { designQa: studio.designQa } : {}),
       limitations: studio.limitations,
@@ -430,14 +473,21 @@ export class StudioService {
     productionId = run.productionId;
     const engine = this.engineFor(run.studio!);
     if (action === "pause") {
+      this.paused.add(studioId);
+      this.aborts.get(studioId)?.abort(new Error("STUDIO_PAUSED: the Studio was paused."));
       await engine.pause(productionId, studioId);
       studioTextTasks.cancelRender(studioId);
+      studioTextTasks.cancelProduction(productionId, studioId);
     }
     else if (action === "cancel") {
+      this.paused.delete(studioId);
+      this.aborts.get(studioId)?.abort(new Error("STUDIO_CANCELED: the Studio was canceled."));
       await engine.cancel(productionId, studioId);
       studioTextTasks.cancelProduction(productionId, studioId);
     }
     else {
+      this.paused.delete(studioId);
+      this.aborts.delete(studioId);
       // A failure before the first render is a setup problem (a missing reference, an unreachable
       // place): the harness creates the assets and resumes. Only a rendered scene waiting for a
       // decision needs studio_revise.
@@ -600,9 +650,13 @@ export class StudioService {
     const blockers = [...unreferenced, ...unplated];
     if (!studio.options.pureT2V && blockers.length)
       throw new Error(`Ref2VA cannot render unreferenced subjects: ${blockers.join(", ")}. This production has no approved reference for them yet. STYLE is text-only and already supplies the artistic direction; a visual STYLE image is optional and only generated when explicitly requested. Create each missing character sheet, empty environment plate and required prop, transcribe each image into its locked block with locked_blocks analyze and the blockId, then call studio_control resume. One call does all of it: studio_control { action: "references" } generates every missing visual reference from the locked blocks, attaches them and resumes; progress is in studio_status.references. Approval is not required: a draft block with its reference image is enough. Pass production_asset {productionId} on every image job so the asset is registered. The studio will not invent a text-only character or an unreferenced place.`);
+    const localText = this.deps.localText;
+    if (!studio.options.textTasks && !localText && !this.deps.allowLegacyText)
+      throw new Error("HALOGEN_REQUIRED: prompt compilation needs the native Studio intelligence adapter. Legacy ComfyUI writers are not a fallback.");
     const result = await compileScene({
       scene, identity, shotContract: !!studio.shotContract, snapshot: this.deps.store.snapshot(studio.productionId), directorApp, refs: compileRefs, explicitCount: compileExplicit,
-      ...(enhancer ? { enhancer, runner: this.deps.runner } : {}),
+      ...(enhancer ? { enhancer } : {}),
+      ...(!studio.options.textTasks && !localText && this.deps.allowLegacyText && enhancer ? { runner: this.deps.runner } : {}),
       models: this.deps.enhancerModels ?? [
         "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
         "qwen3.5_9b_uncensored_w4a8.safetensors",
@@ -614,7 +668,9 @@ export class StudioService {
         productionId: studio.productionId, studioId: studio.studioId, kind: "h3_prompt",
         system: request.system, prompt: request.prompt, ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
         images: request.images ?? [], audio: [], videos: [], responseFormat: "text",
-      }) } : {}),
+        signal: this.signalFor(studio),
+      }) } : localText ? { textTask: (request: { system: string; prompt: string; maxTokens?: number; images?: string[] }) =>
+        this.intelligenceText(studio, { task: "h3_prompt", ...request }) } : {}),
       log: (message) => this.log(message),
     });
     const spec = JSON.parse(result.segmentWindows) as { windows: Array<{ start: number; end: number }> };
@@ -728,10 +784,9 @@ export class StudioService {
       }
       return parseProductionDesign(text, studio.brief, studio.title);
     } catch (error) {
-      // The design cannot block the commission: the deterministic fallback still lifts every
-      // explicit detail from the brief. It is reported as a limitation, not hidden.
-      this.log(`studio: design model failed (${(error as Error).message}); using the brief-derived design`);
-      return fallbackDesign(studio.brief, studio.title);
+      // A design failure is a routing failure, not a license to replace the intelligence backend
+      // with a deterministic brief parser. The Studio pauses with the real diagnosis.
+      throw new Error(`STUDIO_DESIGN_FAILED: ${(error as Error).message}`);
     }
   }
 
@@ -740,17 +795,32 @@ export class StudioService {
     const productionId = studio.productionId;
     const snapshot = () => this.deps.store.snapshot(productionId);
     const blocks = () => Object.values(snapshot().lockedBlocks ?? {});
-    const blockFor = (kind: string, key: string) => blocks().find((block) => block.kind === kind
-      && (block.key === key || block.aliases.some((alias) => alias.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === key)));
+    const blockFor = (kind: string, key: string, label = key) => {
+      const rows = blocks().filter((block) => block.kind === kind && block.status !== "archived")
+        .sort((a, b) => (b.source?.assetIds?.length ?? 0) - (a.source?.assetIds?.length ?? 0));
+      const wanted = identityName(label);
+      const referenced = rows.find((block) => (block.source?.assetIds?.length ?? 0) > 0 && identityName(block.label) === wanted);
+      if (referenced) return referenced;
+      return rows.find((block) => block.key === key)
+        ?? rows.find((block) => block.aliases.some((alias) => alias.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === key))
+        ?? rows.find((block) => {
+          const want = key.toUpperCase().split("_").filter((token) => token.length >= 4);
+          const have = new Set(block.key.toUpperCase().split("_"));
+          return want.length > 0 && want.every((token) => have.has(token));
+        })
+        ?? rows.find((block) => identityName(block.label) === wanted)
+        ?? rows.find((block) => block.aliases.some((alias) => identityName(alias) === wanted));
+    };
     const write = (kind: "STYLE" | "CHARACTER" | "SETTING" | "PROP", key: string, label: string, text: string,
       extra: { entityKind?: string; zones?: string[]; fixtures?: string[]; critical?: boolean; optional?: boolean; isDefault?: boolean; variantOf?: string; variation?: string } = {}) => {
-      const existing = blockFor(kind, key);
-      if (existing?.status === "approved" && existing.text?.trim()) {
-        // Canonical approved blocks are never silently rewritten; only fill missing kind metadata.
-        if (extra.entityKind && existing.entityKind !== extra.entityKind)
+      const existing = blockFor(kind, key, label);
+      // Existing canonical identity/style never yields to a generated description. Only missing
+      // kind metadata may be filled; the canonical text, label and reference stay untouched.
+      if (existing?.text?.trim()) {
+        if (kind === "CHARACTER" && extra.entityKind && existing.entityKind !== extra.entityKind)
           this.deps.store.recordLockedBlock(productionId, { id: existing.id, kind, key: existing.key, label: existing.label,
             text: existing.text, entityKind: extra.entityKind, ...(existing.zones ? { zones: existing.zones } : {}),
-            source: { ...existing.source, method: "text" } }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${existing.key}:kind`);
+            source: { ...existing.source, method: existing.source.method ?? "text" } }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${existing.key}:kind`);
         return existing.id;
       }
       // CHARACTER blocks carry a canonical "KEY — description" prefix; compare the actual
@@ -773,7 +843,9 @@ export class StudioService {
       }, { kind: "agent", id: "studio-design" }, `studio:design:${kind}:${key}:${existing ? "update" : "create"}`);
       return Object.values(result.lockedBlocks).find((block) => block.kind === kind && block.key === (existing?.key ?? key))!.id;
     };
-    const styleId = write("STYLE", "STUDIO_STYLE", "production style", design.style, { isDefault: true });
+    const canonicalStyle = blocks().find((block) => block.kind === "STYLE" && !!block.text?.trim());
+    const styleId = write("STYLE", canonicalStyle?.key ?? "STUDIO_STYLE", canonicalStyle?.label ?? "production style",
+      canonicalStyle?.text ?? design.style, { isDefault: true });
     const cast: StudioState["identity"]["cast"] = [];
     for (const entity of design.entities) {
       const base = entity.variantOf ? blockFor("CHARACTER", entity.variantOf) : undefined;
@@ -907,35 +979,70 @@ export class StudioService {
   /** A new production's art direction: the harness model writes the canonical STYLE block from
    *  the commission before the outline, so the screenplay, every H3 prompt and every generated
    *  reference share one medium. Existing productions reuse their canonical block instead. */
+  private async intelligenceText(studio: StudioState, request: {
+    task: import("./studio-intelligence.ts").StudioIntelligenceTask;
+    system: string; prompt: string; maxTokens?: number; images?: string[];
+  }): Promise<string> {
+    const local = this.deps.localText;
+    if (!local) throw new Error("HALOGEN_REQUIRED: no native Studio intelligence adapter is available for this task. Legacy ComfyUI writers are not a fallback.");
+    this.assertActive(studio);
+    const result = await local({ ...request, signal: this.signalFor(studio) });
+    this.assertActive(studio);
+    this.recordIntelligence(studio, result.receipt);
+    return result.text;
+  }
+
   private async styleDirection(studio: StudioState, franchise?: string): Promise<string> {
-    if (!studio.options.textTasks) return deriveStyle(studio.brief, franchise, "");
-    const text = clean(await studioTextTasks.request({
-      productionId: studio.productionId, studioId: studio.studioId, kind: "style_direction",
-      system: STUDIO_ART_DIRECTOR_SYSTEM,
-      prompt: `COMMISSION:\n${studio.brief}\n\nTITLE: ${studio.title}\nDURATION: ${studio.requestedDurationSeconds} seconds\n\nWrite the STYLE block.`,
-      images: [], audio: [], videos: [], maxTokens: 700, responseFormat: "text",
-    }));
-    if (!text) throw new Error("The art director returned no style.");
-    return text;
+    if (studio.options.textTasks) {
+      const text = clean(await studioTextTasks.request({
+        productionId: studio.productionId, studioId: studio.studioId, kind: "style_direction",
+        system: STUDIO_ART_DIRECTOR_SYSTEM,
+        prompt: `COMMISSION:\n${studio.brief}\n\nTITLE: ${studio.title}\nDURATION: ${studio.requestedDurationSeconds} seconds\n\nWrite the STYLE block.`,
+        images: [], audio: [], videos: [], maxTokens: 700, responseFormat: "text", signal: this.signalFor(studio),
+      }));
+      if (!text) throw new Error("The art director returned no style.");
+      return text;
+    }
+    if (this.deps.localText) {
+      const text = clean(await this.intelligenceText(studio, {
+        task: "style_direction", system: STUDIO_ART_DIRECTOR_SYSTEM,
+        prompt: `COMMISSION:\n${studio.brief}\n\nTITLE: ${studio.title}\nDURATION: ${studio.requestedDurationSeconds} seconds\n\nWrite the STYLE block.`,
+        maxTokens: 700,
+      }));
+      if (!text) throw new Error("The native Halogen art director returned no style.");
+      return text;
+    }
+    if (this.deps.allowLegacyText) return deriveStyle(studio.brief, franchise, "");
+    throw new Error("HALOGEN_REQUIRED: the style-direction task needs the native Studio intelligence adapter.");
   }
 
   private complete(studio: StudioState): StudioComplete {
     if (studio.options.textTasks) {
-      return async ({ mode, prompt, maxTokens }) => studioTextTasks.request({
-        productionId: studio.productionId, studioId: studio.studioId,
-        kind: (mode === "design_qa" ? "production_design_qa" : mode === "design" ? "production_design" : `screenplay_${mode}`) as "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "production_design" | "production_design_qa",
-        system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
-        ...(maxTokens ? { maxTokens } : {}), responseFormat: "json",
-      });
+      return async ({ mode, prompt, maxTokens }) => {
+        this.assertActive(studio);
+        const text = await studioTextTasks.request({
+          productionId: studio.productionId, studioId: studio.studioId,
+          kind: (mode === "design_qa" ? "production_design_qa" : mode === "design" ? "production_design" : `screenplay_${mode}`) as "screenplay_outline" | "screenplay_repair" | "screenplay_revise" | "production_design" | "production_design_qa",
+          system: STUDIO_WRITER_SYSTEM[mode], prompt, images: [], audio: [], videos: [],
+          ...(maxTokens ? { maxTokens } : {}), responseFormat: "json", signal: this.signalFor(studio),
+        });
+        this.assertActive(studio);
+        return text;
+      };
     }
     const local = this.deps.localComplete;
     if (local) {
       return async (request) => {
-        const text = await local(request);
-        if (!text?.trim()) throw new Error("The native Studio writer returned no text.");
-        return text;
+        this.assertActive(studio);
+        const result = await local({ ...request, signal: this.signalFor(studio) });
+        this.assertActive(studio);
+        if (!result.text?.trim()) throw new Error("The native Studio writer returned no text.");
+        this.recordIntelligence(studio, result.receipt);
+        return result.text;
       };
     }
+    if (!this.deps.allowLegacyText)
+      throw new Error("HALOGEN_REQUIRED: no native Studio intelligence adapter is available. Autonomous Studio operations require Halogen; legacy ComfyUI writers are not a fallback.");
     const appId = this.deps.writerApp ?? "studio-writer";
     const app = this.deps.apps.get(appId) ?? this.deps.apps.get("prompt-enhancer");
     if (!app) throw new Error(`The studio writer app ${appId} is not installed.`);
@@ -1060,13 +1167,13 @@ export class StudioService {
       studio = this.patch(studio, runId, { progress: this.progress(studio, run, "write", "writing the screenplay") }, "write");
       const scaffold = planActs(studio.requestedDurationSeconds);
       const produced = slugifyTitle(studio.title);
-      const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug: "e01" });
+      const placeholders = scaffoldScenes(scaffold, { productionSlug: produced, episodeSlug: episodeSlugOf(studio) });
       const writer = new StudioWriter(this.complete(studio), { log: (message) => this.log(message) });
       const plates = Object.values(this.deps.store.snapshot(productionId).lockedBlocks ?? {})
         .filter((block) => block.kind === "SETTING" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
         .map((block) => block.label);
       const result = await writer.writeEpisode({
-        brief: studio.brief, title: studio.title, ...(studio.identity.franchise ? { franchise: studio.identity.franchise } : {}),
+        brief: studio.brief, title: studio.episodeTitle ?? studio.title, ...(studio.identity.franchise ? { franchise: studio.identity.franchise } : {}),
         cast: studio.identity.cast, scaffold, scaffoldScenes: placeholders,
         actInfo: (act) => scaffold.acts[act - 1] ?? { title: `Act ${act}`, purpose: "advance the story" },
         language: studio.options.language, tone: studio.options.tone, audience: studio.options.audience,
@@ -1121,7 +1228,7 @@ export class StudioService {
         repairs: result.writerNotes, acts: scaffold.acts.map((act) => ({ index: act.index, title: result.actTitles[act.index] ?? act.title, scenes: act.sceneCount, seconds: act.seconds })),
         totalSeconds: validation.totalSeconds,
       } }, runId, {
-        title: result.title ?? studio.title, ...(result.logline ? { logline: result.logline } : {}),
+        episodeTitle: result.title ?? studio.episodeTitle ?? studio.title, ...(result.logline ? { logline: result.logline } : {}),
         plannedDurationSeconds: validation.totalSeconds, progress: this.progress(studio, run, "compile", "compiling native H3 prompts"),
         limitations: [...studio.limitations, ...(result.usedFallback ? ["The screenplay used the deterministic fallback for at least one act."] : []),
           ...(validation.shortfallSeconds > validation.totalSeconds * 0.1 ? [`The written story is ${validation.shortfallSeconds.toFixed(1)}s shorter than the request; it is not padded.`] : [])],
@@ -1215,11 +1322,14 @@ export class StudioService {
     return reviewStudioShots({ source, shots: scene.shots, blocks: this.deps.store.snapshot(studio.productionId).lockedBlocks,
       directory: join(this.deps.outDir, "observations", studio.studioId, scene.id, randomUUID()),
       ...(scene.transition === "end" ? { ending: { brief: studio.brief, scene: scene.action } } : {}),
-      complete: (prompt, images, progress) => studioTextTasks.request({
-        productionId: studio.productionId, studioId: studio.studioId, kind: "qa_observation",
-        system: "Inspect only the actual images. Report measured visual evidence in the requested JSON schema.",
-        prompt, images, audio: [], videos: [], responseFormat: "json", progress, maxTokens: 7000,
-      }),
+      complete: (prompt, images, progress) => studio.options.textTasks
+        ? studioTextTasks.request({
+          productionId: studio.productionId, studioId: studio.studioId, kind: "qa_observation",
+          system: "Inspect only the actual images. Report measured visual evidence in the requested JSON schema.",
+          prompt, images, audio: [], videos: [], responseFormat: "json", progress, maxTokens: 7000,
+          signal: this.signalFor(studio),
+        })
+        : this.intelligenceText(studio, { task: "qa_observation", system: "Inspect only the actual images. Report measured visual evidence in the requested JSON schema.", prompt, images, maxTokens: 7000 }),
     });
   }
 
@@ -1420,6 +1530,9 @@ export class StudioService {
       this.transientRetries.delete(runId);
     } catch (error) {
       const message = (error as Error).message;
+      // A pause aborts the in-flight intelligence task. That is an intentional stop, never a
+      // QA failure: leave the run paused and preserve the checkpoint.
+      if (this.paused.has(runId) || /STUDIO_PAUSED/.test(message)) return;
       const retries = this.transientRetries.get(runId) ?? 0;
       if (TRANSIENT_STUDIO_ERROR.test(message) && retries < 5) {
         // The GPU gateway, the worker or the harness dropped one request. Retry before deciding.
@@ -1519,7 +1632,7 @@ export class StudioService {
       // The final episode is a first-class production artifact: it is labelled as the episode
       // and grouped with the other delivered episodes, never buried among scene renders.
       asset: { productionId: run.productionId, episodeId: studio.episodeId,
-        label: `Episode — ${studio.title}`, category: "episodes" },
+        label: `Episode — ${studio.episodeTitle ?? studio.title}`, category: "episodes" },
     }, output.id, "studio-assembly", [video]);
     const qa = this.aggregateQa(studio.scenes, studio.scenes.length);
     const durationTolerance = 0.05;

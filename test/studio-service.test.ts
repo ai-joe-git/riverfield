@@ -125,7 +125,7 @@ function serviceFor(out: string, store: ProductionStore, state: { productionId: 
   const calls = { writer: 0, enhancer: 0 };
   const service = new StudioService({
     store, runner: fakeRunner(calls, state), apps: new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app])),
-    outDir: out, library, autoStart: false, historyEntry: qaHistory,
+    outDir: out, library, autoStart: false, historyEntry: qaHistory, allowLegacyText: true,
     liveAdapters: fakeAdapters(store, state),
     concatMany: async (paths) => {
       assert.equal(paths.length, 2);

@@ -29,10 +29,12 @@ const status: HalogenStatus = {
 const capable = { async ensure() { return status; }, async status() { return status; } } as unknown as HalogenRuntime;
 const png = { bytes: Buffer.from("89504e470d0a1a0a00000000", "hex"), name: "reference.png", type: "image/png" };
 
-test("the native observer is opt-in until its own contract validation is recorded", () => {
+test("the validated native observer is the default and can be disabled explicitly", () => {
   const previous = process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
   try {
     delete process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET;
+    assert.equal(typeof createLocalObserverComplete({ halogen: capable, runner, capability: "asset" }), "function");
+    process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "0";
     assert.equal(createLocalObserverComplete({ halogen: capable, runner, capability: "asset" }), undefined);
     process.env.RIVERFIELD_HALOGEN_OBSERVER_ASSET = "1";
     assert.equal(typeof createLocalObserverComplete({ halogen: capable, runner, capability: "asset" }), "function");

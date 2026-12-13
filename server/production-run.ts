@@ -173,6 +173,9 @@ export class ProductionRunEngine {
     this.checkPrepared(run, prepared);
     if (run.status === "awaiting_human") throw new ProductionRunError("RUN_AWAITING_HUMAN", "A human decision is required before resuming");
     if (!["paused", "running", "prepared"].includes(run.status)) throw new ProductionRunError("RUN_NOT_RESUMABLE", `Run ${runId} is ${run.status}`);
+    // A scene parked at the human checkpoint is decided, never resumed behind the operator's back.
+    // Without this a concurrent resume turns a QA stop into a running run that can never advance.
+    if (run.status === "paused" && run.scenePlan[run.currentSceneIndex]?.status === "awaiting_human") return run;
     if (run.status !== "running") run = this.update(productionId, run, { status: "running", budget: this.startActiveClock(run.budget) }, `run:${run.id}:resume`);
     return this.advance(productionId, run.id, prepared, analysis);
   }

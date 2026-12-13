@@ -182,7 +182,7 @@ export async function compileScene(input: {
   const prompts: string[] = [];
   for (const [index, windowShots] of windows.entries()) {
     let prompt = "";
-    if (!input.shotContract && input.enhancer && input.runner) {
+    if (!input.shotContract && input.enhancer && (input.textTask || input.runner)) {
       const candidates = [...new Set([...(input.models ?? []), ...(input.model ? [input.model] : []), ""])];
       const ref2va = !input.pureT2V && !!input.refs && input.refs.assets.length > 0;
       // The Ref2VA writer must receive the ordered Picture inventory: without it, the model
@@ -200,9 +200,10 @@ export async function compileScene(input: {
           const system = resolveNativeWriter(input.enhancer, input.pureT2V ? "t2va" : "ref2va").system;
           prompt = clean(await input.textTask({ system, prompt: brief, maxTokens: 4096 }));
         } catch (error) {
-          warnings.push(`The harness writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+          throw new Error(`HALOGEN_REQUIRED: the native prompt writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
         }
       } else {
+        if (!input.runner) throw new Error("HALOGEN_REQUIRED: no native prompt writer is available for this scene.");
         for (const model of candidates) {
           try {
             prompt = clean(await input.runner.generateText(input.enhancer, {
@@ -261,9 +262,9 @@ export async function compileScene(input: {
             const speakerSlot = shot.speaker ? input.refs!.byBlock.get(shot.speaker) : undefined;
             const normalized = normalizeRef2vaPrompt(text, speakerSlot === undefined ? undefined : speakerSlot + 1);
             if (normalized.length > 800 && normalized.includes("subject_definitions") && normalized.includes("detailed_description")) generated = normalized;
-            else warnings.push(`The harness Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}; using the deterministic six-section prompt.`);
+            else throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer returned an incomplete prompt for ${input.scene.title}, window ${index + 1}.`);
           } catch (error) {
-            warnings.push(`The harness Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
+            throw new Error(`HALOGEN_REQUIRED: the native Ref2VA writer failed for ${input.scene.title}, window ${index + 1}: ${(error as Error).message}`);
           }
         }
         prompt = generated || ref2vaShotPrompt({ scene: input.scene, shot, cast, speak, silent, snapshot: input.snapshot,

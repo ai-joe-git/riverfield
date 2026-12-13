@@ -203,7 +203,11 @@ export type StudioState = {
   durationRepairs?: number;
   studioId: string;
   productionId: string;
+  seasonId?: string;
   episodeId: string;
+  episodeTitle?: string;
+  episodeNumber?: number;
+  /** Production title. The episode title is `episodeTitle`. */
   title: string;
   logline: string;
   brief: string;
@@ -228,6 +232,8 @@ export type StudioState = {
     totalSeconds: number;
   };
   qa: StudioQaSummary;
+  /** Durable per-task intelligence receipts (backend, model, tokens, timings). */
+  intelligence?: import("./studio-intelligence.ts").StudioIntelligenceReceipt[];
   delivery?: StudioDelivery;
   limitations: string[];
   unresolvedDefects: string[];

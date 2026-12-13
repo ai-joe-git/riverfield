@@ -47,7 +47,9 @@ export function createLocalObserverComplete({ halogen, runner, capability }: {
   if (!localWriterEnabled()) return undefined;
   // Each observer capability has its own validation gate. An asset-transcription pass does not
   // authorize reference QA, visual comparison or continuity review.
-  if (!["1", "true", "yes", "on"].includes(String(process.env[CAPABILITY_FLAGS[capability]] ?? "0").toLowerCase()))
+  // Validated capabilities are the default intelligence path. An explicit 0 disables one; the
+  // caller then fails closed instead of falling back to a ComfyUI observer.
+  if (["0", "false", "no", "off"].includes(String(process.env[CAPABILITY_FLAGS[capability]] ?? "1").toLowerCase()))
     return undefined;
   return async (values, signal) => {
     // The target Halogen API has no native video/audio content path. Never silently drop a

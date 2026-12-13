@@ -48,7 +48,7 @@ import { HalogenRuntime } from "./halogen-runtime.ts";
 import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, localPromptFamilyEnabled, localWriterCacheKey, localWriterEnabled, resolveLocalWriter, type LocalWriterReceipt } from "./local-writer.ts";
 import { acquireTextPhase } from "./text-phase.ts";
 import { createLocalObserverComplete, type ObserverCapability } from "./local-observer.ts";
-import { createLocalStudioComplete } from "./local-studio.ts";
+import { assertStudioHalogen, createLocalStudioComplete, createLocalStudioText } from "./local-studio.ts";
 import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
 import { ltxCorrection, writerOutputProblems } from "./output-contracts.ts";
 import { qwen4Profile, qwen4RequestParameters } from "./qwen4-quality.ts";
@@ -172,9 +172,9 @@ const publicAnalysisJob = (job: LockedAnalysisJob) => ({
  *  installed ComfyUI observer graph. A configured Halogen failure is reported, never hidden. */
 async function observerTextComplete(observer: App, values: Record<string, unknown>, signal: AbortSignal | undefined, capability: ObserverCapability): Promise<{ text: string }> {
   const local = createLocalObserverComplete({ halogen, runner: getRunner(), capability });
-  if (local) return local(values, signal);
-  const { outputs } = await getRunner().runTexts(observer, values, signal);
-  return { text: outputs[0]?.text ?? "" };
+  if (!local)
+    throw new Error(`HALOGEN_REQUIRED: the native ${capability} observer is unavailable (flag or writer disabled). Legacy ComfyUI observers are not a fallback.`);
+  return local(values, signal);
 }
 
 /** The existing studio-writer app is the authority for every mode prompt. The local adapter
@@ -182,9 +182,10 @@ async function observerTextComplete(observer: App, values: Record<string, unknow
 async function studioWriterText(mode: string, prompt: string, maxTokens?: number, model?: string): Promise<string> {
   const app = byId.get("studio-writer");
   if (!app) throw new InputError("studio-writer is not installed");
+  assertStudioHalogen(halogen);
   const local = createLocalStudioComplete({ halogen, runner: getRunner(), app });
-  if (local) return local({ mode: mode as import("./studio-writer.ts").StudioWriteMode, prompt, ...(maxTokens ? { maxTokens } : {}), ...(model ? { model } : {}) });
-  return getRunner().generateText(app, { mode, prompt, ...(model ? { model } : {}), ...(maxTokens ? { max_tokens: maxTokens } : {}) } as Record<string, unknown>);
+  const result = await local({ mode: mode as import("./studio-writer.ts").StudioWriteMode, prompt, ...(maxTokens ? { maxTokens } : {}), ...(model ? { model } : {}) });
+  return result.text;
 }
 
 function startLockedAnalysisJob(productionId: string, input: { assetIds: string[]; kind?: AnalysableKind; blockId?: string; model?: string; force?: boolean; requestKey?: string }): LockedAnalysisJob {
@@ -312,6 +313,7 @@ const studio = () => studioService ??= new StudioService({
     const app = byId.get("studio-writer");
     return app ? createLocalStudioComplete({ halogen, runner: getRunner(), app }) : undefined;
   })(),
+  localText: createLocalStudioText({ halogen, runner: getRunner() }),
   historyEntry: (id) => history.get(id),
   liveAdapters: (decide) => new LiveProductionRunAdapters({
     baseUrl: studioURL, apps: byId, decide,
@@ -655,6 +657,8 @@ async function enhanceDirectorValues(app: App, values: Values, runner: Runner | 
     const h3Dialogue = simpleH3
       ? Array.isArray(plannedDialogue) && plannedDialogue.every(line => typeof line === "string") ? plannedDialogue : nativeDialogueLines(draft)
       : undefined;
+    if (!saved && !writer && process.env.RIVERFIELD_STUDIO_LEGACY !== "1")
+      throw new InputError("HALOGEN_REQUIRED: the Director prompt writer is unavailable. Autonomous Studio prompt compilation requires Halogen; legacy ComfyUI writers are not a fallback.");
     const text = saved?.finalPrompt ?? (writer ? await writeWorkspacePrompt(writer, enhancer, {
       prompt: dialogue ? withDialogueMetadata(prompt, dialogue) : prompt, mode, media, signal, h3Dialogue,
       singleLine: target.kind === "lines", allowedPictures: pictures, allowedAudios: next.audio_mode === "locked" ? 0 : audios,
@@ -1370,20 +1374,9 @@ async function ensureLockedBlocksForRun(app: App, values: Values, onProgress?: (
       return { text };
     }
     const local = createLocalObserverComplete({ halogen, runner: getRunner(), capability: "asset" });
-    if (local) return local(input, signal);
-    let last: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const { outputs } = await getRunner().runTexts(observer, input, signal);
-        return { text: outputs[0]?.text ?? "" };
-      } catch (error) {
-        last = error;
-        if (!/Could not reach ComfyUI|ECONNREFUSED|fetch failed|HTTP 50[234]|backend/i.test(String(error))) break;
-        await getRunner().ping().catch(() => {});
-        await new Promise((resolve) => setTimeout(resolve, 2_000 * (attempt + 1)));
-      }
-    }
-    throw last;
+    if (!local)
+      throw new Error("HALOGEN_REQUIRED: the native locked-identity observer is unavailable. Legacy ComfyUI observers are not a fallback.");
+    return local(input, signal);
   };
   const result = await ensureLockedBlocks({
     snapshot: context.snapshot, prompts: context.prompts, sceneId: context.sceneId, policy: context.policy,
@@ -2279,6 +2272,7 @@ const server = createServer(async (req, res) => {
             brief: String(body.brief ?? ""),
             ...(body.duration_seconds !== undefined ? { durationSeconds: Number(body.duration_seconds) } : {}),
             ...(typeof body.title === "string" ? { title: body.title } : {}),
+            ...(typeof body.episode_title === "string" ? { episodeTitle: body.episode_title } : {}),
             ...(typeof body.production_id === "string" ? { productionId: body.production_id } : {}),
             ...(typeof body.command_key === "string" ? { commandKey: body.command_key }
               : typeof body.request_id === "string" ? { commandKey: body.request_id } : {}),

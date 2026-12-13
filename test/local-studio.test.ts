@@ -27,15 +27,16 @@ const status: HalogenStatus = {
   models: { data: [{ id: "qwen4-35b-a3b-abliterated", architecture: { input_modalities: ["text"] } }] },
   identity: { ok: true, reasons: [], model: "qwen4-35b-a3b-abliterated" },
 };
-const halogen = { async ensure() { return status; }, async status() { return status; }, configured() { return true; } } as unknown as HalogenRuntime;
+const halogen = { async ensure() { return status; }, async status() { return status; }, configured() { return true; }, configurationError() { return null; } } as unknown as HalogenRuntime;
 
-test("the Studio writer family is native by default and can be disabled explicitly", () => {
+test("the Studio writer is mandatory and fail-closed when explicitly disabled", async () => {
   const previous = process.env.RIVERFIELD_HALOGEN_STUDIO;
   try {
     delete process.env.RIVERFIELD_HALOGEN_STUDIO;
     assert.equal(typeof createLocalStudioComplete({ halogen, runner, app }), "function");
     process.env.RIVERFIELD_HALOGEN_STUDIO = "0";
-    assert.equal(createLocalStudioComplete({ halogen, runner, app }), undefined);
+    const disabled = createLocalStudioComplete({ halogen, runner, app });
+    await assert.rejects(disabled({ mode: "design", prompt: "COMMISSION: a room" }), /HALOGEN_UNAVAILABLE/);
     process.env.RIVERFIELD_HALOGEN_STUDIO = "1";
     assert.equal(typeof createLocalStudioComplete({ halogen, runner, app }), "function");
   } finally {
@@ -55,7 +56,7 @@ test("the Studio mode uses its exact installed system prompt and caps at the nat
   }) as typeof fetch;
   try {
     const complete = createLocalStudioComplete({ halogen, runner, app })!;
-    assert.equal(await complete({ mode: "design", prompt: "COMMISSION: a room", maxTokens: 300 }), '{"title":"ok"}');
+    assert.equal((await complete({ mode: "design", prompt: "COMMISSION: a room", maxTokens: 300 })).text, '{"title":"ok"}');
     assert.equal(bodies[0].messages[0].content, resolveNativeWriter(app, "design").system);
     assert.equal(bodies[0].max_tokens, qwen4Profile("studio").maxTokens);
     assert.equal(bodies[0].reasoning_effort, "high");

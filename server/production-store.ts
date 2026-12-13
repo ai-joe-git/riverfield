@@ -120,6 +120,7 @@ export type CreateProductionRunInput = {
 };
 export type ProductionRunPatch = Partial<Pick<ProductionRun,
   "title" | "brief" | "profile" | "status" | "stage" | "scenePlan" | "selectedApplications" | "referenceAssets" |
+  "seasonId" | "episodeId" |
   "renderConfig" | "budget" | "jobs" | "provisionalFacts" | "decisions" | "errors" | "currentSceneIndex" |
   "limitations" | "closure" | "budgetDecision" | "autonomy" | "studio"
 >>;
@@ -719,6 +720,40 @@ export class ProductionStore {
       status: input.status ?? "draft", createdAt: nowIso(),
     };
     return this.append(productionId, "episode.created", { episode }, actor, commandKey ?? `episode:create:${id}`);
+  }
+
+  /** Allocate the next episode number inside one season, atomically. A retry with the same
+   *  command key returns the episode it already created; it never reuses or overwrites a
+   *  different episode. */
+  createNextEpisode(productionId: string, input: { seasonId: string; title?: string }, actor: Actor,
+    commandKey?: string): { snapshot: ProductionSnapshot; episode: Episode; created: boolean } {
+    return this.withLock(productionId, () => {
+      const events = this.readEvents(productionId);
+      if (commandKey) {
+        const duplicate = events.find((event) => event.commandKey === commandKey && event.type === "episode.created");
+        if (duplicate) {
+          const episode = duplicate.payload.episode as Episode;
+          return { snapshot: this.rebuild(productionId), episode, created: false };
+        }
+      }
+      const snap = this.rebuild(productionId);
+      if (!snap.seasons.some((season) => season.id === input.seasonId))
+        throw new ProductionError("UNKNOWN_SEASON", `Unknown season ${input.seasonId}`);
+      const numbers = snap.episodes.filter((episode) => episode.seasonId === input.seasonId)
+        .map((episode) => Number(episode.number)).filter((number) => Number.isInteger(number) && number > 0);
+      const number = (numbers.length ? Math.max(...numbers) : 0) + 1;
+      const id = `${input.seasonId}-e${String(number).padStart(2, "0")}`;
+      if (snap.episodes.some((episode) => episode.id === id))
+        throw new ProductionError("EPISODE_EXISTS", `Episode ${id} already exists; refusing to reuse it`);
+      const episode: Episode = {
+        id, productionId, seasonId: input.seasonId, number,
+        title: String(input.title ?? `Episode ${number}`).trim() || `Episode ${number}`,
+        status: "draft", createdAt: nowIso(),
+      };
+      const key = commandKey ?? `episode:next:${input.seasonId}:${number}`;
+      const appended = this.appendLocked(productionId, "episode.created", { episode }, actor, key);
+      return { snapshot: appended.snapshot, episode, created: true };
+    });
   }
 
   createScene(productionId: string, input: CreateSceneInput, actor: Actor, commandKey?: string): ProductionSnapshot {

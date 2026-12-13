@@ -16,6 +16,17 @@ export type CharacterLibrary = { imported?: string; characters: LibraryCharacter
 const clean = (value: string) => value.replace(/\s+/g, " ").trim();
 const norm = (value: string) => clean(value).toLowerCase().normalize("NFKD").replace(/[^\w\s]/g, "");
 const keyOf = (name: string) => clean(name).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
+
+/** The identity name inside a canonical block label: "Akari Character Sheet" -> "Akari",
+ *  "Suite 404 Karaoke Lounge Master" -> "Karaoke Lounge", "Karaoke Microphone Prop" -> "Karaoke Microphone". */
+export function identityName(label: string): string {
+  return clean(label)
+    .replace(/\b(?:suite\s*404|hotel)\b/gi, " ")
+    .replace(/\b(?:character|turnaround|model|reference)\s*(?:sheet|turnaround)?\b/gi, " ")
+    .replace(/\b(?:master|plate|prop|environment)\b/gi, " ")
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
 const words = (value: string) => norm(value).split(/\s+/).filter((word) => word.length >= 4);
 /** "Sheldon" must find "Sheldon Cooper" without treating a surname as a franchise token. */
 const mentions = (text: string, name: string) => words(name)
@@ -157,8 +168,13 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
 export type StudioProduction = {
   productionId: string;
   seasonId: string;
+  seasonNumber: number;
   episodeId: string;
+  episodeNumber: number;
+  episodeTitle: string;
+  episodeCreated: boolean;
   created: boolean;
+  /** Production title; the episode title is a separate field. */
   title: string;
 };
 
@@ -170,7 +186,8 @@ const uniqueId = (store: ProductionStore, base: string) => {
 
 /** Find the production this brief belongs to, or create an original one. Idempotent by command key. */
 export function resolveProduction(store: ProductionStore, input: {
-  brief: string; title?: string; franchise?: string; style?: string; commandKey?: string; existingProductionId?: string;
+  brief: string; title?: string; episodeTitle?: string; franchise?: string; style?: string; commandKey?: string;
+  existingProductionId?: string; seasonId?: string;
 }): StudioProduction {
   const actor = { kind: "agent" as const, id: "studio" };
   const title = clean(input.title || input.franchise || briefTitle(input.brief)) || "Untitled Studio Production";
@@ -193,12 +210,29 @@ export function resolveProduction(store: ProductionStore, input: {
     if (input.style && !snap.production.style) store.updateProduction(productionId, { style: input.style }, actor, `studio:style:${productionId}`);
   }
   const snap = snapshotFor(productionId);
-  const season = [...snap.seasons].sort((a, b) => a.number - b.number)[0] ??
+  // Continue the season that already carries episodes. An explicit seasonId wins; otherwise the
+  // highest-numbered season with content is the active season, never implicitly season/episode 1.
+  const seasons = [...snap.seasons].sort((a, b) => a.number - b.number);
+  const requestedSeason = input.seasonId ? seasons.find((season) => season.id === input.seasonId) : undefined;
+  if (input.seasonId && !requestedSeason) throw new Error(`Unknown season ${input.seasonId}`);
+  const populated = seasons.filter((season) => snap.episodes.some((episode) => episode.seasonId === season.id));
+  const season = requestedSeason ?? populated.at(-1) ?? seasons.at(-1) ??
     store.createSeason(productionId, { number: 1, title: "Season 01" }, actor, `studio:season:${productionId}:1`).seasons[0];
-  const current = store.snapshot(productionId);
-  const episode = [...current.episodes].filter((row) => row.seasonId === season.id).sort((a, b) => a.number - b.number)[0] ??
-    store.createEpisode(productionId, { seasonId: season.id, number: 1, title: "E01" }, actor, `studio:episode:${productionId}:1`).episodes[0];
-  return { productionId, seasonId: season.id, episodeId: episode.id, created, title: store.snapshot(productionId).production.title };
+  // The episode title is explicit. A `title` supplied with an existing production is the
+  // episode title for backward compatibility; a new production keeps it as the production title.
+  const requestedEpisodeTitle = clean(input.episodeTitle
+    ?? (input.existingProductionId ? input.title : "")
+    ?? "");
+  const episode = store.createNextEpisode(productionId, {
+    seasonId: season.id,
+    ...(requestedEpisodeTitle ? { title: requestedEpisodeTitle } : {}),
+  }, actor, input.commandKey ? `${input.commandKey}:episode` : undefined);
+  return {
+    productionId, seasonId: season.id, seasonNumber: season.number,
+    episodeId: episode.episode.id, episodeNumber: episode.episode.number, episodeTitle: episode.episode.title,
+    episodeCreated: episode.created, created,
+    title: store.snapshot(productionId).production.title,
+  };
 }
 
 /** "Create a hilarious new 3-minute episode of The Big Bang Theory." → "The Big Bang Theory". */
@@ -267,12 +301,13 @@ export function resolveCast(input: {
   // instead of being re-invented or left as an off-screen voice. Only the whole label matches, so
   // a costume variant ("Mall Cop Randy") is never pulled in by a shared first name.
   const established = Object.values(input.snapshot.lockedBlocks ?? {})
-    .filter((block) => block.kind === "CHARACTER" && block.status !== "archived" && (block.source?.assetIds?.length ?? 0) > 0)
+    .filter((block) => block.kind === "CHARACTER" && block.status !== "archived")
     .filter((block) => {
-      const label = norm(block.label);
-      const distinctive = label.split(/\s+/).length >= 2 || label.length >= 7;
-      return distinctive && !!label && (` ${text} `).includes(` ${label} `);
-    });
+      const name = identityName(block.label) || identityName((block.key ?? "").replace(/_/g, " "));
+      const distinctive = norm(name).split(/\s+/).length >= 2 || name.length >= 4;
+      return distinctive && mentionsName(text, name, input.brief);
+    })
+    .sort((a, b) => (b.source?.assetIds?.length ?? 0) - (a.source?.assetIds?.length ?? 0));
   for (const block of established) {
     if (cast.some((row) => row.key === block.key)) continue;
     cast.push({ key: block.key, name: block.label, source: "production-asset",
@@ -293,8 +328,23 @@ export function ensureIdentityBlocks(store: ProductionStore, input: {
   const actor = { kind: "agent" as const, id: "studio-identity" };
   const snap = store.snapshot(input.productionId);
   const blocks = Object.values(snap.lockedBlocks ?? {});
-  const blockFor = (kind: string, key: string, label: string) => blocks.find((block) => block.status !== "archived" && block.kind === kind &&
-    (block.key.toUpperCase() === key.toUpperCase() || norm(block.label) === norm(label)));
+  const blockFor = (kind: string, key: string, label: string) => {
+    const rows = blocks.filter((block) => block.status !== "archived" && block.kind === kind)
+      .sort((a, b) => (b.source?.assetIds?.length ?? 0) - (a.source?.assetIds?.length ?? 0));
+    const wanted = norm(identityName(label));
+    // A reference-bearing canonical identity wins over a same-named text stub or an alias.
+    const referenced = rows.find((block) => (block.source?.assetIds?.length ?? 0) > 0 && norm(identityName(block.label)) === wanted);
+    if (referenced) return referenced;
+    return rows.find((block) => block.key.toUpperCase() === key.toUpperCase())
+      ?? rows.find((block) => norm(block.label) === norm(label))
+      ?? rows.find((block) => {
+        const want = key.toUpperCase().split("_").filter((token) => token.length >= 4);
+        const have = new Set(block.key.toUpperCase().split("_"));
+        return want.length > 0 && want.every((token) => have.has(token));
+      })
+      ?? rows.find((block) => norm(identityName(block.label)) === wanted)
+      ?? rows.find((block) => block.aliases.some((alias) => norm(identityName(alias)) === wanted));
+  };
   const cast = input.cast.map((row) => {
     const existing = blockFor("CHARACTER", row.key, row.name);
     const traits = studioCharacterTraits(row.libraryId ?? (row.key === "BUTTERS_STOTCH" ? "butters-stotch" : undefined));
@@ -326,7 +376,7 @@ export function ensureIdentityBlocks(store: ProductionStore, input: {
     const block = Object.values(created).find((item) => item.kind === "SETTING" && item.key === row.key)!;
     return { ...row, blockId: block.id };
   });
-  const existingStyle = blocks.find((block) => block.kind === "STYLE" && (block.isDefault || norm(block.key) === "STUDIO_STYLE"));
+  const existingStyle = blocks.find((block) => block.kind === "STYLE" && !!block.text?.trim());
   if (!existingStyle && input.style) {
     store.recordLockedBlock(input.productionId, {
       kind: "STYLE", key: "STUDIO_STYLE", label: `${input.style} house style`, text: input.style, isDefault: true,
