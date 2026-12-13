@@ -74,6 +74,13 @@ python3 local/patch-te-quantized-prefill.py "$COMFY" || echo "te-quantized-prefi
 
 python3 local/sla-guard.py --check || echo "ATTENTION : l'attention creuse n'est pas sol_attn, un long run peut figer le GPU"
 
+# Le pack doit fournir les nœuds du profil H3 optimisé ; l'artefact registry 1.0.0 ne les a pas.
+if ! grep -q "def _rf_stage_timing\|class RiverFieldConditioningGuard" "$COMFY/custom_nodes/riverfield-nodes/nodes/h3_barrier.py" 2>/dev/null; then
+  echo "ATTENTION : riverfield-nodes installé ne contient pas les barrières H3 (h3_barrier.py)."
+  echo "            Profil H3 optimisé indisponible tant que le pack 1.1.0 n'est pas publié ;"
+  echo "            utiliser ./local/restore-comfy.sh --dev en attendant."
+fi
+
 # Compare l'installation au contrat runtime/gfx1151-baseline.json : révisions ComfyUI,
 # torch/ROCm, comfy-kitchen, nœuds, patches, flags de lancement et invariants de workflow.
 # Une mise à jour qui perd un correctif gfx1151 doit échouer ici, pas pendant un long run.

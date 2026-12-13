@@ -1,0 +1,127 @@
+{
+ "id": "h3-optimized-20261213",
+ "status": "experimental-opt-in",
+ "validatedAt": "2026-12-13",
+ "baselineCommit": "9c2da46",
+ "purpose": "Riverfield H3 optimized execution profile: native W4A8 prefill, selective donor extraction, conditioning-first residency barriers, VLM budget 768, native max reference VAE, model-derived DWD sigma schedules, unchanged DWD/SLA.",
+ "activation": {
+  "kind": "environment",
+  "variables": {
+   "RIVERFIELD_TE_QUANTIZED_MM": "1",
+   "RIVERFIELD_TE_W4A8_PREFILL": "1",
+   "RIVERFIELD_TE_SELECTIVE_DONOR": "1"
+  }
+ },
+ "diagnostics": {
+  "RIVERFIELD_H3_CONDITION_DIAG": "1",
+  "RIVERFIELD_SLA_DIAG": "1"
+ },
+ "graph": {
+  "template": "forensics/it006/smoke/request-smoke-124-vlm768-cf.json",
+  "sha256": "b1e3ce841add5ba1d82dd88ea0628976f8d4bac138a902131d8c887b3d1fe77b",
+  "promptSha256": "284d6881bc58ed9c9ef5183b696b7b3eeb9bc079ab6642c370da6f0e2ac8b8b1",
+  "nodes": 29
+ },
+ "conditioning": {
+  "low": "640x352",
+  "high": "1280x704",
+  "frames": 124,
+  "vlm_ref_size": "768",
+  "vlm_ref_megapixels": 0.0,
+  "ref_image_size": "max",
+  "seeds": [
+   4015,
+   4016
+  ],
+  "sampler": "euler",
+  "mode": "2+1 Fast (3 steps \u2014 Recommended)"
+ },
+ "barriers": {
+  "guard": {
+   "node": "RiverFieldConditioningGuard",
+   "capMB": 2048.0
+  },
+  "release": {
+   "node": "RiverFieldConditioningRelease",
+   "capMB": 3072.0
+  },
+  "nonce": "literal per submission, never reused",
+  "sigmaSource": "DWDUltraFrameConfig with the model connected; the guard evicts the DiT afterwards. The analytical fallback is NOT equivalent (max |d| 0.2802)."
+ },
+ "models": {
+  "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
+   "bytes": 20970379616,
+   "present": true
+  },
+  "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors": {
+   "bytes": 17898990032,
+   "present": true
+  },
+  "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors": {
+   "bytes": 2137493384,
+   "present": true
+  },
+  "vae/minimax_h3_audio_vae_fp32.safetensors": {
+   "bytes": 605254808,
+   "present": true
+  },
+  "loras/DWD_Ultraframe.safetensors": {
+   "bytes": 2736748824,
+   "present": true
+  },
+  "clip_projections/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors": {
+   "bytes": 859268668,
+   "present": true
+  },
+  "latent_upscale_models/h3_upscaler_lms_v0.1.safetensors": {
+   "bytes": 690593048,
+   "present": true
+  }
+ },
+ "references": [
+  {
+   "slot": 1,
+   "sha256": "615aafe06d9460be088bca2db2652042aff8ce1ad4c0d5c5dcefb336c9100889",
+   "uploadAs": "te-baseline/ref1.png"
+  },
+  {
+   "slot": 2,
+   "sha256": "17ff60f334d8c65dcbe0d465415d71e852b14267490eec349f4cf26295bd9abc",
+   "uploadAs": "te-baseline/ref2.png"
+  },
+  {
+   "slot": 3,
+   "sha256": "d2e4ac841565a8d7bce36d8bd235ce7eb63b27bc1509f39e2ed95cc12b92127f",
+   "uploadAs": "te-baseline/ref3.png"
+  },
+  {
+   "slot": 4,
+   "sha256": "fb497926afc37a8fce317e6676c729de0685af37ec340950af2b22a8c0ceaa70",
+   "uploadAs": "te-baseline/ref4.png"
+  }
+ ],
+ "submission": {
+  "lease": "required",
+  "watchdog": "required",
+  "entrypoint": "local/submit-h3-render.py",
+  "directPromptForbidden": true
+ },
+ "measured": {
+  "totalSeconds": 341.37,
+  "lowSamplerMs": 52336.6,
+  "upscaleMs": 7538.9,
+  "highSamplerMs": 121578.6,
+  "audioDecodeMs": 7924.0,
+  "guardAllocMB": 0.0,
+  "releaseAllocMB": 80.0,
+  "ditSequences": [
+   11081,
+   44562
+  ],
+  "sla": "sparse sol_attn",
+  "outputSha256": "d0698594b353f3eb32173f1563c42b53"
+ },
+ "notes": [
+  "Node-call durations are asynchronous GPU enqueue measurements; only the prompt terminal state and the process wall time are completed-execution evidence."
+ ]
+}
