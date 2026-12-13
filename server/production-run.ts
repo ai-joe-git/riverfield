@@ -42,6 +42,14 @@ export function sceneRenderCount(run: ProductionRun, sceneId: string) {
  * interruption leaves the job submitted, so a resume must reconcile it, not resubmit it. */
 const terminalJobFailure = (error: unknown) => /LIVE_[A-Z_]+_failed:/.test(String((error as Error)?.message ?? error));
 
+/** A local HTTP/transport hiccup during a wait. The job is still durable and must be reconciled
+ *  on the next drive, never turned into a permanent run failure. */
+const TRANSIENT_JOB_ERROR = /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|socket hang up|network|EAI_AGAIN|ETIMEDOUT/i;
+const transientJobFailure = (error: unknown) => {
+  const cause = (error as { cause?: { code?: string; message?: string } })?.cause;
+  return TRANSIENT_JOB_ERROR.test(`${(error as Error)?.message ?? error} ${cause?.code ?? ""} ${cause?.message ?? ""}`);
+};
+
 /** Append a bounded repair clause to every window prompt of one scene. The clause is additive:
  *  it never rewrites the written action, and it is applied only to the failing scene so the rest
  *  of the episode's accepted renders are preserved. */
@@ -258,6 +266,8 @@ export class ProductionRunEngine {
       const run = this.run(productionId, runId);
       if (run.status !== "running") return run;
       if (/WORKER_CRASHED|LIVE_HISTORY_LOST:/.test((error as Error).message)) return this.pauseInterruptedRender(run, error as Error, false);
+      // Let the controller's bounded transient retry reconcile the still-submitted job.
+      if (transientJobFailure(error)) throw error;
       return this.fail(productionId, run, error as Error);
     }
   }
@@ -338,6 +348,9 @@ export class ProductionRunEngine {
           if (/MEMORY_PRESSURE|WORKER_CRASHED|LIVE_HISTORY_LOST:/.test((error as Error).message))
             return this.pauseInterruptedRender(this.run(productionId, run.id), error as Error, false);
           if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "render", "failed", handle.jobId);
+          // A transport failure is not a render verdict: keep the job submitted and let the
+          // controller retry/reconcile it instead of parking the whole episode.
+          if (transientJobFailure(error)) throw error;
           return this.fail(productionId, run, error as Error);
         }
         const afterRender = this.run(productionId, run.id);
@@ -384,6 +397,7 @@ export class ProductionRunEngine {
           try { result = await handle.wait(); }
           catch (error) {
             if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "observation", "failed", handle.jobId);
+            if (transientJobFailure(error)) throw error;
             return this.fail(productionId, run, error as Error);
           }
           const afterObservation = this.run(productionId, run.id);
@@ -445,6 +459,7 @@ export class ProductionRunEngine {
           try { result = await handle.wait(); }
           catch (error) {
             if (terminalJobFailure(error)) run = this.markJob(run, scene.sceneId, "senior_review", "failed", handle.jobId);
+            if (transientJobFailure(error)) throw error;
             return this.fail(productionId, run, error as Error);
           }
           const afterReview = this.run(productionId, run.id);

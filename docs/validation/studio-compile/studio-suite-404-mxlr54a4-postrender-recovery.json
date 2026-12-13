@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "investigatedAt": "2026-12-13T14:09:00.000Z",
+  "studioId": "studio-suite-404-mxlr54a4",
+  "episodeId": "suite-404-s01-e26",
+  "symptom": "After the first H3 DWD scene succeeded, Studio paused with 'fetch failed', 0/4 accepted scenes.",
+  "timeline": [
+    { "at": "2026-12-13T13:33:09Z", "event": "fresh render submitted", "job": "20261213-133309899-d3b5" },
+    { "at": "2026-12-13T13:55:27.667Z", "event": "DWD parent succeeded", "windows": "2/2", "output": "out/history/20261213-133309899-d3b5/out-01.mp4" },
+    { "at": "2026-12-13T13:55:29.125Z", "event": "asset.indexed", "asset": "history:20261213-133309899-d3b5:0" },
+    { "at": "2026-12-13T13:55:30.167Z", "event": "candidate.registered", "candidate": "run-studio-suite-404-mxlr54a4-suite-404-e26-sc001-d3b5" },
+    { "at": "2026-12-13T13:55:31.057Z", "event": "render job marked succeeded" },
+    { "at": "2026-12-13T13:55:33Z", "event": "observation job started", "job": "obs-20261213135533838-b38f3698" },
+    { "at": "2026-12-13T13:55:36.589Z", "event": "observation job submitted" },
+    { "at": "2026-12-13T13:55:37.540Z", "event": "gateway GPU handoff", "detail": "prepare whisper-turbo, freed h3-dwd-ultraframe" },
+    { "at": "2026-12-13T13:55:37.986Z", "event": "run failed", "error": "fetch failed" },
+    { "at": "2026-12-13T14:00:56.877Z", "event": "observation job succeeded anyway", "observation": "95ddb4fd-7673-41de-b901-94a694966200" }
+  ],
+  "failedRequest": {
+    "method": "GET",
+    "path": "/api/observation-jobs/obs-20261213135533838-b38f3698",
+    "caller": "LiveProductionRunAdapters.waitJob('OBSERVATION', jobId) first poll",
+    "why": "The observation POST had already returned jobId at 13:55:36.589. The only Studio fetch between that and the 13:55:37.986 failure was the first observation poll. The web process was simultaneously handing the GPU from H3 to Whisper (13:55:37.540), and the local connection was reset; Node fetch reported 'fetch failed' with no retry.",
+    "not": [
+      "candidate registration (succeeded 13:55:30)",
+      "observation submission (succeeded 13:55:36)",
+      "visual QA, Halogen observer or transcription (all ran after the failure and succeeded)",
+      "the H3 render or DWD windows (both succeeded at 13:55:27)"
+    ]
+  },
+  "rootCause": "ProductionRunEngine treated any wait() error as a permanent run failure. A transport error during the observation poll called fail(), pausing the run, even though the job was still submitted and later succeeded. The controller's bounded transient retry never saw the error.",
+  "fix": [
+    "Render, observation and senior-review wait failures are classified: terminal job failures mark the job failed; transient transport failures are rethrown so the Studio's bounded retry can reconcile the still-submitted job.",
+    "ProductionRunEngine.advance rethrows transient transport failures instead of parking the run.",
+    "Every live adapter request failure now names its method and path (LIVE_REQUEST_FAILED GET /api/...: fetch failed / ECONNRESET).",
+    "A retry reconciles the pending observation via reconcileObservation, never re-submits it and never re-renders the completed scene."
+  ],
+  "recoveryVerified": {
+    "resumedAt": "2026-12-13T14:08:21Z",
+    "observationReconciled": "14:08:23.608Z (same job obs-20261213135533838-b38f3698, succeeded)",
+    "sceneObserved": "14:08:24.300Z",
+    "sceneValidated": "14:08:25.951Z",
+    "qaDecision": "14:08:30.442Z approved",
+    "nextSceneRender": "14:08:35.562Z new job 20261213-140835562-b8b8 (scene 2 only)",
+    "scene1Rerendered": false,
+    "mp4Preserved": "out/history/20261213-133309899-d3b5/out-01.mp4",
+    "plan": { "plannedDurationSeconds": 89.5, "nativePrompts": 8, "intelligenceReceipts": 29 }
+  }
+}

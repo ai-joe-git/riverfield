@@ -103,3 +103,21 @@ test("a failed DWD batch with verified windows resumes with the same request key
     assert.equal(resumedForm?.get("request_id"), context.requestKey, "the same durable key reopens the same parent batch");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+test("a transport failure names the exact live request that failed", async () => {
+  const scene: ProductionRunScene = {
+    sceneId: "live-scene-1", title: "Toast", objective: "Akari raises a glass.", intendedEvents: [], dialogueRequirements: [],
+    characterIds: [], locationIds: [], propIds: [], targetDurationSeconds: 7.3, intendedTransition: "cut",
+    selectedApp: "h3-dwd-director", profile: "build", referenceAssetIds: [],
+    renderConfig: { prompt_enhancer: false, conditioning: "ref2va" },
+    observationIds: [], continuityReviewIds: [], status: "candidate_registered", jobIds: [], attempts: 1, errors: [], candidateId: "candidate-1",
+  };
+  const run = { id: "live-run", productionId: "live-test", title: "Live Test", scenePlan: [scene], budget: {}, provisionalFacts: [], studio: { options: { textTasks: false } } } as unknown as ProductionRun;
+  const context: RunContext = { run, scene, sceneIndex: 0, requestKey: "run:live-run:live-scene-1:observation:1" };
+  const failingFetch: typeof fetch = async () => {
+    throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+  };
+  const adapter = new LiveProductionRunAdapters({ baseUrl: "http://live.test", apps: new Map(), fetchImpl: failingFetch, pollMs: 1 });
+  await assert.rejects(() => adapter.startObservation(context),
+    /LIVE_REQUEST_FAILED POST \/api\/productions\/live-test\/observation-jobs: fetch failed \/ ECONNRESET/);
+});

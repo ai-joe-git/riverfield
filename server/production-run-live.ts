@@ -90,7 +90,14 @@ export class LiveProductionRunAdapters implements RunAdapters {
     return this.decideHandler(context);
   }
   private async request(path: string, init?: RequestInit): Promise<any> {
-    const response = await this.doFetch(`${this.baseUrl}${path}`, { ...init, signal: init?.signal ?? AbortSignal.timeout(LIVE_REQUEST_TIMEOUT_MS) });
+    let response: Response;
+    try {
+      response = await this.doFetch(`${this.baseUrl}${path}`, { ...init, signal: init?.signal ?? AbortSignal.timeout(LIVE_REQUEST_TIMEOUT_MS) });
+    } catch (error) {
+      const cause = (error as { cause?: { code?: string; message?: string } })?.cause;
+      const detail = [ (error as Error)?.message ?? String(error), cause?.code, cause?.message ].filter(Boolean).join(" / ");
+      throw new Error(`LIVE_REQUEST_FAILED ${init?.method ?? "GET"} ${path}: ${detail}`, { cause: error });
+    }
     const text = await response.text();
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = text; }

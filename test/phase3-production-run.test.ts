@@ -57,9 +57,10 @@ function mockReport(sceneId = "run-test-s01e01-sc01") {
   } as any;
 }
 
-function adapters(options: { failWaitOnce?: boolean; reviewCoverage?: boolean } = {}): RunAdapters & { counts: any } {
+function adapters(options: { failWaitOnce?: boolean; failObservationOnce?: boolean; reviewCoverage?: boolean } = {}): RunAdapters & { counts: any } {
   const counts = { startRender: 0, reconcileRender: 0, startObservation: 0, reconcileObservation: 0, startReview: 0, validate: 0 };
   let failed = false;
+  let observationFailed = false;
   return {
     counts,
     async startRender() {
@@ -73,7 +74,9 @@ function adapters(options: { failWaitOnce?: boolean; reviewCoverage?: boolean } 
       };
     },
     async reconcileRender() { counts.reconcileRender += 1; return { candidateId: "candidate-1" }; },
-    async startObservation() { counts.startObservation += 1; return { jobId: "observation-job-1", async wait() { return { observationId: "observation-1", report: mockReport(), evidenceReferences: ["observation-1:frame-close"] }; } }; },
+    async startObservation() { counts.startObservation += 1; return { jobId: "observation-job-1", async wait() {
+      if (options.failObservationOnce && !observationFailed) { observationFailed = true; throw new Error("fetch failed"); }
+      return { observationId: "observation-1", report: mockReport(), evidenceReferences: ["observation-1:frame-close"] }; } }; },
     async reconcileObservation() { counts.reconcileObservation += 1; return { observationId: "observation-1", report: mockReport(), evidenceReferences: ["observation-1:frame-close"] }; },
     async validate() { counts.validate += 1; return { ok: true }; },
     async startReview() { counts.startReview += 1; return { jobId: "review-job-1", async wait() { return { reviewId: "review-1", coverageComplete: options.reviewCoverage ?? true }; } }; },
@@ -96,6 +99,27 @@ test("the state machine stops at human approval and keeps provisional state non-
     assert.equal(run.scenePlan[0].status, "awaiting_human");
     assert.equal((run as any).budget.comparisonCallsUsed, 1);
     assert.equal(store.snapshot("run-test").bible.identity.length, 0);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("a transient observation poll failure keeps the job and reconciles it without re-rendering", async () => {
+  const { out, store } = fixture();
+  try {
+    makeRun(store);
+    const first = new ProductionRunEngine(store, adapters({ failObservationOnce: true }));
+    await assert.rejects(() => first.start("run-test", "run-test-run"), /fetch failed/);
+    const interrupted = store.snapshot("run-test").productionRuns["run-test-run"];
+    assert.equal(interrupted.status, "running", "a transport hiccup does not park the run");
+    assert.ok(interrupted.jobs.some((job) => job.kind === "observation" && job.status === "submitted"));
+    assert.equal(interrupted.scenePlan[0].status, "candidate_registered");
+    const secondAdapters = adapters();
+    const second = new ProductionRunEngine(store, secondAdapters);
+    const resumed = await second.resume("run-test", "run-test-run");
+    assert.equal(secondAdapters.counts.startRender, 0, "the completed render is never repeated");
+    assert.equal(secondAdapters.counts.startObservation, 0, "the submitted observation is never duplicated");
+    assert.equal(secondAdapters.counts.reconcileObservation, 1);
+    assert.equal(resumed.scenePlan[0].status, "awaiting_human");
+    assert.equal(resumed.scenePlan[0].observationIds[0], "observation-1");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
