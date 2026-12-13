@@ -544,6 +544,11 @@ export type LockedBlockKind = (typeof LOCKED_BLOCK_KINDS)[number];
 export const LOCKED_BLOCK_STATUSES = ["draft", "approved", "stale", "archived"] as const;
 export type LockedBlockStatus = (typeof LOCKED_BLOCK_STATUSES)[number];
 
+/** Who owns a visual identity and how strictly it may be changed. */
+export type IdentityAuthority = "original-unestablished" | "original-established" | "user-constrained" | "franchise" | "derivative";
+/** Whether an identity needs its own canonical reference asset. */
+export type ReferenceRole = "required" | "optional" | "fixture";
+
 export type LockedBlockSource = {
   /** How the canonical text was obtained: read from actual pixels, or written by a human. */
   method: "asset-analysis" | "text" | "import";
@@ -561,6 +566,21 @@ export type LockedBlockSource = {
   /** A newly introduced identity belongs to the scene (or episode) that introduced it. */
   sceneId?: string;
   episodeId?: string;
+  /** Visual authority: a design proposal before its first accepted image, an established
+   *  identity after it, or a strict franchise/user-constrained/derivative identity. */
+  authority?: IdentityAuthority;
+  /** required: a canonical reference is mandatory. optional: incidental object, scene text only.
+   *  fixture: fixed furniture/installation represented by its environment plate. */
+  referenceRole?: ReferenceRole;
+  /** The original creative description, preserved for audit after an accepted image reconciles
+   *  the visible appearance. */
+  designIntent?: string;
+  /** Explicit user requirements that reference QA must honor. */
+  requiredAttributes?: string[];
+  /** When the first accepted image established this identity. */
+  establishedAt?: string;
+  /** Evidence-grounded appearance observed in the accepted canonical image. */
+  observedAppearance?: string;
 };
 
 export type LockedBlockStale = {
@@ -628,7 +648,9 @@ export type AssetLineage = {
   prompt: string;
   promptVersion: string;
   sourceRunId?: string;
-  qa?: { status: "accepted" | "rejected" | "unverified" | "stale"; reasons?: string[]; checkedAt?: string };
+  qa?: { status: "accepted" | "rejected" | "unverified" | "stale"; reasons?: string[]; checkedAt?: string;
+    observedAppearance?: string; reinspectedAt?: string;
+    previous?: { status: "accepted" | "rejected" | "unverified" | "stale"; reasons?: string[]; checkedAt?: string } };
   scope?: { productionId: string; episodeId?: string; sceneIds?: string[] };
   derivedAt: string;
 };

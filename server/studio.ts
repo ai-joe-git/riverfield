@@ -26,7 +26,8 @@ import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
-import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
+import { canonicalAppearanceText, referenceEligibility } from "./studio-reference-plan.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
@@ -1281,20 +1282,20 @@ export class StudioService {
     for (const row of studio.identity.cast) {
       const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
       const assetId = block?.source?.assetIds?.[0];
-      cast.push({ key: row.key, name: row.name, description: row.description || block?.text || "",
+      cast.push({ key: row.key, name: row.name, description: canonicalAppearanceText(block) || row.description,
         ...(assetId && snapshot.assets[assetId] ? { assetId } : {}), ...(row.blockId ? { blockId: row.blockId } : {}) });
     }
     for (const block of Object.values(snapshot.lockedBlocks ?? {}).filter((entry) => entry.kind === "CHARACTER" && entry.status !== "archived")) {
       if (cast.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === normalizeEntityKey(block.key))) continue;
       const assetId = block.source?.assetIds?.[0];
-      cast.push({ key: block.key, name: block.label, description: block.text,
+      cast.push({ key: block.key, name: block.label, description: canonicalAppearanceText(block),
         ...(assetId && snapshot.assets[assetId] ? { assetId } : {}), blockId: block.id });
     }
     const settings = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "SETTING" && block.status !== "archived")
-      .map((block) => ({ key: block.key, label: block.label, description: block.text,
+      .map((block) => ({ key: block.key, label: block.label, description: canonicalAppearanceText(block),
         ...(block.source?.assetIds?.[0] ? { assetId: block.source.assetIds[0] } : {}) }));
     const props = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP" && block.status !== "archived")
-      .map((block) => ({ key: block.key, label: block.label, description: block.text,
+      .map((block) => ({ key: block.key, label: block.label, description: canonicalAppearanceText(block),
         ...(block.source?.assetIds?.[0] ? { assetId: block.source.assetIds[0] } : {}) }));
     return { cast, settings, props };
   }
@@ -1474,6 +1475,18 @@ export class StudioService {
       let block = sameKey ?? Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === kind && entry.status !== "archived"
         && (normalizeEntityKey(entry.label) === normalizeEntityKey(definition.label)
           || entry.aliases.some((alias) => normalizeEntityKey(alias) === normalizeEntityKey(definition.label))));
+      const role = nativeReferenceRole(definition, plan.clips);
+      const provenance = studio.provenance ?? (studio.identity.franchise ? "franchise" : "original");
+      const acceptedAsset = block ? referenceEligibility(snapshot, block, { verifyFile: true }).accepted : false;
+      const authority = nativeIdentityAuthority({ provenance, existing: block?.source?.authority,
+        existingBlock: Boolean(block), hasAcceptedAsset: acceptedAsset, requiredAttributes: definition.requiredAttributes,
+        variant: Boolean(block?.variantOf) });
+      const metadata = {
+        authority, referenceRole: role,
+        ...(definition.requiredAttributes?.length ? { requiredAttributes: [...definition.requiredAttributes] } : {}),
+        ...(block?.source?.designIntent ? {} : { designIntent: block?.text ?? definition.description }),
+        ...(acceptedAsset && !block?.source?.establishedAt ? { establishedAt: block?.updatedAt ?? now() } : {}),
+      };
       if (!block) {
         const created = this.deps.store.recordLockedBlock(productionId, {
           kind, key: definition.key, label: definition.label, text: definition.description,
@@ -1482,29 +1495,52 @@ export class StudioService {
           ...(kind === "SETTING" && definition.zones?.length ? { zones: definition.zones } : {}),
           ...(kind === "SETTING" && definition.fixtures?.length ? { fixtures: definition.fixtures } : {}),
           ...(kind === "PROP" && definition.critical === true ? { critical: true } : {}),
-          source: { method: "text", episodeId: studio.episodeId },
+          source: { method: "text", episodeId: studio.episodeId, ...metadata },
         }, actor, `native-identity:${productionId}:${kind}:${definition.key}:${studio.episodeId}`).lockedBlocks;
         block = Object.values(created).find((entry) => normalizeEntityKey(entry.key) === wanted && entry.kind === kind);
+      } else {
+        const changed = block.source?.authority !== authority || block.source?.referenceRole !== role
+          || (!block.source?.designIntent)
+          || (definition.requiredAttributes?.length ? JSON.stringify(block.source?.requiredAttributes ?? []) !== JSON.stringify(definition.requiredAttributes) : false)
+          || (kind === "PROP" && definition.critical === true && block.critical !== true);
+        if (changed) {
+          const updated = this.deps.store.recordLockedBlock(productionId, {
+            id: block.id, kind: block.kind, key: block.key, label: block.label, text: block.text,
+            ...(kind === "PROP" && definition.critical === true ? { critical: true } : {}),
+            source: { ...block.source, ...metadata },
+          }, actor, `native-identity-meta:${productionId}:${block.id}:${authority}:${role}`).lockedBlocks;
+          block = updated[block.id] ?? block;
+        }
       }
       if (!block) throw new Error(`NATIVE_IDENTITY_FAILED: ${kind} ${definition.key} was not persisted.`);
     }
     const snapshot = this.deps.store.snapshot(productionId);
-    const cast = [...studio.identity.cast];
+    const cast = studio.identity.cast.map((row) => ({ ...row }));
     for (const definition of definitions.filter((row) => row.kind === "character")) {
       const wanted = normalizeEntityKey(definition.key);
       const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "CHARACTER" && entry.status !== "archived" && normalizeEntityKey(entry.key) === wanted);
       if (!block) continue;
-      if (cast.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted)) continue;
+      const existing = cast.find((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted);
+      const description = canonicalAppearanceText(block);
+      if (existing) {
+        if (description && existing.description !== description) existing.description = description;
+        continue;
+      }
       cast.push({ key: block.key, name: block.label, source: block.source?.assetIds?.length ? "production-asset" : "design",
-        description: block.text, recurring: true, blockId: block.id });
+        description, recurring: true, blockId: block.id });
     }
-    const settings = [...studio.identity.settings];
+    const settings = studio.identity.settings.map((row) => ({ ...row }));
     for (const definition of definitions.filter((row) => row.kind === "setting")) {
       const wanted = normalizeEntityKey(definition.key);
       const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "SETTING" && entry.status !== "archived" && normalizeEntityKey(entry.key) === wanted);
       if (!block) continue;
-      if (settings.some((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted)) continue;
-      settings.push({ key: block.key, name: block.label, description: block.text, blockId: block.id });
+      const existing = settings.find((row) => row.blockId === block.id || normalizeEntityKey(row.key) === wanted);
+      const description = canonicalAppearanceText(block);
+      if (existing) {
+        if (description && existing.description !== description) existing.description = description;
+        continue;
+      }
+      settings.push({ key: block.key, name: block.label, description, blockId: block.id });
     }
     const styleBlock = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === "STYLE" && entry.text?.trim());
     const identity = { ...studio.identity, cast, settings,
@@ -1552,7 +1588,7 @@ export class StudioService {
           || entry.aliases.some((alias) => normalizeEntityKey(alias) === wanted)));
       if (!block) continue;
       cast.push({ key: block.key, name: block.label, source: block.source?.assetIds?.length ? "production-asset" : "design",
-        description: block.text, recurring: true, blockId: block.id });
+        description: canonicalAppearanceText(block), recurring: true, blockId: block.id });
       changed = true;
     }
     if (!changed) return studio;

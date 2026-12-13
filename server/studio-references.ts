@@ -240,7 +240,11 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   const propText = normalizeAlias([scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" "));
   const propIds = new Set([...(scene.propIds ?? []), ...((scene as { propIds?: string[] }).propIds ?? [])]
     .map((value) => String(value).toUpperCase().replace(/[^A-Z0-9]+/g, "_")));
-  const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP");
+  // Incidental props and fixed furniture are staged from the scene text or the environment
+  // plate. They are never mandatory reference dependencies. A critical prop always resolves.
+  const propBlocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP"
+    && !(block.source?.referenceRole === "fixture" && block.critical !== true)
+    && !(block.source?.referenceRole === "optional" && block.critical !== true));
   const propWordOwners = new Map<string, number>();
   for (const block of propBlocks) {
     const words = new Set(normalizeAlias(`${block.label} ${block.key.replace(/_/g, " ")}`).split(/\s+/)

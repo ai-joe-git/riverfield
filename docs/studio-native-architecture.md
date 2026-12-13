@@ -182,7 +182,10 @@ The native plan response now carries both the identity catalog and the clip plan
   "identities": [
     { "key": "JAKE", "kind": "character", "label": "Jake", "entityKind": "human", "description": "complete physical visual description" },
     { "key": "APARTMENT", "kind": "setting", "label": "Apartment", "description": "geography, architecture, light", "zones": [], "fixtures": [] },
-    { "key": "SMARTPHONE", "kind": "prop", "label": "Smartphone", "description": "physical object description" }
+    { "key": "SMARTPHONE", "kind": "prop", "label": "Smartphone", "description": "physical object description",
+      "referenceRole": "required", "critical": true },
+    { "key": "DISH_TOWEL", "kind": "prop", "label": "Dish towel", "description": "ordinary incident",
+      "referenceRole": "optional", "critical": false }
   ],
   "clips": [
     { "title": "...", "seconds": 8, "brief": "...", "characters": ["JAKE"], "location": "Apartment", "props": ["SMARTPHONE"] }
@@ -191,6 +194,14 @@ The native plan response now carries both the identity catalog and the clip plan
 ```
 
 For an original production the director establishes the identities. For an existing production/franchise it reuses catalog keys and adds only genuinely new identities. Only significant, continuity-bearing props are identities; incidental objects can be staged by the native prompt generator without references.
+
+`referenceRole` is part of the identity contract:
+
+- `required` — a canonical reference is generated before the first render (characters, environments, story-critical or continuity-bearing props).
+- `optional` — an ordinary incidental object (cup, towel, takeout container, beer bottle, ordinary phone unless the story depends on it). The clip brief can still stage it; it is never a mandatory image dependency.
+- `fixture` — fixed furniture or an installation that belongs to the environment geography (couch, table, lamp, counter). The environment plate carries it.
+
+`critical: true` is reserved for a story-critical prop that must resolve before rendering. `requiredAttributes` contains only appearance requirements the user explicitly stated; flexible choices invented by the creative director never become hidden hard requirements.
 
 ### Persist before strict validation
 
@@ -201,19 +212,65 @@ For an original production the director establishes the identities. For an exist
 - cast and setting rows in the Studio identity state;
 - stable command keys (`native-identity:<production>:<kind>:<key>:<episode>`) so a restart cannot duplicate a block.
 
-Existing reference-bearing canonical blocks win. The creative plan never overwrites their text or assets.
+Existing reference-bearing canonical blocks win. The creative plan never overwrites their text or assets. Each block receives its per-identity `authority`, `referenceRole` and `designIntent` metadata before any reference validation. Re-running the bootstrap is idempotent: it reconciles missing metadata and never creates a duplicate block.
 
 If an already-persisted plan predates the `identities` field (the failed `studio-we-need-to-talk-mxmbyw8e` case), one `identity_bootstrap` call defines the universe from the persisted clips. It does not retell the story, change clip boundaries or rerun the creative planning call.
 
 ### Reference plan and resume
 
-Missing-reference validation is unchanged and strict:
+Missing-reference validation remains strict for actual required identities:
 
 - every character and environment used by a clip must have a reference;
-- every prop key used by a clip must have a canonical block, and a selected prop must have an asset;
+- every `required` prop must have a reference;
+- an `optional`/`fixture` prop is scene content or environment geography, never a missing-image blocker;
+- a story-critical prop is mandatory even if its role was mislabelled;
 - unknown keys are still rejected after bootstrap.
 
-The existing `referencePlan` then builds the complete missing set from the persisted blocks and cast. `studio_control(action="references")` generates the sheets, empty plates and props with the existing native reference-generation machinery, attaches each asset to its block and resumes the same production. The external MCP client never creates an image, a locked block or a duplicate identity.
+`referencePlan` builds only the required missing set from the persisted blocks and cast. `studio_control(action="references")` generates the sheets, empty plates and required props with the existing native reference-generation machinery, attaches each asset to its block and resumes the same production. The external MCP client never creates an image, a locked block or a duplicate identity. The nine-Picture capacity is respected; a mandatory prop that cannot fit is still an error, while an optional contextual prop may be omitted.
+
+### Visual-first canonical identity establishment
+
+**Before the first accepted image, an original identity is a design proposal. After the first accepted image, its observed appearance is the identity.**
+
+Authority is resolved per identity, not per production:
+
+| authority | meaning | reference policy |
+|---|---|---|
+| `original-unestablished` | a genuinely new character/environment/prop with no accepted image yet | visual-first establishment |
+| `original-established` | an original identity whose first reference was accepted | strict continuity from the accepted image |
+| `user-constrained` | an original identity with explicit user appearance requirements | establishment, but every required attribute is blocking |
+| `franchise` | a known franchise/existing canonical identity with an accepted image | strict continuity; no silent redesign |
+| `derivative` | an angle/state/outfit/variant of an accepted canonical parent | must preserve the parent |
+
+A new character introduced inside an existing franchise is `original-unestablished`; the franchise's established characters remain `franchise`.
+
+Acceptance for `original-unestablished`/`user-constrained` references distinguishes essential violations from flexible creative variation:
+
+- Reject: wrong entity type or species, inconsistent identity across turnaround views, extra subject, non-isolated character/prop sheet, unauthorized addition, severe generation defect, unusable file, or a missing explicit user requirement.
+- Warn, do not reject: hairstyle or bangs, eye colour, minor facial features, makeup, mole placement, exact clothing shade, incidental material detail, and neutral studio lighting. `matches_description` is advisory and can never override this distinction. The deterministic acceptance check also downgrades a cosmetic defect even when the inspector labels it essential, forces a genuinely structural defect to remain essential even when the inspector tries to downgrade it, and keeps every explicit `requiredAttributes` item essential.
+
+When the first reference is accepted:
+
+1. the generated asset ID and content hash are bound to the canonical block;
+2. `source.observedAppearance` records only what is visible in the accepted image;
+3. `source.designIntent` preserves the original creative description for audit;
+4. `source.authority` moves to `original-established` and `establishedAt` is recorded;
+5. explicit `requiredAttributes` are retained;
+6. every later reference request uses the accepted parent image or observed appearance, never the contradictory initial proposal.
+
+An accepted image is never replaced to make a later QA result pass. Established/franchise/derivative validation keeps the original strict `referenceQaAcceptance` behavior; `referenceEligibility()` and asset hashes are not weakened.
+
+Reference presentation is separated from cinematic staging. Character and prop sheets keep the transferable medium, palette and surface but exclude scene-specific dusk/amber lighting, depth of field, camera position and atmosphere. Environment plates may keep their intended light because it belongs to the place. This is what caused the live Mia rejection: a correct neutral turnaround sheet was failed for not reproducing the apartment's cinematic lighting.
+
+### Recovery of previously rejected candidates
+
+Before generating a fresh reference for a new original identity, `studio_control(action="references")` inspects that identity's existing rejected candidates under the current establishment contract. A candidate is considered only when its file, hash and canonical block still match. If accepted:
+
+- the asset's QA becomes `accepted` with `reinspectedAt` and the complete previous rejection under `previous`;
+- the block is bound to the same immutable asset ID and hash;
+- no new image is generated and no duplicate asset or identity record is created.
+
+If no candidate is structurally usable, normal bounded generation proceeds. A rejected candidate is never manually marked accepted and its historical QA is never falsified.
 
 ### Failed production recovery evidence
 
@@ -230,10 +287,12 @@ A dry run on a copy of that persisted production (mocked identity inference, no 
 - `identity_bootstrap` calls: **1**;
 - native prompt generator calls: **0** before references exist;
 - 8 canonical blocks created (2 characters, 1 setting, 5 props) plus a STYLE block;
+- each block receives its per-identity authority/role: JAKE, MIA, APARTMENT and SMARTPHONE are required; TAKEOUT_BOXES, BEER_BOTTLE and DISH_TOWEL are optional; COUCH is a fixture of APARTMENT;
 - the run pauses with `Ref2VA cannot render unreferenced subjects...`, not an unknown character;
-- `referencePlan` returns exactly 8 jobs (JAKE, MIA, APARTMENT, SMARTPHONE, TAKEOUT_BOXES, BEER_BOTTLE, COUCH, DISH_TOWEL).
+- `referencePlan` now returns only the 4 required identities (JAKE, MIA, APARTMENT, SMARTPHONE), not all 8;
+- Jake's accepted reference remains canonical; Mia's two rejected candidates were cosmetic (bangs, makeup, mole, studio lighting) and are eligible for reinspection/adoption under the establishment contract.
 
-The live production was left untouched and paused. An explicit resume will perform the identity bootstrap, then `studio_control(action="references")` will generate and resume it.
+The live production was left untouched and paused. An explicit resume performs/reconciles the identity metadata, then `studio_control(action="references")` reinspects Mia's existing candidate, generates only the remaining required references (APARTMENT and SMARTPHONE if Mia is adopted; at most 3 jobs), attaches each asset and resumes the same production. No clip, dialogue, duration, episode, asset or attempt history is replaced or deleted.
 
 ### MCP contract
 
@@ -241,5 +300,6 @@ The native and legacy surfaces are now explicitly separated in the MCP descripti
 
 - `studio_produce` describes native clips, native identity establishment and the native prompt generator; it is the high-level path.
 - `studio_status` states that native runs carry technical media validation, not the legacy artistic QA fields.
-- `studio_control(action="references")` states that it generates the missing references from the newly established identities and resumes; the client does not create blocks or images.
+- `studio_control(action="references")` states that it reinspects previously rejected original candidates, generates only the missing required references and resumes; the client does not create blocks or images.
+- `locked_blocks` documents the authority/reference-role metadata while remaining an engineering/legacy surface.
 - `run_app` is prefixed **LEGACY ENGINEERING SURFACE**: its pacing, locked-block text injection and systematic artistic review apply only to explicit single-app/Director engineering, never to a native Studio commission.

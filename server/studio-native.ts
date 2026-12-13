@@ -2,6 +2,7 @@
 // followed by the H3 DWD workflow. There is deliberately no screenplay, shot contract, pacing
 // allocator or downstream prompt rewrite between the creative brief and the native prompt.
 import { createHash } from "node:crypto";
+import type { IdentityAuthority, ReferenceRole } from "./production-types.ts";
 
 /** The native DWD part is at most 362 frames (15.08 s). A clip is one such part, not a shot. */
 export const NATIVE_CLIP_MAX_SECONDS = 15;
@@ -42,7 +43,9 @@ Return ONE JSON object and nothing else:
       "entityKind": "human",
       "zones": ["optional setting areas"],
       "fixtures": ["optional fixed setting fixtures"],
-      "critical": false
+      "referenceRole": "required | optional | fixture",
+      "critical": false,
+      "requiredAttributes": ["only attributes the user explicitly requires"]
     }
   ],
   "clips": [
@@ -60,9 +63,13 @@ Return ONE JSON object and nothing else:
 
 Rules:
 - Establish the visual universe BEFORE the clips. For a new original production, or whenever the supplied canonical catalog is empty, identities must define every named character, every environment, and only the significant props that need a consistent visual reference. Do not list incidental objects (a cup, a chair, a phone that is merely handled and never needs continuity) as identities; the native prompt generator can stage those without a reference.
+- referenceRole is required for every identity. Characters and settings are "required". A prop is "required" only when it carries continuity or story meaning; ordinary incidental objects are "optional", and fixed furniture/fixtures that belong to an environment are "fixture" (or simply part of the setting description). Do not create a separate four-view prop sheet for a generic dish towel, beer bottle, takeout container or ordinary phone.
+- critical is true only for a story-critical prop that must resolve before rendering. It is not a synonym for "the scene mentions it".
+- requiredAttributes contains only appearance requirements the user explicitly stated (for example "Mia has a centre-parted hairstyle"). Never copy your own flexible design choices into requiredAttributes: hairstyle, eye colour, makeup, mole placement and clothing shades you invented remain flexible.
+- A newly invented identity is a design proposal until its first reference image is accepted. Describe it completely, but do not treat every cosmetic choice as an immutable requirement.
 - For an existing production or franchise, reuse the catalog keys. Add a new identity only when the story genuinely needs a recurring character, a new environment or a significant prop. Never invent a replacement identity for an existing canonical one.
 - Identity kind is exactly character, setting or prop; entityKind is exactly human, robot, plant, animal, creature, object, vehicle or other.
-- Identity keys are stable uppercase identifiers. The clip characters, location and props must use the catalog keys or the keys defined in identities. A key is never renumbered or renamed between the plan and the clips.
+- Identity keys are stable uppercase identifiers. The clip characters, location and props must use the catalog keys or the keys defined in identities. A key is never renumbered or renamed between the plan and the clips. The clip props array lists only reference-bearing props (story-critical or continuity-bearing); ordinary incidental objects (a cup, a dish towel, takeout boxes, a beer bottle, a phone merely handled) belong in the brief as scene content and must not be listed in props.
 - style defines the production's visual medium and light. For an existing production, keep its canonical style; do not replace it with a new medium.
 - Each clip is ONE independently renderable multishot scene of 3-15 seconds. It may contain several shots and hard cuts. Never split a clip by camera shot.
 - Choose clip boundaries by story beats and natural pacing. Do not divide the requested duration into equal parts.
@@ -84,6 +91,11 @@ export type NativeIdentityDefinition = {
   zones?: string[];
   fixtures?: string[];
   critical?: boolean;
+  /** required: canonical reference mandatory. optional: incidental scene object. fixture: part of
+   *  the environment plate, not a separate prop sheet. */
+  referenceRole?: ReferenceRole;
+  /** Explicit user requirements for this identity, distinct from flexible design choices. */
+  requiredAttributes?: string[];
 };
 
 export type NativeClip = {
@@ -155,9 +167,49 @@ function parseIdentityRows(value: unknown): NativeIdentityDefinition[] {
     identities.push({ key, kind: kind as NativeIdentityDefinition["kind"], label, description,
       aliases: arrayOfStrings(row.aliases), ...(clean(row.entityKind) ? { entityKind: clean(row.entityKind) } : {}),
       zones: arrayOfStrings(row.zones), fixtures: arrayOfStrings(row.fixtures),
-      ...(row.critical === true ? { critical: true } : {}) });
+      ...(row.critical === true ? { critical: true } : {}),
+      ...(String(row.referenceRole ?? "").toLowerCase() === "required" || String(row.referenceRole ?? "").toLowerCase() === "optional"
+        || String(row.referenceRole ?? "").toLowerCase() === "fixture" ? { referenceRole: String(row.referenceRole).toLowerCase() as ReferenceRole } : {}),
+      ...(arrayOfStrings(row.requiredAttributes).length ? { requiredAttributes: arrayOfStrings(row.requiredAttributes) } : {}) });
   }
   return identities;
+}
+
+const FIXTURE_WORDS = /\b(?:couch|sofa|armchair|chair|table|desk|counter|island|bed|shelf|bookshelf|bookcase|lamp|rug|carpet|curtain|blinds?|fridge|refrigerator|oven|cabinet|wardrobe|mirror|sink|stove|radiator)\b/i;
+const INCIDENTAL_WORDS = /\b(?:towel|napkin|bottle|can|cup|mug|glass|plate|bowl|dish|utensil|fork|knife|spoon|chopstick|takeout|take-out|container|box|bag|wrapper|remote|keys?|wallet|book|magazine|newspaper|pen|pencil)\b/i;
+const STORY_DEVICE_WORDS = /\b(?:phone|smartphone|mobile|tablet|laptop|letter|ring|locket|weapon|gun|medicine|syringe|keycard)\b/i;
+
+/** The reference need of a definition. New plans carry the director's explicit role; a persisted
+ *  plan that predates the field is classified from its own kind, flags and clip usage. */
+export function nativeReferenceRole(definition: NativeIdentityDefinition, clips: NativeClip[]): ReferenceRole {
+  if (definition.referenceRole) return definition.referenceRole;
+  if (definition.kind === "character" || definition.kind === "setting") return "required";
+  if (definition.critical === true) return "required";
+  const names = `${definition.key.replace(/_/g, " ")} ${definition.label}`;
+  if (FIXTURE_WORDS.test(names)) return "fixture";
+  const using = clips.filter((clip) => clip.props.some((prop) => identityKey(prop) === definition.key));
+  const narrative = using.some((clip) => /\b(?:phones?|screens?|messages?|calls?|texts?|apps?|agents?|letters?|rings?|weapons?|medicine|keycards?)\b/i.test(clip.brief));
+  if (STORY_DEVICE_WORDS.test(names)) return using.length >= 2 && narrative ? "required" : "optional";
+  if (INCIDENTAL_WORDS.test(names)) return "optional";
+  return using.length >= 2 ? "required" : "optional";
+}
+
+/** Resolve who owns an identity's appearance. A genuinely new key is an original proposal even
+ *  inside a franchise; an established canonical key keeps its strict lifecycle. */
+export function nativeIdentityAuthority(input: {
+  provenance?: "original" | "franchise" | "existing";
+  existing?: IdentityAuthority;
+  existingBlock?: boolean;
+  hasAcceptedAsset?: boolean;
+  requiredAttributes?: string[];
+  variant?: boolean;
+}): IdentityAuthority {
+  if (input.variant) return "derivative";
+  if (input.requiredAttributes?.length) return "user-constrained";
+  if (input.existing === "original-unestablished" && input.hasAcceptedAsset) return "original-established";
+  if (input.existing) return input.existing;
+  if (input.hasAcceptedAsset) return input.provenance === "franchise" ? "franchise" : "original-established";
+  return "original-unestablished";
 }
 
 /** Parse the planner's JSON without inventing a fallback plan. */
@@ -216,13 +268,16 @@ Return ONE JSON object:
     { "key": "STABLE_UPPERCASE_KEY", "kind": "character", "label": "name",
       "description": "complete physical visual description: shape, proportions, materials, colours, wardrobe, face, geography, light, distinguishing marks",
       "aliases": [], "entityKind": "human",
-      "zones": [], "fixtures": [], "critical": false }
+      "zones": [], "fixtures": [], "referenceRole": "required | optional | fixture", "critical": false,
+      "requiredAttributes": ["only attributes the user explicitly requires"] }
   ]
 }
 
 Rules:
 - Define every named character and every environment used by the plan.
-- Define every prop key the clip plan actually uses. Do not add incidental keys the plan does not reference; for a new plan, the planner already selected only significant props.
+- Define a prop only when it is story-critical or needs genuine visual continuity. A generic dish towel, beer bottle, takeout container, ordinary phone, cup or chair is scene content for the native prompt generator, not an identity. A couch and other fixed furniture belong to the environment description.
+- referenceRole is required for every identity. Characters and settings are "required"; a significant prop is "required"; an incidental prop is "optional"; fixed furniture/installations are "fixture". critical is true only for a story-critical prop.
+- requiredAttributes contains only appearance requirements the user explicitly stated; never copy your own flexible design choices into it.
 - Reuse the catalog keys and descriptions for identities that already exist. Never replace a canonical identity.
 - Use stable uppercase keys and the same names/keys the plan uses for characters, locations and significant props.
 - kind is exactly character, setting or prop; entityKind is exactly human, robot, plant, animal, creature, object, vehicle or other.
@@ -241,7 +296,7 @@ export function nativeIdentityPrompt(input: { plan: NativePlan;
     "SETTINGS:", ...input.settings.map((row) => `- ${row.key} — ${row.label}${row.description ? ` — ${row.description}` : ""}`),
     "PROPS:", ...input.props.map((row) => `- ${row.key} — ${row.label}${row.description ? ` — ${row.description}` : ""}`),
     "",
-    "Every character, location and prop key referenced by the clip plan must have a definition. Do not add keys the plan does not use.",
+    "Every character, location and prop key listed by the clip plan must have a definition. Incidental objects belong in the brief, not in the props array; do not add keys the plan does not use.",
     "Return the style and the complete identity definitions the plan needs. Return only JSON.",
   ].join("\n");
 }

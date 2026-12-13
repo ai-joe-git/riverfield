@@ -10,7 +10,7 @@
 // every character and environment. That blanket chain is deliberately not coming back.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import type { Asset, LockedBlock, ProductionSnapshot } from "./production-types.ts";
+import type { Asset, IdentityAuthority, LockedBlock, ProductionSnapshot, ReferenceRole } from "./production-types.ts";
 import type { StudioIdentityState } from "./studio-types.ts";
 import type { StudioDesign, StudioEntityKind } from "./studio-design.ts";
 import { entityKindFrom } from "./studio-design.ts";
@@ -53,6 +53,11 @@ export type ReferenceJob = {
   blockedCode?: "structural" | "missing-parent";
   /** An optional view may be skipped and fall back to the canonical environment. */
   optional?: boolean;
+  /** The identity authority at planning time; original-unestablished references are evaluated
+   *  under the visual-first establishment policy. */
+  authority?: "original-unestablished" | "original-established" | "user-constrained" | "franchise" | "derivative";
+  /** Explicit user requirements for an original/user-constrained identity. */
+  requiredAttributes?: string[];
 };
 
 export type ReferenceEligibility = { accepted: boolean; asset?: Asset; reason?: string };
@@ -141,6 +146,30 @@ function appearanceText(value: string): string {
   return clean(kept.join(" ")) || text;
 }
 
+/** Intrinsic character/prop appearance: scene lighting, lens and staging belong to the shot,
+ *  never to an isolated turnaround sheet. Wardrobe, materials, anatomy and features stay. */
+function identityAppearanceText(value: string): string {
+  const text = visualOnly(clean(value));
+  const kept = text.split(/(?<=[.!?])\s+/).filter((sentence) =>
+    !STORY_CUES.test(sentence) && !/\b(?:lighting|dusk|amber light|warm amber|cool blue|sunlight|lamplight|lamp light|window light|practical light|key light|fill light|lens|depth of field|camera|framing|close-up|medium shot|wide shot)\b/i.test(sentence));
+  return clean(kept.join(" ")) || text;
+}
+
+/** Once an identity has an accepted image, its observed appearance is the visual authority.
+ *  The original design intent stays on `source.designIntent` for audit. */
+export function canonicalAppearanceText(block: LockedBlock | undefined): string {
+  return clean(block?.source?.observedAppearance) || clean(block?.text);
+}
+
+/** Transferable medium, palette and surface for an isolated sheet. Cinematic lighting, depth of
+ *  field and camera language are deliberately excluded from character/prop references; an
+ *  environment plate may retain its intended light because that light belongs to the place. */
+export function referenceStyleText(profile: StyleProfile, kind: "CHARACTER" | "PROP" | "SETTING" | "DERIVATIVE"): string {
+  const base = [profile.medium, profile.palette, profile.surface].map((row) => clean(row)).filter(Boolean).join(" ");
+  if (kind === "SETTING") return [base, profile.lighting].filter(Boolean).join(" ");
+  return base || profile.text;
+}
+
 /** Structured separation: only transferable medium, palette, lighting, surface and camera
  *  language survives into unrelated reference prompts. Subject/environment/fixture clauses are
  *  removed using the production design's own vocabulary, not a growing word blacklist. */
@@ -179,7 +208,7 @@ export function styleProfile(styleText: string, design?: StudioDesign): StylePro
     const kept = clauses.filter((clause) => !hasSubject(clause, subject));
     if (!kept.length) { excluded.push(sentence); continue; }
     const text = kept.join(", ").replace(/,\s*$/, "").trim();
-    if (/\blight|\blighting|\bsunlight|\bshadow|\bhighlight|\billuminat|\bcontrast\b/.test(lower)) lighting.push(text);
+    if (/\blight|\blighting|\bsunlight|\bshadow|\bhighlight|\billuminat|\bcontrast\b|\bdusk\b|\bamber\b|\blamps?\b|\bpracticals?\b|\bdaylight\b|\bnight\b|\bsunset\b/.test(lower)) lighting.push(text);
     else if (/\bcamera|lens|macro|depth of field|framing|pan\b|perspective|composition\b/.test(lower)) camera.push(text);
     else if (/\btactile|\bmaterial|\bsurface|\btexture|\bweathered|\bsmooth|\bmatte|\bgloss|\bgrain\b/.test(lower)) surface.push(text);
     else if (/\bphotorealistic|\bcinematography|\brender|\bfilm|\bminiature|\bpractical|\banimation|\billustration|\b3d|\bcgi\b/.test(lower)) medium.push(text);
@@ -199,8 +228,8 @@ function stylePrompt(profile: StyleProfile) {
 
 /** Entity-aware turnaround: a robot keeps its mechanical anatomy, a plant keeps its botany. */
 function characterPrompt(label: string, text: string, profile: StyleProfile, kind: StudioEntityKind) {
-  const description = appearanceText(text) || label;
-  const style = profile.text;
+  const description = identityAppearanceText(text) || label;
+  const style = referenceStyleText(profile, "CHARACTER");
   const template: Record<string, string> = {
     robot: `Reference sheet of the SAME robot from four consistent angles — front, three-quarter, profile and back — on a plain pale background. Preserve its mechanical construction: the described body shape, materials, panel lines, joints, eyes or sensors, hands or manipulators, battery indicator and wear. No human skin, no human face, no clothing, no hair, no human anatomy. ${description}`,
     plant: `Botanical reference sheet of the SAME plant or seedling from four consistent angles — front, three-quarter, profile and back — on a plain pale background. Preserve its species, stem, leaves, roots, pot or planter and scale. No human anatomy, no face, no clothing, no arms or legs. ${description}`,
@@ -217,22 +246,25 @@ function characterPrompt(label: string, text: string, profile: StyleProfile, kin
 /** An empty place: the designed architecture and light, never an accidental character. */
 function settingPrompt(label: string, text: string, profile: StyleProfile, fixtures: string[] = [], zones: string[] = []) {
   const description = worldText(text) || label;
+  const style = referenceStyleText(profile, "SETTING");
   const essentials = [
     zones.length ? `Areas: ${zones.join(", ")}.` : "",
     fixtures.length ? `Fixed fixtures: ${fixtures.join(", ")}. Preserve their exact positions and spatial relationships inside this one room.` : "",
   ].filter(Boolean).join(" ");
-  return clipWithEssentials(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${profile.text}`, essentials);
+  return clipWithEssentials(`Empty environment plate: ${description}. Show the architecture, ground, furniture and light sources named in the description. No people, no characters, no creatures, no vehicles, no text, no logo. ${style}`, essentials);
 }
 
 function propPrompt(label: string, text: string, profile: StyleProfile) {
-  const description = appearanceText(text) || label;
-  return clip(`Prop reference sheet on a plain pale background: ${description}. Four views of the SAME object — front, three-quarter, profile and top — one identical scale, material and colour in every view. No characters, no scenery. ${profile.text} ${NO_TEXT}`);
+  const description = identityAppearanceText(text) || label;
+  const style = referenceStyleText(profile, "PROP");
+  return clip(`Prop reference sheet on a plain pale background: ${description}. Four views of the SAME object — front, three-quarter, profile and top — one identical scale, material and colour in every view. Neutral reference-sheet lighting. No characters, no scenery. ${style} ${NO_TEXT}`);
 }
 
 /** A derived view/state preserves the parent's geography and unrelated features. */
 function derivativePrompt(parentLabel: string, label: string, text: string, profile: StyleProfile, variation: string, kind: "SETTING" | "CHARACTER" | "PROP",
   parentFixtures: string[] = [], parentZones: string[] = []) {
-  const description = kind === "SETTING" ? worldText(text) : appearanceText(text);
+  const description = kind === "SETTING" ? worldText(text) : identityAppearanceText(text);
+  const style = referenceStyleText(profile, kind === "SETTING" ? "SETTING" : "DERIVATIVE");
   const subject = kind === "SETTING" ? "environment" : kind === "CHARACTER" ? "character" : "object";
   const essentials = kind === "SETTING" ? [
     parentZones.length ? `Parent areas: ${parentZones.join(", ")}.` : "",
@@ -240,7 +272,7 @@ function derivativePrompt(parentLabel: string, label: string, text: string, prof
   ].filter(Boolean).join(" ") : "";
   return clipWithEssentials(`Derive one new ${subject} reference of ${parentLabel} from the supplied canonical image: ${variation}. `
     + `Keep the same physical geography, architecture, materials, colours, proportions, fixture positions, doors, windows and lighting logic as the parent. `
-    + `Change only what the variation asks for. This is ${label}. ${description}. ${profile.text} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`, essentials);
+    + `Change only what the variation asks for. This is ${label}. ${description}. ${style} ${kind === "SETTING" ? NO_CHARACTERS : "No scenery, no other characters."} ${NO_TEXT}`, essentials);
 }
 
 /** Canonical setting keys the design owns. Without a design, every registered SETTING is canonical. */
@@ -254,6 +286,10 @@ function canonicalSettingKeys(snapshot: ProductionSnapshot, design?: StudioDesig
  * the visual anchor of the production; every canonical job carries the canonical description and
  * style. Variants depend on their accepted parent and never fall back to T2I.
  */
+const referenceRoleOf = (block: LockedBlock): ReferenceRole | undefined => block.source?.referenceRole;
+const jobAuthority = (block: LockedBlock): IdentityAuthority | undefined =>
+  block.variantOf ? "derivative" : block.source?.authority;
+
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
   options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean;
     brief?: string; styleReference?: boolean; references?: string[] } = {}): ReferenceJob[] {
@@ -326,6 +362,11 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
   const make = (block: LockedBlock): ReferenceJob | undefined => {
     if (accepted(block)) return undefined;
     if (block.kind !== "CHARACTER" && block.kind !== "PROP" && block.kind !== "SETTING") return undefined;
+    // Incidental objects and fixed furniture are scene content or environment geography, not
+    // mandatory reference assets. Legacy blocks without a role keep the strict original behavior.
+    const role = referenceRoleOf(block);
+    if (role === "fixture" && block.critical !== true) return undefined;
+    if (role === "optional" && block.critical !== true) return undefined;
     const canonicalKind = block.kind;
     if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
     if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
@@ -334,12 +375,13 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
       ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
     let parentBlock: LockedBlock | undefined;
     const promptFor = (kind: StudioEntityKind | "SETTING" | "PROP", parentLabel: string, withVariation: boolean) => {
+      const appearance = canonicalAppearanceText(block);
       if (kind === "SETTING") return withVariation
-        ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "SETTING", parentBlock?.fixtures, parentBlock?.zones)
-        : settingPrompt(block.label, block.text, profile, block.fixtures, block.zones);
-      if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "PROP") : propPrompt(block.label, block.text, profile);
-      return withVariation ? derivativePrompt(parentLabel, block.label, block.text, profile, variation, "CHARACTER")
-        : characterPrompt(block.label, block.text, profile, kind);
+        ? derivativePrompt(parentLabel, block.label, appearance, profile, variation, "SETTING", parentBlock?.fixtures, parentBlock?.zones)
+        : settingPrompt(block.label, appearance, profile, block.fixtures, block.zones);
+      if (kind === "PROP") return withVariation ? derivativePrompt(parentLabel, block.label, appearance, profile, variation, "PROP") : propPrompt(block.label, appearance, profile);
+      return withVariation ? derivativePrompt(parentLabel, block.label, appearance, profile, variation, "CHARACTER")
+        : characterPrompt(block.label, appearance, profile, kind);
     };
     if (block.variantOf) {
       const chain = rootOf(block);
@@ -366,20 +408,25 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
         canonicalBlockId: root.id, canonicalKey: root.key, variantBlockId: block.id, variantKey: block.key,
         derivative: { type: "variant", description: variation },
         ...(optional ? { optional: true } : {}),
+        authority: "derivative",
+        ...(block.source?.requiredAttributes?.length ? { requiredAttributes: [...block.source.requiredAttributes] } : {}),
         ...(blockedReason ? { blockedReason, blockedCode: structural ? "structural" as const : "missing-parent" as const } : {}) };
     }
     if (block.kind === "CHARACTER") {
       const kind = (block.entityKind as StudioEntityKind | undefined) ?? options.design?.entities.find((entity) => entity.key === block.key)?.kind ?? entityKindFrom("", block.label, block.text);
       return { blockId: block.id, kind: "CHARACTER", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
         category: "characters", entityKind: kind, promptVersion: REFERENCE_PROMPT_VERSION, prompt: promptFor(kind, block.label, false),
-        canonicalBlockId: block.id, canonicalKey: block.key };
+        canonicalBlockId: block.id, canonicalKey: block.key, ...(jobAuthority(block) ? { authority: jobAuthority(block) } : {}),
+        ...(block.source?.requiredAttributes?.length ? { requiredAttributes: [...block.source.requiredAttributes] } : {}) };
     }
     if (block.kind === "PROP") return { blockId: block.id, kind: "PROP", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, block.text, profile),
-      canonicalBlockId: block.id, canonicalKey: block.key };
+      category: "props", entityKind: "object", promptVersion: REFERENCE_PROMPT_VERSION, prompt: propPrompt(block.label, canonicalAppearanceText(block), profile),
+      canonicalBlockId: block.id, canonicalKey: block.key, ...(jobAuthority(block) ? { authority: jobAuthority(block) } : {}),
+      ...(block.source?.requiredAttributes?.length ? { requiredAttributes: [...block.source.requiredAttributes] } : {}) };
     if (block.kind === "SETTING") return { blockId: block.id, kind: "SETTING", key: block.key, label: block.label, mode: "t2i", app: "h3-image",
-      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, block.text, profile, block.fixtures, block.zones),
-      canonicalBlockId: block.id, canonicalKey: block.key };
+      category: "environments", promptVersion: REFERENCE_PROMPT_VERSION, prompt: settingPrompt(block.label, canonicalAppearanceText(block), profile, block.fixtures, block.zones),
+      canonicalBlockId: block.id, canonicalKey: block.key, ...(jobAuthority(block) ? { authority: jobAuthority(block) } : {}),
+      ...(block.source?.requiredAttributes?.length ? { requiredAttributes: [...block.source.requiredAttributes] } : {}) };
     return undefined;
   };
 

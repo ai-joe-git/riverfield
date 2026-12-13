@@ -1,6 +1,6 @@
 import type { ReferenceJob } from "./studio-reference-plan.ts";
 
-export type ReferenceDefect = { region?: string; expected?: string; observed?: string; severity?: "blocking" | "warning"; grounded?: boolean };
+export type ReferenceDefect = { region?: string; expected?: string; observed?: string; severity?: "blocking" | "warning"; essential?: boolean; grounded?: boolean };
 
 export type ReferenceQaCheck = {
   accept: boolean;
@@ -15,6 +15,8 @@ export type ReferenceQaCheck = {
   backgroundIsolated?: boolean;
   extraSubjects: string[];
   unauthorizedAdditions: string[];
+  /** Evidence-grounded appearance from the accepted image, never invented. */
+  observedAppearance?: string;
 };
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.map(String).map((row) => row.trim()).filter(Boolean) : [];
@@ -25,7 +27,7 @@ const positiveOnly = (reasons: string[]) => reasons.length > 0 && reasons.every(
  *  they satisfy the isolated reference contract. Positive-only rejections are marked
  *  contradictory so the caller reinspects instead of inventing a repair. */
 export function referenceQaAcceptance(input: {
-  job: Pick<ReferenceJob, "kind" | "entityKind" | "mode">;
+  job: Pick<ReferenceJob, "kind" | "entityKind" | "mode" | "authority" | "requiredAttributes">;
   verdict: Record<string, unknown> | null;
   derived: boolean;
 }): ReferenceQaCheck {
@@ -35,7 +37,8 @@ export function referenceQaAcceptance(input: {
   const defects: ReferenceDefect[] = (Array.isArray(input.verdict.defects) ? input.verdict.defects : [])
     .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
     .map((row) => ({ region: String(row.region ?? ""), expected: String(row.expected ?? ""), observed: String(row.observed ?? ""),
-      severity: row.severity === "warning" ? "warning" as const : "blocking" as const }));
+      severity: row.severity === "warning" ? "warning" as const : "blocking" as const,
+      ...(typeof row.essential === "boolean" ? { essential: row.essential } : {}) }));
   const extraSubjects = strings(input.verdict.extra_subjects);
   const unauthorizedAdditions = strings(input.verdict.unauthorized_additions);
   const backgroundIsolated = typeof input.verdict.background_isolated === "boolean" ? input.verdict.background_isolated : undefined;
@@ -46,6 +49,7 @@ export function referenceQaAcceptance(input: {
     && !(input.job.entityKind === "plant" && /botan|flower|tree|seedling/i.test(observedType));
   if (typeMismatch) reasons.unshift(`expected a ${input.job.entityKind}, observed ${observedType}`);
   const parentMismatch = input.derived && input.verdict.parent_match === false;
+  const establishing = !input.derived && (input.job.authority === "original-unestablished" || input.job.authority === "user-constrained");
   if (parentMismatch) reasons.unshift("the derivative does not preserve the canonical parent's geography or identity");
   const compared = !input.derived || typeof input.verdict.parent_match === "boolean";
   if (input.derived && !compared) reasons.push("the parent comparison was not performed");
@@ -65,7 +69,25 @@ export function referenceQaAcceptance(input: {
   };
   for (const defect of defects) defect.grounded = defectGrounded(defect);
   const blockingDefects = defects.filter((defect) => defect.severity === "blocking");
-  const unsupportedDefects = blockingDefects.filter((defect) => defect.grounded === false);
+  // For a new original identity, only an essential blocking defect rejects. Flexible cosmetic
+  // differences are downgraded even when the inspector labels them "blocking"/"essential"; a
+  // structural violation is kept essential even when the inspector tries to downgrade it, and an
+  // explicit user requirement always remains essential.
+  const STRUCTURAL_DEFECT = /\b(?:species|entity type|animal|robot|plant|creature|vehicle|turnaround|inconsistent|extra subject|second (?:person|subject)|non-?isolated|environment panel|background scenery|background intrud|unauthorized|anatomy|deformed|malformed|missing (?:arm|leg|head|face|limb)|extra (?:arm|leg|head|limb))\b/i;
+  const FLEXIBLE_DEFECT = /\b(?:hair|hairstyle|bangs|fringe|parted|parting|eye colou?r|iris|makeup|make-up|mascara|lipstick|mole|freckle|birthmark|clothing|outfit|shade|fabric|material|lighting|light|dusk|amber|studio|background tone|lens|depth of field|camera|framing|staging|expression|smile)\b/i;
+  const requiredTokens = new Set(strings(input.job.requiredAttributes).join(" ").toLowerCase()
+    .normalize("NFKD").replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter((word) => word.length >= 4));
+  const requiredDefect = (defect: ReferenceDefect) => [...requiredTokens].some((word) =>
+    new RegExp(`\\b${word}\\b`, "i").test(`${defect.expected ?? ""} ${defect.region ?? ""}`));
+  if (establishing) {
+    for (const defect of blockingDefects) {
+      const text = `${defect.region ?? ""} ${defect.expected ?? ""} ${defect.observed ?? ""}`;
+      if (STRUCTURAL_DEFECT.test(text) && !requiredDefect(defect)) defect.essential = true;
+      else if (FLEXIBLE_DEFECT.test(text) && !requiredDefect(defect)) defect.essential = false;
+    }
+  }
+  const essentialBlockingDefects = establishing ? blockingDefects.filter((defect) => defect.essential !== false) : blockingDefects;
+  const unsupportedDefects = essentialBlockingDefects.filter((defect) => defect.grounded === false);
   const missing: string[] = [];
   if (!observedType) missing.push("observed_type");
   if (input.verdict.matches_description !== true && input.verdict.matches_description !== false) missing.push("matches_description");
@@ -75,19 +97,22 @@ export function referenceQaAcceptance(input: {
   if (["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && typeof input.verdict.background_isolated !== "boolean") missing.push("background_isolated");
   if (input.job.kind === "CHARACTER" && typeof input.verdict.turnaround_consistent !== "boolean") missing.push("turnaround_consistent");
   if (input.derived && typeof input.verdict.parent_match !== "boolean") missing.push("parent_match");
+  if (establishing && !String(input.verdict.observed_appearance ?? "").trim()) missing.push("observed_appearance");
   const incomplete = missing.length > 0;
   if (incomplete) reasons.unshift(`incomplete QA verdict: missing ${missing.join(", ")}`);
   // Background isolation is mandatory for character, prop and style references. A setting is the
   // environment; its isolation is enforced by extra subjects instead.
   const backgroundViolation = ["CHARACTER", "PROP", "STYLE"].includes(input.job.kind) && backgroundIsolated === false;
-  const reject = input.verdict.accept !== true || input.verdict.matches_description !== true || typeMismatch
-    || parentMismatch || !compared || blockingDefects.length > 0 || extraSubjects.length > 0 || unauthorizedAdditions.length > 0
-    || backgroundViolation || turnaroundConsistent === false;
+  const essentialReject = typeMismatch || parentMismatch || !compared || essentialBlockingDefects.length > 0
+    || extraSubjects.length > 0 || unauthorizedAdditions.length > 0 || backgroundViolation || turnaroundConsistent === false;
+  const reject = establishing ? essentialReject
+    : input.verdict.accept !== true || input.verdict.matches_description !== true || essentialReject;
   const contradictory = !incomplete && reject && !blockingDefects.length && !extraSubjects.length && !unauthorizedAdditions.length
     && !backgroundViolation && !typeMismatch && !parentMismatch && positiveOnly(reasons);
   const unsupported = unsupportedDefects.length > 0 && unsupportedDefects.length === blockingDefects.length;
   const accept = !incomplete && !reject && !contradictory && !unsupported;
   return { accept, reasons: reasons.length ? reasons : [accept ? "accepted" : reject ? "the isolated reference contract was not met" : "unverified"],
     defects, contradictory, incomplete, unsupportedDefects, ...(backgroundIsolated === undefined ? {} : { backgroundIsolated }),
-    extraSubjects, unauthorizedAdditions };
+    extraSubjects, unauthorizedAdditions,
+    ...(String(input.verdict.observed_appearance ?? "").trim() ? { observedAppearance: String(input.verdict.observed_appearance).trim() } : {}) };
 }

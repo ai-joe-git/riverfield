@@ -1,7 +1,9 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
-import { referenceEligibility, referencePlan, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
+import { referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
+import { nativeIdentityAuthority, nativeReferenceRole } from "./studio-native.ts";
+import { acceptedReferenceSource, isEstablishingJob, rejectedReferenceCandidates, reinspectedQa } from "./reference-identity.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
@@ -49,7 +51,7 @@ import { compactWriterReceipt, hasNativeVideo, localPromptEnhancerEligible, loca
 import { acquireTextPhase } from "./text-phase.ts";
 import { createLocalObserverComplete, type ObserverCapability } from "./local-observer.ts";
 import { assertStudioHalogen, createLocalStudioComplete, createLocalStudioText } from "./local-studio.ts";
-import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
+import { REFERENCE_QA_SYSTEM, REFERENCE_QA_ESTABLISH_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference-qa-prompts.ts";
 import { ltxCorrection, writerOutputProblems } from "./output-contracts.ts";
 import { qwen4Profile, qwen4RequestParameters } from "./qwen4-quality.ts";
 import { imageTextBranch, imageTextEnabled, imageTextOutput, imageTextPrompt, rewireImageTextBranch, toggleRequested, type ImageTextBranch } from "./image-text-branches.ts";
@@ -910,13 +912,16 @@ function referenceJson(text: string): Record<string, unknown> | null {
 
 async function inspectReference(job: ReferenceJob, assetPath: string, styleText: string,
   parents: Array<{ path: string; label: string }> = [], design?: import("./studio-design.ts").StudioDesign): Promise<{ accept: boolean; reasons: string[]; observed: string;
-    defects: unknown[]; contradictory: boolean; incomplete: boolean; unsupportedDefects: unknown[]; backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
+    observedAppearance?: string; defects: unknown[]; contradictory: boolean; incomplete: boolean; unsupportedDefects: unknown[];
+    backgroundIsolated?: boolean; extraSubjects: string[]; unauthorizedAdditions: string[] }> {
   if (!assetPath || !existsSync(assetPath)) return { accept: false, reasons: ["the generated file is missing"], observed: "", defects: [], contradictory: false, incomplete: false, unsupportedDefects: [], extraSubjects: [], unauthorizedAdditions: [] };
   const file = (path: string) => ({ bytes: new Uint8Array(readFileSync(path)), name: basename(path),
     type: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" });
   const derived = job.mode === "i2i" && parents.length > 0;
+  const establishing = !derived && (job.authority === "original-unestablished" || job.authority === "user-constrained");
   const parentFiles = parents.filter((parent) => parent.path && existsSync(parent.path)).slice(0, 8).map((parent) => file(parent.path));
-  const isolatedStyle = styleProfile(styleText, design).text;
+  const profile = styleProfile(styleText, design);
+  const isolatedStyle = establishing ? referenceStyleText(profile, job.kind === "SETTING" ? "SETTING" : job.kind === "PROP" ? "PROP" : "CHARACTER") : profile.text;
   const expectedType = job.kind === "STYLE" ? "style study" : job.kind === "SETTING" ? "empty environment" : job.entityKind ?? job.kind.toLowerCase();
   const categoryRule = job.kind === "STYLE"
     ? "The image must be a non-narrative visual style study demonstrating only transferable medium, palette, lighting, surface and camera language. It must contain no environment geometry, architecture, furniture, characters, creatures, robots, props or wheels."
@@ -930,11 +935,15 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   const derivativeRule = derived
     ? `\n\nThis is a DERIVATIVE. The first ${parentFiles.length} image(s) are the accepted canonical parent(s). The last image is the generated derivative. Permitted transformation: ${job.derivative?.description ?? "a new view/state of the same subject"}. Compare the two: the geography, architecture, fixture positions, materials and identity must match the parent; only the permitted angle, zone, state or variation may change.`
     : "";
-  const basePrompt = `CATEGORY: ${job.kind}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n\nISOLATED TRANSFERABLE STYLE:\n${cleanText(isolatedStyle)}\n\n${categoryRule}${derivativeRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
+  const establishingRule = establishing
+    ? `\n\nTHIS IS A NEW ORIGINAL IDENTITY. The intended description is a creative design proposal, not an immutable visual identity. A reference sheet is correct with neutral, even lighting; scene-specific dusk/amber light, depth of field, camera position and staging are NOT identity requirements. Flexible cosmetic choices (hairstyle or bangs, eye colour, minor facial features, makeup, mole placement, clothing shades, incidental materials) are warnings, not blocking. Reject only for a wrong entity type/species, inconsistent turnaround identity, extra subject, non-isolated background, unauthorized addition, severe structural defect, or a missing explicit REQUIRED ATTRIBUTE. matches_description is advisory. Describe the actual visible appearance in observed_appearance.`
+    : "";
+  const required = (job.requiredAttributes ?? []).map((value) => cleanText(value)).filter(Boolean);
+  const basePrompt = `CATEGORY: ${job.kind}\nAUTHORITY: ${job.authority ?? "legacy/strict"}\nEXPECTED ENTITY TYPE: ${expectedType}\nINTENDED DESCRIPTION:\n${cleanText(job.prompt)}\n${required.length ? `\nEXPLICIT REQUIRED ATTRIBUTES (blocking if missing):\n${required.map((value) => `- ${value}`).join("\n")}\n` : ""}\nISOLATED TRANSFERABLE STYLE:\n${cleanText(isolatedStyle)}\n\n${categoryRule}${derivativeRule}${establishingRule}\n${job.kind === "CHARACTER" ? `The entity kind is ${expectedType}.` : ""}\nReturn the JSON verdict now.`;
   const images: Record<string, unknown> = {};
   parentFiles.forEach((image, index) => { images[`frame${index + 1}`] = image; });
   images[`frame${parentFiles.length + 1}`] = file(assetPath);
-  const system = derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM;
+  const system = establishing ? REFERENCE_QA_ESTABLISH_SYSTEM : derived ? REFERENCE_DERIVATIVE_QA_SYSTEM : REFERENCE_QA_SYSTEM;
   const observer = createObserverApp(observerModel(DEFAULT_OBSERVER_MODEL_ID));
   const runInspection = async (prompt: string) => {
     const { text } = await observerTextComplete(observer, {
@@ -949,7 +958,7 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
   if (check.contradictory || check.incomplete || check.unsupportedDefects.length) {
     // A rejection with only positive reasons is not usable evidence; an incomplete verdict is
     // unverified. Reinspect once with an explicit completeness/defect audit.
-    const audit = `${basePrompt}\n\nINSPECTION AUDIT: the previous verdict was ${check.incomplete ? "incomplete (missing mandatory fields)" : "a rejection with only positive reasons and no concrete defect"}. Return EVERY mandatory field: accept, observed_type, matches_description, background_isolated, turnaround_consistent (CHARACTER), extra_subjects, unauthorized_additions, defects, and parent_match for derivatives. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
+    const audit = `${basePrompt}\n\nINSPECTION AUDIT: the previous verdict was ${check.incomplete ? "incomplete (missing mandatory fields)" : "a rejection with only positive reasons and no concrete defect"}. Return EVERY mandatory field: accept, observed_subject, observed_appearance, observed_type, matches_description, background_isolated, turnaround_consistent (CHARACTER), extra_subjects, unauthorized_additions, defects (with severity and essential), and parent_match for derivatives. Check background isolation, extra environment panels, unauthorized mechanical or biological additions (for example wheels on a natural animal), extra subjects, turnaround consistency and canonical fixture fidelity. If a concrete blocking defect exists, report region, expected and observed. If none exists, return accept:true. Do not invent a defect.`;
     const second = await runInspection(audit);
     if (second.verdict) {
       verdict = second.verdict;
@@ -959,6 +968,7 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
     }
   }
   return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject),
+    ...(check.observedAppearance ? { observedAppearance: check.observedAppearance } : {}),
     defects: check.defects, contradictory: check.contradictory, incomplete: check.incomplete, unsupportedDefects: check.unsupportedDefects,
     backgroundIsolated: check.backgroundIsolated, extraSubjects: check.extraSubjects, unauthorizedAdditions: check.unauthorizedAdditions };
 }
@@ -971,6 +981,42 @@ function saveReferenceProgress(productionId: string, studioId: string, progress:
     writeFileSync(referenceProgressPath(productionId, studioId), JSON.stringify(progress, null, 2)); } catch { /* best effort */ }
 }
 
+/** Reconcile native identity metadata on a production whose plan predates the authority/role
+ *  fields. It never creates identities, rewrites text, deletes history or generates images. */
+function reconcileNativeIdentityMetadata(productionId: string, state: import("./studio-types.ts").StudioState) {
+  const plan = state.creativePlan;
+  if (!plan?.identities?.length) return productions.snapshot(productionId);
+  let snapshot = productions.snapshot(productionId);
+  const normalize = (value: unknown) => String(value ?? "").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const provenance = state.provenance ?? (state.identity.franchise ? "franchise" : "original");
+  for (const definition of plan.identities) {
+    const kind = definition.kind === "character" ? "CHARACTER" : definition.kind === "setting" ? "SETTING" : "PROP";
+    const wanted = normalize(definition.key);
+    const block = Object.values(snapshot.lockedBlocks ?? {}).find((entry) => entry.kind === kind
+      && entry.status !== "archived" && normalize(entry.key) === wanted);
+    if (!block) continue;
+    const role = nativeReferenceRole(definition, plan.clips);
+    const accepted = referenceEligibility(snapshot, block, { verifyFile: true }).accepted;
+    const authority = nativeIdentityAuthority({ provenance, existing: block.source?.authority,
+      existingBlock: true, hasAcceptedAsset: accepted, requiredAttributes: definition.requiredAttributes,
+      variant: Boolean(block.variantOf) });
+    const required = definition.requiredAttributes ?? [];
+    const unchanged = block.source?.authority === authority && block.source?.referenceRole === role
+      && Boolean(block.source?.designIntent)
+      && (!required.length || JSON.stringify(block.source?.requiredAttributes ?? []) === JSON.stringify(required))
+      && (!accepted || Boolean(block.source?.establishedAt));
+    if (unchanged) continue;
+    snapshot = productions.recordLockedBlock(productionId, { id: block.id, kind: block.kind, key: block.key, label: block.label,
+      text: block.text,
+      source: { ...block.source, authority, referenceRole: role,
+        ...(required.length ? { requiredAttributes: [...required] } : {}),
+        ...(block.source?.designIntent ? {} : { designIntent: block.text }),
+        ...(accepted && !block.source?.establishedAt ? { establishedAt: block.updatedAt } : {}) } },
+      { kind: "system", id: "studio-references" }, `studio-ref:metadata:${productionId}:${block.id}:${authority}:${role}`);
+  }
+  return snapshot;
+}
+
 function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
   const status = studio().status(studioId);
   const productionId = String(status.productionId ?? "");
@@ -980,16 +1026,18 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
     throw new InputError("The studio is not paused for references. Poll studio_status first.");
   const active = referenceBootstraps.get(studioId);
   if (active && !active.finishedAt) return { started: false, total: active.total, running: true };
-  const snapshot = productions.snapshot(productionId);
+  let snapshot = productions.snapshot(productionId);
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
+  if (state.options.creative === "native") snapshot = reconcileNativeIdentityMetadata(productionId, state);
   const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references });
   if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
     throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
   if (!plan.length) return { started: false, total: 0, running: false };
   const progress: { startedAt: string; total: number; done: number; current: string; error?: string; finishedAt?: string;
     audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
-      defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> } =
+      defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean;
+      reinspected?: boolean; previous?: string }> } =
     { startedAt: new Date().toISOString(), total: plan.length, done: 0, current: plan[0].label, audit: [] };
   referenceBootstraps.set(studioId, progress);
   void (async () => {
@@ -1027,6 +1075,31 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         let entryId: string | undefined;
         let assetId: string | undefined;
         let usedApp = primaryApp;
+        let acceptedPrompt = job.prompt;
+        // Visual-first recovery: an original identity's earlier rejected candidates are inspected
+        // again under the current establishment contract before any fresh generation. This is an
+        // audited reinspection, never a manual override of the historical verdict.
+        if (isEstablishingJob(job)) {
+          const candidates = rejectedReferenceCandidates(productions.snapshot(productionId), job);
+          for (const candidate of candidates) {
+            const verdict = await inspectReference(job, candidate.path, isolatedStyle,
+              parentAssets.map((parent) => ({ path: parent.path, label: parent.label })), state.design);
+            progress.audit.push({ label: job.label, blockId: job.blockId, historyId: candidate.sourceRunId, assetId: candidate.id,
+              accepted: verdict.accept, reasons: verdict.reasons, defects: verdict.defects, unsupportedDefects: verdict.unsupportedDefects,
+              contradictory: verdict.contradictory, incomplete: verdict.incomplete, reinspected: true, previous: "rejected" });
+            saveReferenceProgress(productionId, studioId, progress);
+            if (!verdict.accept) continue;
+            const checkedAt = new Date().toISOString();
+            productions.updateAsset(productionId, candidate.id, { lineageQa: reinspectedQa(candidate, verdict, checkedAt) },
+              { kind: "system", id: "studio-references" }, `studio-ref:reinspect:${studioId}:${job.blockId}:${candidate.id}`);
+            accepted = true;
+            acceptedPrompt = candidate.lineage?.prompt ?? job.prompt;
+            assetId = candidate.id;
+            entryId = candidate.sourceRunId;
+            usedApp = byId.get(candidate.lineage?.editApp ?? job.app) ?? primaryApp;
+            break;
+          }
+        }
         for (let attempt = 0; attempt < attemptApps.length && !accepted; attempt += 1) {
           const app = byId.get(attemptApps[attempt]) ?? primaryApp;
           usedApp = app;
@@ -1075,8 +1148,9 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
           saveReferenceProgress(productionId, studioId, progress);
           if (assetId) productions.updateAsset(productionId, assetId, { lineageQa: {
             status: verdict.accept ? "accepted" : "rejected", reasons: verdict.reasons, checkedAt: new Date().toISOString(),
+            ...(verdict.observedAppearance ? { observedAppearance: verdict.observedAppearance } : {}),
           } }, { kind: "system", id: "studio-references" }, `studio-ref:qa:${studioId}:${job.blockId}:${assetId}:${attempt}`);
-          if (verdict.accept) { accepted = true; break; }
+          if (verdict.accept) { accepted = true; acceptedPrompt = prompt; break; }
           reasons = verdict.reasons;
           const groundedDefects = (verdict.defects ?? []).filter((defect: any) => defect.grounded !== false);
           const defects = groundedDefects.map((defect: any) =>
@@ -1102,12 +1176,13 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         if (!asset) throw new Error(`${job.label}: the accepted asset disappeared.`);
         const after = productions.snapshot(productionId).lockedBlocks[job.blockId];
         const previousAsset = after.source?.assetIds?.[0];
+        // The accepted image establishes the visual identity: keep the observed appearance as the
+        // authority, preserve the original design intent for audit, and never let the initial
+        // proposal keep competing with the accepted pixels.
         productions.recordLockedBlock(productionId, { id: after.id, kind: after.kind, key: after.key, label: after.label, text: after.text,
           status: "draft", stale: null,
-          source: { ...after.source, method: "text", assetIds: [asset.id], ...(asset.hash ? { assetHashes: { [asset.id]: asset.hash } } : {}),
-            model: usedApp.id, promptVersion: createHash("sha256").update(prompt).digest("hex").slice(0, 16),
-            ...(parentAssets.length ? { parentAssetIds: parentAssets.map((parent) => parent.id),
-              parentHashes: Object.fromEntries(parentAssets.map((parent) => [parent.id, parent.hash ?? ""])), derivation: job.mode } : {}) } },
+          source: acceptedReferenceSource(after, { asset, observedAppearance: asset.lineage?.qa?.observedAppearance,
+            prompt: acceptedPrompt, appId: usedApp.id, establishing: isEstablishingJob(job), parentAssets }) },
           { kind: "system", id: "studio-references" }, `studio-ref:${studioId}:${job.blockId}:${asset.id}`);
         // A changed canonical parent invalidates every descendant variant: they must be re-derived,
         // never silently kept as if the parent had not changed.

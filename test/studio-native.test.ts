@@ -284,6 +284,13 @@ test("an empty original production establishes its identities before reference v
     assert.ok(blocks.some((block) => block.kind === "SETTING" && block.key === "APARTMENT"));
     assert.ok(blocks.some((block) => block.kind === "PROP" && block.key === "SMARTPHONE"));
     assert.ok(blocks.some((block) => block.kind === "STYLE" && /cel shading/.test(block.text)));
+    const jake = blocks.find((block) => block.key === "JAKE")!;
+    assert.equal(jake.source.authority, "original-unestablished");
+    assert.equal(jake.source.referenceRole, "required");
+    assert.ok(jake.source.designIntent, "the original design intent is preserved for audit");
+    assert.equal(blocks.find((block) => block.key === "SMARTPHONE")!.source.referenceRole, "optional",
+      "a phone used in one short clip is scene content, not a continuity sheet");
+    assert.equal(blocks.find((block) => block.key === "APARTMENT")!.source.authority, "original-unestablished");
     assert.match(run.errors.join(" "), /Ref2VA cannot render unreferenced subjects/);
 
     // Simulate the existing reference-generation machinery producing the required plates.
@@ -338,6 +345,20 @@ test("a persisted clip plan with an empty identity registry gets one identity bo
     assert.ok(after.studio!.creativePlan?.identities.length);
     assert.ok(Object.values(store.snapshot("original-test").lockedBlocks).some((block) => block.key === "JAKE"));
     assert.ok(Object.values(store.snapshot("original-test").lockedBlocks).some((block) => block.key === "DISH_TOWEL"));
+    const blocks = Object.values(store.snapshot("original-test").lockedBlocks);
+    const role = (key: string) => blocks.find((block) => block.key === key)?.source.referenceRole;
+    assert.equal(role("SMARTPHONE"), "required", "the story device keeps a canonical reference");
+    assert.equal(role("TAKEOUT_BOXES"), "optional", "incidental takeout does not become a mandatory reference");
+    assert.equal(role("BEER_BOTTLE"), "optional");
+    assert.equal(role("DISH_TOWEL"), "optional");
+    assert.equal(role("COUCH"), "fixture", "fixed furniture belongs to the environment plate");
+    assert.ok(blocks.filter((block) => ["CHARACTER", "PROP", "SETTING"].includes(block.kind))
+      .every((block) => block.source.authority === "original-unestablished"));
+    const { referencePlan } = await import("../server/studio-reference-plan.ts");
+    const live = store.snapshot("original-test");
+    const recovery = referencePlan(live, after.studio!.identity, { verifyFiles: false });
+    assert.deepEqual(recovery.map((job) => job.key).sort(), ["APARTMENT", "JAKE", "MIA", "SMARTPHONE"],
+      "recovery generates only the canonical characters, environment and story device");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
