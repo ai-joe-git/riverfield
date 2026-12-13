@@ -100,7 +100,10 @@ The new path is the default for MCP/HTTP commissions. The old path remains only 
   - for each clip, builds the ordered picture list from `sceneReferences`, reads the actual image bytes and calls the **installed `prompt-enhancer` app with `writer_backend: "comfyui"`, `prompt_mode: "ref2va"` and the four/nine picture slots**;
   - stores the generated prompt unchanged, with a durable receipt naming the backend, model, system hash, brief hash and every picture slot/hash;
   - builds one H3 segment window per clip and persists the prepared run.
-- `ProductionRunEngine` skips observation/comparison/artistic QA for native clips; candidate registration already probes the media technically. Native approval requires the registered candidate and validation only.
+- `ProductionRunEngine` skips observation/comparison/artistic QA for native clips; candidate registration already probes the media technically. Native approval requires the registered candidate and validation only. Native `renderContext()` is explicitly native: it carries the preceding approved clip ID, candidate ID, technical validation, duration and the current clip's creative continuity note. It never calls `resolveAcceptedObservation()` or `deriveObservedState()`.
+- Native clips receive durable production-scene records for candidate bindings (idempotently), even though they have no observation ledger. A missing scene record is created at prepare/resume, not during candidate registration.
+- Native technical validation rejects a registered output whose media probe failed (`verified: false`) or whose output list is empty. File integrity, media probing and durable candidate registration remain mandatory.
+- Native `global_prompt` is set to the compiled native prompt, so H3 executes that prompt directly even if a legacy fallback would otherwise have been consulted.
 - No screenplay, production design, shot contract, pacing allocator, duration repair, deterministic H3 prompt, prompt normaliser, locked-block prompt injection or creative repair loop is on the native path.
 
 The installed prompt generator manifest now has:
@@ -131,8 +134,24 @@ The installed prompt generator manifest now has:
 
 The native path adds one creative planning contract and one explicit native generator adapter. It removes eight creative layers from execution. It does not add a reviewer, validator, agent, constraint or repair layer.
 
+### Native status authority and progress
+
+- `referenceStatusOverlay()` is the single authority for reference health. A historical reference failure is active only when the currently computed plan still contains the same mandatory job. A successfully computed empty plan produces no reference blocker, and the old failure remains visible under `references` / `resolved_reference_error`.
+- Current execution blockers precede reference blockers. A completed production exposes no active blockers.
+- Progress derives from `run.scenePlan`, not from a stale `studio.progress.scenesTotal`: a four-clip native run reports `completedScenes/scenesTotal/percent` against four clips even before the next sync.
+- `studio_status`, the HTTP status endpoint, the UI and the MCP receipt use the same counters.
+
 ## 6. Regression results
 
+- `test/studio-native-e2e.test.ts`:
+  - a 13-second native production completes from commission to delivery;
+  - a 30-second four-clip native production renders every clip, assembles all four in order and registers final delivery;
+  - the first clip is approved with no observation, and clips 2–4 render with no observation dependency;
+  - a persisted run with one approved clip and four compiled prompts resumes with 0 prompt calls and renders only the remaining three;
+  - native technical validation rejects unverified media;
+  - legacy productions still fail without a genuine observation;
+  - empty reference plans do not expose historical reference failures, and current render errors take precedence;
+  - four-clip progress counters and completed-production blockers are correct.
 - `test/studio-native.test.ts`:
   - the actual ordered picture bytes reach the native prompt generator as `image1/image2`;
   - the creative director also receives the actual pictures;

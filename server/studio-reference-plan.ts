@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Asset, IdentityAuthority, LockedBlock, ProductionSnapshot, ReferenceRole, ReferenceView } from "./production-types.ts";
 import type { StudioIdentityState } from "./studio-types.ts";
 import type { StudioDesign, StudioEntityKind } from "./studio-design.ts";
+import { nativeReferenceRole, nativeReferenceView, type NativePlan } from "./studio-native.ts";
 import { entityKindFrom } from "./studio-design.ts";
 
 export type ReferenceMode = "t2i" | "i2i";
@@ -327,7 +328,7 @@ const jobAuthority = (block: LockedBlock): IdentityAuthority | undefined =>
 
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
   options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean;
-    brief?: string; styleReference?: boolean; references?: string[] } = {}): ReferenceJob[] {
+    brief?: string; styleReference?: boolean; references?: string[]; plan?: NativePlan } = {}): ReferenceJob[] {
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
   const allBlocks = Object.values(snapshot.lockedBlocks ?? {});
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
@@ -403,11 +404,15 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
     // Incidental objects and fixed furniture are scene content or environment geography, not
     // mandatory reference assets. Narrative importance (critical) never overrides the role.
     // Legacy blocks without a role keep the strict original behavior.
-    const role = referenceRoleOf(block);
+    const definition = options.plan?.identities.find((row) => {
+      const kind = row.kind === "character" ? "CHARACTER" : row.kind === "setting" ? "SETTING" : "PROP";
+      return kind === block.kind && row.key.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === block.key.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    });
+    const role = definition ? nativeReferenceRole(definition, options.plan!.clips) : referenceRoleOf(block);
     if (role === "fixture" || role === "optional") return undefined;
     const canonicalKind = block.kind;
     const representation: ReferenceView = block.kind === "CHARACTER" ? "turnaround"
-      : block.kind === "SETTING" ? "plate" : block.source?.referenceView ?? "multi-view";
+      : block.kind === "SETTING" ? "plate" : definition ? nativeReferenceView(definition) : block.source?.referenceView ?? "multi-view";
     if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
     if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
     const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation

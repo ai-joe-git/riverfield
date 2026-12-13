@@ -4,6 +4,7 @@ import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
 import { nativeIdentityAuthority, nativeReferenceRole, nativeReferenceView } from "./studio-native.ts";
 import { acceptedReferenceSource, isEstablishingJob, rejectedReferenceCandidates, reinspectedQa } from "./reference-identity.ts";
+import { referenceStatusOverlay } from "./studio-status.ts";
 import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execution.ts";
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
@@ -1038,7 +1039,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
   if (state.options.creative === "native") snapshot = reconcileNativeIdentityMetadata(productionId, state);
-  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references });
+  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references, plan: state.creativePlan });
   if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
     throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
   if (!plan.length) {
@@ -2434,50 +2435,34 @@ const server = createServer(async (req, res) => {
               if (saved && typeof saved === "object") refs = saved;
             } catch { /* no saved bootstrap */ }
           }
-          const refsActive = Boolean(refs && !refs.finishedAt);
-          const refsFailed = Boolean(refs?.error);
-          const latestFailure = refs?.audit?.filter((row) => !row.accepted).at(-1);
-          let referencePlanPreview: { total: number; jobs: Array<Record<string, unknown>> } | undefined;
+          let referencePlanPreview: { total: number; jobs: Array<{ blockId?: string; label: string }> } | undefined;
           try {
             const planSnapshot = productions.snapshot(String(status.productionId ?? ""));
             const planState = planSnapshot.productionRuns?.[String(status.runId ?? "")]?.studio;
             if (planState) {
               const plan = referencePlan(planSnapshot, planState.identity, { force: false, style: planState.options.style,
-                design: planState.design, brief: planState.brief, references: planState.options.references });
+                design: planState.design, brief: planState.brief, references: planState.options.references, plan: planState.creativePlan });
               referencePlanPreview = { total: plan.length, jobs: plan.map((job) => ({ blockId: job.blockId, kind: job.kind, key: job.key, label: job.label,
                 mode: job.mode, app: job.app, ...(job.optional ? { optional: true } : {}), ...(job.parentBlockIds ? { parentBlockIds: job.parentBlockIds } : {}),
                 ...(job.blockedReason ? { blockedReason: job.blockedReason } : {}) })) };
             }
           } catch { /* plan preview is best effort */ }
-          // Prefer the latest structured audit failure; refs.error may be an older style attempt.
-          const plannedBlockIds = new Set((referencePlanPreview?.jobs ?? []).map((job) => job.blockId).filter(Boolean));
-          const plannedFailure = latestFailure && (!plannedBlockIds.size || plannedBlockIds.has(latestFailure.blockId)) ? latestFailure : undefined;
-          const pendingBlocker = !plannedFailure && referencePlanPreview?.total
-            ? `References pending: ${referencePlanPreview.total} visual job(s) — ${referencePlanPreview.jobs.map((job) => job.label).join(", ")}. The STYLE block is text-only and does not require an image.`
-            : undefined;
-          const referenceBlocker = plannedFailure
-            ? `Reference QA ${plannedFailure.incomplete || (Array.isArray(plannedFailure.unsupportedDefects) && plannedFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${plannedFailure.label}${plannedFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(plannedFailure.defects) && plannedFailure.defects.some((defect: any) => defect.grounded !== false)
-              ? plannedFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
-              : (plannedFailure.reasons ?? []).join("; "))}`
-            : undefined;
-          // Reference generation is active work, not a parked defect: report the real stage and
-          // progress, and keep the historical parked reason separate from the current blocker.
-          const referenceView = refsActive && refs ? {
-            status: "running" as const, stage: "references" as const,
-            progress: { ...status.progress, stage: "references" as const,
-              percent: refs.total ? Math.round(refs.done / refs.total * 100) : 0,
-              message: `references ${refs.done}/${refs.total}: ${refs.current}` },
-            next: ["Reference generation is running; poll studio_status."],
-          } : {};
-          return send(res, 200, { ...status, ...task, ...referenceView,
-            ...((referenceBlocker ?? pendingBlocker) ? { activeBlockers: [referenceBlocker ?? pendingBlocker], blocking: referenceBlocker ?? pendingBlocker,
-              last_error: referenceBlocker ?? pendingBlocker } : {}),
-            ...(refs ? { references: refs } : {}),
-            ...(referencePlanPreview ? { reference_plan: referencePlanPreview } : {}),
-            ...(refsFailed && refs?.error ? { last_error: refs.error, blocking: refs.error } : {}),
+          const referenceOverlay = referenceStatusOverlay({
+            completed: status.status === "completed",
+            currentBlockers: Array.isArray(status.activeBlockers) ? status.activeBlockers : [],
+            progress: status.progress,
+            ...(refs ? { refs } : {}),
+            ...(referencePlanPreview ? { preview: referencePlanPreview } : {}),
+          });
+          return send(res, 200, { ...status, ...task, ...referenceOverlay.referenceView,
+            ...(referenceOverlay.activeBlockers.length ? { activeBlockers: referenceOverlay.activeBlockers,
+              ...(referenceOverlay.blocking ? { blocking: referenceOverlay.blocking, last_error: referenceOverlay.last_error } : {}) } : {}),
+            ...(referenceOverlay.references ? { references: referenceOverlay.references } : {}),
+            ...(referenceOverlay.reference_plan ? { reference_plan: referenceOverlay.reference_plan } : {}),
+            ...(referenceOverlay.resolved_reference_error ? { resolved_reference_error: referenceOverlay.resolved_reference_error } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
-            gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(refsActive || renderPermit || task.pending_text_task) } });
+            gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(referenceOverlay.refsActive || renderPermit || task.pending_text_task) } });
         }
         if (id && req.method === "POST" && sub === "text") {
           const body = await (await toRequest(req, 64)).json().catch(() => null) as { task_id?: unknown; text?: unknown } | null;

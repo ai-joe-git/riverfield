@@ -415,7 +415,12 @@ export class StudioService {
       status, stage, title: studio.episodeTitle ?? studio.title,
       requestedDurationSeconds: studio.requestedDurationSeconds,
       ...(studio.plannedDurationSeconds ? { plannedDurationSeconds: studio.plannedDurationSeconds } : {}),
-      progress: { completedScenes: studio.progress.completedScenes, scenesTotal: studio.progress.scenesTotal, percent: studio.progress.percent },
+      progress: (() => {
+        const total = run.scenePlan.length || studio.progress.scenesTotal;
+        const completed = run.scenePlan.filter((scene) => scene.status === "approved").length;
+        return { completedScenes: completed, scenesTotal: total,
+          percent: total ? Math.round((completed / total) * 100) : studio.progress.percent };
+      })(),
       ...(studio.delivery ? { delivery: { video: studio.delivery.video, actualDurationSeconds: studio.delivery.actualDurationSeconds, qa: studio.delivery.qa,
         verification: studio.delivery.verification ?? (studio.delivery.qa?.status === "pass" ? "verified" as const : "unverified" as const),
         verdict: studio.delivery.verdict ?? (studio.delivery.qa?.status === "pass" ? "completed_verified" as const : "completed_unverified" as const) } } : {}),
@@ -452,7 +457,8 @@ export class StudioService {
       unresolvedDefects: studio.unresolvedDefects,
       // A completed delivery has no active blocker. Historical errors stay visible as resolved
       // evidence instead of being mistaken for a current failure.
-      activeBlockers: run.status === "completed" ? [] : (run.studio?.progress.stage === "needs_attention" && run.errors.length ? [run.errors.at(-1)!] : []),
+      activeBlockers: run.status === "completed" ? []
+        : (["paused", "failed", "awaiting_human"].includes(run.status) && run.errors.length ? [run.errors.at(-1)!] : []),
       resolvedErrors: run.status === "completed" ? [...new Set(run.errors)] : [],
       blockingFindings: studio.scenes.flatMap(scene => scene.qa?.blockingFindings ?? []),
       identity: { approval: studio.identity.approval, cast: studio.identity.cast.map((row) => ({ key: row.key, name: row.name, source: row.source })) },
@@ -563,6 +569,7 @@ export class StudioService {
           return;
         }
         if (current.status === "paused" && !this.needsCompilationReplan(current.studio!, current)) {
+          if (current.studio?.options.creative === "native") this.ensureNativeScenes(current.studio);
           const scene = current.scenePlan[current.currentSceneIndex];
           const observationId = scene?.observationIds.at(-1);
           const job = current.jobs.findLast(item => item.sceneId === scene?.sceneId && item.kind === "observation");
@@ -1436,6 +1443,7 @@ export class StudioService {
       const props = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "prop").map((picture) => picture.label))];
       next.referenceAssetIds = refs.assets;
       next.renderConfig = { ...next.renderConfig, ...built,
+        global_prompt: scene.prompts?.[0] ?? next.renderConfig.global_prompt ?? "",
         reference_manifest: refs.pictures ?? [], reference_asset_ids: refs.assets,
         ...((refs.omitted ?? []).length ? { reference_omitted: refs.omitted } : {}),
         identity_manifest: this.nativeIdentityManifest(snapshot, refs),
@@ -1596,6 +1604,20 @@ export class StudioService {
     return this.patch(studio, runId, { identity: { ...studio.identity, cast } }, "native-cast");
   }
 
+  /** Native clips need durable production-scene records for candidate bindings, even though they
+   *  do not use observations. Create only the missing records, idempotently. */
+  private ensureNativeScenes(studio: StudioState) {
+    if (studio.options.creative !== "native" || !studio.episodeId || !studio.scenes.length) return;
+    const existing = new Set(this.deps.store.snapshot(studio.productionId).scenes.map((scene) => scene.id));
+    const actor = { kind: "agent" as const, id: "studio-native" };
+    for (const [index, scene] of studio.scenes.entries()) {
+      if (!scene?.id || existing.has(scene.id)) continue;
+      this.deps.store.createScene(studio.productionId, { id: scene.id, episodeId: studio.episodeId, number: index + 1,
+        title: scene.title, summary: scene.synopsis }, actor, `native-scene:${studio.productionId}:${scene.id}`);
+      existing.add(scene.id);
+    }
+  }
+
   private async prepareNative(productionId: string, runId: string, studio: StudioState) {
     let current = studio;
     const run = this.run(productionId, runId);
@@ -1664,6 +1686,7 @@ export class StudioService {
     }
     const runScenes = this.nativeRunScenes(current, compiled);
     const seconds = runScenes.reduce((sum, row) => sum + row.targetDurationSeconds, 0);
+    this.ensureNativeScenes({ ...current, scenes: compiled });
     const live = this.run(productionId, runId).studio!;
     current = this.patch(live, runId, {
       scenes: compiled, creativePlan: plan, compilePlanVersion: PACING_VERSION,
@@ -1671,7 +1694,10 @@ export class StudioService {
       scriptReview: { performed: true, issues: [], repairs: [],
         acts: [{ index: 1, title: "Native clips", scenes: compiled.length, seconds: Math.round(seconds * 100) / 100 }],
         totalSeconds: Math.round(seconds * 100) / 100 },
-      progress: { ...this.progress(live, run, "render", "rendering the native clips"), stage: "render" },
+      progress: { ...this.progress(live, { ...run, scenePlan: runScenes }, "render", "rendering the native clips"),
+        scenesTotal: runScenes.length, completedScenes: runScenes.filter((scene) => scene.status === "approved").length,
+        percent: runScenes.length ? Math.round((runScenes.filter((scene) => scene.status === "approved").length / runScenes.length) * 100) : 0,
+        stage: "render" },
       limitations: [...live.limitations,
         ...(Math.abs(seconds - current.requestedDurationSeconds) > current.requestedDurationSeconds * 0.1
           ? [`The native clip plan runs ${seconds.toFixed(2)}s for a ${current.requestedDurationSeconds}s request; the story was not padded or truncated.`] : []),
@@ -2152,6 +2178,7 @@ export class StudioService {
         run = this.run(productionId, runId);
         studio = run.studio!;
       }
+      if (studio.options.creative === "native") this.ensureNativeScenes(studio);
       const engine = this.engineFor(studio);
       let stallSignature = "";
       let stall = 0;
@@ -2240,6 +2267,7 @@ export class StudioService {
       progress: {
         ...studio.progress,
         sceneIndex: Math.min(run.currentSceneIndex, Math.max(0, run.scenePlan.length - 1)),
+        scenesTotal: run.scenePlan.length,
         completedScenes: run.scenePlan.filter((scene) => scene.status === "approved").length,
         percent: run.scenePlan.length ? Math.round((run.scenePlan.filter((scene) => scene.status === "approved").length / run.scenePlan.length) * 100) : 0,
         stage: run.status === "completed" ? "assemble" : run.status === "awaiting_human" ? "qa" : studio.progress.stage,

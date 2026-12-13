@@ -379,6 +379,14 @@ export class ProductionRunEngine {
         // artistic observation/comparison/QA architecture. Candidate registration already probes
         // the output bytes; no creative defect loop is part of this architecture.
         if (run.studio?.options.creative === "native") {
+          const candidate = scene.candidateId ? this.snapshot(productionId).candidates[scene.candidateId] : undefined;
+          const outputs = candidate?.outputs ?? [];
+          const invalid = outputs.filter((output) => output.verified === false);
+          const errors = [
+            ...(!candidate || !outputs.length ? ["No registered media output for this native clip"] : []),
+            ...invalid.map((output) => `${output.name}: the registered media failed its technical probe`),
+          ];
+          if (errors.length) return this.fail(productionId, run, new ProductionRunError("RUN_TECHNICAL_VALIDATION_FAILED", errors.join("; ")));
           run = this.markScene(run, index, { status: "validated", validation: { ok: true, errors: [], at: now() } });
           continue;
         }
@@ -499,6 +507,11 @@ export class ProductionRunEngine {
     return this.fail(productionId, run, new ProductionRunError("RUN_LOOP_LIMIT", "Production run exceeded its transition guard"));
   }
   private renderContext(run: ProductionRun, sceneIndex: number): Record<string, unknown> {
+    // Native clips have explicit creative continuity and ordered reference images. They have no
+    // artistic observation, so the legacy observation-based closing state is not available and
+    // must not be required. Use only durable native information: the preceding approved clip,
+    // its candidate and technical validation, and the creative plan's continuity note.
+    if (run.studio?.options.creative === "native") return this.nativeRenderContext(run, sceneIndex);
     const prior = [...run.scenePlan.slice(0, sceneIndex)].reverse().find((scene) => scene.status === "approved");
     if (!prior) return { priorScene: null, canonical: false, note: "No accepted run-scoped closing state before this scene." };
     const accepted = resolveAcceptedObservation(this.snapshot(run.productionId), prior);
@@ -524,6 +537,31 @@ export class ProductionRunEngine {
     const effectiveContextHash = contextHash(body);
     return { ...body, effectiveContextHash };
   }
+  /** Explicit native context: no observation, no provisional facts, no fabricated evidence. */
+  private nativeRenderContext(run: ProductionRun, sceneIndex: number): Record<string, unknown> {
+    const priorIndex = [...run.scenePlan.slice(0, sceneIndex)].map((scene, index) => ({ scene, index }))
+      .reverse().find((row) => row.scene.status === "approved");
+    if (!priorIndex) return { architecture: "native", priorScene: null, canonical: false,
+      note: "No approved native clip precedes this one; continuity comes from the creative clip plan." };
+    const { scene: prior, index } = priorIndex;
+    const studioScene = run.studio?.scenes.find((scene) => scene.id === prior.sceneId);
+    const priorClip = run.studio?.creativePlan?.clips[index];
+    const currentClip = run.studio?.creativePlan?.clips[sceneIndex];
+    const body = {
+      architecture: "native" as const,
+      priorSceneId: prior.sceneId,
+      priorCandidateId: prior.candidateId ?? null,
+      priorSceneApproved: true,
+      priorTechnicalValidation: prior.validation?.ok === true,
+      priorClipTitle: studioScene?.title ?? priorClip?.title ?? null,
+      priorDurationSeconds: prior.targetDurationSeconds,
+      continuity: currentClip?.continuity ?? null,
+      status: "native-approved-clip",
+      note: "Native continuity comes from the creative clip plan, canonical identities and accepted media. No artistic observation is required.",
+    };
+    return { ...body, effectiveContextHash: contextHash(body) };
+  }
+
   private addProvisional(run: ProductionRun, sceneId: string, result: ObservationResult): ProductionRun {
     const scene = run.scenePlan.find((item) => item.sceneId === sceneId);
     if (!scene) return run;
