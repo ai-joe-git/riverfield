@@ -741,3 +741,14 @@ test("UltraTex exposes a mesh input and returns a textured GLB", () => {
   assert.equal(graph["233:93"].inputs.value, 4096);
   assert.deepEqual(graph["322"].inputs.model_3d, ["285", 0]);
 });
+
+test("submit runs the runtime preflight after prepare and before any prompt", async () => {
+  const app = byId("h3-dwd-ultraframe");
+  const seen: string[] = [];
+  const runner = new Runner({ baseUrl: "http://backend.test", token: "t",
+    fetch: fakeFetch((url) => (/\/riverfield\/prepare$/.test(url) ? 200 : 500), seen) });
+  await assert.rejects(runner.submit(app, { prompt: "x", frames: 124 }, undefined, undefined,
+    async () => { throw new Error("runtime gate blocked submit"); }), /runtime gate blocked/);
+  assert.ok(seen.some((url) => /\/riverfield\/prepare$/.test(url)));
+  assert.equal(seen.some((url) => /\/prompt(\?|$)/.test(url)), false);
+});

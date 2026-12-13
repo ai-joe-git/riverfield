@@ -480,6 +480,19 @@ export class Runner {
     const result=await response.json() as any;if(result.released!==true)throw new Error("ComfyUI did not confirm model release; native model was not loaded");
   }
 
+  /** Public class probe for runtime preflight (optimized profiles, node packs). */
+  async supportsNodeClass(cls: string): Promise<boolean> {
+    try {
+      const res = await this.doFetch(`${this.baseUrl}/object_info/${encodeURIComponent(cls)}`, {
+        headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return false;
+      const body = await res.json() as Record<string, unknown>;
+      return Boolean(body && typeof body === "object" && body[cls]);
+    } catch { return false; }
+  }
+
   /** Does the backend ship this node class? Asked once per class, cached for the process. */
   private async hasClass(cls: string): Promise<boolean> {
     const known = this.classCache.get(cls);
@@ -498,13 +511,15 @@ export class Runner {
     }
   }
 
-  async submit(app: App, rawValues: Values, presetId?: string, verifyGraph?: (graph: App["graph"]) => void) {
+  async submit(app: App, rawValues: Values, presetId?: string, verifyGraph?: (graph: App["graph"]) => void,
+    verifyRuntime?: () => Promise<void>) {
     if (!app.workflowPath) throw new InputError(`${app.id} has no workflow yet`);
     if (app.status !== "ready" && !this.allowDrafts) {
       throw new InputError(`${app.id} is a draft; set RIVERFIELD_DRAFTS=1 (or pass --draft) to run it anyway`);
     }
     const values = resolveValues(app, rawValues);
     await this.prepare(app);
+    await verifyRuntime?.();
     const wf = await this.comfy.workflows.fromFile(app.workflowPath);
     const missing = new Set<string>();
     for (const input of app.inputs) {

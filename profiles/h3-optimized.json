@@ -1,6 +1,6 @@
 {
  "id": "h3-optimized-20261213",
- "status": "experimental-opt-in",
+ "status": "production",
  "validatedAt": "2026-12-13",
  "baselineCommit": "9c2da46",
  "purpose": "Riverfield H3 optimized execution profile: native W4A8 prefill, selective donor extraction, conditioning-first residency barriers, VLM budget 768, native max reference VAE, model-derived DWD sigma schedules, unchanged DWD/SLA.",
@@ -10,7 +10,9 @@
    "RIVERFIELD_TE_QUANTIZED_MM": "1",
    "RIVERFIELD_TE_W4A8_PREFILL": "1",
    "RIVERFIELD_TE_SELECTIVE_DONOR": "1"
-  }
+  },
+  "default": true,
+  "optOut": "RIVERFIELD_H3_PROFILE=standard"
  },
  "diagnostics": {
   "RIVERFIELD_H3_CONDITION_DIAG": "1",
@@ -35,7 +37,7 @@
    4016
   ],
   "sampler": "euler",
-  "mode": "2+1 Fast (3 steps \u2014 Recommended)"
+  "mode": "2+1 Fast (3 steps — Recommended)"
  },
  "barriers": {
   "guard": {
@@ -105,8 +107,9 @@
  "submission": {
   "lease": "required",
   "watchdog": "required",
-  "entrypoint": "local/submit-h3-render.py",
-  "directPromptForbidden": true
+  "entrypoint": "server startDwdBatch -> startRun -> Runner.submit",
+  "directPromptForbidden": true,
+  "standaloneEntrypoint": "local/submit-h3-render.py"
  },
  "measured": {
   "totalSeconds": 341.37,
@@ -125,5 +128,27 @@
  },
  "notes": [
   "Node-call durations are asynchronous GPU enqueue measurements; only the prompt terminal state and the process wall time are completed-execution evidence."
- ]
+ ],
+ "integration": {
+  "serverModule": "server/h3-optimized-profile.ts",
+  "triggerApp": "h3-dwd-ultraframe",
+  "productionPath": "Studio/DWD Director -> startDwdBatch -> startRun -> Runner.submit",
+  "graphPolicy": "guard -> low/high conditioning -> release; low ref VAE match; high ref VAE max + VLM 768",
+  "runtimeVerification": "worker /proc environment + ComfyUI node classes before submit",
+  "nodeClasses": [
+   "RiverFieldConditioningGuard",
+   "RiverFieldConditioningRelease",
+   "RiverFieldH3Ref2VAVlmBudget"
+  ],
+  "workerRestartRequiredAfterNodeInstall": true
+ },
+ "workerEnv": {
+  "RIVERFIELD_H3_COND_SYNC": "0",
+  "RIVERFIELD_TE_LORA_CACHE": "0",
+  "RIVERFIELD_H3_CONDITION_DIAG": "1",
+  "RIVERFIELD_SLA_DIAG": "1",
+  "RIVERFIELD_TE_QUANTIZED_MM": "1",
+  "RIVERFIELD_TE_W4A8_PREFILL": "1",
+  "RIVERFIELD_TE_SELECTIVE_DONOR": "1"
+ }
 }

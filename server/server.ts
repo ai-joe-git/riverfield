@@ -53,6 +53,7 @@ import { REFERENCE_QA_SYSTEM, REFERENCE_DERIVATIVE_QA_SYSTEM } from "./reference
 import { ltxCorrection, writerOutputProblems } from "./output-contracts.ts";
 import { qwen4Profile, qwen4RequestParameters } from "./qwen4-quality.ts";
 import { imageTextBranch, imageTextEnabled, imageTextOutput, imageTextPrompt, rewireImageTextBranch, toggleRequested, type ImageTextBranch } from "./image-text-branches.ts";
+import { applyH3OptimizedGraph, createH3OptimizedPlan, h3OptimizedProfile, h3OptimizedProfileSelected, shouldApplyH3OptimizedProfile, verifyH3OptimizedGraph, verifyH3OptimizedRuntime, type H3OptimizedPlan } from "./h3-optimized-profile.ts";
 import { extractRequiredDialogue, validateDialogueContract } from "./dialogue-contract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
@@ -1563,6 +1564,10 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   if (!referenceApp) throw new InputError(buildTier ? "h3-dwd-build is not installed" : "h3-dwd-ultraframe is not installed");
   const windows = dwdWindows(values);
   if (!windows.length) throw new InputError("The timeline has no windows to render");
+  const pureText = values.pure_t2v === true || values.pure_t2v === "true";
+  const hasReferenceWindow = !pureText && windows.some((window) => Object.keys(dwdWindowFiles(window, values)).some((slot) => /^image\d+$/.test(slot)));
+  const batchH3Profile = !buildTier && hasReferenceWindow && h3OptimizedProfileSelected()
+    ? { id: h3OptimizedProfile().id, templateSha256: h3OptimizedProfile().graph.sha256 } : undefined;
   if (windows.length > 128) throw new InputError("At most 128 windows per run");
   // One durable parent per request key. A failed parent is reopened instead of creating a second
   // batch that would duplicate every window still on the GPU queue.
@@ -1574,6 +1579,13 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   if (previous) {
     const previousDirectory = history.directory(previous.id);
     const previousManifest = previousDirectory ? readManifest(previousDirectory) : null;
+    const previousH3 = previousManifest?.h3Profile;
+    if (batchH3Profile && previousH3 && (previousH3.id !== batchH3Profile.id || previousH3.templateSha256 !== batchH3Profile.templateSha256))
+      throw new InputError(`DWD_FROZEN_WORKFLOW_MISMATCH: the H3 optimized profile changed (${previousH3.id} -> ${batchH3Profile.id}). Start a new batch or revision.`);
+    if (batchH3Profile && !previousH3 && (previousManifest?.parts ?? []).some((part) => part.state === "succeeded" || part.state === "reused"))
+      throw new InputError("DWD_FROZEN_WORKFLOW_MISMATCH: the recovered batch predates the H3 optimized profile. Start a new batch or revision.");
+    if (previousH3 && !batchH3Profile && (previousManifest?.parts ?? []).some((part) => part.state === "succeeded" || part.state === "reused"))
+      throw new InputError("DWD_FROZEN_WORKFLOW_MISMATCH: the recovered batch used the H3 optimized profile but the current request selected the standard graph. Start a new batch or revision.");
     const appIds = new Set([
       ...Object.keys(previousManifest?.frozenExecution?.workflows ?? {}),
       ...(previousManifest?.parts ?? []).filter((part) => part.frozenWorkflowHash).map((part) => part.app),
@@ -1595,6 +1607,7 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
   // The Library must describe the real render, not just the form: the profile, the working size,
   // the window count, and (after the assembly) the measured output.
   history.setRender(entry, { profile: options.profile,
+    ...(batchH3Profile ? { h3Profile: batchH3Profile } : {}),
     mode: buildTier ? "direct 2 steps (no upscale)" : options.mode, windows: windows.length,
     ...(options.dims ? { generation: { width: options.dims.width, height: options.dims.height,
       megapixels: Math.round(options.dims.megapixels * 100) / 100 } } : {}) });
@@ -1646,11 +1659,14 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       part += 1;
       const frames = dwdSnapFrames(Math.min(DWD_MAX_FRAMES, left));
       const seed = (Number(window.seed ?? baseSeed) + index * 97 + part) % 281474976710656;
+      const partH3Profile = target.id === DWD_REFERENCE_APP && submittedPictures.length ? batchH3Profile : undefined;
       const compatibilityKey = partCompatibilityKey({ prompt, seed, frames, app: target.id, workflowHash,
-        ...(modelIdentity ? { modelIdentity } : {}), mode: options.mode, preset: options.preset, resolution, references });
+        ...(modelIdentity ? { modelIdentity } : {}), ...(partH3Profile ? { profile: `${partH3Profile.id}:${partH3Profile.templateSha256}` } : {}),
+        mode: options.mode, preset: options.preset, resolution, references });
       planned.push({ index: index + 1, part, label: `window ${index + 1}${framesTotal > DWD_MAX_FRAMES ? ` part ${part}` : ""}`,
         prompt, promptHash: createHash("sha256").update(prompt).digest("hex"), seed, frames, app: target.id,
         ...(workflowHash ? { workflowHash } : {}), ...(modelIdentity ? { modelIdentity } : {}),
+        ...(partH3Profile ? { h3Profile: partH3Profile } : {}),
         mode: options.mode, ...(options.preset ? { preset: options.preset } : {}), resolution, references,
         submittedPictures, compatibilityKey, state: "pending", attempt: 0 });
     }
@@ -1666,8 +1682,8 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
       ...(typeof values.production_episode_id === "string" ? { episodeId: values.production_episode_id } : {}),
       ...(typeof values.production_scene_id === "string" ? { sceneId: values.production_scene_id } : {}),
       ...(requestKey ? { requestKey } : {}), app: app.id, mode: options.mode, ...(options.preset ? { preset: options.preset } : {}),
-      resolution: planned[0]?.resolution ?? {}, referenceManifest, parts: planned, assembly: { state: "pending" },
-      ...(Object.keys(frozenWorkflows).length ? { frozenExecution: { workflows: frozenWorkflows, at: new Date().toISOString(), source: "checkpoint" as const } } : {}),
+      resolution: planned[0]?.resolution ?? {}, referenceManifest, ...(batchH3Profile ? { h3Profile: batchH3Profile } : {}), parts: planned, assembly: { state: "pending" },
+      ...(Object.keys(frozenWorkflows).length ? { frozenExecution: { workflows: frozenWorkflows, ...(batchH3Profile ? { profile: batchH3Profile } : {}), at: new Date().toISOString(), source: "checkpoint" as const } } : {}),
       createdAt: entry.created, updatedAt: entry.created };
   } else {
     const prior = new Map(manifest.parts.map((part) => [`${part.index}:${part.part}`, part]));
@@ -1949,6 +1965,8 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // Image/audio prompt expansion runs before the render graph is submitted. The graph's
         // own specialized prompt chain is preserved; only its autoregressive node is replaced.
         let imageText: ImageTextResult | null = null;
+        const h3Profile: H3OptimizedPlan | null = shouldApplyH3OptimizedProfile(app.id, runValues as Record<string, unknown>) ? createH3OptimizedPlan() : null;
+        if (h3Profile) history.setRender(entry, { ...(entry.render ?? {}), h3Profile: { id: h3Profile.id, templateSha256: h3Profile.templateSha256, status: "pending" } });
         const textBranch = imageTextBranch(app.id);
         if (textBranch && imageTextEnabled(app.id) && toggleRequested(runValues as Record<string, unknown>, textBranch)) {
           const generated = await generateImageText(app, runValues, textBranch, controller.signal);
@@ -1984,10 +2002,20 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         await halogen.parkForComfy(controller.signal);
         controller.signal.throwIfAborted();
         const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset,
-          prepared || imageText ? graph => {
+          prepared || imageText || h3Profile ? graph => {
             if (prepared) verifyWorkspaceGraph(app, runValues, graph, prepared.prompts);
             if (imageText) rewireImageTextBranch(graph as Record<string, any>, imageText.branch, imageText.text);
-          } : undefined);
+            if (h3Profile) {
+              applyH3OptimizedGraph(graph as Record<string, any>, h3Profile);
+              const checked = verifyH3OptimizedGraph(graph as Record<string, any>);
+              if (!checked.ok) throw new Error(`H3_OPTIMIZED_GRAPH_INVALID: ${checked.problems.join("; ")}`);
+            }
+          } : undefined,
+          h3Profile ? () => verifyH3OptimizedRuntime(getRunner(), h3Profile) : undefined);
+        if (h3Profile?.applied)
+          history.setRender(entry, { ...(entry.render ?? {}), h3Profile: { id: h3Profile.id, templateSha256: h3Profile.templateSha256,
+            nonce: h3Profile.nonce, guard: h3Profile.guardId, release: h3Profile.releaseId,
+            graphSha256: h3Profile.graphSha256, normalizedSha256: h3Profile.normalizedSha256, status: "submitted" } });
         const following = history.follow(entry, job);
         if (prepared) workspaceProduction.linkRender(entry.id, prepared.preparationId, prepared.prompts, job.id);
         if(controller.signal.aborted) await history.cancel(entry.id);

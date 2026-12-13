@@ -18,6 +18,8 @@ if d.get("baselineCommit") != "9c2da46":
 if d["activation"]["variables"] != REQUIRED_ENV:
     problems.append("activation env")
 for rel, meta in d["models"].items():
+    if rel.startswith("_"):
+        continue
     if not (COMFY / "models" / rel).is_file():
         problems.append(f"model missing: {rel}")
 spec = json.loads((ROOT / d["graph"]["template"]).read_text())

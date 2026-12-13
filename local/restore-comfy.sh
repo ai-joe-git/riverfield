@@ -40,12 +40,15 @@ install_from_registry() {  # id version destination
   local tmp; tmp="$(mktemp -d)"
   if curl -fsSL -o "$tmp/node.zip" "https://cdn.comfy.org/ai-joe-git/$id/$version/node.zip"; then
     rm -rf "$dest"; mkdir -p "$dest"
-    python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$tmp/node.zip" "$dest"
+    python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$tmp/node.zip" "$dest" || { rm -rf "$tmp"; return 1; }
     echo "inst : $id $version depuis le registry"
   else
     echo "ERREUR: téléchargement de $id impossible" >&2
+    rm -rf "$tmp"
+    return 1
   fi
   rm -rf "$tmp"
+  return 0
 }
 
 # 1. le pack principal : lien de développement ou artefact du registry
@@ -57,7 +60,11 @@ if (( DEV )); then
   ln -sfn "$ROOT/comfy-nodes/riverfield-comfy-nodes" "$COMFY/custom_nodes/riverfield-nodes"
   echo "lié  : riverfield-nodes -> comfy-nodes/riverfield-comfy-nodes (mode développement)"
 else
-  install_from_registry riverfield-nodes 1.0.0 riverfield-nodes
+  if ! install_from_registry riverfield-nodes 1.1.0 riverfield-nodes; then
+    rm -rf "$COMFY/custom_nodes/riverfield-nodes"
+    ln -sfn "$ROOT/comfy-nodes/riverfield-comfy-nodes" "$COMFY/custom_nodes/riverfield-nodes"
+    echo "fallback: riverfield-nodes 1.1.0 not in the registry; linked the local 1.1.0 source."
+  fi
 fi
 
 # 2. l'attention creuse H3 : paquet publié, jamais un patch

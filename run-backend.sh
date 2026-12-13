@@ -83,6 +83,24 @@ unset PYTORCH_TUNABLEOP_ENABLED 2>/dev/null || true
 export HSA_USE_SVM=0
 export HSA_ENABLE_SDMA=0
 
+# H3 optimized execution profile (baseline 9c2da46, production default). The TE flags are read by
+# the installed ComfyUI patch at import/encode time; they are inert on an unpatched install. The
+# web server verifies these exact values plus the barrier/VLM node classes before it queues a
+# prompt. Set RIVERFIELD_H3_PROFILE=standard to render the standard DWD graph instead.
+if [[ "${RIVERFIELD_H3_PROFILE:-optimized}" == "standard" ]]; then
+  export RIVERFIELD_TE_QUANTIZED_MM="${RIVERFIELD_TE_QUANTIZED_MM:-0}"
+  export RIVERFIELD_TE_W4A8_PREFILL="${RIVERFIELD_TE_W4A8_PREFILL:-0}"
+  export RIVERFIELD_TE_SELECTIVE_DONOR="${RIVERFIELD_TE_SELECTIVE_DONOR:-0}"
+else
+  export RIVERFIELD_TE_QUANTIZED_MM="${RIVERFIELD_TE_QUANTIZED_MM:-1}"
+  export RIVERFIELD_TE_W4A8_PREFILL="${RIVERFIELD_TE_W4A8_PREFILL:-1}"
+  export RIVERFIELD_TE_SELECTIVE_DONOR="${RIVERFIELD_TE_SELECTIVE_DONOR:-1}"
+fi
+export RIVERFIELD_H3_COND_SYNC="${RIVERFIELD_H3_COND_SYNC:-0}"
+export RIVERFIELD_TE_LORA_CACHE="${RIVERFIELD_TE_LORA_CACHE:-0}"
+export RIVERFIELD_H3_CONDITION_DIAG="${RIVERFIELD_H3_CONDITION_DIAG:-1}"
+export RIVERFIELD_SLA_DIAG="${RIVERFIELD_SLA_DIAG:-1}"
+
 PIDS=()
 cleanup() {
   trap - INT TERM EXIT

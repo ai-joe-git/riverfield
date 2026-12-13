@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "checkedAt": "2026-12-13T11:15:07.839Z",
+  "profile": {
+    "id": "h3-optimized-20261213",
+    "status": "production",
+    "baselineCommit": "9c2da46",
+    "selectedByDefault": true,
+    "optOut": "RIVERFIELD_H3_PROFILE=standard",
+    "template": "forensics/it006/smoke/request-smoke-124-vlm768-cf.json",
+    "templateSha256": "b1e3ce841add5ba1d82dd88ea0628976f8d4bac138a902131d8c887b3d1fe77b",
+    "nonce": "rf-47818345-58dc-42f1-adb0-88f058fa0c7a"
+  },
+  "trigger": {
+    "app": "h3-dwd-ultraframe",
+    "path": "Studio/DWD Director -> startDwdBatch -> startRun -> Runner.submit"
+  },
+  "graph": {
+    "ok": true,
+    "problems": [],
+    "graphSha256": "0c3e1e514f6572da2d49e7153ada958767eed19efa090b3aa1d49f59b37b808b",
+    "normalizedSha256": "5283b13799bddf23e3028f38a40698be69e49202e2356793c97736d7da62afe0",
+    "guard": "__rf_conditioning_guard__",
+    "release": "__rf_conditioning_release__",
+    "low": {
+      "class": "MiniMaxH3ReferenceToVideo",
+      "refImageSize": "match"
+    },
+    "high": {
+      "class": "RiverFieldH3Ref2VAVlmBudget",
+      "refImageSize": "max",
+      "vlmRefSize": "768",
+      "vlmRefMegapixels": 0
+    },
+    "guardCap": 2048,
+    "releaseCap": 3072,
+    "configModel": [
+      "sla",
+      0
+    ],
+    "lowGuider": [
+      "__rf_conditioning_release__",
+      0
+    ],
+    "highGuider": [
+      "__rf_conditioning_release__",
+      1
+    ],
+    "lowLatent": [
+      "__rf_conditioning_release__",
+      2
+    ]
+  },
+  "installation": {
+    "pack": "/home/zardoz/freefield/comfy-nodes/riverfield-comfy-nodes",
+    "packFiles": [
+      {
+        "file": "h3_barrier.py",
+        "present": true
+      },
+      {
+        "file": "h3_vlm_budget.py",
+        "present": true
+      }
+    ],
+    "classesPresent": true
+  },
+  "backend": {
+    "flags": [
+      {
+        "key": "RIVERFIELD_H3_COND_SYNC",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_TE_LORA_CACHE",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_H3_CONDITION_DIAG",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_SLA_DIAG",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_TE_QUANTIZED_MM",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_TE_W4A8_PREFILL",
+        "exported": true
+      },
+      {
+        "key": "RIVERFIELD_TE_SELECTIVE_DONOR",
+        "exported": true
+      }
+    ],
+    "gateway": {
+      "pid": 590892,
+      "problems": [
+        "RIVERFIELD_TE_QUANTIZED_MM absent from the worker environment",
+        "RIVERFIELD_TE_W4A8_PREFILL absent from the worker environment",
+        "RIVERFIELD_TE_SELECTIVE_DONOR absent from the worker environment"
+      ]
+    }
+  },
+  "worker": {
+    "state": "parked",
+    "env": "deferred: the worker starts on the next render"
+  },
+  "ready": false,
+  "requiresBackendRestart": true,
+  "readyAfterBackendRestart": true,
+  "caveat": "The current gateway worker environment is missing: RIVERFIELD_TE_QUANTIZED_MM absent from the worker environment; RIVERFIELD_TE_W4A8_PREFILL absent from the worker environment; RIVERFIELD_TE_SELECTIVE_DONOR absent from the worker environment. Restart the backend with run-backend.sh so the next worker inherits the optimized flags; the submit-time preflight still fails closed until then."
+}

@@ -49,6 +49,8 @@ export type DwdBatchPart = {
   workflowHash?: string;
   /** Checkpoint/model identity, when the caller can record it. */
   modelIdentity?: string;
+  /** The H3 execution profile used for this part, when the optimized graph is selected. */
+  h3Profile?: { id: string; templateSha256: string };
   mode?: string;
   preset?: string;
   resolution: { width?: number; height?: number; highWidth?: number; highHeight?: number };
@@ -98,6 +100,8 @@ export type DwdBatchManifest = {
   mode?: string;
   preset?: string;
   resolution: { width?: number; height?: number; highWidth?: number; highHeight?: number };
+  /** The optimized H3 execution profile this batch was planned with, when selected. */
+  h3Profile?: { id: string; templateSha256: string };
   referenceManifest: DwdBatchReference[];
   parts: DwdBatchPart[];
   assembly: DwdBatchAssembly;
@@ -107,7 +111,7 @@ export type DwdBatchManifest = {
   compatibilityNotes?: string[];
   /** The executed workflow identity of this batch. A resume under a different workflow must
    *  not reuse its checked-in windows; a new batch/revision owns the corrected execution. */
-  frozenExecution?: { workflows: Record<string, string>; at: string; source: "checkpoint" | "legacy" };
+  frozenExecution?: { workflows: Record<string, string>; profile?: { id: string; templateSha256: string }; at: string; source: "checkpoint" | "legacy" };
 };
 
 export type ResourceSample = {
@@ -188,6 +192,7 @@ export function batchWorkflowHash(app: { workflowPath?: string; graph?: unknown 
 
 export function partCompatibilityKey(input: {
   prompt: string; seed: number; frames: number; app: string; workflowHash?: string; modelIdentity?: string;
+  profile?: string;
   mode?: string; preset?: string;
   resolution?: { width?: number; height?: number; highWidth?: number; highHeight?: number };
   references?: DwdBatchReference[];
@@ -199,6 +204,7 @@ export function partCompatibilityKey(input: {
     app: input.app,
     workflow: input.workflowHash ?? "",
     model: input.modelIdentity ?? "",
+    profile: input.profile ?? "",
     mode: input.mode ?? "",
     preset: input.preset ?? "",
     resolution: [input.resolution?.width ?? null, input.resolution?.height ?? null,
