@@ -210,14 +210,14 @@ function doneCard(e, list) {
  * Draw the feed for one app (or all) into host and keep it current.
  * empty(): what to show when there is nothing yet. Returns a cleanup function.
  */
-export function feedView(host, { app = null, empty = null, dense = false } = {}) {
+export function feedView(host, { app = null, empty = null, dense = false, filter = () => true, limit = Infinity } = {}) {
   const grid = el("div", { class: `feed${dense ? " dense" : ""}` });
   const cards = new Map();
   let lastOrder = null;
-  const list = () => feed.list(app).filter((e) => e.status === "succeeded" && e.outputs.length);
+  const list = () => feed.list(app).filter(filter).slice(0, limit).filter((e) => e.status === "succeeded" && e.outputs.length);
   const kindOf = (e) => (!isDone(e) ? "pending" : e.status === "succeeded" && e.outputs.length ? "done" : "failed");
   const render = () => {
-    const entries = feed.list(app);
+    const entries = feed.list(app).filter(filter).slice(0, limit);
     if (!entries.length && !feed.isLoaded(app)) return;   // first load still on its way: no flash of the empty state
     if (!entries.length) {
       if (lastOrder !== "") host.replaceChildren(empty ? empty() : el("div", { class: "empty" }, t("ws.empty.hist")));

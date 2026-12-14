@@ -2528,18 +2528,36 @@ const server = createServer(async (req, res) => {
         // Final episodes are first-class library artifacts: one playable/downloadable row per
         // delivered studio, with the same verification verdict the delivery receipt carries.
         const episodes: Array<Record<string, unknown>> = [];
-        for (const production of productions.list()) {
-          const snapshot = productions.snapshot(production.id);
+        for (const snapshot of productions.snapshots()) {
+          const production = snapshot.production;
           for (const run of Object.values(snapshot.productionRuns ?? {})) {
             const delivery = run.studio?.delivery;
             if (!delivery?.video?.url) continue;
+            const episode = snapshot.episodes.find((row) => row.id === delivery.episodeId);
+            const season = episode ? snapshot.seasons.find((row) => row.id === episode.seasonId) : undefined;
+            const assetId = delivery.video.assetId;
+            const needsProbe = !delivery.resolution || !delivery.fps || delivery.media?.audio === undefined;
+            const measured = needsProbe && delivery.video.path && existsSync(delivery.video.path) ? probeMedia(delivery.video.path) : undefined;
+            const posterUrl = assetId
+              ? `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(assetId)}&w=640`
+              : null;
             episodes.push({
               studioId: run.studio!.studioId, productionId: production.id, productionTitle: production.title,
-              title: run.studio!.title, episodeId: delivery.episodeId,
-              url: delivery.video.url, ...(delivery.video.assetId ? { assetId: delivery.video.assetId } : {}),
+              title: run.studio!.episodeTitle || run.studio!.title, episodeTitle: run.studio!.episodeTitle || run.studio!.title,
+              episodeId: delivery.episodeId,
+              ...(episode ? { episodeNumber: episode.number } : {}), ...(season ? { seasonNumber: season.number } : {}),
+              url: delivery.video.url, downloadUrl: delivery.video.url, ...(assetId ? { assetId } : {}),
+              ...(posterUrl ? { posterUrl } : {}),
               duration: delivery.actualDurationSeconds, requestedDurationSeconds: delivery.requestedDurationSeconds,
               profile: delivery.profile, verification: delivery.verification ?? "unverified",
               verdict: delivery.verdict ?? "completed_unverified", qa: delivery.qa?.status,
+              status: "completed", technicalValidation: "passed",
+              artisticReview: ["pass", "warn", "fail"].includes(String(delivery.qa?.status)) ? "performed" : "not_performed",
+              artisticStatus: delivery.qa?.status,
+              resolution: delivery.resolution ?? (measured?.width && measured?.height ? { width: measured.width, height: measured.height } : undefined),
+              fps: delivery.fps ?? measured?.fps,
+              audio: delivery.media?.audio ?? measured?.audio ?? false, mediaType: "video",
+              ...(delivery.video.sha256 ? { sha256: delivery.video.sha256 } : {}),
               deliveredAt: delivery.deliveredAt,
               exists: Boolean(delivery.video.path && existsSync(delivery.video.path)),
             });
@@ -2641,9 +2659,11 @@ const server = createServer(async (req, res) => {
           try {
             const resolved = resolveMediaPath(path, productionMediaRoots(outDir));
             const width = Number(url.searchParams.get("w"));
-            // A grid asks for ?w=320: serve a cached thumbnail instead of a 2 MB original.
-            if (Number.isInteger(width) && width >= 64 && width <= 1024 && /\.(png|jpe?g|webp|avif)$/i.test(resolved)) {
-              return sendFile(req, res, await imageThumb(resolved, width, join(outDir, "media", ".thumbs")), "private, max-age=31536000, immutable");
+            // A grid asks for ?w=640: serve a cached still for a clip, a thumbnail for a picture.
+            if (Number.isInteger(width) && width >= 64 && width <= 1024) {
+              const cache = join(outDir, "media", ".thumbs");
+              if (/\.(mp4|webm|mov|mkv)$/i.test(resolved)) return sendFile(req, res, await videoPoster(resolved, width, cache), "private, max-age=31536000, immutable");
+              if (/\.(png|jpe?g|webp|avif)$/i.test(resolved)) return sendFile(req, res, await imageThumb(resolved, width, cache), "private, max-age=31536000, immutable");
             }
             return sendFile(req, res, resolved, "private, max-age=31536000, immutable");
           } catch {

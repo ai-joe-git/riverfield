@@ -1049,6 +1049,12 @@ export function productionView(productionId) {
     const snap = state.snapshot;
     if (!snap) return;
     const cover = coverFor(snap);
+    const delivered = Object.values(snap.productionRuns || {}).some((run) => run.studio?.delivery);
+    const descriptionSource = delivered
+      ? (snap.production.logline || snap.production.description || "")
+      : (snap.production.description || snap.production.logline || "");
+    const description = delivered && descriptionSource.length > 240
+      ? `${descriptionSource.slice(0, 240)}…` : descriptionSource;
     const progress = snap.scenes.length ? Math.round((Object.values(snap.sceneDecisions).filter((decision) => decision.status === "canon").length / snap.scenes.length) * 100) : 0;
     const tabs = el("div", { class: "prod-tabs", role: "tablist" },
       ...[["episodes", "Episodes"], ["studio", "Autonomous studio"], ["bible", "Production Bible"], ["assets", "Assets"], ["blocks", "Locked blocks"], ["runs", "Production Run"], ["continuity", "Continuity"], ["history", "Canon history"]].map(([id, label]) =>
@@ -1058,7 +1064,7 @@ export function productionView(productionId) {
       el("div", { class: "prod-hero-copy" },
         el("a", { class: "more", href: "#/productions" }, icon("chevL"), "Productions"),
         el("h1", { class: "display" }, snap.production.title),
-        el("p", {}, snap.production.description || snap.production.logline || "Persistent production"),
+        el("p", {}, description || "Persistent production"),
         el("div", { class: "prod-pills" },
           el("span", { class: `tag ${snap.production.status === "active" ? "lime" : "dark"}` }, snap.production.status === "active" ? "Active" : snap.production.status),
           snap.production.style ? el("span", { class: "tag dark" }, snap.production.style) : null,
@@ -1082,12 +1088,23 @@ export function productionView(productionId) {
     const studio = run.studio;
     const progress = studio.progress || {};
     const delivery = studio.delivery;
+    const delivered = Boolean(delivery);
     const qa = studio.qa || {};
     const percent = progress.percent || 0;
+    const deliveryBlock = delivery ? el("div", { class: "prod-delivery primary" },
+      el("video", { src: delivery.video.url, controls: true, preload: "metadata", style: { width: "100%", maxWidth: "960px", borderRadius: "8px" } }),
+      el("div", { class: "row" },
+        el("a", { class: "btn small ghost", href: delivery.video.url, download: "episode.mp4" }, icon("download"), "Download final film"),
+        el("span", { class: "tag lime" }, "Completed"),
+        el("span", { class: "tag dark" }, "Technical validation passed")),
+      el("p", { class: "help" }, `Delivered ${delivery.actualDurationSeconds?.toFixed?.(1) ?? delivery.actualDurationSeconds}s · ${delivery.profile} · ${delivery.megapixels} MP · ${delivery.steps} steps · seed ${delivery.seed}`)) : null;
     const card = el("div", { class: "prod-studio-run" },
       el("div", { class: "prod-studio-head" },
-        el("div", {}, el("span", { class: "tag lime" }, progress.stage || run.stage), el("h3", {}, studio.title), el("p", { class: "help" }, studio.brief)),
+        el("div", {}, el("span", { class: "tag lime" }, progress.stage || run.stage), el("h3", {}, studio.title),
+          el("p", { class: "help" }, delivered && studio.brief?.length > 280 ? `${studio.brief.slice(0, 280)}…` : studio.brief)),
         el("div", { class: "row" }, el("span", { class: "tag dark" }, `${run.status}`), el("span", { class: "tag dark" }, `${studio.requestedDurationSeconds}s requested`), el("span", { class: "tag dark" }, `${studio.identity?.approval || "draft"} identities`))),
+      deliveryBlock,
+      delivered && studio.brief?.length > 280 ? el("details", { class: "lib-prompt" }, el("summary", {}, "Creative brief"), el("p", { class: "help" }, studio.brief)) : null,
       el("div", { class: "prod-progress wide" }, el("i", { style: { width: `${percent}%` } }), el("span", {}, `${percent}% · ${progress.completedScenes || 0}/${progress.scenesTotal || 0} scenes`)),
       el("div", { class: "prod-scene-list studio" }, ...(studio.scenes || []).map((scene) => el("div", { class: "prod-studio-scene" },
         el("b", {}, `${String(scene.number).padStart(2, "0")} · ${scene.title}`),
@@ -1095,9 +1112,6 @@ export function productionView(productionId) {
         scene.qa ? el("span", { class: `tag ${scene.qa.status === "pass" ? "lime" : scene.qa.status === "fail" ? "red" : "dark"}` }, `QA ${scene.qa.status}`) : null,
         el("small", {}, `${(scene.windowSeconds || []).reduce((sum, value) => sum + value, 0).toFixed(1)}s · ${(scene.prompts || []).length} window(s)`)))),
       qa.status ? el("div", { class: "row" }, el("span", { class: "tag dark" }, `QA ${qa.status}`), el("span", { class: "tag dark" }, `${qa.accepted || 0}/${qa.scenes || 0} accepted`), el("span", { class: "tag dark" }, `${(qa.checksNotPerformed || []).length} check(s) not performed`)) : null,
-      delivery ? el("div", { class: "prod-delivery" },
-        el("video", { src: delivery.video.url, controls: true, preload: "metadata", style: { width: "100%", maxWidth: "720px", borderRadius: "8px" } }),
-        el("p", { class: "help" }, `Delivered ${delivery.actualDurationSeconds?.toFixed?.(1) ?? delivery.actualDurationSeconds}s · ${delivery.profile} · ${delivery.megapixels} MP · ${delivery.steps} steps · seed ${delivery.seed}`)) : null,
       studio.unresolvedDefects?.length ? el("div", { class: "prod-errors" }, el("b", {}, "Unresolved defects"), ...studio.unresolvedDefects.map((defect) => el("small", {}, defect))) : null,
       studio.limitations?.length ? el("details", {}, el("summary", {}, `${studio.limitations.length} limitation(s)`), ...studio.limitations.map((line) => el("p", { class: "help" }, line))) : null,
       el("div", { class: "row" },

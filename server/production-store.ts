@@ -614,6 +614,16 @@ export class ProductionStore {
     return rebuilt;
   }
 
+  /** Read every production snapshot once. The Library needs delivery, assets and episodes from
+   *  the same authoritative state instead of loading each production twice. */
+  snapshots(): ProductionSnapshot[] {
+    if (!existsSync(this.root)) return [];
+    return readdirSync(this.root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => { try { return this.withLock(entry.name, () => this.loadFreshSnapshot(entry.name)); } catch { return null; } })
+      .filter((snap): snap is ProductionSnapshot => snap !== null);
+  }
+
   list(): ProductionSummary[] {
     if (!existsSync(this.root)) return [];
     return readdirSync(this.root, { withFileTypes: true })
@@ -637,6 +647,7 @@ export class ProductionStore {
             })(),
             seasons: snap.seasons.length, episodes: snap.episodes.length,
             scenes: snap.scenes.length, candidates: Object.keys(snap.candidates).length,
+            assets: Object.keys(snap.assets).length,
             canonicalScenes: Object.values(snap.sceneDecisions).filter((decision) => decision.status === "canon").length,
             revision: snap.revision, updatedAt: snap.updatedAt,
           } satisfies ProductionSummary;

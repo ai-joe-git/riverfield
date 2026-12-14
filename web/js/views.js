@@ -6,6 +6,7 @@ import { exampleItem, thumb, hoverPlay, optionTile } from "./media.js";
 import { feed, feedView, hooks } from "./feed.js";
 import { pickOption, recreate } from "./workspace.js";
 import { flags, flagButton } from "./flags.js";
+import { productionGeneration, uniqueDeliveries } from "./library-model.js";
 
 const go = (hash) => () => { location.hash = hash; };
 const appTag = (a) => (a.status === "draft" ? el("span", { class: "tag dark" }, t("tag.draft")) : null);
@@ -183,25 +184,68 @@ export function appsView(studio = "") {
 }
 
 // ------------------------------------------------------------------ Library
-let libTab = "mine";
+// A production-first library: finished films are the primary objects, independent generations
+// remain first-class, and every internal Studio artifact stays reachable inside its production.
+let libTab = "all";
 let libApp = "";
-let libFlagged = false;   // the lab tab: only the examples marked mediocre
+let libFlagged = false;              // the lab tab: only examples marked mediocre
+let libIncludeProduction = false;    // generations: include internal Studio renders
+let libSeq = 0;
+let libRefreshTimer = null;
+let libPollTimer = null;
+let libSignature = "";
+let libDraw = () => {};
+const libSnapshots = new Map();
+const productionSnapshot = (id) => {
+  const hit = libSnapshots.get(id);
+  if (hit && Date.now() - hit.at < 30000) return hit.promise;
+  const promise = api(`/api/productions/${encodeURIComponent(id)}`).catch((error) => { libSnapshots.delete(id); throw error; });
+  libSnapshots.set(id, { at: Date.now(), promise });
+  return promise;
+};
 
-/** One delivered studio episode: playable and downloadable straight from the Library. */
-function episodeCard(row) {
-  const duration = Number(row.duration);
-  const verified = row.verification === "verified";
-  return el("div", { class: "m-item", style: { cursor: "default" } },
-    el("video", { src: row.url, controls: true, preload: "metadata", playsinline: true, style: { width: "100%", borderRadius: "8px", background: "#000" } }),
-    el("div", { class: "cap" },
-      el("span", {}, row.title || row.episodeId || "Episode"),
-      el("span", { class: `tag ${verified ? "lime" : "dark"}`, title: row.qa ? `QA ${row.qa}` : "" }, verified ? t("lib.verified") : t("lib.unverified")),
-      el("span", { class: "tag dark" }, Number.isFinite(duration) ? `${duration.toFixed(1)}s` : "—")),
-    el("p", { class: "help", style: { margin: "4px 0 8px" } },
-      `${row.productionTitle || row.productionId} · ${row.profile || ""}${row.requestedDurationSeconds ? ` · ${row.requestedDurationSeconds}s requested` : ""}${row.qa ? ` · QA ${row.qa}` : ""}`),
-    el("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-      el("a", { class: "btn small ghost", href: row.url, download: `${row.title || row.episodeId || "episode"}.mp4` }, icon("download"), t("lib.download")),
-      el("a", { class: "btn small ghost", href: `#/productions/${encodeURIComponent(row.productionId)}?tab=studio` }, icon("film"), t("lib.openproduction"))));
+const pad2 = (value) => String(value).padStart(2, "0");
+const assetUrl = (productionId, assetId, width = 480) =>
+  `/api/productions/${encodeURIComponent(productionId)}/media?assetId=${encodeURIComponent(assetId)}${width ? `&w=${width}` : ""}`;
+const candidateUrl = (productionId, candidateId, index = 0) =>
+  `/api/productions/${encodeURIComponent(productionId)}/media?candidateId=${encodeURIComponent(candidateId)}&index=${index}`;
+const dateLabel = (value) => value ? new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+const secondsLabel = (value) => Number.isFinite(Number(value)) ? `${Number(value).toFixed(1)}s` : "—";
+const resolutionLabel = (row) => row.resolution?.width && row.resolution?.height ? `${row.resolution.width}×${row.resolution.height}` : "—";
+const deliveryName = (row) => `${(row.productionTitle || row.title || "episode").replace(/[^a-z0-9_-]+/gi, "-")}.mp4`;
+
+/** One finished production deliverable: the film itself is the card. */
+function episodeCard(row, { featured = false } = {}) {
+  const video = el("video", { class: "lib-episode-video", src: row.url, poster: row.posterUrl || null,
+    controls: true, preload: "metadata", playsinline: true });
+  const play = el("button", { class: "btn small lime", type: "button", disabled: row.exists === false,
+    onclick: () => { if (video.paused) video.play().catch(() => {}); else video.pause(); } }, icon("play"), t("lib.play"));
+  const label = row.seasonNumber && row.episodeNumber
+    ? `S${pad2(row.seasonNumber)}E${pad2(row.episodeNumber)} · ${row.episodeTitle || row.title}`
+    : (row.episodeTitle || row.title);
+  return el("article", { class: `lib-episode-card${featured ? " featured" : ""}` },
+    el("div", { class: "lib-episode-media" }, video,
+      el("div", { class: "lib-episode-badges" },
+        el("span", { class: "tag lime" }, t("lib.completed")),
+        row.technicalValidation === "passed" ? el("span", { class: "tag dark" }, t("lib.technical")) : null,
+        row.audio ? el("span", { class: "tag dark" }, t("lib.nativeaudio")) : null,
+        row.exists === false ? el("span", { class: "tag red" }, t("lib.unavailable")) : null)),
+    el("div", { class: "lib-episode-body" },
+      el("div", { class: "lib-episode-kicker" }, el("span", {}, row.productionTitle || row.productionId),
+        row.seasonNumber && row.episodeNumber ? el("span", {}, `Season ${row.seasonNumber} · Episode ${row.episodeNumber}`) : null),
+      el("h3", { class: "display" }, label),
+      el("div", { class: "lib-episode-meta" },
+        el("span", {}, secondsLabel(row.duration)),
+        el("span", {}, resolutionLabel(row)),
+        row.fps ? el("span", {}, `${Number(row.fps).toFixed(2).replace(/\.?0+$/, "")} fps`) : null,
+        el("span", {}, row.mediaType === "video" ? "Video" : (row.mediaType || "Media")),
+        row.deliveredAt ? el("span", {}, dateLabel(row.deliveredAt)) : null),
+      el("p", { class: "help lib-review-note" }, row.artisticReview === "performed"
+        ? t("lib.artistic")
+        : t("lib.artisticnot")),
+      el("div", { class: "lib-episode-actions" }, play,
+        el("a", { class: "btn small ghost", href: row.downloadUrl || row.url, download: deliveryName(row) }, icon("download"), t("lib.download")),
+        el("a", { class: "btn small ghost", href: `#/productions/${encodeURIComponent(row.productionId)}?tab=studio` }, icon("film"), t("lib.openproduction")))));
 }
 
 /** The gallery options marked mediocre, as a wall (the lab tab's filter). */
@@ -214,55 +258,263 @@ function flaggedOptions() {
   }));
 }
 
+/** Build the owned artifact groups from an existing production snapshot. No filename inference. */
+function artifactData(snapshot) {
+  const productionId = snapshot.production.id;
+  const assets = Object.values(snapshot.assets || {});
+  const candidates = Object.values(snapshot.candidates || {});
+  const runs = Object.values(snapshot.productionRuns || {}).filter((run) => run.studio);
+  const references = assets.filter((asset) => ["characters", "environments", "props", "references"].includes(asset.category));
+  const acceptedRefs = references.filter((asset) => asset.lineage?.qa?.status !== "rejected");
+  const rejectedRefs = references.filter((asset) => asset.lineage?.qa?.status === "rejected");
+  const approved = new Set(runs.flatMap((run) => (run.scenePlan || []).filter((scene) => scene.status === "approved" && scene.candidateId).map((scene) => scene.candidateId)));
+  const clips = candidates.filter((candidate) => approved.has(candidate.id) && candidate.outputs?.some((output) => output.type === "video"));
+  const otherClips = candidates.filter((candidate) => !approved.has(candidate.id) && candidate.outputs?.some((output) => output.type === "video"));
+  const scenes = runs.flatMap((run) => run.studio?.scenes || []);
+  const prompts = scenes.flatMap((scene) => scene.prompts || []);
+  const receipts = runs.flatMap((run) => run.studio?.intelligence || []);
+  const jobs = runs.flatMap((run) => run.jobs || []);
+  const accepted = acceptedRefs.length + clips.length;
+  const inspectable = rejectedRefs.length + otherClips.length;
+  const media = (type, url, label, extra = "") => el("figure", { class: "lib-artifact" },
+    type === "video" ? el("video", { src: url, controls: true, preload: "metadata", playsinline: true }) : el("img", { src: url, alt: label, loading: "lazy" }),
+    el("figcaption", {}, label, extra ? el("small", {}, extra) : null));
+  const group = (title, total, nodes) => {
+    if (!total) return null;
+    return el("section", { class: "lib-artifact-group" },
+      el("h4", {}, `${title} · ${total}`),
+      el("div", { class: "lib-artifact-grid" }, ...nodes),
+      total > nodes.length ? el("a", { class: "more", href: `#/productions/${encodeURIComponent(productionId)}?tab=assets` },
+        `${total - nodes.length} more · open all production assets`, icon("chevR")) : null);
+  };
+
+  const acceptedRefNodes = acceptedRefs.slice(0, 24).map((asset) => media("image", assetUrl(productionId, asset.id), asset.label, asset.category));
+  const clipNodes = clips.slice(0, 24).map((candidate) => {
+    const index = candidate.outputs.findIndex((output) => output.type === "video");
+    return media("video", candidateUrl(productionId, candidate.id, index), candidate.label, `${candidate.outputs[index]?.frameCount || "?"} frames`);
+  });
+  const rejected = [
+    ...rejectedRefs.map((asset) => ({ type: "image", url: assetUrl(productionId, asset.id), label: asset.label, extra: "rejected reference" })),
+    ...otherClips.map((candidate) => ({ type: "video", url: candidateUrl(productionId, candidate.id, candidate.outputs.findIndex((output) => output.type === "video")),
+      label: candidate.label, extra: "alternate / rejected" })),
+  ];
+  const rejectedNodes = rejected.slice(0, 24).map((row) => media(row.type, row.url, row.label, row.extra));
+  const promptNodes = prompts.map((prompt, index) => el("details", { class: "lib-prompt" },
+    el("summary", {}, `Native prompt ${index + 1}`), el("pre", { class: "prod-prompt" }, prompt)));
+  const receiptNodes = receipts.filter((receipt) => receipt.task === "h3_prompt").map((receipt, index) => el("details", { class: "lib-prompt" },
+    el("summary", {}, `Prompt receipt ${index + 1} · ${receipt.backend || "comfyui"} · ${receipt.model || ""}`),
+    el("pre", { class: "prod-prompt" }, JSON.stringify({ systemSha256: receipt.systemSha256, userSha256: receipt.userSha256,
+      references: receipt.references, requestParameters: receipt.requestParameters }, null, 2))));
+  const jobRows = jobs.map((job) => `${job.kind} · ${job.status} · ${job.jobId || "(pre-admission)"} · ${job.requestKey}`);
+
+  return { accepted, inspectable, nodes: [
+    group(t("lib.refs"), acceptedRefs.length, acceptedRefNodes), group(t("lib.clips"), clips.length, clipNodes),
+    group(t("lib.rejected"), rejected.length, rejectedNodes),
+    prompts.length ? el("section", { class: "lib-artifact-group" }, el("h4", {}, `${t("lib.prompts")} · ${prompts.length}`), ...promptNodes) : null,
+    receipts.length ? el("section", { class: "lib-artifact-group" }, el("h4", {}, `${t("lib.receipts")} · ${receipts.length}`), ...receiptNodes) : null,
+    jobs.length ? el("section", { class: "lib-artifact-group" }, el("h4", {}, `${t("lib.jobs")} · ${jobs.length}`),
+      el("pre", { class: "prod-prompt" }, jobRows.join("\n"))) : null,
+    el("a", { class: "more", href: `#/productions/${encodeURIComponent(productionId)}?tab=assets` }, "Open all production artifacts", icon("chevR")),
+  ].filter(Boolean) };
+}
+
+function productionArtifacts(source) {
+  if (!source) return null;
+  const isSnapshot = Boolean(source.production?.id && source.assets && source.candidates && source.productionRuns);
+  const details = el("details", { class: "lib-artifacts" });
+  if (isSnapshot) {
+    const data = artifactData(source);
+    details.append(el("summary", {}, `${t("lib.artifacts")} · ${data.accepted} ${t("lib.accepted")} · ${data.inspectable} ${t("lib.inspectable")}`), ...data.nodes);
+    return details;
+  }
+  details.append(el("summary", {}, `${t("lib.artifacts")} · ${Number(source.assets || 0)} assets · ${Number(source.candidates || 0)} candidates`));
+  let loaded = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || loaded) return;
+    loaded = true;
+    const waiting = el("div", { class: "empty" }, "Loading production artifacts…");
+    details.append(waiting);
+    try {
+      const snapshot = await productionSnapshot(source.id);
+      const data = artifactData(snapshot);
+      details.replaceChildren(el("summary", {}, `${t("lib.artifacts")} · ${data.accepted} ${t("lib.accepted")} · ${data.inspectable} ${t("lib.inspectable")}`), ...data.nodes);
+      details.open = true;
+    } catch (error) {
+      waiting.textContent = error.message;
+    }
+  });
+  return details;
+}
+
+function productionCard(item, snapshot, deliveries, studios) {
+  const latest = [...studios].sort((a, b) => String(b.deliveredAt || b.studioId).localeCompare(String(a.deliveredAt || a.studioId)))[0];
+  const card = el("article", { class: "lib-production-card" },
+    el("header", { class: "lib-production-head" },
+      el("div", {}, el("span", { class: "tag dark" }, icon("film"), "PRODUCTION"),
+        el("h2", { class: "display" }, item.title),
+        (() => {
+          const summary = item.logline || item.description || item.style || "Persistent production";
+          return el("p", {}, summary.length > 240 ? `${summary.slice(0, 240)}…` : summary);
+        })()),
+      el("div", { class: "row" },
+        el("a", { class: "btn small ghost", href: `#/productions/${encodeURIComponent(item.id)}` }, "Open production"))));
+  if (deliveries.length) {
+    card.append(el("div", { class: "lib-production-deliveries" }, ...deliveries.map((row) => episodeCard(row, { featured: true }))));
+  } else if (latest) {
+    const progress = latest.progress || {};
+    const blocker = el("p", { class: "lib-blocker help" }, `${latest.status} · ${latest.stage || ""}`);
+    const resume = el("button", { class: "btn small ghost", type: "button", onclick: async () => {
+      try { await api(`/api/studio/${encodeURIComponent(latest.studioId)}/control`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "resume" }) }); libDraw(); }
+      catch (error) { blocker.textContent = error.message; }
+    } }, icon("play"), "Resume");
+    card.append(el("div", { class: "lib-production-active" },
+      el("div", { class: "row" }, el("span", { class: `tag ${latest.status === "completed" ? "lime" : "dark"}` }, latest.status),
+        el("span", { class: "tag dark" }, `${progress.completedScenes || 0}/${progress.scenesTotal || 0} clips`)),
+      el("div", { class: "prod-progress wide" }, el("i", { style: { width: `${progress.percent || 0}%` } })),
+      blocker, el("div", { class: "row" }, resume,
+        el("a", { class: "btn small ghost", href: `#/productions/${encodeURIComponent(item.id)}?tab=studio` }, "Open Studio"))));
+    if (["needs_attention", "paused"].includes(latest.status)) {
+      api(`/api/studio/${encodeURIComponent(latest.studioId)}`).then((status) => {
+        const message = status.error || status.activeBlockers?.[0];
+        if (message) blocker.textContent = message;
+      }).catch(() => {});
+    }
+  } else {
+    card.append(el("p", { class: "help" }, "No autonomous studio run yet."));
+  }
+  const artifacts = productionArtifacts(snapshot ?? item);
+  if (artifacts) card.append(artifacts);
+  return card;
+}
+
+function librarySections(episodes, studios, productions, snapshots) {
+  if (libTab === "all") {
+    const finished = el("section", { class: "lib-section" },
+      el("div", { class: "sec-head" }, el("div", {}, el("h2", { class: "display" }, t("lib.finished")),
+        el("p", {}, t("lib.finished.sub")))),
+      episodes.length ? el("div", { class: "lib-episode-grid" }, ...episodes.map((row) => episodeCard(row, { featured: true })))
+        : el("div", { class: "empty" }, t("lib.noepisodes")));
+    const independent = el("section", { class: "lib-section" },
+      el("div", { class: "sec-head" }, el("div", {}, el("h2", { class: "display" }, t("lib.independent")),
+        el("p", {}, t("lib.independent.sub"))),
+        el("button", { class: "pill-link", type: "button", onclick: () => { libTab = "generations"; libDraw(); } }, t("lib.generations"), icon("chevR"))));
+    const host = el("div"); independent.append(host);
+    const dispose = feedView(host, { filter: (entry) => !productionGeneration(entry), limit: 12,
+      empty: () => el("div", { class: "empty" }, t("lib.empty"), " ", el("a", { class: "more", href: "#/image" }, t("explore.start"), icon("chevR"))) });
+    return { nodes: [finished, independent], dispose };
+  }
+  if (libTab === "productions") {
+    const lastDelivery = (id) => Math.max(0, ...episodes.filter((row) => row.productionId === id).map((row) => Date.parse(row.deliveredAt || 0) || 0));
+    const ordered = [...productions].sort((a, b) => {
+      const aDelivered = lastDelivery(a.id), bDelivered = lastDelivery(b.id);
+      if (Boolean(aDelivered) !== Boolean(bDelivered)) return aDelivered ? -1 : 1;
+      if (aDelivered && bDelivered && aDelivered !== bDelivered) return bDelivered - aDelivered;
+      const aActive = studios.some((row) => row.productionId === a.id && ["running", "prepared", "queued", "needs_attention"].includes(row.status));
+      const bActive = studios.some((row) => row.productionId === b.id && ["running", "prepared", "queued", "needs_attention"].includes(row.status));
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    });
+    const cards = ordered.map((item) => productionCard(item, snapshots[item.id], episodes.filter((row) => row.productionId === item.id),
+      studios.filter((row) => row.productionId === item.id)));
+    const firstDelivered = ordered.find((item) => episodes.some((row) => row.productionId === item.id));
+    if (firstDelivered) void productionSnapshot(firstDelivered.id).catch(() => {});
+    return { nodes: [cards.length ? el("div", { class: "lib-production-list" }, ...cards)
+      : el("div", { class: "empty" }, t("lib.noproductions"), " ", el("a", { class: "more", href: "#/productions" }, t("lib.openproductions"), icon("chevR")))], dispose: null };
+  }
+  if (libTab === "generations") {
+    const used = [...new Set(feed.list().map((e) => e.app))].map((id) => byId.get(id)).filter(Boolean);
+    const filter = el("div", { class: "pills" }, ...(used.length > 1 ? [["", t("lib.allapps")], ...used.map((a) => [a.id, a.name])] : [])
+      .map(([id, label]) => el("button", { type: "button", "aria-pressed": String(libApp === id), onclick: () => { libApp = id; libDraw(); } }, label)),
+      el("button", { type: "button", "aria-pressed": String(libIncludeProduction), onclick: () => { libIncludeProduction = !libIncludeProduction; libDraw(); } },
+        icon("layers"), libIncludeProduction ? t("lib.prodgen.on") : t("lib.prodgen.off")));
+    const host = el("div");
+    const dispose = feedView(host, { app: libApp || null, filter: (entry) => libIncludeProduction || !productionGeneration(entry),
+      empty: () => el("div", { class: "empty" }, t("lib.empty"), " ", el("a", { class: "more", href: "#/image" }, t("explore.start"), icon("chevR"))) });
+    return { nodes: [filter, host], dispose };
+  }
+  const n = flags.count();
+  const filter = el("div", { class: "pills" }, ...(n || libFlagged ? [[false, t("lib.allex")], [true, t("lib.flagged", { n })]].map(([on, label]) =>
+    el("button", { type: "button", "aria-pressed": String(libFlagged === on), onclick: () => { libFlagged = on; libDraw(); } }, label)) : []));
+  const withEx = apps.filter((a) => a.example?.full && (!libFlagged || flags.is(flags.key(a.id))));
+  const grid = el("div"); masonry(grid, withEx.map((a) => exampleTile(a, withEx)), { min: 250 });
+  const walls = libFlagged ? flaggedOptions() : [];
+  return { nodes: [filter, ...(withEx.length || walls.length ? [grid, ...walls] : [el("div", { class: "empty" }, t(libFlagged ? "lib.noflag" : "explore.noex"))])], dispose: null };
+}
+
 export function libraryView() {
-  const tabs = el("div", { class: "tabs", role: "tablist" });
-  const filter = el("div", { class: "pills" });
-  const body = el("div", { style: { display: "flex", flexDirection: "column", minHeight: "40vh" } });
+  let disposed = false;
   let disposeFeed = null;
-  const draw = () => {
-    tabs.replaceChildren(...[["mine", "clock"], ["episodes", "film"], ["lab", "check"]].map(([id, ic]) => el("button", { type: "button", role: "tab", "aria-selected": String(libTab === id),
-      onclick: () => { libTab = id; draw(); } }, icon(ic), t(`lib.${id}`))));
-    disposeFeed?.();
-    disposeFeed = null;
-    if (libTab === "episodes") {
-      filter.replaceChildren();
-      body.replaceChildren(el("div", { class: "empty" }, t("lib.episodes"), " …"));
-      api("/library/episodes").then((data) => {
-        if (libTab !== "episodes" || !node.isConnected) return;
-        const rows = data.episodes || [];
-        const grid = el("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "16px" } });
-        for (const row of rows) grid.append(episodeCard(row));
-        body.replaceChildren(...(rows.length ? [grid] : [el("div", { class: "empty" }, t("lib.noepisodes"))]));
-      }).catch((error) => {
-        if (libTab === "episodes") body.replaceChildren(el("div", { class: "empty" }, error.message));
+  const tabs = el("div", { class: "tabs", role: "tablist" });
+  const lab = el("button", { class: "pill-link lib-lab-link", type: "button", onclick: () => { libTab = "lab"; draw(); } }, icon("check"), t("lib.lab"));
+  const body = el("div", { class: "lib-body", style: { display: "flex", flexDirection: "column", minHeight: "40vh" } });
+  const draw = async () => {
+    const seq = ++libSeq;
+    disposeFeed?.(); disposeFeed = null;
+    clearTimeout(libRefreshTimer); clearTimeout(libPollTimer);
+    tabs.replaceChildren(...[["all", "film"], ["productions", "layers"], ["generations", "clock"]].map(([id, ic]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": String(libTab === id),
+        onclick: () => { libTab = id; draw(); } }, icon(ic), t(`lib.${id}`))));
+    lab.setAttribute("aria-pressed", String(libTab === "lab"));
+    body.replaceChildren(el("div", { class: "empty" }, "Loading library…"));
+    try {
+      if (libTab === "lab") {
+        const section = librarySections([], [], [], {});
+        body.replaceChildren(...section.nodes);
+        return;
+      }
+      const needEpisodes = libTab === "all" || libTab === "productions";
+      const needStudios = libTab === "productions";
+      const needProductions = libTab === "productions";
+      const [episodeData, studioData, productionData] = await Promise.all([
+        needEpisodes ? api("/api/library/episodes") : Promise.resolve({ episodes: [] }),
+        needStudios ? api("/api/studio") : Promise.resolve({ studios: [] }),
+        needProductions ? api("/api/productions") : Promise.resolve({ productions: [] }),
+      ]);
+      if (disposed || seq !== libSeq) return;
+      const episodes = uniqueDeliveries(episodeData.episodes || []);
+      const studios = studioData.studios || [];
+      const productions = productionData.productions || [];
+      const section = librarySections(episodes, studios, productions, {});
+      disposeFeed = section.dispose;
+      body.replaceChildren(...section.nodes);
+      libSignature = JSON.stringify({
+        episodes: episodes.map((row) => [row.studioId, row.deliveredAt, row.duration]),
+        studios: studios.map((row) => [row.studioId, row.status, row.progress?.completedScenes, row.progress?.scenesTotal, row.stage]),
       });
-    } else if (libTab === "mine") {
-      const used = [...new Set(feed.list().map((e) => e.app))].map((id) => byId.get(id)).filter(Boolean);
-      filter.replaceChildren(...(used.length > 1 ? [["", t("lib.allapps")], ...used.map((a) => [a.id, a.name])] : []).map(([id, label]) =>
-        el("button", { type: "button", "aria-pressed": String(libApp === id), onclick: () => { libApp = id; draw(); } }, label)));
-      disposeFeed = feedView(body, { app: libApp || null, empty: () => el("div", { class: "empty" }, t("lib.empty"), " ", el("a", { class: "more", href: "#/image" }, t("explore.start"), icon("chevR"))) });
-    } else {
-      const n = flags.count();
-      filter.replaceChildren(...(n || libFlagged ? [[false, t("lib.allex")], [true, t("lib.flagged", { n })]].map(([on, label]) =>
-        el("button", { type: "button", "aria-pressed": String(libFlagged === on), onclick: () => { libFlagged = on; draw(); } }, label)) : []));
-      const withEx = apps.filter((a) => a.example?.full && (!libFlagged || flags.is(flags.key(a.id))));
-      const grid = el("div");
-      masonry(grid, withEx.map((a) => exampleTile(a, withEx)), { min: 250 });
-      const walls = libFlagged ? flaggedOptions() : [];
-      body.replaceChildren(...(withEx.length || walls.length ? [grid, ...walls] : [el("div", { class: "empty" }, t(libFlagged ? "lib.noflag" : "explore.noex"))]));
+      const schedulePoll = () => {
+        clearTimeout(libPollTimer);
+        libPollTimer = setTimeout(async () => {
+          if (disposed || !["all", "productions"].includes(libTab)) return;
+          try {
+            const [nextEpisodes, nextStudios] = await Promise.all([
+              api("/api/library/episodes"),
+              libTab === "productions" ? api("/api/studio") : Promise.resolve({ studios: [] }),
+            ]);
+            const signature = JSON.stringify({
+              episodes: uniqueDeliveries(nextEpisodes.episodes || []).map((row) => [row.studioId, row.deliveredAt, row.duration]),
+              studios: (nextStudios.studios || []).map((row) => [row.studioId, row.status, row.progress?.completedScenes, row.progress?.scenesTotal, row.stage]),
+            });
+            if (signature !== libSignature) draw(); else schedulePoll();
+          } catch { schedulePoll(); }
+        }, 10000);
+      };
+      schedulePoll();
+    } catch (error) {
+      if (!disposed && seq === libSeq) body.replaceChildren(el("div", { class: "empty" }, error.message));
     }
   };
+  libDraw = draw;
   draw();
-  const offFlags = flags.on(() => { if (libTab === "lab") draw(); });
-  // the app filter appears once two apps have history; entries of apps outside the catalog (the smoke apps without ?dev) do not count
-  const usedApps = () => new Set(feed.list().map((e) => e.app).filter((id) => byId.has(id))).size;
-  const off = feed.on(() => { if (libTab === "mine" && filter.childElementCount === 0 && usedApps() > 1) draw(); });
   feed.load().catch(() => {});
-  const node = el("div", { class: "page" },
-    el("div", { class: "sec-head", style: { marginTop: "6px" } }, el("div", {}, el("h2", { class: "display", style: { fontSize: "34px" } }, t("lib.title")), el("p", {}, t("lib.sub")))),
-    el("div", { style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", marginBottom: "14px" } }, tabs, filter),
+  const offFlags = flags.on(() => { if (libTab === "lab") draw(); });
+  const node = el("div", { class: "page library-page" },
+    el("div", { class: "sec-head", style: { marginTop: "6px" } },
+      el("div", {}, el("h2", { class: "display", style: { fontSize: "34px" } }, t("lib.title")), el("p", {}, t("lib.sub"))),
+      lab),
+    tabs,
     body);
-  return { node, active: "library", dispose: () => { disposeFeed?.(); off(); offFlags(); } };
+  return { node, active: "library", dispose: () => { disposed = true; disposeFeed?.(); offFlags(); clearTimeout(libRefreshTimer); clearTimeout(libPollTimer); } };
 }
 
 // ------------------------------------------------------------------ VRAM map

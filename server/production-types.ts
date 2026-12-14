@@ -973,6 +973,7 @@ export type ProductionSummary = {
   episodes: number;
   scenes: number;
   candidates: number;
+  assets: number;
   canonicalScenes: number;
   revision: number;
   updatedAt: string;
