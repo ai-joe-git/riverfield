@@ -66,8 +66,9 @@ test("an ordinary 'Nobody' inside quoted dialogue never selects the Nobody franc
     ],
   };
   const brief = `Commission a new original South Park fan episode. Cartman: "Nobody's charging you to have fun, Kyle." Kyle objects.`;
-  const resolved = resolveFranchise(brief, library as any);
+  const resolved = resolveFranchise(brief, library as any, [{ id: "south-park-suite-404", title: "South Park" }]);
   assert.equal(resolved.franchise, "South Park");
+  assert.equal(resolved.productionId, "south-park-suite-404", "the explicit franchise continues its existing production");
   assert.ok(!resolved.characters.some((row: any) => row.name === "Hutch Mansell"));
   assert.equal(resolveFranchise(`"Nobody's charging you to have fun, Kyle."`, library as any).franchise, undefined,
     "a quoted line containing an apostrophe is dialogue, not a quoted single-word title");

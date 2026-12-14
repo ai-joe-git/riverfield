@@ -318,7 +318,10 @@ export class StudioService {
       brief, ...(input.title || franchise.franchise ? { title: input.title || franchise.franchise } : {}),
       ...(input.episodeTitle ? { episodeTitle: input.episodeTitle } : {}),
       ...(franchise.franchise ? { franchise: franchise.franchise } : {}),
-      ...(input.productionId ? { existingProductionId: input.productionId } : {}),
+      // An explicit production id wins. Otherwise a franchise that already owns a production
+      // continues that production instead of creating a same-named duplicate.
+      ...(input.productionId ? { existingProductionId: input.productionId }
+        : franchise.productionId ? { existingProductionId: franchise.productionId } : {}),
       style: options.style,
       ...(input.commandKey ? { commandKey: input.commandKey } : {}),
     });
