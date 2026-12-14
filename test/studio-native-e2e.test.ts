@@ -430,3 +430,45 @@ test("reservation reconciliation distinguishes pre-admission, partial batched wo
   const ambiguous = await adapterFor({ id: "h4", requestKey: "key", status: "starting", job: null, outputs: [] }).reconcileReservation(context);
   assert.equal(ambiguous.state, "ambiguous", "an active-looking parent with no job or manifest is not retried blindly");
 });
+
+
+test("a persisted 7-second clip is accepted on H3's 175-frame grid without re-rendering", async () => {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-frame-grid-"));
+  try {
+    const store = new ProductionStore(out);
+    store.createProduction({ id: "grid", title: "Grid" }, actor, "p");
+    store.createSeason("grid", { id: "grid-s01", number: 1, title: "S01" }, actor, "s");
+    store.createEpisode("grid", { id: "grid-s01e01", seasonId: "grid-s01", number: 1, title: "E01" }, actor, "e");
+    store.createScene("grid", { id: "grid-e01-sc001", episodeId: "grid-s01e01", number: 1, title: "One" }, actor, "sc");
+    mkdirSync(join(out, "media"), { recursive: true });
+    const path = join(out, "media", "clip.mp4"); makeClip(path, 175 / 24);
+    store.registerCandidate("grid", { id: "grid-candidate", label: "Clip", source: "history", sourceRunId: "history-grid",
+      outputs: [{ type: "video", file: "clip.mp4", name: "clip.mp4", path, duration: 175 / 24, verified: true }],
+      bindings: [{ id: "grid-binding", sceneId: "grid-e01-sc001", segmentIndex: 0, timelineStartFrame: 0, timelineEndFrame: 168 }] }, actor, "grid-candidate");
+    const scene: ProductionRunScene = { sceneId: "grid-e01-sc001", title: "One", objective: "brief", intendedEvents: [], dialogueRequirements: [],
+      characterIds: [], locationIds: [], propIds: [], targetDurationSeconds: 7, intendedTransition: "cut", selectedApp: "h3-dwd-director",
+      profile: "build", referenceAssetIds: [], renderConfig: { target_frames: 168, prompt_enhancer: false }, observationIds: [], continuityReviewIds: [],
+      status: "candidate_registered", candidateId: "grid-candidate", jobIds: [], attempts: 1, errors: [] };
+    store.createProductionRun("grid", { id: "grid-run", title: "Run", brief: "Run", profile: "build", episodeId: "grid-s01e01", scenePlan: [scene] }, actor, "run");
+    store.updateProductionRun("grid", "grid-run", { autonomy: "draft", status: "running", stage: "render",
+      studio: { version: 1, studioId: "grid-run", productionId: "grid", episodeId: "grid-s01e01", title: "Grid", logline: "Grid", brief: "Grid",
+        requestedDurationSeconds: 7, plannedDurationSeconds: 7, options: { creative: "native", app: "h3-dwd-director", profile: "build",
+          productionConfirmed: false, textTasks: false, resolution: "", language: "English", aspect: "16:9", style: "", tone: "", audience: "",
+          pureT2V: false, seed: 0, maxRendersPerScene: 2, maxTotalRenders: 4, wallClockMinutes: 60, reviewCheckpoints: false, references: [] },
+        identity: { productionTitle: "Grid", style: "Photoreal", approval: "approved", cast: [], settings: [] }, actCount: 1,
+        scenes: [{ id: "grid-e01-sc001", number: 1, act: 1, title: "One", location: "", characters: [], propIds: [], synopsis: "", action: "",
+          dialogue: [], shots: [], targetSeconds: 7, transition: "end", soundscape: "", music: "N/A", status: "rendered" }] as any,
+        scriptReview: { performed: true, issues: [], repairs: [], acts: [], totalSeconds: 7 },
+        qa: { status: "incomplete", scenes: 1, accepted: 0, warnings: 0, failures: 0, unverified: 0, checksPerformed: [], checksNotPerformed: [] },
+        limitations: [], unresolvedDefects: [], progress: { stage: "render", sceneIndex: 0, scenesTotal: 1, completedScenes: 0, percent: 0, updatedAt: new Date().toISOString() },
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } }, actor, "studio");
+    let renders = 0;
+    const engine = new ProductionRunEngine(store, { decide: async () => ({ action: "accept", reason: "native technical" }),
+      async startRender() { renders += 1; throw new Error("must not render"); } });
+    const run = await engine.start("grid", "grid-run");
+    assert.equal(renders, 0, "an already rendered grid clip is not re-rendered");
+    assert.equal(run.scenePlan[0].renderConfig.target_frames, 175);
+    assert.equal(run.scenePlan[0].status, "approved");
+    assert.equal(run.scenePlan[0].validation?.ok, true);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
