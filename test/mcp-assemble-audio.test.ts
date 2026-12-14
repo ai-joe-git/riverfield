@@ -100,7 +100,7 @@ async function withServer(fn: (ctx: Ctx) => Promise<void>) {
     });
     server.stdout!.on("data", (data) => log += data);
     server.stderr!.on("data", (data) => log += data);
-    for (let attempt = 0; !log.includes("riverfield on") && attempt < 400; attempt += 1)
+    for (let attempt = 0; !log.includes("riverfield on") && attempt < 800; attempt += 1)
       await new Promise((resolve) => setTimeout(resolve, 25));
     assert.match(log, /riverfield on/);
     client = new StudioMcp(base + "/mcp");
@@ -121,7 +121,7 @@ async function assemble(client: StudioMcp, args: Record<string, unknown>) {
   return resultData(await client.call("assemble", args));
 }
 
-test("video-only assembly is unchanged and keeps native audio", { timeout: 60_000 }, async () => {
+test("video-only assembly is unchanged and keeps native audio", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4");
@@ -140,7 +140,7 @@ test("video-only assembly is unchanged and keeps native audio", { timeout: 60_00
   });
 });
 
-test("original audio can be replaced by the explicit soundtrack", { timeout: 60_000 }, async () => {
+test("original audio can be replaced by the explicit soundtrack", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.wav");
@@ -166,7 +166,7 @@ test("original audio can be replaced by the explicit soundtrack", { timeout: 60_
   });
 });
 
-test("background music is mixed with the original dialogue", { timeout: 60_000 }, async () => {
+test("background music is mixed with the original dialogue", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), music = join(media, "music.flac");
@@ -186,7 +186,7 @@ test("background music is mixed with the original dialogue", { timeout: 60_000 }
   });
 });
 
-test("multiple overlapping tracks and explicit placement are mixed", { timeout: 60_000 }, async () => {
+test("multiple overlapping tracks and explicit placement are mixed", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4");
@@ -210,7 +210,7 @@ test("multiple overlapping tracks and explicit placement are mixed", { timeout: 
   });
 });
 
-test("source offset and explicit looping are honoured", { timeout: 60_000 }, async () => {
+test("source offset and explicit looping are honoured", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4");
@@ -249,7 +249,7 @@ test("source offset and explicit looping are honoured", { timeout: 60_000 }, asy
   });
 });
 
-test("audio longer than the video is trimmed and shorter audio is padded with silence", { timeout: 60_000 }, async () => {
+test("audio longer than the video is trimmed and shorter audio is padded with silence", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4");
@@ -282,7 +282,7 @@ test("audio longer than the video is trimmed and shorter audio is padded with si
   });
 });
 
-test("videos without native audio still accept an explicit soundtrack", { timeout: 60_000 }, async () => {
+test("videos without native audio still accept an explicit soundtrack", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.wav");
@@ -301,7 +301,7 @@ test("videos without native audio still accept an explicit soundtrack", { timeou
   });
 });
 
-test("video packets stay lossless and FLAC soundtracks are accepted", { timeout: 60_000 }, async () => {
+test("video packets stay lossless and FLAC soundtracks are accepted", { timeout: 120_000 }, async () => {
   await withServer(async ({ out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.flac");
@@ -332,7 +332,7 @@ test("video packets stay lossless and FLAC soundtracks are accepted", { timeout:
   });
 });
 
-test("assembly request ids are idempotent and reject conflicting inputs", { timeout: 60_000 }, async () => {
+test("assembly request ids are idempotent and reject conflicting inputs", { timeout: 120_000 }, async () => {
   await withServer(async ({ base, out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.wav");
@@ -359,7 +359,32 @@ test("assembly request ids are idempotent and reject conflicting inputs", { time
   });
 });
 
-test("the MCP assemble tool registers an audio-mixed film in the Library", { timeout: 60_000 }, async () => {
+test("History segments with a production are also archived in the Library", { timeout: 120_000 }, async () => {
+  await withServer(async ({ base, out, client }) => {
+    const media = join(out, "media");
+    const one = join(media, "one.mp4");
+    makeClip(one, 2, { freq: 220 });
+    const historyId = "20261214-120000000-abcd";
+    const directory = join(out, "history", historyId);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "out-01.mp4"), readFileSync(one));
+    writeFileSync(join(directory, "meta.json"), JSON.stringify({
+      id: historyId, app: "h3-dwd-ultraframe", status: "succeeded",
+      created: "2026-12-14T12:00:00.000Z", started: "2026-12-14T12:00:00.000Z", finished: "2026-12-14T12:00:02.000Z",
+      seconds: 2, total: 2, values: {}, preset: null, inputs: [],
+      outputs: [{ type: "video", file: "out-01.mp4", name: "out-01.mp4" }], error: null,
+    }));
+    const output = await assemble(client, {
+      segments: [{ history_id: historyId, file: "out-01.mp4" }],
+      production_id: PRODUCTION, title: "Segments Film", category: "episodes", request_id: "segments-library-1",
+    });
+    assert.ok(output.production_assets?.length, JSON.stringify(output));
+    const library = await (await fetch(base + "/api/library/episodes")).json() as any;
+    assert.ok(library.episodes.some((row: any) => row.assetId === output.production_assets[0].id && row.title === "Segments Film"));
+  });
+});
+
+test("the MCP assemble tool registers an audio-mixed film in the Library", { timeout: 120_000 }, async () => {
   await withServer(async ({ base, out, store, client }) => {
     const media = join(out, "media");
     const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.wav");

@@ -4789,6 +4789,20 @@ const server = createServer(async (req, res) => {
           }
           return send(res, 200, payload);
         };
+        /** Archive one completed assembly under the requested production and title. */
+        const archiveAssembly = (output: any) => {
+          if (!productionId) return output;
+          const snapshot = productions.snapshot(productionId);
+          const scope = checkedProductionScope(snapshot, { productionId, ...(episodeId ? { episodeId } : {}),
+            asset: { productionId, ...(episodeId ? { episodeId } : {}), label: title, category } });
+          const actor = { kind: "agent" as const, id: "mcp-assembly" };
+          const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Assembly", output.outputs);
+          for (const asset of assets)
+            productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
+              tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
+          return { ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
+            ({ id, kind: assetKind, label, category: assetCategory })) };
+        };
         if (assetIds.length) {
           if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
           const allSnapshots = productions.snapshots();
@@ -4818,17 +4832,7 @@ const server = createServer(async (req, res) => {
             ? await media.assembleWithAudio(paths, audio.spec)
             : await media.concatMany(paths);
           const receipt = audio ? assemblyReceipt({ requestId, videos: videoRefs, audio, assembly: output.assembly }) : undefined;
-          if (!productionId) return finishAssembly(receipt ? { ...output, receipt } : output);
-          const snapshot = productions.snapshot(productionId);
-          const scope = checkedProductionScope(snapshot, { productionId, ...(episodeId ? { episodeId } : {}),
-            asset: { productionId, ...(episodeId ? { episodeId } : {}), label: title, category } });
-          const actor = { kind: "agent" as const, id: "mcp-assembly" };
-          const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Assembly", output.outputs);
-          for (const asset of assets)
-            productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
-              tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
-          return finishAssembly({ ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
-            ({ id, kind: assetKind, label, category: assetCategory })), ...(receipt ? { receipt } : {}) });
+          return finishAssembly({ ...archiveAssembly(output), ...(receipt ? { receipt } : {}) });
         }
         if (!segments.length || segments.length > 512) throw new InputError("assemble needs 1 to 512 approved segments or ordered assetIds");
         const plan = typeof body?.planId === "string" ? workspaceProduction.batchPlan(body.planId) : undefined;
@@ -4864,14 +4868,15 @@ const server = createServer(async (req, res) => {
         }
         if (audio) {
           const output = await media.assembleWithAudio(paths, audio.spec);
-          return finishAssembly({ ...output, receipt: assemblyReceipt({ requestId, videos: videoRefs, audio, assembly: output.assembly }) });
+          return finishAssembly({ ...archiveAssembly(output),
+            receipt: assemblyReceipt({ requestId, videos: videoRefs, audio, assembly: output.assembly }) });
         }
         try {
-          return finishAssembly(await media.concatMany(paths));
+          return finishAssembly(archiveAssembly(await media.concatMany(paths)));
         } catch (e) {
           // Short chains can still be normalised by the bounded CPU editor if the fast copy
           // rejects mixed codecs; long chains must share the settings to be assembled.
-          if (paths.length <= 8) return finishAssembly(await media.run({ operation: "concat", paths }));
+          if (paths.length <= 8) return finishAssembly(archiveAssembly(await media.run({ operation: "concat", paths })));
           throw e;
         }
       }
