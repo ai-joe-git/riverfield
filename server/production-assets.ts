@@ -31,7 +31,8 @@ const referenceArt: Partial<Record<ProductionAssetScope["category"], string>> = 
   props: "Make a clean reference of one prop on a neutral background. Show its overall silhouette and useful alternate views with consistent construction, materials, scale and color. Keep the object fully visible. No hands or people.",
 };
 
-export function productionImageValues(app: string, values: Record<string, unknown>, asset?: ProductionAssetScope) {
+export function productionImageValues(app: string, values: Record<string, unknown>, asset?: ProductionAssetScope,
+  options: { preserveValues?: boolean } = {}) {
   if (app !== "h3-image" && app !== "h3-image-edit") {
     if (asset?.frameRole || asset?.category === "scene-frames") throw new InputError("Scene frames require h3-image-edit.");
     return values;
@@ -40,6 +41,9 @@ export function productionImageValues(app: string, values: Record<string, unknow
     throw new InputError("For a scene frame, use h3-image-edit and select frameRole first or last.");
   if (asset?.frameRole && asset.category !== "scene-frames")
     throw new InputError("frameRole belongs to the scene-frames category.");
+  // Execution-only MCP calls own the exact prompt and every workflow parameter. Production
+  // metadata is recorded for archiving, never appended to the prompt or used to change values.
+  if (options.preserveValues) return values;
   const format = asset?.category === "scene-frames"
     ? `Compose the ${asset.frameRole} frame as one complete cinematic still for this scene. Use the supplied pictures as identity, costume, prop and environment references. Show the actual shot composition and action pose. No reference-sheet panels, borders or text. Keep the camera, lighting and identities consistent with the scene brief.`
     : asset ? referenceArt[asset.category] : undefined;

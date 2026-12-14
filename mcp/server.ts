@@ -357,6 +357,8 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       // explicitly opts into the workflow's optional native enhancer.
       if (app.inputs.some((input: Any) => input.id === "prompt_enhancer") && values.prompt_enhancer === undefined)
         values.prompt_enhancer = false;
+      if (app.inputs.some((input: Any) => input.id === "expand") && values.expand === undefined)
+        values.expand = false;
       const fileInputs = app.inputs.filter((input: Any) => ["image", "video", "audio"].includes(input.type));
       for (const input of fileInputs) delete values[input.id];
       const resolved = [];
@@ -376,6 +378,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
         }
         appendValue(fd, input, values[input.id]);
       }
+      fd.append("__riverfield_execution_only", "1");
       if (prompt !== undefined) fd.append("__riverfield_prompt_b64", Buffer.from(prompt, "utf8").toString("base64"));
       if (preset) fd.append("preset", preset);
       if (request_id) fd.append("request_id", request_id);

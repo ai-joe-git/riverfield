@@ -2865,7 +2865,7 @@ const server = createServer(async (req, res) => {
 
       if (area === "media" && id === "search" && (req.method === "GET" || req.method === "HEAD")) {
         lanAccess(req);
-        const query = cleanText(url.searchParams.get("q") ?? "").toLowerCase();
+        const query = cleanText(url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").toLowerCase();
         const assetId = cleanText(url.searchParams.get("asset_id") ?? "");
         const type = cleanText(url.searchParams.get("type") ?? "");
         const productionFilter = cleanText(url.searchParams.get("production") ?? "").toLowerCase();
@@ -4358,6 +4358,7 @@ const server = createServer(async (req, res) => {
           const requestValues = await readValues(app, request, form);
           // Multipart text fields can normalize line endings. The execution contract accepts an
           // optional base64 transport for the prompt so the exact external bytes reach the graph.
+          const executionOnly = form.get("__riverfield_execution_only") === "1";
           const exactPrompt = form.get("__riverfield_prompt_b64");
           if (typeof exactPrompt === "string" && exactPrompt) {
             const promptInput = app.inputs.find((input) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
@@ -4479,7 +4480,7 @@ const server = createServer(async (req, res) => {
             production = checkedProductionScope(productions.snapshot(asset.productionId), { productionId: asset.productionId, episodeId: asset.episodeId, sceneId: asset.sceneId, asset });
             if (asset.category === "scene-frames" && !values.image)
               throw new InputError("Supply the image input (Picture 1) as the scene composition or identity reference.");
-            values = productionImageValues(app.id, values, asset);
+            values = productionImageValues(app.id, values, asset, { preserveValues: executionOnly });
           }
           const pureT2V = form.get("pure_t2v") === "1" || form.get("pure_t2v") === "true" || isPureT2V(values as Record<string, unknown>);
           if (pureT2V) values = enforcePureT2V(app, values as Record<string, unknown>) as Values;
@@ -4566,10 +4567,12 @@ const server = createServer(async (req, res) => {
           }
           let lockedReport: LockedBlockReport | undefined;
           // Declared recurring identities exist before this request composes its prompts.
-          const novelIdentities = persistNovelIdentities(resolved);
+          // Execution-only MCP calls submit the caller's exact prompt and must not inject or
+          // initialize Studio identity blocks.
+          const novelIdentities = executionOnly ? undefined : persistNovelIdentities(resolved);
           // A zero-registry production is initialized inside startRun with visible progress.
           // Composing here would either block the HTTP request for minutes or run twice.
-          if (resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true" && !autoInitContext(app, resolved)) {
+          if (!executionOnly && resolved.prompt_enhancer !== true && resolved.prompt_enhancer !== "true" && !autoInitContext(app, resolved)) {
             const consistency = lockedRunConsistency(app, resolved);
             resolved = consistency.values;
             lockedReport = consistency.report;
@@ -4597,7 +4600,12 @@ const server = createServer(async (req, res) => {
         const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
         if (assetIds.length) {
           if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
-          const snapshots = productions.snapshots();
+          const allSnapshots = productions.snapshots();
+          const targetId = typeof body?.productionId === "string" ? body.productionId : "";
+          const snapshots = targetId
+            ? [...allSnapshots.filter((snapshot) => snapshot.production.id === targetId),
+               ...allSnapshots.filter((snapshot) => snapshot.production.id !== targetId)]
+            : allSnapshots;
           const paths = assetIds.map((assetId) => {
             for (const snapshot of snapshots) {
               const asset = snapshot.assets[assetId];

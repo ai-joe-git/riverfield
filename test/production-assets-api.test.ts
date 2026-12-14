@@ -128,10 +128,11 @@ test("run_workflow archives real image outputs and feeds an explicit image edit"
     assert.ok(frameAsset.id);
     assert.ok(frameAsset.tags.includes("episode:episode") && frameAsset.tags.includes("scene:scene"));
     assert.equal(graphs.length, 2);
-    assert.equal(graphs[1]?.["40"]?.inputs?.switch, true, "the image edit workflow keeps its native switch");
     // The final deliverable is visible through media_search and the Library after explicit assembly.
-    const search = await call("media_search", { production: productionId, category: "scene-frames" });
-    assert.ok(search.items.some((item: any) => item.assetId === frameAsset.id));
+    const search = await call("media_search", { production: productionId, query: "Boat maker" });
+    assert.ok(search.items.some((item: any) => item.assetId === sheetAsset.id), JSON.stringify(search.items));
+    const frameSearch = await call("media_search", { production: productionId, category: "scene-frames" });
+    assert.ok(frameSearch.items.some((item: any) => item.assetId === frameAsset.id));
     assert.ok(readFileSync(frameAsset.path).equals(png));
   } finally {
     await client?.close();
