@@ -181,7 +181,9 @@ export function nativeDependencyGraph(snapshot: ProductionSnapshot, plan: Native
     if (existing) return existing;
     const block = identity ? identityBlock(snapshot, identity) : blockForValue(snapshot, kind, value);
     const role = identity ? nativeReferenceRole(identity, plan.clips) : kind === "prop" ? "optional" : "required";
-    const required = role === "required";
+    // A character or environment named by a clip is mandatory even if a stray role says
+    // otherwise: the compiler cannot render a visible subject without its accepted image.
+    const required = kind === "character" || kind === "setting" ? true : role === "required";
     const eligibility: ReferenceEligibility = block ? referenceEligibility(snapshot, block, { verifyFile })
       : { accepted: false, reason: `${identity?.label ?? clean(value)} has no persisted identity block` };
     const row: NativeDependency = {
@@ -224,6 +226,28 @@ export function nativeDependencyGraph(snapshot: ProductionSnapshot, plan: Native
     if (dep.acceptedAssetId) continue;
     const identity = dep.identity;
     const block = dep.blockId ? snapshot.lockedBlocks[dep.blockId] : undefined;
+    // An optional variant may fall back to an accepted canonical ancestor, exactly as the
+    // compiler's sceneSettingBlock does. A mandatory variant keeps its own identity.
+    if (block?.variantOf && block.optional) {
+      let current: LockedBlock | undefined = block;
+      const seen = new Set<string>();
+      while (current?.variantOf && !seen.has(current.id)) {
+        seen.add(current.id);
+        const parent: LockedBlock | undefined = snapshot.lockedBlocks[current.variantOf];
+        if (!parent) break;
+        const parentEligibility = referenceEligibility(snapshot, parent, { verifyFile });
+        if (parentEligibility.accepted && parentEligibility.asset) {
+          dep.resolvedBlockId = parent.id;
+          dep.resolvedBlockKey = parent.key;
+          dep.acceptedAssetId = parentEligibility.asset.id;
+          dep.reusedFromKey = parent.key;
+          dep.missingReason = undefined;
+          break;
+        }
+        current = parent;
+      }
+      if (dep.acceptedAssetId) continue;
+    }
     const accepted = Object.values(snapshot.lockedBlocks ?? {})
       .filter((candidate) => candidate.kind === "SETTING" && candidate.status !== "archived" && candidate.id !== dep.blockId)
       .filter((candidate) => referenceEligibility(snapshot, candidate, { verifyFile }).accepted)

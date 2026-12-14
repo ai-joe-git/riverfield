@@ -372,7 +372,9 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
       return kind === block.kind && row.key.toUpperCase().replace(/[^A-Z0-9]+/g, "_") === block.key.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
     });
     const role = definition ? nativeReferenceRole(definition, options.plan!.clips) : referenceRoleOf(block);
-    if (role === "fixture" || role === "optional") return undefined;
+    // A native job already passed the episode dependency resolver; its role filter is final.
+    // Legacy productions keep the historical optional/fixture rule.
+    if (!nativeGraph && (role === "fixture" || role === "optional")) return undefined;
     if (nativeGraph && !nativeGraph.jobBlockIds.includes(block.id)) return undefined;
     const canonicalKind = block.kind;
     const representation: ReferenceView = block.kind === "CHARACTER" ? "turnaround"
