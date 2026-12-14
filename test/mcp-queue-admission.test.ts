@@ -143,6 +143,28 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
     assert.equal(maxConcurrent, 1);
     assert.ok(!log.includes("MEMORY_PRESSURE"), "the accepted requests were not rejected with 409");
 
+    // A job that reaches the head while memory is unavailable stays queued and cancellable.
+    memoryBlockedUntil = Date.now() + 60_000;
+    const waiting = resultData(await client.call("run_workflow", {
+      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Wait for memory: <d>[English] Hold.</d>", request_id: "queue-request-7",
+    }));
+    const waitingState = await wait(async () => {
+      const job = resultData(await client!.call("job", { job_id: waiting.job_id }));
+      return job.status === "queued" && job.queue === 0 ? job : undefined;
+    }, 5_000);
+    assert.equal(waitingState.status, "queued");
+    assert.equal(waitingState.queue, 0, "the head-of-queue job reports waiting for memory");
+    assert.equal(started.length, 5, "a memory-blocked job is not submitted to the backend");
+    const canceledWaiting = resultData(await client.call("job", { job_id: waiting.job_id, cancel: true }));
+    assert.equal(canceledWaiting.cancel_requested, true);
+    const canceledState = await wait(async () => {
+      const job = resultData(await client!.call("job", { job_id: waiting.job_id }));
+      return job.status === "canceled" ? job : undefined;
+    }, 5_000);
+    assert.equal(canceledState.status, "canceled");
+    assert.equal(started.length, 5, "a canceled memory-waiting job never reaches the backend");
+    memoryBlockedUntil = 0;
+
     const replay = resultData(await client.call("run_workflow", {
       workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Queue test 1: <d>[English] Line 1.</d>", request_id: "queue-request-1",
     }));

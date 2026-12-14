@@ -2151,8 +2151,9 @@ const isMemoryAdmission = (error: unknown) => {
 async function waitForMemoryAdmission(signal: AbortSignal, attempt: number) {
   const delay = MEMORY_RETRY_DELAYS[Math.min(attempt, MEMORY_RETRY_DELAYS.length - 1)];
   await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, delay);
-    const stop = () => { clearTimeout(timer); resolve(); };
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); resolve(); };
+    timer = setTimeout(stop, delay);
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) stop();
   });
