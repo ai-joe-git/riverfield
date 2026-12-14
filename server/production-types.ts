@@ -592,6 +592,25 @@ export type LockedBlockSource = {
   establishedAt?: string;
   /** Evidence-grounded appearance observed in the accepted canonical image. */
   observedAppearance?: string;
+  /** Ordered activation history for this block's canonical reference asset(s). */
+  referenceHistory?: Array<{
+    assetId: string;
+    hash?: string;
+    activatedAt: string;
+    reason?: string;
+    previousAssetIds?: string[];
+    supersededAssetIds?: string[];
+    adoptedFrom?: string;
+    commandKey?: string;
+  }>;
+  /** Assets replaced by the active reference. They remain inspectable, never deleted. */
+  supersededAssetIds?: string[];
+  /** Why the current reference was activated, when it differs from initial generation. */
+  referenceReason?: string;
+  /** Monotonic canonical-reference version, independent of the identity text version. */
+  referenceVersion?: number;
+  /** Prior identity descriptions, preserved when a reference repair corrects a stale setting text. */
+  identityTextHistory?: Array<{ text: string; hash: string; reason: string; at: string; commandKey?: string }>;
 };
 
 export type LockedBlockStale = {
@@ -678,6 +697,18 @@ export type Asset = {
   tags: string[];
   /** Durable visual provenance for canonical references and their derivatives. */
   lineage?: AssetLineage;
+  /** Reference lifecycle. Superseded assets remain inspectable and keep their bytes. */
+  referenceStatus?: "active" | "superseded" | "rejected-for-current-purpose";
+  supersededBy?: string;
+  supersededAt?: string;
+  supersededReason?: string;
+  /** The asset this one replaced when it was activated as a canonical reference. */
+  replacesAssetId?: string;
+  /** Explicit adoption/alias provenance, for example a library model reused as a canonical plate. */
+  adoptedBy?: string;
+  adoptedAt?: string;
+  adoptedReason?: string;
+  adoptionSource?: string;
   createdAt: string;
   createdBy: string;
 };

@@ -414,3 +414,24 @@ test("a genuinely unknown reference is still rejected after identity initializat
     assert.match(run.errors.join(" "), /NATIVE_PLAN_UNKNOWN_CHARACTER: "GHOST"/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
+
+test("an existing generic setting block is refined from the persisted native plan before reference generation", async () => {
+  const { out, store } = emptyFixture();
+  try {
+    store.recordLockedBlock("original-test", {
+      kind: "SETTING", key: "APARTMENT", label: "Apartment",
+      text: "Apartment. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+      source: { method: "text", assetIds: [], assetHashes: {} },
+    }, actor, "seed-generic-setting");
+    const service = new StudioService({ store, runner: { async generateText() { return prompt; } } as unknown as Runner,
+      apps, outDir: out, autoStart: false, allowLegacyText: false,
+      localText: async ({ task }) => ({ text: originalPlan(), receipt: receipt(task) }), log: () => undefined });
+    const commission = service.commission({ brief: "Jake and Mia argue in their apartment about a forty-page love letter.",
+      durationSeconds: 13, productionId: "original-test", title: "The Apology Agent", options: { creative: "native" } });
+    await service.drive(commission.productionId, commission.runId);
+    const block = Object.values(store.snapshot("original-test").lockedBlocks).find((row) => row.kind === "SETTING" && row.key === "APARTMENT")!;
+    assert.match(block.text, /kitchen island|low couch|wide window/i);
+    assert.ok(block.source.identityTextHistory?.length, "the stale reusable text is preserved in the identity text history");
+    assert.match(block.source.identityTextHistory![0].text, /physical geography, entrances, furniture/i);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});

@@ -112,8 +112,31 @@ export type StudioScenePlan = {
   compileKey?: string;
   /** Durable per-window prompts keyed by their exact native request hash. */
   compileWindows?: Array<{ key: string; prompt: string }>;
-  /** Native prompt lifecycle: generated, validated, or failed before rendering. */
-  promptState?: "generated" | "validated" | "failed";
+  /** Native prompt lifecycle: generated, validated, failed, or invalidated by a dependency change. */
+  promptState?: "generated" | "validated" | "failed" | "stale";
+  /** Monotonic prompt revision for this clip. */
+  promptRevision?: number;
+  /** Prior raw/effective prompt revisions, never deleted. */
+  promptHistory?: Array<{
+    revision: number;
+    rawPrompt: string;
+    rawPromptHash: string;
+    effectivePrompt: string;
+    effectivePromptHash: string;
+    promptValidation?: NativePromptContractReceipt;
+    referenceManifest?: Array<{ picture: number; assetId: string; hash?: string; label?: string; kind?: string; key?: string }>;
+    at: string;
+    reason: string;
+    status: "validated" | "failed" | "invalidated";
+  }>;
+  /** Why the current effective prompt is no longer executable. */
+  promptInvalidation?: {
+    reason: string;
+    at: string;
+    changedAssetIds: string[];
+    previousAssetId?: string;
+    replacementAssetId?: string;
+  };
   /** Exactly what the prompt generator returned, before any deterministic normalization. */
   rawPrompt?: string;
   rawPromptHash?: string;
@@ -294,6 +317,18 @@ export type StudioState = {
   /** Studio-level command key for idempotent creation. */
   commandKey?: string;
   pendingRevision?: { sceneId: string; notes: string };
+  /** Bounded native recovery evidence, exposed through studio_status. */
+  recovery?: {
+    attempts: number;
+    maxAttempts: number;
+    lastAction?: string;
+    lastReason?: string;
+    lastError?: string;
+    lastCommandKey?: string;
+    referenceRepairs?: number;
+    promptRecompiles?: number;
+    updatedAt?: string;
+  };
   createdAt: string;
   updatedAt: string;
 };

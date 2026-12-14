@@ -10,6 +10,7 @@ import { loadRegistry } from "../server/registry.ts";
 import { analyzeNativePrompt, type NativeManifestReference } from "../server/native-prompt-contract.ts";
 import { verifyReferenceExecution } from "../server/studio-references.ts";
 import { classifyStudioFailure, isDeterministicNativeFailure } from "../server/studio-failure.ts";
+import { nativeRecoveryPlan } from "../server/studio-recovery.ts";
 
 const RUN_ID = "studio-south-park-suite-404-mxmxdars";
 const apps = new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app]));
@@ -119,4 +120,22 @@ test("deterministic native contract failures are classified separately from serv
   assert.equal(classifyStudioFailure("MEMORY_PRESSURE: cannot release models"), "MEMORY_PRESSURE");
   assert.equal(isDeterministicNativeFailure("REFERENCE_PREFLIGHT: bad Picture 3"), true);
   assert.equal(isDeterministicNativeFailure("LIVE_SERVICE_500: ECONNRESET"), false);
+});
+
+test("the actual South Park fixture yields one deduplicated reference repair and seven targeted recompiles", () => {
+  const { out, data } = materialize();
+  try {
+    const run = data.productionRuns[RUN_ID];
+    const plan = nativeRecoveryPlan({ snapshot: data, run, apps });
+    assert.equal(plan.summary.repairs, 1);
+    assert.equal(plan.referenceRepairs[0].blockId, "lb-setting-south-park-elementary-playground-at-the-kiosk");
+    assert.equal(plan.referenceRepairs[0].action, "adopt");
+    assert.equal(plan.referenceRepairs[0].candidateAssetId, "sp-loc-school-playground");
+    assert.deepEqual(plan.referenceRepairs[0].dependentSceneIds.sort(),
+      ["south-park-e02-sc002", "south-park-e02-sc003", "south-park-e02-sc004", "south-park-e02-sc005", "south-park-e02-sc007", "south-park-e02-sc008"]);
+    assert.deepEqual(plan.independentPromptSceneIds, ["south-park-e02-sc006"]);
+    assert.deepEqual(plan.preserveSceneIds, ["south-park-e02-sc001"]);
+    assert.equal(plan.recompileSceneIds.length, 7);
+    assert.equal(plan.actions.filter((action) => action.type === "replace_reference").length, 1);
+  } finally { rmSync(out, { recursive: true, force: true }); }
 });

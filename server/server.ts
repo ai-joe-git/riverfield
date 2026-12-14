@@ -1,7 +1,7 @@
 import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
-import { referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
+import { REFERENCE_PROMPT_VERSION, referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
 import { nativeIdentityAuthority, nativeReferenceRole, nativeReferenceView } from "./studio-native.ts";
 import { acceptedReferenceSource, isEstablishingJob, rejectedReferenceCandidates, reinspectedQa } from "./reference-identity.ts";
 import { referenceStatusOverlay } from "./studio-status.ts";
@@ -11,6 +11,7 @@ import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, desig
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { auditNativeProductionReadiness } from "./studio-readiness.ts";
 import { referenceIdentityProblem, referencePlaceHead } from "./native-prompt-contract.ts";
+import { adoptionCandidates, commitReferenceReplacement, finalizeReferenceActivation, nativeRecoveryPlan, referenceRepairProposal } from "./studio-recovery.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
@@ -901,6 +902,22 @@ const referenceBootstraps = new Map<string, { startedAt: string; total: number; 
   audit: Array<{ label: string; blockId: string; historyId?: string; assetId?: string; accepted: boolean; reasons?: string[];
     defects?: unknown[]; unsupportedDefects?: unknown[]; contradictory?: boolean; incomplete?: boolean; skipped?: boolean }> }>();
 
+type NativeRecoveryJob = {
+  id: string;
+  kind: "reference" | "recompile" | "recover";
+  studioId: string;
+  startedAt: string;
+  done: number;
+  total: number;
+  current: string;
+  error?: string;
+  finishedAt?: string;
+  result?: unknown;
+  next?: string;
+};
+const nativeRecoveryJobs = new Map<string, NativeRecoveryJob>();
+const nativeRecoveryActive = new Set<string>();
+
 /** Build a new production's missing references with the image apps, attach each one to its
  *  locked block, then resume the studio. It runs in the background so no chat turn has to stay
  *  open while four images render. */
@@ -1036,12 +1053,17 @@ function reconcileNativeIdentityMetadata(productionId: string, state: import("./
   return snapshot;
 }
 
-function bootstrapStudioReferences(studioId: string, options: { force?: boolean } = {}): { started: boolean; total: number; running: boolean } {
+function bootstrapStudioReferences(studioId: string, options: { force?: boolean; onlyBlockIds?: string[]; resume?: boolean;
+  reason?: string; commandKey?: string; textOverrides?: Record<string, string> } = {}): { started: boolean; total: number; running: boolean } {
   const status = studio().status(studioId);
   const productionId = String(status.productionId ?? "");
   const runId = String(status.runId ?? "");
   if (!productionId || !runId) throw new InputError("Unknown studio");
-  if (String(status.stage) !== "needs_attention")
+  const targeted = Boolean(options.onlyBlockIds?.length);
+  if (targeted) {
+    if (!["paused", "awaiting_human", "prepared"].includes(String(status.status ?? "")))
+      throw new InputError("REFERENCE_REPAIR_REQUIRES_PAUSE: stop the running Studio before a targeted reference repair.");
+  } else if (String(status.stage) !== "needs_attention")
     throw new InputError("The studio is not paused for references. Poll studio_status first.");
   const active = referenceBootstraps.get(studioId);
   if (active && !active.finishedAt) return { started: false, total: active.total, running: true };
@@ -1053,8 +1075,18 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   // accumulated catalog into a generation queue while planning is still pending.
   if (state.options.creative === "native" && !state.creativePlan)
     throw new InputError("NATIVE_DEPENDENCIES_PENDING: the native creative plan does not exist yet. Resume the Studio through creative planning first; reference generation starts only after the clip plan is persisted.");
-  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references, plan: state.creativePlan, native: state.options.creative === "native" });
-  if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
+  const planSnapshot = options.textOverrides
+    ? { ...snapshot, lockedBlocks: Object.fromEntries(Object.entries(snapshot.lockedBlocks).map(([id, block]) =>
+        [id, options.textOverrides![id] ? { ...block, text: options.textOverrides![id] } : block])) }
+    : snapshot;
+  const basePlan = referencePlan(planSnapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references, plan: state.creativePlan, native: state.options.creative === "native" });
+  const plan = options.onlyBlockIds?.length
+    ? basePlan.filter((job) => options.onlyBlockIds!.includes(job.blockId) || options.onlyBlockIds!.includes(job.key))
+    : basePlan;
+  if (options.onlyBlockIds?.length && !plan.length)
+    throw new InputError(`REFERENCE_JOB_NOT_FOUND: no reference-generation job exists for ${options.onlyBlockIds.join(", ")}. Inspect the block's active asset and identity first.`);
+  const previousAssets = new Map(plan.map((job) => [job.blockId, snapshot.lockedBlocks[job.blockId]?.source?.assetIds ?? []]));
+  if (!plan.length && !options.onlyBlockIds?.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
     throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
   if (!plan.length) {
     // A native production with no mandatory reference jobs is ready. Continue through the same
@@ -1069,7 +1101,7 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
       saveReferenceProgress(productionId, studioId, progress);
       void (async () => {
         try {
-          await studio().control(studioId, productionId, "resume");
+          if (options.resume !== false) await studio().control(studioId, productionId, "resume");
           progress.finishedAt = new Date().toISOString();
         } catch (error) {
           progress.error = (error as Error).message;
@@ -1254,7 +1286,19 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
         progress.done += 1;
         saveReferenceProgress(productionId, studioId, progress);
       }
-      await studio().control(studioId, productionId, "resume");
+      if (options.onlyBlockIds?.length) {
+        for (const [blockId, previous] of previousAssets) {
+          const after = productions.snapshot(productionId).lockedBlocks[blockId];
+          const active = after?.source?.assetIds?.[0];
+          if (active && !previous.includes(active))
+            finalizeReferenceActivation({ store: productions, productionId, runId, blockId, previousAssetIds: previous,
+              reason: options.reason ?? "targeted reference repair",
+              commandKey: options.commandKey ?? `studio-ref-repair:${studioId}:${blockId}:${active}`,
+              ...(options.textOverrides?.[blockId] ? { canonicalText: options.textOverrides[blockId],
+                canonicalTextReason: "Persisted native creative-plan identity description replaced a stale legacy setting text" } : {}) });
+        }
+      }
+      if (options.resume !== false && !options.onlyBlockIds?.length) await studio().control(studioId, productionId, "resume");
       progress.finishedAt = new Date().toISOString();
       saveReferenceProgress(productionId, studioId, progress);
     } catch (error) {
@@ -1268,6 +1312,71 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
 }
 
 const cleanText = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
+const uniqueBy = <T>(values: T[], key: (value: T) => string) => {
+  const seen = new Set<string>();
+  return values.filter((value) => { const id = key(value); if (seen.has(id)) return false; seen.add(id); return true; });
+};
+
+function creativeIdentityText(state: any, block: any): string | undefined {
+  const identity = state.creativePlan?.identities?.find((row: any) =>
+    (block.kind === "SETTING" ? row.kind === "setting" : block.kind === "CHARACTER" ? row.kind === "character" : row.kind === "prop")
+    && String(row.key ?? "").toUpperCase() === block.key.toUpperCase());
+  const description = cleanText(identity?.description);
+  return block.kind === "SETTING" && description && description !== cleanText(block.text) ? description : undefined;
+}
+
+function referenceRepairJob(snapshot: any, state: any, block: any): ReferenceJob {
+  const styleText = cleanText(state.identity?.style) || cleanText(state.options?.style) || cleanText(state.design?.style);
+  const jobs = referencePlan(snapshot, state.identity, { force: true, style: styleText, design: state.design,
+    brief: state.brief, references: state.options?.references, plan: state.creativePlan, verifyFiles: false,
+    native: state.options?.creative === "native" });
+  return jobs.find((job) => job.blockId === block.id || job.key === block.key) ?? {
+    blockId: block.id, kind: block.kind, key: block.key, label: block.label, mode: "t2i", app: "h3-image",
+    category: block.kind === "CHARACTER" ? "characters" : block.kind === "SETTING" ? "environments" : "props",
+    promptVersion: REFERENCE_PROMPT_VERSION, prompt: block.text, canonicalBlockId: block.id, canonicalKey: block.key,
+  };
+}
+
+async function adoptStudioReference(input: {
+  studioId: string; productionId: string; runId: string; blockId: string; newAssetId: string;
+  reason: string; commandKey: string;
+}) {
+  const snapshot = productions.snapshot(input.productionId);
+  const run = snapshot.productionRuns?.[input.runId];
+  const state = run?.studio;
+  const block = snapshot.lockedBlocks[input.blockId];
+  const asset = snapshot.assets[input.newAssetId];
+  if (!run || !state) throw new InputError("Unknown studio run");
+  if (!block) throw new InputError(`Unknown canonical block ${input.blockId}`);
+  if (!asset || asset.kind !== "image" || !asset.path || !existsSync(asset.path))
+    throw new InputError(`REPLACEMENT_ASSET_INVALID: ${input.newAssetId} is not a readable image asset.`);
+  if ((block.source.assetIds ?? []).includes(asset.id)) {
+    const readiness = auditNativeProductionReadiness({ snapshot, run, apps: byId });
+    return { alreadyActive: true, blockId: block.id, identityKey: block.key, activeAssetId: asset.id, readiness };
+  }
+  // The native creative plan owns the current episode's identity description. A legacy block may
+  // carry a generic placeholder ("the established setting"); use the persisted plan description
+  // for the replacement QA and activate it with the new reference in the same transaction.
+  const canonicalText = creativeIdentityText(state, block);
+  const repairBlock = canonicalText ? { ...block, text: canonicalText } : block;
+  const repairSnapshot = canonicalText ? { ...snapshot, lockedBlocks: { ...snapshot.lockedBlocks, [block.id]: repairBlock } } : snapshot;
+  const job = referenceRepairJob(repairSnapshot, state, repairBlock);
+  const styleText = cleanText(state.identity?.style) || cleanText(state.options?.style) || cleanText(state.design?.style);
+  const verdict = await inspectReference(job, asset.path, styleText, [], state.design);
+  if (!verdict.accept)
+    throw new InputError(`REFERENCE_QA_REJECTED: ${asset.label}: ${verdict.reasons.join("; ") || "the native reference QA rejected the replacement"}. The previous canonical reference was not changed.`);
+  const result = await commitReferenceReplacement({
+    store: productions, productionId: input.productionId, runId: input.runId, blockId: block.id, newAssetId: asset.id,
+    reason: input.reason, adoptionSource: asset.lineage ? "production-asset-adoption" : "library-reference-adoption",
+    ...(canonicalText ? { canonicalText, canonicalTextReason: "Persisted native creative-plan identity description replaced a stale legacy setting text" } : {}),
+    actor: { kind: "agent", id: "studio-reference-repair" }, commandKey: input.commandKey,
+    qa: async () => ({ accept: verdict.accept, reasons: verdict.reasons, observedAppearance: verdict.observedAppearance }),
+  });
+  const next = productions.snapshot(input.productionId);
+  const readiness = auditNativeProductionReadiness({ snapshot: next, run: next.productionRuns[input.runId], apps: byId });
+  return { ...result, readiness };
+}
+
 
 function indexProductionRun(entry: import("./history.ts").Entry, owner?: string) {
   if (guard.hosted || entry.status !== "succeeded" || !entry.finished || !entry.production?.productionId) return {};
@@ -2494,7 +2603,21 @@ const server = createServer(async (req, res) => {
                 .map((clip) => `clip ${clip.index + 1} ${clip.title} [${clip.issues.map((issue) => issue.code).join(", ")}]`).join("; ")
             : undefined;
           const blockers = readinessBlocker ? [readinessBlocker, ...referenceOverlay.activeBlockers] : referenceOverlay.activeBlockers;
+          const invalidReferenceRows = (readiness?.clips ?? []).flatMap((clip) => (clip.references?.issues ?? [])
+            .filter((issue) => issue.code === "CANONICAL_REFERENCE_IDENTITY_MISMATCH")
+            .map((issue) => ({ sceneId: clip.sceneId, picture: issue.picture, message: issue.message })));
+          const referenceState = readiness ? {
+            missingJobs: referencePlanPreview?.total ?? 0,
+            invalidAssets: uniqueBy(invalidReferenceRows, (row) => `${row.picture}:${row.message}`),
+            invalidAssetCount: uniqueBy(invalidReferenceRows, (row) => `${row.picture}:${row.message}`).length,
+            supersededAssets: Object.values(productions.snapshot(String(status.productionId ?? "")).assets)
+              .filter((asset) => asset.referenceStatus === "superseded").length,
+            replacementRequired: invalidReferenceRows.length > 0,
+            promptRecompileRequired: readiness.clips.some((clip) => !clip.accepted && !clip.prompt?.ok),
+            readyForExecution: readiness.ok && (referencePlanPreview?.total ?? 0) === 0,
+          } : undefined;
           return send(res, 200, { ...status, ...task, ...referenceOverlay.referenceView,
+            ...(referenceState ? { reference_state: referenceState } : {}),
             ...(blockers.length ? { activeBlockers: blockers,
               ...(blockers[0] ? { blocking: blockers[0], last_error: blockers[0] } : {}) } : {}),
             ...(readinessBlocker ? { failure_code: "NATIVE_PROMPT_INVALID" } : {}),
@@ -2502,6 +2625,7 @@ const server = createServer(async (req, res) => {
             ...(referenceOverlay.reference_plan ? { reference_plan: referenceOverlay.reference_plan } : {}),
             ...(referenceOverlay.resolved_reference_error ? { resolved_reference_error: referenceOverlay.resolved_reference_error } : {}),
             ...(readiness ? { render_readiness: readiness } : {}),
+            ...(nativeRecoveryJobs.get(id) ? { recovery_job: nativeRecoveryJobs.get(id) } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
             gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(referenceOverlay.refsActive || renderPermit || task.pending_text_task) } });
@@ -2524,7 +2648,176 @@ const server = createServer(async (req, res) => {
           const run = snapshot.productionRuns?.[String(status.runId ?? "")];
           if (!run || run.studio?.options.creative !== "native")
             throw new InputError("Render readiness is a native Studio audit.");
-          return send(res, 200, auditNativeProductionReadiness({ snapshot, run, apps: byId }));
+          const readiness = auditNativeProductionReadiness({ snapshot, run, apps: byId });
+          return send(res, 200, { ...readiness, recovery_plan: nativeRecoveryPlan({ snapshot, run, apps: byId }) });
+        }
+        if (id && req.method === "GET" && sub === "recovery") {
+          lanAccess(req);
+          const job = nativeRecoveryJobs.get(id);
+          return send(res, 200, job ? { job } : { job: null });
+        }
+        if (id && req.method === "POST" && sub === "reference-repair") {
+          localAccess(req);
+          const body = await (await toRequest(req, 48)).json().catch(() => null) as Record<string, unknown> | null;
+          const status = studio().status(id);
+          const productionId = String(status.productionId ?? "");
+          const runId = String(status.runId ?? "");
+          const snapshot = productions.snapshot(productionId);
+          const run = snapshot.productionRuns?.[runId];
+          if (!run?.studio) throw new InputError("Unknown native Studio run");
+          const block = body?.block_id
+            ? snapshot.lockedBlocks[String(body.block_id)]
+            : Object.values(snapshot.lockedBlocks).find((row) => row.key.toUpperCase() === String(body?.identity_key ?? "").toUpperCase());
+          if (!block) throw new InputError("REFERENCE_BLOCK_NOT_FOUND: pass block_id or identity_key");
+          const reason = cleanText(body?.reason) || "Targeted canonical reference repair";
+          const existingAssetId = typeof body?.existing_asset_id === "string" ? body.existing_asset_id : undefined;
+          const readiness = auditNativeProductionReadiness({ snapshot, run, apps: byId });
+          const proposal = referenceRepairProposal(snapshot, run, block, readiness, existingAssetId);
+          if (body?.dry_run !== false) return send(res, 200, { dryRun: true, ...proposal, readiness });
+          if (nativeRecoveryActive.has(id)) throw new InputError("RECOVERY_CONCURRENT: another native recovery operation is active for this Studio.");
+          const commandKey = typeof body?.command_key === "string" && body.command_key
+            ? body.command_key
+            : createHash("sha256").update(`${id}:${block.id}:${existingAssetId ?? proposal.candidateAssetId ?? "generate"}:${reason}`).digest("hex");
+          if (proposal.action === "generate" && !existingAssetId) {
+            const activeBootstrap = referenceBootstraps.get(id);
+            if (activeBootstrap && !activeBootstrap.finishedAt)
+              return send(res, 202, { started: false, running: true, total: activeBootstrap.total, mode: "generate",
+                blockId: block.id, identityKey: block.key, next: "A reference generation is already running; poll studio_status.references." });
+            const canonicalText = creativeIdentityText(run.studio, block);
+            const started = bootstrapStudioReferences(id, { force: true, onlyBlockIds: [block.id], resume: false, reason, commandKey,
+              ...(canonicalText ? { textOverrides: { [block.id]: canonicalText } } : {}) });
+            nativeRecoveryJobs.set(id, { id: commandKey, kind: "reference", studioId: id, startedAt: new Date().toISOString(),
+              done: 0, total: started.total, current: `generating ${block.label}`,
+              next: "Poll studio_status.references; when finished, call studio_recompile for the invalidated scenes." });
+            return send(res, 202, { started: started.started, total: started.total, running: started.running, mode: "generate",
+              blockId: block.id, identityKey: block.key, commandKey, next: "Poll studio_status.references; then recompile the invalidated scenes." });
+          }
+          const assetId = existingAssetId ?? proposal.candidateAssetId;
+          if (!assetId) throw new InputError("REFERENCE_REPAIR_NEEDS_GENERATION: pass existing_asset_id or allow a targeted generation.");
+          if (nativeRecoveryActive.has(id)) throw new InputError("RECOVERY_CONCURRENT: another native recovery operation is active for this Studio.");
+          nativeRecoveryActive.add(id);
+          try {
+            const result = await adoptStudioReference({ studioId: id, productionId, runId, blockId: block.id, newAssetId: assetId, reason, commandKey });
+            let resumed = false;
+            if (body?.resume === true && (result as any).readiness?.ok) {
+              await studio().control(id, productionId, "resume");
+              resumed = true;
+            }
+            return send(res, 200, { mode: "adopt", commandKey, blockId: block.id, identityKey: block.key, assetId,
+              result, ...(body?.resume === true ? { resumed, resumeBlocked: !(result as any).readiness?.ok } : {}) });
+          } finally { nativeRecoveryActive.delete(id); }
+        }
+        if (id && req.method === "POST" && sub === "recompile") {
+          localAccess(req);
+          const body = await (await toRequest(req, 48)).json().catch(() => null) as Record<string, unknown> | null;
+          const status = studio().status(id);
+          const productionId = String(status.productionId ?? "");
+          if (body?.dry_run !== false)
+            return send(res, 200, await studio().recompileNativeScenes(id, productionId, {
+              ...(Array.isArray(body?.scene_ids) ? { sceneIds: body.scene_ids.map(String) } : {}),
+              failedOnly: body?.failed_only !== false,
+              ...(typeof body?.repair_notes === "string" ? { repairNotes: body.repair_notes } : {}),
+              dryRun: true, maxAttempts: Number(body?.max_attempts ?? 2),
+            }));
+          if (nativeRecoveryActive.has(id)) return send(res, 202, { started: false, job: nativeRecoveryJobs.get(id) ?? null });
+          nativeRecoveryActive.add(id);
+          const job: NativeRecoveryJob = { id: typeof body?.command_key === "string" && body.command_key ? body.command_key
+            : `recompile:${id}:${Date.now()}`, kind: "recompile", studioId: id, startedAt: new Date().toISOString(),
+            done: 0, total: 0, current: "starting native prompt recompilation" };
+          nativeRecoveryJobs.set(id, job);
+          void (async () => {
+            try {
+              const result = await studio().recompileNativeScenes(id, productionId, {
+                ...(Array.isArray(body?.scene_ids) ? { sceneIds: body.scene_ids.map(String) } : {}),
+                failedOnly: body?.failed_only !== false,
+                ...(typeof body?.repair_notes === "string" ? { repairNotes: body.repair_notes } : {}),
+                dryRun: false, maxAttempts: Number(body?.max_attempts ?? 2), resume: body?.resume === true,
+                commandKey: job.id,
+                onProgress: (update) => { job.done = update.done; job.total = update.total; job.current = update.message; if (update.error) job.error = update.error; },
+              });
+              const executed = result as any;
+              job.result = executed; job.done = executed.recompiledSceneIds?.length ?? 0;
+              job.total = Math.max(job.total, executed.recompiledSceneIds?.length ?? 0);
+              job.current = executed.ok ? "native prompts validated; readiness passed" : "native prompts recompiled; readiness has failures";
+              if (!executed.ok) job.error = (executed.readiness?.issues ?? []).slice(0, 4).map((issue: any) => issue.message).join("; ");
+            } catch (error) { job.error = (error as Error).message; }
+            finally { job.finishedAt = new Date().toISOString(); nativeRecoveryActive.delete(id); }
+          })();
+          return send(res, 202, { started: true, job });
+        }
+        if (id && req.method === "POST" && sub === "recover") {
+          localAccess(req);
+          const body = await (await toRequest(req, 48)).json().catch(() => null) as Record<string, unknown> | null;
+          const status = studio().status(id);
+          const productionId = String(status.productionId ?? "");
+          const runId = String(status.runId ?? "");
+          const snapshot = productions.snapshot(productionId);
+          const run = snapshot.productionRuns?.[runId];
+          if (!run?.studio) throw new InputError("Unknown native Studio run");
+          const plan = nativeRecoveryPlan({ snapshot, run, apps: byId });
+          if (body?.dry_run !== false) return send(res, 200, plan);
+          const activeBootstrap = referenceBootstraps.get(id);
+          if (activeBootstrap && !activeBootstrap.finishedAt)
+            throw new InputError("RECOVERY_CONCURRENT: a targeted reference generation is already running; poll studio_status.references.");
+          if (nativeRecoveryActive.has(id)) return send(res, 202, { started: false, job: nativeRecoveryJobs.get(id) ?? null });
+          nativeRecoveryActive.add(id);
+          const job: NativeRecoveryJob = { id: typeof body?.command_key === "string" && body.command_key ? body.command_key
+            : `recover:${id}:${Date.now()}`, kind: "recover", studioId: id, startedAt: new Date().toISOString(),
+            done: 0, total: plan.referenceRepairs.length + plan.recompileSceneIds.length,
+            current: "reference recovery" };
+          nativeRecoveryJobs.set(id, job);
+          void (async () => {
+            try {
+              const selected = Array.isArray(body?.selected_actions) ? body.selected_actions.map(String) : ["replace_references", "recompile_prompts"];
+              const repairs = plan.referenceRepairs.filter((repair) => selected.includes("replace_references"));
+              for (const [index, repair] of repairs.entries()) {
+                job.current = `reference ${index + 1}/${repairs.length}: ${repair.blockLabel}`;
+                if (repair.action === "generate") {
+                  const repairBlock = productions.snapshot(productionId).lockedBlocks[repair.blockId];
+                  const canonicalText = repairBlock && run.studio ? creativeIdentityText(run.studio, repairBlock) : undefined;
+                  bootstrapStudioReferences(id, { force: true, onlyBlockIds: [repair.blockId], resume: false,
+                    reason: "Native recovery: targeted reference generation",
+                    commandKey: `${job.id}:ref:${repair.blockId}`,
+                    ...(canonicalText ? { textOverrides: { [repair.blockId]: canonicalText } } : {}) });
+                  job.next = "Reference generation started. Poll studio_status.references, then call studio_recover again.";
+                  job.current = "reference generation started";
+                  job.finishedAt = new Date().toISOString();
+                  nativeRecoveryActive.delete(id);
+                  return;
+                }
+                if (!repair.candidateAssetId) throw new InputError(`REFERENCE_REPAIR_NEEDS_GENERATION: ${repair.blockLabel}`);
+                await adoptStudioReference({ studioId: id, productionId, runId, blockId: repair.blockId,
+                  newAssetId: repair.candidateAssetId, reason: "Native recovery: adopt compatible canonical reference",
+                  commandKey: `${job.id}:ref:${repair.blockId}` });
+                job.done += 1;
+              }
+              const afterRepair = productions.snapshot(productionId);
+              const repairedRun = afterRepair.productionRuns?.[runId];
+              const afterPlan = nativeRecoveryPlan({ snapshot: afterRepair, run: repairedRun, apps: byId });
+              let recompile: any = undefined;
+              if (selected.includes("recompile_prompts") && afterPlan.recompileSceneIds.length) {
+                recompile = await studio().recompileNativeScenes(id, productionId, {
+                  sceneIds: afterPlan.recompileSceneIds, dryRun: false,
+                  maxAttempts: Number(body?.max_prompt_attempts ?? 2), resume: false, commandKey: `${job.id}:prompts`,
+                  onProgress: (update) => { job.done = repairs.length + update.done; job.current = update.message; if (update.error) job.error = update.error; },
+                });
+                job.done = repairs.length + recompile.recompiledSceneIds.length;
+              }
+              const finalSnapshot = productions.snapshot(productionId);
+              const finalRun = finalSnapshot.productionRuns?.[runId];
+              const readiness = auditNativeProductionReadiness({ snapshot: finalSnapshot, run: finalRun, apps: byId });
+              let resumed = false;
+              if (body?.resume === true && readiness.ok) {
+                await studio().control(id, productionId, "resume");
+                resumed = true;
+              }
+              job.result = { repairs, recompile, readiness, resumed };
+              job.current = readiness.ok ? (resumed ? "native production resumed" : "native recovery validated; paused pending resume") : "native recovery completed; readiness still has failures";
+              if (!readiness.ok) job.error = readiness.issues.slice(0, 6).map((issue) => issue.message).join("; ");
+            } catch (error) { job.error = (error as Error).message; job.current = "native recovery failed"; }
+            finally { job.finishedAt = new Date().toISOString(); nativeRecoveryActive.delete(id); }
+          })();
+          return send(res, 202, { started: true, job, plan });
         }
         if (id && req.method === "GET" && sub === "delivery") return send(res, 200, studio().delivery(id));
         if (id && req.method === "POST" && sub === "control") {

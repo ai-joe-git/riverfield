@@ -124,6 +124,7 @@ const fail = (e: unknown) => {
 
 /** The only tools an external agent gets by default. The rest are engineering tools. */
 const STUDIO_TOOLS = new Set(["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_delivery", "studio_text",
+  "studio_readiness", "studio_reference_repair", "studio_recompile", "studio_recover", "studio_recovery_status",
   "gpu", "comfyui", "run_app", "job", "wait_job", "review_run",
   // A new production bootstraps its own reference set: the harness must inspect and transcribe
   // the locked blocks it is pausing for, not just render.
@@ -570,6 +571,67 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     annotations: { readOnlyHint: true },
   }, async ({ studio_id }) => {
     try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/readiness`), true); }
+    catch (e) { return fail(e); }
+  });
+
+  registerTool("studio_reference_repair", {
+    title: "Inspect, adopt or replace one canonical reference",
+    description: "Targeted native reference recovery for one locked block. Dry-run first (default true): returns the current asset, compatible existing candidates, every dependent scene, accepted scenes and the proposed adoption/generation action. Execution adopts an existing compatible asset after the native reference QA, or starts exactly one targeted generation job for the selected block. The previous asset bytes remain inspectable and are marked superseded. Only unaccepted dependent prompts are invalidated. Never regenerates the whole reference catalog and never resumes automatically unless resume:true and readiness passes.",
+    inputSchema: { ...studioIdShape.shape,
+      block_id: z.string().max(160).optional().describe("Canonical locked block id. Use block_id or identity_key."),
+      identity_key: z.string().max(160).optional().describe("Canonical identity key, e.g. SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK."),
+      reason: z.string().min(3).max(2000).describe("Why this reference is being repaired; stored in the reference activation history."),
+      existing_asset_id: z.string().max(160).optional().describe("Adopt this existing production asset instead of generating. Requires native QA acceptance."),
+      dry_run: z.boolean().optional().describe("Default true. Set false to execute the proposed repair."),
+      max_attempts: z.number().int().min(1).max(3).optional().describe("Bounded generation attempts for the targeted reference. Default 2."),
+      resume: z.boolean().optional().describe("Default false. Resume only if the complete readiness audit passes."),
+      command_key: z.string().max(200).optional().describe("Idempotency key for a retried repair request."),
+    },
+  }, async ({ studio_id, ...body }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/reference-repair`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) }), true); }
+    catch (e) { return fail(e); }
+  });
+
+  registerTool("studio_recompile", {
+    title: "Recompile selected native prompts without rendering video",
+    description: "Recompiles one or more persisted native Ref2VA clip prompts with the installed multimodal prompt generator. It preserves the creative clip, dialogue, character pair, location, scene order and duration; resolves the current ordered canonical manifest; includes the previous contract failure and repair notes; validates immediately with the shared native execution contract; records raw/effective prompt revisions; and leaves the production paused unless resume:true. Dry-run is the default. Never calls legacy studio_revise, never changes unaffected prompts and never enters GPU video rendering.",
+    inputSchema: { ...studioIdShape.shape,
+      scene_ids: z.array(z.string().max(160)).max(32).optional().describe("Exact native scene ids to recompile. Omit for all non-accepted failed/stale prompts."),
+      failed_only: z.boolean().optional().describe("Default true. Select only prompts that failed or were invalidated."),
+      repair_notes: z.string().max(2000).optional().describe("Focused repair direction. The prior contract issues are included automatically."),
+      dry_run: z.boolean().optional().describe("Default true. Set false to execute generation."),
+      max_attempts: z.number().int().min(1).max(3).optional().describe("Bounded generator attempts per selected clip. Default 2."),
+      resume: z.boolean().optional().describe("Default false. Resume only if the complete readiness audit passes."),
+      command_key: z.string().max(200).optional(),
+    },
+  }, async ({ studio_id, ...body }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/recompile`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) }), true); }
+    catch (e) { return fail(e); }
+  });
+
+  registerTool("studio_recover", {
+    title: "Plan or execute targeted native recovery",
+    description: "Read-only by default. Builds a deduplicated recovery plan from render readiness: one repair per invalid canonical reference, then one recompilation per dependent or independently invalid prompt, preserving accepted clips. Execute with dry_run:false to adopt/generate the targeted references and recompile only the selected native prompts. Reference repair happens before dependent prompt recompilation. It never regenerates correct references, never changes the creative plan, never enters GPU video rendering, and leaves the production paused unless resume:true and the final readiness audit passes. Poll studio_status.recovery_job or studio_recovery_status.",
+    inputSchema: { ...studioIdShape.shape,
+      dry_run: z.boolean().optional().describe("Default true. Set false to execute the planned targeted recovery."),
+      selected_actions: z.array(z.enum(["replace_references", "recompile_prompts"])).max(2).optional().describe("Defaults to both. Reference repair always happens before prompt recompilation."),
+      max_prompt_attempts: z.number().int().min(1).max(3).optional().describe("Bounded prompt-generator attempts per clip. Default 2."),
+      max_reference_attempts: z.number().int().min(1).max(3).optional().describe("Bounded targeted reference-generation attempts. Default 2."),
+      resume: z.boolean().optional().describe("Default false. Resume only after the complete readiness audit passes."),
+      command_key: z.string().max(200).optional(),
+    },
+  }, async ({ studio_id, ...body }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/recover`, { method: "POST", headers: { "content-type": "application/json", "x-riverfield-actor": "agent" }, body: JSON.stringify(body) }), true); }
+    catch (e) { return fail(e); }
+  });
+
+  registerTool("studio_recovery_status", {
+    title: "Read the latest native recovery job",
+    description: "Returns the latest in-memory targeted reference/prompt recovery job for this Studio: phase, done/total, current action, bounded-attempt error, result and next step. Poll this or studio_status.recovery_job. It never mutates the production.",
+    inputSchema: { ...studioIdShape.shape },
+    annotations: { readOnlyHint: true },
+  }, async ({ studio_id }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/recovery`), true); }
     catch (e) { return fail(e); }
   });
 

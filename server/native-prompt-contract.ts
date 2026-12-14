@@ -167,7 +167,7 @@ function definitions(text: string): Array<{ kind: "Subject" | "Picture" | "Video
 /** Canonical place heads and their legitimate surface forms. A prompt may use any word from the
  *  manifest head's own family. A different head family is a genuine identity mismatch. */
 const PLACE_FAMILIES: Record<string, string[]> = {
-  playground: ["playground", "play area", "schoolyard", "yard", "play structure", "swing set"],
+  playground: ["playground", "play area", "schoolyard", "yard", "play structure", "playground equipment", "swing set", "swing", "slide", "climbing frame", "climbing dome"],
   hallway: ["hallway", "hall", "corridor"],
   cafeteria: ["cafeteria", "lunchroom", "lunch room", "lunch line"],
   gymnasium: ["gymnasium", "gym"],

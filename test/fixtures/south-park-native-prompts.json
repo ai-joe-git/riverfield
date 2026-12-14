@@ -2655,6 +2655,21 @@
    },
    "createdAt": "2026-12-14T08:03:54.818Z",
    "createdBy": "asset-build"
+  },
+  "sp-loc-school-playground": {
+   "id": "sp-loc-school-playground",
+   "productionId": "south-park-suite-404",
+   "kind": "image",
+   "label": "School Playground",
+   "path": "/home/zardoz/freefield/out/media/south-park/location-models/school-playground.png",
+   "hash": "0cac52aa49d4ee097785a3de039bab8a447bffab8b71d211aea15fc026c77fec",
+   "category": "environments",
+   "tags": [
+    "south-park",
+    "location-models"
+   ],
+   "createdAt": "2026-12-02T00:14:12.998Z",
+   "createdBy": "api"
   }
  }
 }

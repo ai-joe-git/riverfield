@@ -840,7 +840,10 @@ export class ProductionStore {
   }
 
   updateAsset(productionId: string, assetId: string, input: { label?: string; tags?: string[]; category?: string;
-    lineageQa?: NonNullable<Asset["lineage"]>["qa"] }, actor: Actor, commandKey?: string): ProductionSnapshot {
+    lineageQa?: NonNullable<Asset["lineage"]>["qa"];
+    referenceStatus?: Asset["referenceStatus"]; supersededBy?: string; supersededAt?: string; supersededReason?: string;
+    replacesAssetId?: string; adoptedBy?: string; adoptedAt?: string; adoptedReason?: string; adoptionSource?: string;
+  }, actor: Actor, commandKey?: string): ProductionSnapshot {
     const snap = this.snapshot(productionId);
     const current = snap.assets[assetId];
     if (!current) throw new ProductionError("UNKNOWN_ASSET", `Unknown asset ${assetId}`);
@@ -850,6 +853,15 @@ export class ProductionStore {
       ...(input.tags !== undefined ? { tags: unique(input.tags.map(String)) } : {}),
       ...(input.category !== undefined ? { category: String(input.category).trim() || current.category } : {}),
       ...(input.lineageQa && current.lineage ? { lineage: { ...current.lineage, qa: input.lineageQa } } : {}),
+      ...(input.referenceStatus !== undefined ? { referenceStatus: input.referenceStatus } : {}),
+      ...(input.supersededBy !== undefined ? { supersededBy: input.supersededBy } : {}),
+      ...(input.supersededAt !== undefined ? { supersededAt: input.supersededAt } : {}),
+      ...(input.supersededReason !== undefined ? { supersededReason: input.supersededReason } : {}),
+      ...(input.replacesAssetId !== undefined ? { replacesAssetId: input.replacesAssetId } : {}),
+      ...(input.adoptedBy !== undefined ? { adoptedBy: input.adoptedBy } : {}),
+      ...(input.adoptedAt !== undefined ? { adoptedAt: input.adoptedAt } : {}),
+      ...(input.adoptedReason !== undefined ? { adoptedReason: input.adoptedReason } : {}),
+      ...(input.adoptionSource !== undefined ? { adoptionSource: input.adoptionSource } : {}),
     };
     return this.append(productionId, "asset.updated", { asset }, actor, commandKey ?? `asset:update:${assetId}:${asset.category}:${JSON.stringify(asset.tags)}:${asset.label}`);
   }

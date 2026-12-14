@@ -208,6 +208,8 @@ const episodeSlugOf = (studio: Pick<StudioState, "episodeId" | "episodeNumber">)
   return `e${String(Number.isInteger(number) && number > 0 ? number : 1).padStart(2, "0")}`;
 };
 
+const cleanRecoveryReason = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 1000);
+
 export class StudioService {
   private readonly deps: StudioDependencies;
   private readonly active = new Map<string, Promise<void>>();
@@ -215,6 +217,7 @@ export class StudioService {
   private readonly paused = new Set<string>();
   private readonly aborts = new Map<string, AbortController>();
   private readonly library: CharacterLibrary;
+  private readonly recoveryInFlight = new Set<string>();
 
   constructor(deps: StudioDependencies) {
     this.deps = deps;
@@ -474,6 +477,8 @@ export class StudioService {
           matchedLines: scene.qa.matchedLines, intendedLines: scene.qa.intendedLines, maxHeadHeightPct: scene.qa.maxHeadHeightPct } : {}),
         ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
         ...(scene.promptState ? { promptState: scene.promptState } : {}),
+        ...(scene.promptRevision ? { promptRevision: scene.promptRevision } : {}),
+        ...(scene.promptInvalidation ? { promptInvalidation: scene.promptInvalidation } : {}),
         ...(scene.rawPromptHash ? { rawPromptHash: scene.rawPromptHash } : {}),
         ...(scene.effectivePromptHash ? { effectivePromptHash: scene.effectivePromptHash } : {}),
         ...(scene.promptValidation ? { promptValidation: { ok: scene.promptValidation.ok,
@@ -484,6 +489,7 @@ export class StudioService {
       intelligence: studio.intelligence ?? [],
       creative: studio.options.creative,
       ...(studio.creativePlan ? { creativePlan: studio.creativePlan } : {}),
+      ...(studio.recovery ? { recovery: studio.recovery } : {}),
       ...(studio.compile ? { compile: studio.compile } : {}),
       ...(studio.design ? { design: studio.design } : {}),
       ...(studio.designQa ? { designQa: studio.designQa } : {}),
@@ -687,6 +693,208 @@ export class StudioService {
   }
 
   /** Recompile one rejected scene with a human/agent note, then resume the same durable run. */
+  /** Recompile selected native clip prompts with the existing multimodal Ref2VA generator.
+   *  Never enters video rendering. Accepted clips are immutable. A failed bounded attempt leaves
+   *  the production paused with the raw failed revision and the previous prompt history intact. */
+  async recompileNativeScenes(studioId: string, productionId: string | undefined, input: {
+    sceneIds?: string[];
+    failedOnly?: boolean;
+    repairNotes?: string;
+    dryRun?: boolean;
+    maxAttempts?: number;
+    resume?: boolean;
+    commandKey?: string;
+    onProgress?: (update: { phase: string; sceneId?: string; done: number; total: number; message: string; error?: string }) => void;
+  } = {}) {
+    const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
+    const production = run.productionId;
+    const studio = run.studio!;
+    if (studio.options.creative !== "native") throw new Error("RECOMPILE_NATIVE_ONLY: targeted prompt recompilation is a native Studio operation.");
+    if (!studio.creativePlan?.clips?.length) throw new Error("NATIVE_CREATIVE_PLAN_MISSING: the persisted clip plan is required.");
+    if (run.status === "running") throw new Error("RECOMPILE_REQUIRES_PAUSE: pause the Studio before recompiling prompts.");
+    const pending = run.jobs.filter((job) => job.kind === "render" && (job.status === "reserved" || job.status === "submitted"));
+    if (pending.length) throw new Error("RECOMPILE_RESERVATION_PENDING: reconcile the existing render reservation before recompiling prompts.");
+    const requested = input.sceneIds?.length
+      ? [...new Set(input.sceneIds)]
+      : studio.scenes.filter((scene) => scene.status !== "accepted"
+        && (scene.promptState === "failed" || scene.promptState === "stale"
+          || (input.failedOnly !== false && !scene.promptValidation?.ok))).map((scene) => scene.id);
+    if (!requested.length) {
+      const readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run, apps: this.deps.apps });
+      return { ok: readiness.ok, dryRun: input.dryRun !== false, studioId, runId: run.id, recompiledSceneIds: [], attempts: 0,
+        promptHashes: {}, readiness, note: "No native prompt requires recompilation." };
+    }
+    const indexes = requested.map((sceneId) => studio.scenes.findIndex((scene) => scene.id === sceneId));
+    if (indexes.some((index) => index < 0)) throw new Error(`UNKNOWN_NATIVE_SCENE: ${requested[indexes.findIndex((index) => index < 0)]}`);
+    for (const index of indexes) {
+      if (studio.scenes[index].status === "accepted" || run.scenePlan[index]?.status === "approved")
+        throw new Error(`ACCEPTED_CLIP_IMMUTABLE: ${studio.scenes[index].id} is already accepted and cannot be recompiled.`);
+      if (index >= studio.creativePlan.clips.length) throw new Error(`NATIVE_CLIP_MISSING: no persisted creative clip for ${studio.scenes[index].id}.`);
+    }
+    const maxAttempts = Math.max(1, Math.min(3, Math.round(input.maxAttempts ?? Math.max(1, studio.recovery?.maxAttempts ?? 2))));
+    const commandKey = input.commandKey ?? createHash("sha256").update(JSON.stringify({
+      studioId, runId: run.id, requested, revision: run.revision, notes: input.repairNotes ?? "", maxAttempts,
+    })).digest("hex");
+    const snapshot = this.deps.store.snapshot(production);
+    if (input.dryRun !== false) {
+      const readiness = auditNativeProductionReadiness({ snapshot, run, apps: this.deps.apps });
+      return {
+        ok: false, dryRun: true, studioId, runId: run.id,
+        scenes: indexes.map((index) => {
+          const scene = studio.scenes[index];
+          const runScene = run.scenePlan[index];
+          const current = scene.rawPrompt ?? scene.prompts?.[0] ?? "";
+          const manifest = (runScene.renderConfig?.native_prompt_contract as { manifest?: NativeManifestReference[] } | undefined)?.manifest
+            ?? (runScene.renderConfig?.reference_manifest as NativeManifestReference[] | undefined)
+            ?? scene.promptValidation?.manifest ?? [];
+          const analysis = analyzeNativePrompt(current, manifest, { allowStandalonePictures: false });
+          return { sceneId: scene.id, title: scene.title, promptState: scene.promptState ?? "validated",
+            issues: analysis.issues, wouldRegenerate: true,
+            maxAttempts };
+        }),
+        attempts: 0, promptHashes: {}, readiness,
+      };
+    }
+    if (studio.recovery?.lastCommandKey === commandKey)
+      return { ok: true, dryRun: false, studioId, runId: run.id, recompiledSceneIds: requested, attempts: 0,
+        promptHashes: Object.fromEntries(indexes.map((index) => [studio.scenes[index].id, studio.scenes[index].effectivePromptHash ?? ""])),
+        deduplicated: true };
+    if (this.recoveryInFlight.has(studioId)) throw new Error("RECOVERY_CONCURRENT: another native recovery operation is active for this Studio.");
+    this.recoveryInFlight.add(studioId);
+    input.onProgress?.({ phase: "start", done: 0, total: indexes.length, message: `recompiling ${indexes.length} native prompt(s)` });
+    let scenes = studio.scenes.map((scene) => ({ ...scene }));
+    let totalAttempts = 0;
+    const recompiled: Array<{ sceneId: string; title: string; promptHash: string; attempts: number; issues: NativePromptIssue[] }> = [];
+    try {
+      for (const [position, index] of indexes.entries()) {
+        const oldScene = scenes[index];
+        input.onProgress?.({ phase: "recompile", sceneId: oldScene.id, done: position, total: indexes.length,
+          message: `recompiling ${position + 1}/${indexes.length}: ${oldScene.title}` });
+        const clip = studio.creativePlan.clips[index];
+        const base = this.nativeScene({ ...studio, scenes }, snapshot, studio.creativePlan, clip, index);
+        const baseRefs = sceneReferences(snapshot, studio.identity, base,
+          studio.options.pureT2V ? [] : studio.options.references, undefined);
+        const currentManifest = this.nativeManifest(snapshot, baseRefs);
+        const currentAnalysis = analyzeNativePrompt(oldScene.rawPrompt ?? oldScene.prompts?.[0] ?? "", currentManifest, { allowStandalonePictures: false });
+        if (oldScene.promptState === "validated" && currentAnalysis.ok && !input.repairNotes) {
+          // A recovery interrupted by a restart can safely continue: this clip was already
+          // validated against the current manifest, so it is not generated again.
+          recompiled.push({ sceneId: oldScene.id, title: oldScene.title, promptHash: oldScene.effectivePromptHash ?? "",
+            attempts: 0, issues: [] });
+          input.onProgress?.({ phase: "recompile", sceneId: oldScene.id, done: position + 1, total: indexes.length,
+            message: `already validated ${position + 1}/${indexes.length}: ${oldScene.title}` });
+          continue;
+        }
+        let previousIssues: NativePromptIssue[] = currentAnalysis.issues;
+        const invalidation = oldScene.promptInvalidation;
+        const defaultNotes = [
+          invalidation ? "The canonical reference manifest changed. Re-read every attached image and describe the new environment from that image; do not reuse the previous environment description." : "",
+          previousIssues.some((issue) => issue.code === "PICTURE_DEFINITION_NOT_SUBJECT") ? "Define every identity image through its own Subject that cites the matching Picture. An environment is a Subject, not a standalone Picture." : "",
+          previousIssues.some((issue) => issue.code === "PICTURE_NOT_ASSOCIATED") ? "Associate every submitted Picture, including the environment plate, with its own Subject." : "",
+          previousIssues.some((issue) => issue.code === "REFERENCE_IDENTITY_MISMATCH") ? "The declared environment is authoritative: describe that environment, not a street, office, hallway or other place." : "",
+        ].filter(Boolean).join(" ");
+        const repairNotes = [defaultNotes, input.repairNotes?.trim()].filter(Boolean).join(" ");
+        let lastFailed: StudioScenePlan | undefined;
+        let replacement: StudioScenePlan | undefined;
+        let attempts = 0;
+        while (attempts < maxAttempts && !replacement) {
+          attempts += 1;
+          totalAttempts += 1;
+          const candidate = await this.compileNativeClip({ ...studio, scenes }, base, clip, index,
+            { force: true, repairNotes, previousIssues });
+          if (candidate.status === "compiled" || candidate.status === "accepted") replacement = candidate;
+          else {
+            lastFailed = candidate;
+            previousIssues = candidate.promptValidation?.issues ?? previousIssues;
+          }
+        }
+        const history = scenes[index].promptHistory ? [...scenes[index].promptHistory!] : [];
+        const priorRevision = scenes[index].promptRevision ?? (history.length + 1);
+        if (scenes[index].rawPrompt && scenes[index].prompts?.[0]
+            && !history.some((row) => row.effectivePromptHash === (scenes[index].effectivePromptHash ?? "")))
+          history.push({
+            revision: priorRevision, rawPrompt: scenes[index].rawPrompt!, rawPromptHash: scenes[index].rawPromptHash ?? "",
+            effectivePrompt: scenes[index].prompts![0], effectivePromptHash: scenes[index].effectivePromptHash ?? "",
+            ...(scenes[index].promptValidation ? { promptValidation: scenes[index].promptValidation } : {}),
+            ...(scenes[index].promptValidation?.manifest ? { referenceManifest: scenes[index].promptValidation.manifest } : {}),
+            at: new Date().toISOString(), reason: cleanRecoveryReason(input.repairNotes) || "prompt recompile",
+            status: scenes[index].promptState === "stale" ? "invalidated" : "validated",
+          });
+        if (lastFailed?.rawPrompt && lastFailed.prompts?.[0])
+          history.push({
+            revision: priorRevision + 1, rawPrompt: lastFailed.rawPrompt, rawPromptHash: lastFailed.rawPromptHash ?? "",
+            effectivePrompt: lastFailed.prompts[0], effectivePromptHash: lastFailed.effectivePromptHash ?? "",
+            ...(lastFailed.promptValidation ? { promptValidation: lastFailed.promptValidation } : {}),
+            ...(lastFailed.promptValidation?.manifest ? { referenceManifest: lastFailed.promptValidation.manifest } : {}),
+            at: new Date().toISOString(), reason: `failed bounded recovery attempt: ${(lastFailed.errors ?? []).join("; ")}`,
+            status: "failed",
+          });
+        if (!replacement) {
+          const failed = lastFailed ?? { ...scenes[index], status: "planned" as const, promptState: "failed" as const };
+          scenes[index] = { ...failed, promptHistory: history, promptRevision: priorRevision + 1,
+            errors: [...new Set([...(failed.errors ?? []), `NATIVE_RECOMPILE_FAILED after ${attempts} attempt(s)`])] };
+          const failedRun = this.run(production, run.id);
+          this.deps.store.updateProductionRun(production, run.id, {
+            status: "paused", stage: "awaiting_human",
+            studio: { ...failedRun.studio!, scenes,
+              progress: { ...failedRun.studio!.progress, stage: "needs_attention", message: `Native prompt recompilation failed for ${scenes[index].id}` },
+              recovery: { ...(studio.recovery ?? { attempts: 0, maxAttempts }),
+                attempts: (studio.recovery?.attempts ?? 0) + totalAttempts, maxAttempts,
+                promptRecompiles: (studio.recovery?.promptRecompiles ?? 0) + recompiled.length,
+                lastAction: "prompt_recompile_failed", lastReason: cleanRecoveryReason(input.repairNotes),
+                lastError: (failed.errors ?? []).join("; "), lastCommandKey: commandKey, updatedAt: new Date().toISOString() },
+            },
+            errors: [...new Set([...failedRun.errors, `NATIVE_RECOMPILE_FAILED: ${scenes[index].title}: ${(failed.errors ?? []).join("; ")}`])],
+          }, { kind: "agent", id: "studio-recompile" }, `${commandKey}:failed`);
+          const readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run: this.run(production, run.id), apps: this.deps.apps });
+          return { ok: false, dryRun: false, studioId, runId: run.id, recompiledSceneIds: recompiled.map((row) => row.sceneId),
+            attempts: totalAttempts, promptHashes: Object.fromEntries(recompiled.map((row) => [row.sceneId, row.promptHash])),
+            readiness, failedSceneId: scenes[index].id, error: (failed.errors ?? []).join("; ") };
+        }
+        replacement = { ...replacement, promptHistory: history, promptRevision: priorRevision + 1, promptInvalidation: undefined };
+        scenes[index] = replacement;
+        recompiled.push({ sceneId: replacement.id, title: replacement.title, promptHash: replacement.effectivePromptHash ?? "",
+          attempts, issues: [] });
+        input.onProgress?.({ phase: "recompile", sceneId: replacement.id, done: position + 1, total: indexes.length,
+          message: `validated ${position + 1}/${indexes.length}: ${replacement.title}` });
+      }
+      const runScenes = this.nativeRunScenes({ ...studio, scenes }, scenes);
+      const scenePlan = run.scenePlan.map((row, index) => indexes.includes(index)
+        ? { ...runScenes[index], status: "planned" as const, attempts: 0, candidateId: undefined, validation: undefined,
+            errors: [...new Set([...(row.errors ?? []), "NATIVE_PROMPT_RECOMPILED: prompt and manifest replaced; render again"])] }
+        : row);
+      const recovery = { ...(studio.recovery ?? { attempts: 0, maxAttempts }),
+        attempts: (studio.recovery?.attempts ?? 0) + totalAttempts, maxAttempts,
+        promptRecompiles: (studio.recovery?.promptRecompiles ?? 0) + recompiled.length,
+        lastAction: "prompt_recompile", lastReason: cleanRecoveryReason(input.repairNotes),
+        lastError: undefined, lastCommandKey: commandKey, updatedAt: new Date().toISOString() };
+      this.deps.store.updateProductionRun(production, run.id, {
+        status: "paused", stage: "awaiting_human", scenePlan,
+        studio: { ...studio, scenes,
+          progress: { ...studio.progress, stage: "needs_attention", message: `Recompiled ${recompiled.length} native prompt(s); readiness audit pending` },
+          recovery },
+      }, { kind: "agent", id: "studio-recompile" }, commandKey);
+      let current = this.run(production, run.id);
+      let readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run: current, apps: this.deps.apps });
+      let resumed = false;
+      if (input.resume === true && readiness.ok) {
+        await this.control(studioId, production, "resume");
+        resumed = true;
+        current = this.run(production, run.id);
+        readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run: current, apps: this.deps.apps });
+      }
+      input.onProgress?.({ phase: "complete", done: indexes.length, total: indexes.length,
+        message: readiness.ok ? "all native prompts validated; readiness passed" : "prompts recompiled; readiness still has failures",
+        ...(readiness.ok ? {} : { error: readiness.issues.slice(0, 4).map((issue) => issue.message).join("; ") }) });
+      return { ok: readiness.ok, dryRun: false, studioId, runId: run.id,
+        recompiledSceneIds: recompiled.map((row) => row.sceneId), attempts: totalAttempts,
+        promptHashes: Object.fromEntries(recompiled.map((row) => [row.sceneId, row.promptHash])),
+        readiness, resumed };
+    } finally {
+      this.recoveryInFlight.delete(studioId);
+    }
+  }
+
   async revise(studioId: string, productionId: string | undefined, input: { sceneId?: string; instructions: string }) {
     const run = productionId ? this.run(productionId, studioId) : this.findRun((row) => row.studio?.studioId === studioId);
     const studio = run.studio!;
@@ -1448,7 +1656,8 @@ export class StudioService {
     return { analysis, effective: analysis.normalization.prompt, receipt: nativePromptReceipt(analysis, manifest) };
   }
 
-  private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip, index: number): Promise<StudioScenePlan> {
+  private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip, index: number,
+    options: { force?: boolean; repairNotes?: string; previousIssues?: NativePromptIssue[] } = {}): Promise<StudioScenePlan> {
     const wasAccepted = scene.status === "accepted";
     const snapshot = this.deps.store.snapshot(studio.productionId);
     // The episode dependency graph is the single authority for this clip's Picture manifest.
@@ -1472,7 +1681,7 @@ export class StudioService {
       appId: enhancer.id, mode: NATIVE_PROMPT_GENERATOR.mode, model: NATIVE_PROMPT_GENERATOR.model,
       maxLength: NATIVE_PROMPT_GENERATOR.maxLength, systemSha256: createHash("sha256").update(system).digest("hex") });
     const manifest = this.nativeManifest(snapshot, refs);
-    if (scene.compileKey === key && scene.prompts?.length) {
+    if (!options.force && scene.compileKey === key && scene.prompts?.length) {
       // A cached prompt is not trusted just because it exists. It is revalidated against the same
       // contract the execution endpoint uses before it can be marked compiled again.
       const raw = scene.rawPrompt ?? scene.prompts[0];
@@ -1495,10 +1704,19 @@ export class StudioService {
     // Reference images are visual identity and location guidance, not a framing template. The
     // generator must open on the actual dramatic action with the declared participants already
     // placed, and must never add an undeclared character to a tightly staged clip.
-    const brief = `${clip.seconds}-second multishot scene. ${clip.brief} `
+    const manifestLines = manifest.map((row, slot) =>
+      `Picture ${slot + 1} = ${row.kind === "setting" ? "environment" : row.kind === "prop" ? "prop" : "character"}: ${row.label ?? row.assetId}`).join("\n");
+    const repair = options.repairNotes?.trim();
+    const previous = (options.previousIssues ?? []).map((issue) => `${issue.code}: ${issue.message}`);
+    const brief = `${clip.seconds}-second multishot scene. ${clip.brief}\n\n`
+      + `Canonical reference manifest (ordered):\n${manifestLines}\n`
+      + "Define EVERY listed picture as its own <Subject N> in subject_definitions, citing the matching <Picture N>. "
+      + "An environment is a Subject, not a speaking character. Use only the declared characters; an off-screen voice is heard but is not visible and is not a reference subject. "
+      + "Map every action and every spoken line to the character named by the brief; never swap the two character subjects. "
       + "The attached reference images define identity and location only: do not copy an environment plate's composition or use a reference image as the opening frame. "
-      + "Open on the actual dramatic scene with the declared characters already positioned in their intended staging. "
-      + "Use only the characters this clip declares; an off-screen voice is heard but is not visible and is not a reference subject.";
+      + "Open on the actual dramatic scene with the declared characters already positioned in their intended staging."
+      + (repair ? `\nFocused repair direction: ${repair}` : "")
+      + (previous.length ? `\nThe previous prompt for this exact clip failed the native execution contract: ${previous.join("; ")}. Regenerate a complete compliant prompt without changing dialogue, character pair, location, duration or beats.` : "");
     const started = performance.now();
     const text = (await this.deps.runner.generateText(enhancer, {
       prompt_mode: NATIVE_PROMPT_GENERATOR.mode,
@@ -1648,15 +1866,26 @@ export class StudioService {
         }, actor, `native-identity:${productionId}:${kind}:${definition.key}:${studio.episodeId}`).lockedBlocks;
         block = Object.values(created).find((entry) => normalizeEntityKey(entry.key) === wanted && entry.kind === kind);
       } else {
-        const changed = block.source?.authority !== authority || block.source?.referenceRole !== role
+        // A reused legacy block may carry a generic placeholder ("the physical geography ... is
+        // fixed") instead of the persisted creative plan's actual visual identity. Before an
+        // accepted reference exists, the plan description is the current episode's design intent.
+        // Once an accepted image establishes the identity, its pixels and text are not rewritten.
+        const planText = clean(definition.description);
+        const textOverride = !acceptedAsset && planText && planText !== clean(block.text) ? planText : undefined;
+        const changed = Boolean(textOverride) || block.source?.authority !== authority || block.source?.referenceRole !== role
           || block.source?.referenceView !== view || (!block.source?.designIntent)
           || (definition.requiredAttributes?.length ? JSON.stringify(block.source?.requiredAttributes ?? []) !== JSON.stringify(definition.requiredAttributes) : false)
           || (kind === "PROP" && definition.critical === true && block.critical !== true);
         if (changed) {
           const updated = this.deps.store.recordLockedBlock(productionId, {
-            id: block.id, kind: block.kind, key: block.key, label: block.label, text: block.text,
+            id: block.id, kind: block.kind, key: block.key, label: block.label,
+            text: textOverride ?? block.text,
             ...(kind === "PROP" && definition.critical === true ? { critical: true } : {}),
-            source: { ...block.source, ...metadata },
+            source: { ...block.source, ...metadata,
+              ...(textOverride ? { designIntent: textOverride,
+                identityTextHistory: [...(block.source?.identityTextHistory ?? []), { text: block.text, hash: block.hash,
+                  reason: "Native creative-plan identity description replaced a stale reusable block text before reference generation",
+                  at: now(), commandKey: `native-identity-text:${productionId}:${block.id}:${studio.episodeId}` }] } : {}) },
           }, actor, `native-identity-meta:${productionId}:${block.id}:${authority}:${role}`).lockedBlocks;
           block = updated[block.id] ?? block;
         }
