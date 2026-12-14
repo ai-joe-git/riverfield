@@ -50,6 +50,12 @@ test("explicit assemble registers a playable film in the production-first Librar
     assert.ok(assembled.production_assets?.length, JSON.stringify(assembled));
     const delivered = assembled.production_assets[0];
     assert.equal(delivered.category, "episodes");
+    const again = resultData(await client.call("assemble", {
+      asset_ids: clips, production_id: "assembly-film", title: "The Explicit Assembly", category: "episodes",
+      request_id: "assembly-library-1",
+    }));
+    assert.equal(again.job_id, assembled.job_id, "the assembly request key returns the original deliverable");
+    assert.equal(again.production_assets[0].id, delivered.id);
     const library = await (await fetch(base + "/api/library/episodes")).json() as any;
     const film = library.episodes.find((row: any) => row.assetId === delivered.id);
     assert.ok(film, JSON.stringify(library.episodes.map((row: any) => [row.assetId, row.title])));

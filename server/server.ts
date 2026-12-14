@@ -4602,7 +4602,19 @@ const server = createServer(async (req, res) => {
       if (area === "sequences" && req.method === "POST" && id === "assemble") {
         const body = await (await toRequest(req)).json().catch(() => null) as {
           segments?: unknown; planId?: unknown; assetIds?: unknown; productionId?: unknown; episodeId?: unknown;
-          title?: unknown; category?: unknown; registerLibrary?: unknown } | null;
+          title?: unknown; category?: unknown; registerLibrary?: unknown; requestId?: unknown } | null;
+        const requestId = typeof body?.requestId === "string" ? body.requestId.slice(0, 200) : "";
+        const requestFile = requestId ? join(outDir, "assembly-requests", `${createHash("sha256").update(requestId).digest("hex")}.json`) : undefined;
+        if (requestFile && existsSync(requestFile)) {
+          try { return send(res, 200, JSON.parse(readFileSync(requestFile, "utf8"))); } catch { /* regenerate below */ }
+        }
+        const finishAssembly = (payload: any) => {
+          if (requestFile) {
+            try { mkdirSync(dirname(requestFile), { recursive: true }); writeFileSync(requestFile, JSON.stringify(payload)); }
+            catch { /* assembly is already complete; a cache write failure is not fatal */ }
+          }
+          return send(res, 200, payload);
+        };
         const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
         if (assetIds.length) {
           if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
@@ -4624,7 +4636,7 @@ const server = createServer(async (req, res) => {
           });
           const output = await media.concatMany(paths);
           const productionId = typeof body?.productionId === "string" ? body.productionId : "";
-          if (!productionId) return send(res, 200, output);
+          if (!productionId) return finishAssembly(output);
           const title = cleanText(body?.title) || "Assembly";
           const episodeId = typeof body?.episodeId === "string" && body.episodeId ? body.episodeId : undefined;
           const category = body?.category === "renders" ? "renders" : "episodes";
@@ -4636,7 +4648,7 @@ const server = createServer(async (req, res) => {
           for (const asset of assets)
             productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
               tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
-          return send(res, 200, { ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
+          return finishAssembly({ ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
             ({ id, kind: assetKind, label, category: assetCategory })) });
         }
         const segments = Array.isArray(body?.segments) ? body.segments : [];
@@ -4666,14 +4678,14 @@ const server = createServer(async (req, res) => {
           const productionId = plan.batches[0].values.production_id;
           const scope = { productionId, episodeId: plan.episodeId, sceneId: plan.sceneId };
           const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Director assembly", output.outputs);
-          return send(res, 200, { ...output, production_assets: assets.map(({id, kind, label, category}) => ({id, kind, label, category})) });
+          return finishAssembly({ ...output, production_assets: assets.map(({id, kind, label, category}) => ({id, kind, label, category})) });
         }
         try {
-          return send(res, 200, await media.concatMany(paths));
+          return finishAssembly(await media.concatMany(paths));
         } catch (e) {
           // Short chains can still be normalised by the bounded CPU editor if the fast copy
           // rejects mixed codecs; long chains must share the settings to be assembled.
-          if (paths.length <= 8) return send(res, 200, await media.run({ operation: "concat", paths }));
+          if (paths.length <= 8) return finishAssembly(await media.run({ operation: "concat", paths }));
           throw e;
         }
       }
