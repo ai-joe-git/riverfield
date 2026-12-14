@@ -2,10 +2,9 @@
 # The RiverField MCP server, next to the app: http://127.0.0.1:3010/mcp (HTTP, streamable).
 # Needs the web app (it calls its API). Pass --stdio to speak stdio instead.
 #
-# Surface: by default an agent only sees the five high-level tools (studio_produce,
-# studio_status, studio_control, studio_revise, studio_delivery). That is deliberate:
-# one commission beats sixty low-level choices. Set RIVERFIELD_MCP_SURFACE=full to
-# expose the engineering surface (run_app, plan_segments, productions, QA...).
+# Surface: exactly six execution tools (workflows, media_search, media_inspect,
+# run_workflow, job, assemble). There is no creative planner, prompt rewriter,
+# reference QA or Studio orchestration in this surface.
 set -Eeuo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

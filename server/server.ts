@@ -80,7 +80,7 @@ import { StudioMcp } from "./agent-mcp.ts";
 import { discoverModels } from "./model-discovery.ts";
 import { build as studioMcpServer } from "../mcp/server.ts";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {MediaTools, command, imageThumb, probe, videoPoster} from "./media.ts";
+import {MediaTools, command, imageThumb, probe, videoPoster, type AssemblyAudio, type AssemblyAudioTrack} from "./media.ts";
 import {NativeRuntime} from "./native-runtime.ts";
 import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
@@ -2450,6 +2450,106 @@ studioTextTasks.setRelease(async (signal) => {
   return acquireTextPhase(runner, { signal, staysResident: comfyWorkerStaysResident() });
 });
 
+/** The caller's explicit audio mix: resolved asset paths plus their provenance. No choice is made here. */
+type AssemblyAudioRequest = {
+  spec: AssemblyAudio;
+  refs: Array<{ asset_id: string; production_id: string; sha256: string }>;
+};
+function assemblyAudioRequest(body: {
+  audioTracks?: unknown; originalAudioVolume?: unknown;
+} | null): AssemblyAudioRequest | undefined {
+  const rawTracks = Array.isArray(body?.audioTracks) ? body!.audioTracks as Array<Record<string, unknown>> : [];
+  const hasOriginal = body?.originalAudioVolume !== undefined && body?.originalAudioVolume !== null;
+  if (!rawTracks.length && !hasOriginal) return undefined;
+  const originalVolume = hasOriginal ? Number(body!.originalAudioVolume) : 1;
+  const tracks: AssemblyAudioTrack[] = [];
+  const refs: AssemblyAudioRequest["refs"] = [];
+  const allSnapshots = productions.snapshots();
+  for (const [index, raw] of rawTracks.entries()) {
+    const assetId = typeof raw?.assetId === "string" ? raw.assetId.trim() : "";
+    if (!assetId) throw new InputError(`AUDIO_TRACK_INVALID: audio_tracks[${index}] needs an asset_id.`);
+    const requestedProduction = typeof raw?.productionId === "string" ? raw.productionId.trim() : "";
+    let found: { productionId: string; asset: { kind: string; path?: string; hash?: string } } | undefined;
+    for (const snapshot of allSnapshots) {
+      if (requestedProduction && snapshot.production.id !== requestedProduction) continue;
+      const asset = snapshot.assets[assetId] as { kind: string; path?: string; hash?: string } | undefined;
+      if (!asset) continue;
+      if (asset.kind !== "audio") throw new InputError(`AUDIO_TRACK_INVALID: ${assetId} is ${asset.kind}, not an audio asset.`);
+      if (!asset.path || !existsSync(asset.path)) throw new InputError(`AUDIO_TRACK_MISSING: ${assetId} has no readable file.`);
+      found = { productionId: snapshot.production.id, asset };
+      break;
+    }
+    if (!found) throw new InputError(`AUDIO_TRACK_MISSING: ${assetId}${requestedProduction ? ` in production ${requestedProduction}` : ""}`);
+    let path: string;
+    try { path = resolveMediaPath(found.asset.path, productionMediaRoots(outDir)); }
+    catch (error) { throw new InputError(`AUDIO_TRACK_UNSAFE: ${assetId}: ${(error as Error).message}`); }
+    const sha256 = hashFile(path);
+    if (found.asset.hash && found.asset.hash !== sha256) throw new InputError(`AUDIO_TRACK_HASH_MISMATCH: ${assetId}`);
+    tracks.push({
+      path, assetId, productionId: found.productionId,
+      sourceStart: raw.sourceStartSeconds === undefined ? undefined : Number(raw.sourceStartSeconds),
+      timelineStart: raw.timelineStartSeconds === undefined ? undefined : Number(raw.timelineStartSeconds),
+      duration: raw.durationSeconds === undefined ? undefined : Number(raw.durationSeconds),
+      volume: raw.volume === undefined ? undefined : Number(raw.volume),
+      fadeIn: raw.fadeInSeconds === undefined ? undefined : Number(raw.fadeInSeconds),
+      fadeOut: raw.fadeOutSeconds === undefined ? undefined : Number(raw.fadeOutSeconds),
+      loop: raw.loop === true,
+    });
+    refs.push({ asset_id: assetId, production_id: found.productionId, sha256 });
+  }
+  return { spec: { originalVolume, tracks }, refs };
+}
+/** A deterministic identity for one assembly request, used to reject conflicting request ids.
+ *  It is computed from the caller's raw arguments so a completed replay does not depend on the
+ *  source assets still being present. */
+function assemblyFingerprint(input: {
+  body: { audioTracks?: unknown; originalAudioVolume?: unknown } | null;
+  assetIds: string[]; segments: Array<{ id: string; file: string }>; productionId: string;
+  episodeId?: string; title?: string; category?: string;
+}) {
+  const rawTracks = Array.isArray(input.body?.audioTracks) ? input.body!.audioTracks as Array<Record<string, unknown>> : [];
+  const hasOriginal = input.body?.originalAudioVolume !== undefined && input.body?.originalAudioVolume !== null;
+  return createHash("sha256").update(JSON.stringify({
+    asset_ids: input.assetIds, segments: input.segments,
+    production_id: input.productionId, episode_id: input.episodeId ?? null,
+    title: input.title ?? null, category: input.category ?? null,
+    original_audio_volume: rawTracks.length || hasOriginal ? (hasOriginal ? Number(input.body!.originalAudioVolume) : 1) : null,
+    audio_tracks: rawTracks.map((track) => ({
+      asset_id: track?.assetId ?? null, production_id: track?.productionId ?? null,
+      source_start_seconds: track?.sourceStartSeconds ?? 0, timeline_start_seconds: track?.timelineStartSeconds ?? 0,
+      duration_seconds: track?.durationSeconds ?? null, volume: track?.volume ?? 1,
+      fade_in_seconds: track?.fadeInSeconds ?? 0, fade_out_seconds: track?.fadeOutSeconds ?? 0, loop: track?.loop === true,
+    })),
+  })).digest("hex");
+}
+/** The durable provenance of an explicit audio assembly: every input hash and every mix value. */
+function assemblyReceipt(input: {
+  requestId: string; videos: Array<Record<string, unknown>>; audio: AssemblyAudioRequest;
+  assembly: { originalAudioVolume: number; duration: number; video: Record<string, unknown>;
+    audio: Record<string, unknown> | null; outputSha256: string; tracks: Array<Record<string, unknown>> };
+}) {
+  return {
+    request_id: input.requestId || null,
+    videos: input.videos,
+    audio_assets: input.audio.refs,
+    original_audio_volume: input.assembly.originalAudioVolume,
+    audio_mix: input.assembly.tracks.map((track) => ({
+      asset_id: track.assetId, production_id: track.productionId, source_sha256: track.sha256,
+      source_start_seconds: track.sourceStartSeconds, timeline_start_seconds: track.timelineStartSeconds,
+      duration_seconds: track.durationSeconds, volume: track.volume,
+      fade_in_seconds: track.fadeInSeconds, fade_out_seconds: track.fadeOutSeconds, loop: track.loop,
+    })),
+    final_duration_seconds: input.assembly.duration,
+    video: input.assembly.video,
+    audio: input.assembly.audio ? {
+      codec: (input.assembly.audio as Record<string, unknown>).codec,
+      sample_rate: (input.assembly.audio as Record<string, unknown>).sampleRate,
+      channels: (input.assembly.audio as Record<string, unknown>).channels,
+    } : null,
+    output_sha256: input.assembly.outputSha256,
+  };
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://local");
@@ -4655,44 +4755,70 @@ const server = createServer(async (req, res) => {
       if (area === "sequences" && req.method === "POST" && id === "assemble") {
         const body = await (await toRequest(req)).json().catch(() => null) as {
           segments?: unknown; planId?: unknown; assetIds?: unknown; productionId?: unknown; episodeId?: unknown;
-          title?: unknown; category?: unknown; registerLibrary?: unknown; requestId?: unknown } | null;
+          title?: unknown; category?: unknown; registerLibrary?: unknown; requestId?: unknown;
+          audioTracks?: unknown; originalAudioVolume?: unknown } | null;
         const requestId = typeof body?.requestId === "string" ? body.requestId.slice(0, 200) : "";
+        const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
+        const segments = Array.isArray(body?.segments) ? body.segments as Array<{ id?: unknown; file?: unknown }> : [];
+        const productionId = typeof body?.productionId === "string" ? body.productionId : "";
+        const episodeId = typeof body?.episodeId === "string" && body.episodeId ? body.episodeId : undefined;
+        const title = cleanText(body?.title) || "Assembly";
+        const category = body?.category === "renders" ? "renders" : "episodes";
+        const fingerprint = assemblyFingerprint({
+          body, assetIds, segments: segments.map((seg) => ({ id: String(seg?.id ?? ""), file: String(seg?.file ?? "") })),
+          productionId, episodeId, title: cleanText(body?.title ?? ""), category,
+        });
         const requestFile = requestId ? join(outDir, "assembly-requests", `${createHash("sha256").update(requestId).digest("hex")}.json`) : undefined;
         if (requestFile && existsSync(requestFile)) {
-          try { return send(res, 200, JSON.parse(readFileSync(requestFile, "utf8"))); } catch { /* regenerate below */ }
+          try {
+            const stored = JSON.parse(readFileSync(requestFile, "utf8")) as any;
+            if (stored && typeof stored === "object" && typeof stored.fingerprint === "string" && stored.payload) {
+              if (stored.fingerprint !== fingerprint)
+                return send(res, 409, { error: `ASSEMBLY_REQUEST_CONFLICT: request_id ${requestId} was already used with different assembly inputs. Use a new request_id.`, code: "ASSEMBLY_REQUEST_CONFLICT" });
+              return send(res, 200, stored.payload);
+            }
+            return send(res, 200, stored);
+          } catch { /* regenerate below */ }
         }
+        // Resolve audio assets only after a replay has been ruled out.
+        const audio = assemblyAudioRequest(body);
         const finishAssembly = (payload: any) => {
           if (requestFile) {
-            try { mkdirSync(dirname(requestFile), { recursive: true }); writeFileSync(requestFile, JSON.stringify(payload)); }
+            try { mkdirSync(dirname(requestFile), { recursive: true }); writeFileSync(requestFile, JSON.stringify({ fingerprint, payload })); }
             catch { /* assembly is already complete; a cache write failure is not fatal */ }
           }
           return send(res, 200, payload);
         };
-        const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
         if (assetIds.length) {
           if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
           const allSnapshots = productions.snapshots();
-          const targetId = typeof body?.productionId === "string" ? body.productionId : "";
-          const snapshots = targetId
-            ? [...allSnapshots.filter((snapshot) => snapshot.production.id === targetId),
-               ...allSnapshots.filter((snapshot) => snapshot.production.id !== targetId)]
+          const snapshots = productionId
+            ? [...allSnapshots.filter((snapshot) => snapshot.production.id === productionId),
+               ...allSnapshots.filter((snapshot) => snapshot.production.id !== productionId)]
             : allSnapshots;
-          const paths = assetIds.map((assetId) => {
+          const paths: string[] = [];
+          const videoRefs: Array<Record<string, unknown>> = [];
+          for (const assetId of assetIds) {
+            let found: { path: string; hash?: string } | undefined;
             for (const snapshot of snapshots) {
               const asset = snapshot.assets[assetId];
               if (!asset) continue;
               if (asset.kind !== "video" || !asset.path || !existsSync(asset.path))
                 throw new InputError(`ASSEMBLY_ASSET_INVALID: ${assetId} is not a readable video asset.`);
-              return resolveMediaPath(asset.path, productionMediaRoots(outDir));
+              found = { path: resolveMediaPath(asset.path, productionMediaRoots(outDir)), hash: asset.hash };
+              break;
             }
-            throw new InputError(`ASSEMBLY_ASSET_MISSING: ${assetId}`);
-          });
-          const output = await media.concatMany(paths);
-          const productionId = typeof body?.productionId === "string" ? body.productionId : "";
-          if (!productionId) return finishAssembly(output);
-          const title = cleanText(body?.title) || "Assembly";
-          const episodeId = typeof body?.episodeId === "string" && body.episodeId ? body.episodeId : undefined;
-          const category = body?.category === "renders" ? "renders" : "episodes";
+            if (!found) throw new InputError(`ASSEMBLY_ASSET_MISSING: ${assetId}`);
+            const sha256 = hashFile(found.path);
+            if (found.hash && found.hash !== sha256) throw new InputError(`ASSEMBLY_ASSET_HASH_MISMATCH: ${assetId}`);
+            paths.push(found.path);
+            videoRefs.push({ asset_id: assetId, sha256 });
+          }
+          const output: any = audio
+            ? await media.assembleWithAudio(paths, audio.spec)
+            : await media.concatMany(paths);
+          const receipt = audio ? assemblyReceipt({ requestId, videos: videoRefs, audio, assembly: output.assembly }) : undefined;
+          if (!productionId) return finishAssembly(receipt ? { ...output, receipt } : output);
           const snapshot = productions.snapshot(productionId);
           const scope = checkedProductionScope(snapshot, { productionId, ...(episodeId ? { episodeId } : {}),
             asset: { productionId, ...(episodeId ? { episodeId } : {}), label: title, category } });
@@ -4702,17 +4828,19 @@ const server = createServer(async (req, res) => {
             productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
               tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
           return finishAssembly({ ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
-            ({ id, kind: assetKind, label, category: assetCategory })) });
+            ({ id, kind: assetKind, label, category: assetCategory })), ...(receipt ? { receipt } : {}) });
         }
-        const segments = Array.isArray(body?.segments) ? body.segments : [];
         if (!segments.length || segments.length > 512) throw new InputError("assemble needs 1 to 512 approved segments or ordered assetIds");
         const plan = typeof body?.planId === "string" ? workspaceProduction.batchPlan(body.planId) : undefined;
         if (body?.planId !== undefined) {
           localAccess(req);
           if (guard.hosted) return send(res, 403, { error: "Director batch assembly is local-only" });
+          if (audio) throw new InputError("AUDIO_PLAN_UNSUPPORTED: explicit audio mixing is not available for Director plan assemblies.");
           if (!plan || segments.length !== plan.batches.length) throw new InputError("Assembly needs one completed render per planned batch.");
         }
-        const paths = segments.map((seg, index) => {
+        const paths: string[] = [];
+        const videoRefs: Array<Record<string, unknown>> = [];
+        segments.forEach((seg, index) => {
           const s = seg as { id?: unknown; file?: unknown };
           if (typeof s.id !== "string" || typeof s.file !== "string") throw new InputError("every segment needs a history id and a video file");
           if (plan) {
@@ -4724,14 +4852,19 @@ const server = createServer(async (req, res) => {
           }
           const file = history.file(s.id, s.file, me);
           if (!file) throw new InputError(`segment ${s.id}: unknown video ${s.file}`);
-          return file;
+          paths.push(file);
+          videoRefs.push({ history_id: s.id, file: s.file, sha256: hashFile(file) });
         });
         if (plan) {
           const output = await media.concatMany(paths, plan.batches.map(batch => batch.frames));
-          const productionId = plan.batches[0].values.production_id;
-          const scope = { productionId, episodeId: plan.episodeId, sceneId: plan.sceneId };
+          const planProductionId = plan.batches[0].values.production_id;
+          const scope = { productionId: planProductionId, episodeId: plan.episodeId, sceneId: plan.sceneId };
           const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Director assembly", output.outputs);
           return finishAssembly({ ...output, production_assets: assets.map(({id, kind, label, category}) => ({id, kind, label, category})) });
+        }
+        if (audio) {
+          const output = await media.assembleWithAudio(paths, audio.spec);
+          return finishAssembly({ ...output, receipt: assemblyReceipt({ requestId, videos: videoRefs, audio, assembly: output.assembly }) });
         }
         try {
           return finishAssembly(await media.concatMany(paths));

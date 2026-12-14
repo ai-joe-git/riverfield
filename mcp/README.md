@@ -91,7 +91,8 @@ is reported as failed; Riverfield does not rewrite prompts or retry automaticall
 
 ### `assemble`
 
-Losslessly assemble the ordered clips selected by the external agent:
+Losslessly assemble the ordered clips selected by the external agent. Without audio arguments
+this is the same video-only concatenation as before:
 
 ```jsonc
 {
@@ -103,10 +104,51 @@ Losslessly assemble the ordered clips selected by the external agent:
 }
 ```
 
-No automatic reordering, transitions, music, dialogue or padding. When `production_id` and
-`title` are supplied, the final video is archived as a production asset tagged
-`library-deliverable` and appears in the production-first Library. `segments` with
+Add explicitly placed audio against the final video timeline:
+
+```jsonc
+{
+  "asset_ids": ["asset-scene-1", "asset-scene-2", "asset-scene-3"],
+  "production_id": "south-park",
+  "title": "Recess Is Free — Part 1",
+  "category": "episodes",
+  "original_audio_volume": 0,
+  "audio_tracks": [
+    {
+      "asset_id": "asset-opening-theme",
+      "production_id": "south-park",
+      "source_start_seconds": 0,
+      "timeline_start_seconds": 0,
+      "volume": 1,
+      "fade_in_seconds": 0,
+      "fade_out_seconds": 1.5,
+      "loop": false
+    }
+  ],
+  "request_id": "recess-opening-v1"
+}
+```
+
+- `original_audio_volume`: `0` removes the clips' native audio (replace it with the soundtrack);
+  `1` preserves dialogue, ambience and effects. Default `1` when any audio argument is present.
+- `audio_tracks`: ordered, independent tracks. Each has an audio asset ID, an optional owning
+  production, a source offset, a timeline position, an optional duration, a volume, fade-in and
+  fade-out durations, and `loop` (default `false`). Tracks may overlap and are mixed together.
+- The video timeline is authoritative: longer audio is trimmed, shorter audio is followed by
+  silence, and audio never extends or shortens the video.
+- The final fade-out ends at the audible end of the track, including when the video trims it.
+- Video packets are stream-copied; only the new audio mix is encoded (AAC 48 kHz stereo 320 kbps).
+- No automatic music selection, beat sync, reordering, transitions, dialogue changes or padding.
+
+When `production_id` and `title` are supplied, the final video is archived as a production asset
+tagged `library-deliverable` and appears in the production-first Library. `segments` with
 `history_id`/`file` is available when clips were not archived as production assets.
+
+The optional `receipt` records ordered video asset IDs and SHA-256 hashes, ordered audio asset IDs
+and SHA-256 hashes, the exact mixing parameters, the original audio volume, final duration, video
+codec/resolution, audio codec/sample rate/channels and the final output SHA-256. Reusing a
+`request_id` with identical inputs returns the original assembly; conflicting inputs return
+`ASSEMBLY_REQUEST_CONFLICT`.
 
 ## Technical safeguards retained
 

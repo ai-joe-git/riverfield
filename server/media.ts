@@ -1,6 +1,6 @@
 // Generic, bounded CPU utilities. No scene/storyboard/project orchestration or raw shell/filters.
 import {spawn} from "node:child_process";
-import {mkdirSync,readFileSync,existsSync,writeFileSync,statSync} from "node:fs";
+import {mkdirSync,readFileSync,existsSync,writeFileSync,statSync,rmSync} from "node:fs";
 import {join,resolve,extname,relative} from "node:path";
 import {createHash,randomUUID} from "node:crypto";
 import {z} from "zod";
@@ -39,6 +39,11 @@ export async function imageThumb(source:string,width:number,cacheDir:string):Pro
 
 export async function probe(path:string){const d=JSON.parse(await command("ffprobe",["-v","error",...input(path),"-show_streams","-show_format","-of","json"]));const v=d.streams?.find((s:any)=>s.codec_type==="video");const rate=String(v?.r_frame_rate||"0/1").split("/").map(Number);const fps=rate[1]?rate[0]/rate[1]:rate[0]||0;return {width:v?.width||0,height:v?.height||0,fps:Number.isFinite(fps)?Math.round(fps*1000)/1000:0,duration:Number(d.format?.duration)||0,audio:!!d.streams?.some((s:any)=>s.codec_type==="audio"),format:d.format?.format_name};}
 export const mediaSchema=z.object({operation:z.enum(["probe","frame","audio","concat","mix"]),path:z.string().optional(),paths:z.array(z.string()).max(8).optional(),seconds:z.number().min(0).max(36000).default(0),volumes:z.array(z.number().min(0).max(2)).max(4).optional()});
+/** One explicitly placed audio track. Every value is the caller's, never inferred. */
+export type AssemblyAudioTrack={path:string;assetId?:string;productionId?:string;sourceStart?:number;
+  timelineStart?:number;duration?:number;volume?:number;fadeIn?:number;fadeOut?:number;loop?:boolean};
+/** The caller's complete audio mix for one explicit video assembly. */
+export type AssemblyAudio={originalVolume?:number;tracks:AssemblyAudioTrack[]};
 export class MediaTools {
   out:string;root:string;
   constructor(out:string,root:string){this.out=out;this.root=root;}
@@ -82,6 +87,170 @@ export class MediaTools {
     const output={file:"export.mp4",path:resolve(file),type:"video",metadata,url:`/api/media/${id}/files/export.mp4`};
     atomic(join(dir,"meta.json"),{id,operation:"concat",inputs:[],outputs:[output]});
     return {id,outputs:[output]};
+  }
+
+  /** Detailed ffprobe view (streams + container) used only by the explicit audio assembly. */
+  private async detail(path:string){
+    return JSON.parse(await command("ffprobe",["-v","error",...input(path),"-show_streams","-show_format","-of","json"])) as {
+      streams?:Record<string,any>[];format?:Record<string,any>;
+    };
+  }
+
+  /** One ordered video timeline, video packets copied without re-encoding. */
+  private async concatVideoCopy(paths:string[]){
+    const dir=join(this.out,"media",".assembly",randomUUID());
+    mkdirSync(dir,{recursive:true});
+    const file=join(dir,"base.mp4"),list=join(dir,"concat.txt");
+    const quote=(p:string)=>`file '${p.replace(/'/g,"'\\''")}'`;
+    writeFileSync(list,paths.map(quote).join("\n")+"\n");
+    try{
+      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,
+        "-c","copy","-an","-movflags","+faststart",file]);
+      const info=await this.detail(file);
+      if(!info.streams?.some(stream=>stream.codec_type==="video")||!(Number(info.format?.duration)>0))
+        throw new Error("the copied timeline has no measurable video stream");
+      return {file,dir};
+    }catch(error){
+      rmSync(dir,{recursive:true,force:true});
+      throw new InputError(`ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`);
+    }
+  }
+
+  /**
+   * Explicit audio assembly: the caller fixes the ordered video timeline and the exact audio
+   * placement. Video packets stay copied; only the requested audio mix is encoded. No creative
+   * choice, beat sync, normalization or track selection happens here.
+   */
+  async assembleWithAudio(paths:string[],audio:AssemblyAudio){
+    if(!paths.length)throw new InputError("Provide at least one video segment to assemble.");
+    const tracks=Array.isArray(audio.tracks)?audio.tracks:[];
+    const originalVolume=audio.originalVolume===undefined?1:Number(audio.originalVolume);
+    if(!Number.isFinite(originalVolume)||originalVolume<0||originalVolume>2)
+      throw new InputError("AUDIO_ORIGINAL_VOLUME_INVALID: original_audio_volume must be a finite number between 0 and 2.");
+    const segments:Array<{path:string;duration:number;hasAudio:boolean}>=[];
+    for(const [index,path] of paths.entries()){
+      const info=await this.detail(path);
+      const video=info.streams?.find(stream=>stream.codec_type==="video");
+      if(!video)throw new InputError(`ASSEMBLY_SEGMENT_INVALID: segment ${index+1} has no video stream.`);
+      const rate=String(video.r_frame_rate||video.avg_frame_rate||"").split("/").map(Number);
+      const fps=rate[1]?rate[0]/rate[1]:rate[0];
+      const duration=Number(info.format?.duration)||Number(video.duration)||(Number(video.nb_frames)&&fps?Number(video.nb_frames)/fps:0);
+      if(!(duration>0))throw new InputError(`ASSEMBLY_SEGMENT_INVALID: segment ${index+1} has no measurable duration.`);
+      segments.push({path,duration,hasAudio:Boolean(info.streams?.find(stream=>stream.codec_type==="audio"))});
+    }
+    // The final ordered video timeline is established first. Audio is then placed against it.
+    const base=await this.concatVideoCopy(paths);
+    try{
+      const baseInfo=await this.detail(base.file);
+      const video=baseInfo.streams?.find(stream=>stream.codec_type==="video");
+      const finalDuration=Number(baseInfo.format?.duration)||0;
+      if(!video||!(finalDuration>0))throw new InputError("ASSEMBLY_VIDEO_INVALID: the assembled video timeline could not be measured.");
+      const prepared:Array<{path:string;assetId?:string;productionId?:string;sourceStart:number;timelineStart:number;
+        playDuration:number;volume:number;fadeIn:number;fadeOut:number;loop:boolean;sourceDuration:number;sourceSha256:string}>=[];
+      for(const [index,track] of tracks.entries()){
+        const label=track.assetId||track.path||`track ${index+1}`;
+        const sourceStart=track.sourceStart===undefined?0:Number(track.sourceStart);
+        const timelineStart=track.timelineStart===undefined?0:Number(track.timelineStart);
+        const volume=track.volume===undefined?1:Number(track.volume);
+        const fadeIn=track.fadeIn===undefined?0:Number(track.fadeIn);
+        const fadeOut=track.fadeOut===undefined?0:Number(track.fadeOut);
+        const requested=track.duration===undefined?undefined:Number(track.duration);
+        const loop=track.loop===true;
+        if(!Number.isFinite(sourceStart)||sourceStart<0)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: source_start_seconds must be a finite number >= 0.`);
+        if(!Number.isFinite(timelineStart)||timelineStart<0)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: timeline_start_seconds must be a finite number >= 0.`);
+        if(!Number.isFinite(volume)||volume<0||volume>2)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: volume must be a finite number between 0 and 2.`);
+        if(!Number.isFinite(fadeIn)||fadeIn<0)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: fade_in_seconds must be a finite number >= 0.`);
+        if(!Number.isFinite(fadeOut)||fadeOut<0)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: fade_out_seconds must be a finite number >= 0.`);
+        if(requested!==undefined&&(!Number.isFinite(requested)||requested<=0))throw new InputError(`AUDIO_TRACK_INVALID: ${label}: duration_seconds must be a finite number > 0 when provided.`);
+        if(timelineStart>=finalDuration)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: timeline_start_seconds ${timelineStart.toFixed(3)} is at or after the ${finalDuration.toFixed(3)} s video end.`);
+        const info=await this.detail(track.path);
+        const source=info.streams?.find(stream=>stream.codec_type==="audio");
+        if(!source)throw new InputError(`AUDIO_TRACK_INVALID: ${label} has no audio stream.`);
+        const sourceDuration=Number(info.format?.duration)||Number(source.duration)||0;
+        if(!(sourceDuration>0))throw new InputError(`AUDIO_TRACK_INVALID: ${label} has no measurable duration.`);
+        if(sourceStart>=sourceDuration)throw new InputError(`AUDIO_TRACK_INVALID: ${label}: source_start_seconds ${sourceStart.toFixed(3)} is at or after the ${sourceDuration.toFixed(3)} s source end.`);
+        const available=sourceDuration-sourceStart;
+        const remaining=finalDuration-timelineStart;
+        const playDuration=Math.min(remaining,loop?Infinity:available,requested??Infinity);
+        if(!(playDuration>0.0005))throw new InputError(`AUDIO_TRACK_INVALID: ${label}: the requested track has no audible duration on the final timeline.`);
+        prepared.push({path:track.path,assetId:track.assetId,productionId:track.productionId,sourceStart,timelineStart,
+          playDuration,volume,fadeIn:Math.min(fadeIn,playDuration),fadeOut:Math.min(fadeOut,playDuration),loop,sourceDuration,
+          sourceSha256:createHash("sha256").update(readFileSync(track.path)).digest("hex")});
+      }
+      const args=["-hide_banner","-loglevel","error","-y","-i",base.file];
+      const filter:string[]=[];
+      let nextInput=1;
+      const originalLabels:string[]=[];
+      if(originalVolume>0){
+        for(const [index,segment] of segments.entries()){
+          if(segment.hasAudio){
+            args.push("-i",segment.path);
+            filter.push(`[${nextInput++}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${segment.duration.toFixed(9)},asetpts=PTS-STARTPTS[aorig${index}]`);
+          }else{
+            filter.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${segment.duration.toFixed(9)},asetpts=PTS-STARTPTS[aorig${index}]`);
+          }
+          originalLabels.push(`[aorig${index}]`);
+        }
+        filter.push(originalLabels.length===1
+          ? `${originalLabels[0]}volume=${originalVolume}[aorigv]`
+          : `${originalLabels.join("")}concat=n=${originalLabels.length}:v=0:a=1,volume=${originalVolume}[aorigv]`);
+      }
+      const trackLabels:string[]=[];
+      for(const [index,track] of prepared.entries()){
+        args.push("-i",track.path);
+        const loopSamples=Math.max(1,Math.round((track.sourceDuration-track.sourceStart)*48000));
+        const chain:string[]=track.loop
+          ? [`atrim=start=${track.sourceStart.toFixed(9)}`,`asetpts=PTS-STARTPTS`,"aresample=48000","aformat=sample_fmts=fltp:channel_layouts=stereo",
+             `aloop=loop=-1:size=${loopSamples}`,`atrim=duration=${track.playDuration.toFixed(9)}`,`asetpts=PTS-STARTPTS`]
+          : [`atrim=start=${track.sourceStart.toFixed(9)}:duration=${track.playDuration.toFixed(9)}`,`asetpts=PTS-STARTPTS`,
+             "aresample=48000","aformat=sample_fmts=fltp:channel_layouts=stereo"];
+        if(track.fadeIn>0)chain.push(`afade=t=in:st=0:d=${track.fadeIn.toFixed(9)}`);
+        if(track.fadeOut>0)chain.push(`afade=t=out:st=${Math.max(0,track.playDuration-track.fadeOut).toFixed(9)}:d=${track.fadeOut.toFixed(9)}`);
+        if(track.volume!==1)chain.push(`volume=${track.volume}`);
+        if(track.timelineStart>0)chain.push(`adelay=${Math.round(track.timelineStart*1000)}|${Math.round(track.timelineStart*1000)}`);
+        filter.push(`[${nextInput++}:a]${chain.join(",")}[atrk${index}]`);
+        trackLabels.push(`[atrk${index}]`);
+      }
+      const mixLabels=[...(originalVolume>0?["[aorigv]"]:[]),...trackLabels];
+      const limiter="alimiter=limit=0.95:level=0:latency=1";
+      if(mixLabels.length===1)filter.push(`${mixLabels[0]}${limiter},apad,atrim=duration=${finalDuration.toFixed(9)}[aout]`);
+      else if(mixLabels.length>1)filter.push(`${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=longest:dropout_transition=0:normalize=0,${limiter},apad,atrim=duration=${finalDuration.toFixed(9)}[aout]`);
+      const id=randomUUID(),dir=join(this.out,"media",id);mkdirSync(dir,{recursive:true});
+      const file=join(dir,"export.mp4");
+      if(mixLabels.length)args.push("-filter_complex_threads","1","-filter_complex",filter.join(";"),"-map","0:v:0","-map","[aout]",
+        "-c:v","copy","-c:a","aac","-ar","48000","-ac","2","-b:a","320k","-movflags","+faststart",file);
+      else args.push("-map","0:v:0","-c:v","copy","-an","-movflags","+faststart",file);
+      await command("ffmpeg",args);
+      const measured=await this.detail(file);
+      const outputVideo=measured.streams?.find(stream=>stream.codec_type==="video");
+      const outputAudio=measured.streams?.find(stream=>stream.codec_type==="audio");
+      const outputDuration=Number(measured.format?.duration)||0;
+      if(!outputVideo)throw new Error("ASSEMBLY_OUTPUT_INVALID: the assembled video has no video stream.");
+      if(mixLabels.length&&!outputAudio)throw new Error("ASSEMBLY_OUTPUT_INVALID: the assembled video has no audio stream.");
+      if(!(Math.abs(outputDuration-finalDuration)<=0.1))
+        throw new Error(`ASSEMBLY_SYNC_INVALID: the assembled duration ${outputDuration.toFixed(3)} s differs from the ${finalDuration.toFixed(3)} s video timeline.`);
+      const metadata=await probe(file);
+      const output={file:"export.mp4",path:resolve(file),type:"video",metadata,url:`/api/media/${id}/files/export.mp4`};
+      const assembly={
+        originalAudioVolume:originalVolume,
+        duration:outputDuration||metadata.duration,
+        video:{codec:String(outputVideo.codec_name||""),width:Number(outputVideo.width)||metadata.width,
+          height:Number(outputVideo.height)||metadata.height,fps:metadata.fps},
+        audio:outputAudio?{codec:String(outputAudio.codec_name||""),sampleRate:Number(outputAudio.sample_rate)||null,
+          channels:Number(outputAudio.channels)||null}:null,
+        outputSha256:createHash("sha256").update(readFileSync(file)).digest("hex"),
+        tracks:prepared.map(track=>({assetId:track.assetId??null,productionId:track.productionId??null,
+          sha256:track.sourceSha256,sourceStartSeconds:track.sourceStart,timelineStartSeconds:track.timelineStart,
+          durationSeconds:track.playDuration,volume:track.volume,fadeInSeconds:track.fadeIn,
+          fadeOutSeconds:track.fadeOut,loop:track.loop})),
+      };
+      atomic(join(dir,"meta.json"),{id,operation:"assemble-audio",
+        inputs:prepared.map(track=>({assetId:track.assetId,productionId:track.productionId,path:track.path,sha256:track.sourceSha256})),
+        outputs:[output],assembly});
+      return {id,outputs:[output],assembly};
+    }finally{
+      rmSync(base.dir,{recursive:true,force:true});
+    }
   }
 
   async masterStudioAudio(source: string) {

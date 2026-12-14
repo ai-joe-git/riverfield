@@ -441,7 +441,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
 
   server.registerTool("assemble", {
     title: "Assemble explicitly selected media",
-    description: "Losslessly concatenate the ordered video assets selected by the external agent. No automatic reordering, transitions, music, dialogue or padding. Provide ordered asset_ids (production videos) or History segments. When production_id and title are supplied, the final video is archived as a production asset tagged library-deliverable and appears in the production-first Library.",
+    description: "Losslessly concatenate the ordered video assets selected by the external agent and optionally mix explicitly placed audio tracks against the final timeline. No automatic reordering, transitions, soundtrack selection, beat sync, dialogue changes or padding. Provide ordered asset_ids (production videos) or History segments. When production_id and title are supplied, the final video is archived as a production asset tagged library-deliverable and appears in the production-first Library. Without audio arguments the assembly is the same lossless video-only concatenation as before.",
     inputSchema: {
       asset_ids: z.array(z.string().max(200)).max(512).optional().describe("Ordered production video asset IDs."),
       segments: z.array(z.object({ history_id: z.string().max(200), file: z.string().max(240) })).max(512).optional().describe("Ordered History video outputs; use when the clips were not archived as production assets."),
@@ -449,9 +449,21 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       episode_id: z.string().max(160).optional(),
       title: z.string().max(200).optional().describe("Final film title shown in the Library."),
       category: z.enum(["episodes", "renders"]).optional().describe("Default episodes when a title is supplied."),
-      request_id: z.string().max(200).optional(),
+      original_audio_volume: z.number().min(0).max(2).optional().describe("Volume of the clips' native audio in the final mix. 0 removes it (replace with a soundtrack); 1 preserves dialogue and ambience. Default 1 when any audio argument is present."),
+      audio_tracks: z.array(z.object({
+        asset_id: z.string().min(1).max(200).describe("Production audio asset ID."),
+        production_id: z.string().max(160).optional().describe("Production that owns the audio asset; omit to search all productions."),
+        source_start_seconds: z.number().min(0).optional().describe("Start offset inside the source audio. Default 0."),
+        timeline_start_seconds: z.number().min(0).optional().describe("Placement on the final video timeline. Default 0."),
+        duration_seconds: z.number().positive().optional().describe("Playback duration; default runs to the source end or the video end."),
+        volume: z.number().min(0).max(2).optional().describe("Track gain. Default 1."),
+        fade_in_seconds: z.number().min(0).optional().describe("Fade-in duration. Default 0."),
+        fade_out_seconds: z.number().min(0).optional().describe("Fade-out duration at the end of the audible interval. Default 0."),
+        loop: z.boolean().optional().describe("Loop the source to fill its playback interval. Default false."),
+      })).max(64).optional().describe("Explicitly placed audio tracks mixed against the final video timeline. Tracks may overlap. Nothing is selected or reordered for you."),
+      request_id: z.string().max(200).optional().describe("Durable idempotency key. The same key with identical inputs returns the original assembly; different inputs are rejected."),
     },
-  }, async ({ asset_ids, segments, production_id, episode_id, title, category, request_id }) => {
+  }, async ({ asset_ids, segments, production_id, episode_id, title, category, original_audio_volume, audio_tracks, request_id }) => {
     try {
       if (!asset_ids?.length && !segments?.length) throw new InputError("Pass ordered asset_ids or segments.");
       if (asset_ids?.length && segments?.length) throw new InputError("Pass asset_ids or segments, not both.");
@@ -459,6 +471,17 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
         ...(asset_ids?.length ? { assetIds: asset_ids } : { segments: segments!.map((row) => ({ id: row.history_id, file: row.file })) }),
         ...(production_id ? { productionId: production_id } : {}), ...(episode_id ? { episodeId: episode_id } : {}),
         ...(title ? { title } : {}), ...(category ? { category } : {}), ...(request_id ? { requestId: request_id } : {}),
+        ...(original_audio_volume !== undefined ? { originalAudioVolume: original_audio_volume } : {}),
+        ...(audio_tracks?.length ? { audioTracks: audio_tracks.map((track) => ({
+          assetId: track.asset_id, ...(track.production_id ? { productionId: track.production_id } : {}),
+          ...(track.source_start_seconds !== undefined ? { sourceStartSeconds: track.source_start_seconds } : {}),
+          ...(track.timeline_start_seconds !== undefined ? { timelineStartSeconds: track.timeline_start_seconds } : {}),
+          ...(track.duration_seconds !== undefined ? { durationSeconds: track.duration_seconds } : {}),
+          ...(track.volume !== undefined ? { volume: track.volume } : {}),
+          ...(track.fade_in_seconds !== undefined ? { fadeInSeconds: track.fade_in_seconds } : {}),
+          ...(track.fade_out_seconds !== undefined ? { fadeOutSeconds: track.fade_out_seconds } : {}),
+          ...(track.loop !== undefined ? { loop: track.loop } : {}),
+        })) } : {}),
       };
       const output = await call("/api/sequences/assemble", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(body) });
@@ -467,6 +490,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
         outputs: (output.outputs ?? []).map((item: Any) => ({ type: item.type, file: item.file, name: item.name,
           ...(item.url ? { url: item.url } : {}), ...(item.hash ? { sha256: item.hash } : {}), ...(item.metadata ? { metadata: item.metadata } : {}) })),
         ...(output.production_assets ? { production_assets: output.production_assets } : {}),
+        ...(output.receipt ? { receipt: output.receipt } : {}),
       }, true);
     } catch (error) { return fail(error); }
   });
