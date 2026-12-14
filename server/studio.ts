@@ -31,6 +31,9 @@ import { canonicalAppearanceText, referenceEligibility } from "./studio-referenc
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
 import { nativeDependencyGraph, type NativeClipDependency } from "./studio-dependencies.ts";
+import { analyzeNativePrompt, nativePromptReceipt, type NativeManifestReference, type NativePromptIssue } from "./native-prompt-contract.ts";
+import { auditNativeProductionReadiness } from "./studio-readiness.ts";
+import { classifyStudioFailure } from "./studio-failure.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioCompileProgress, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -470,6 +473,12 @@ export class StudioService {
         ...(scene.qa ? { qa: scene.qa.status, findings: scene.qa.findings.slice(0, 4), blockingFindings: scene.qa.blockingFindings,
           matchedLines: scene.qa.matchedLines, intendedLines: scene.qa.intendedLines, maxHeadHeightPct: scene.qa.maxHeadHeightPct } : {}),
         ...(scene.warnings?.length ? { warnings: scene.warnings.slice(0, 4) } : {}),
+        ...(scene.promptState ? { promptState: scene.promptState } : {}),
+        ...(scene.rawPromptHash ? { rawPromptHash: scene.rawPromptHash } : {}),
+        ...(scene.effectivePromptHash ? { effectivePromptHash: scene.effectivePromptHash } : {}),
+        ...(scene.promptValidation ? { promptValidation: { ok: scene.promptValidation.ok,
+          issues: scene.promptValidation.issues.slice(0, 8),
+          normalization: scene.promptValidation.normalization } } : {}),
       })),
       qa: studio.qa,
       intelligence: studio.intelligence ?? [],
@@ -490,8 +499,7 @@ export class StudioService {
       scriptReview: studio.scriptReview,
       ...(studio.progress.stage === "needs_attention" || run.status === "paused" && run.errors.length ? {
         error: studio.progress.stage === "needs_attention" ? studio.progress.message ?? run.errors.at(-1) : run.errors.at(-1),
-        failure_code: /Cannot safely release ComfyUI models/i.test(run.errors.at(-1) || "") ? "MEMORY_PRESSURE"
-          : /MEMORY_PRESSURE|WORKER_CRASHED|RENDER_ADMISSION_UNAVAILABLE|LIVE_HISTORY_LOST/.exec(run.errors.at(-1) || "")?.[0],
+        failure_code: classifyStudioFailure(run.errors.at(-1)),
       } : {}),
     };
   }
@@ -544,6 +552,27 @@ export class StudioService {
     else {
       this.paused.delete(studioId);
       this.aborts.delete(studioId);
+      // A native render must pass the same deterministic readiness audit the HTTP endpoint uses
+      // before a GPU reservation is even considered. This also protects a production that was
+      // compiled before the contract existed.
+      const hasPreparedNativePrompts = run.scenePlan.some((scene) => Boolean(scene.renderConfig?.global_prompt))
+        || (run.studio?.scenes ?? []).some((scene) => scene.status === "compiled" || scene.status === "accepted");
+      if (run.studio?.options.creative === "native" && hasPreparedNativePrompts
+          && ["render", "awaiting_human"].includes(String(run.stage ?? "")) && run.scenePlan.length) {
+        const readiness = auditNativeProductionReadiness({
+          snapshot: this.deps.store.snapshot(productionId), run, apps: this.deps.apps,
+        });
+        if (!readiness.ok) {
+          const detail = readiness.clips.filter((clip) => !clip.ok)
+            .map((clip) => `clip ${clip.index + 1} (${clip.title}): ${clip.issues.map((issue) => issue.message).join("; ")}`)
+            .join(" || ");
+          this.deps.store.updateProductionRun(productionId, studioId, {
+            status: "paused", stage: "awaiting_human",
+            errors: [...new Set([...run.errors, `NATIVE_RENDER_READINESS_FAILED: ${detail}`])],
+          }, { kind: "agent", id: "studio" }, `studio:${studioId}:resume-readiness:${run.revision}`);
+          throw new Error(`NATIVE_RENDER_READINESS_FAILED: ${detail}`);
+        }
+      }
       // A failure before the first render is a setup problem (a missing reference, an unreachable
       // place): the harness creates the assets and resumes. Only a rendered scene waiting for a
       // decision needs studio_revise.
@@ -1404,7 +1433,23 @@ export class StudioService {
     };
   }
 
+  private nativeManifest(snapshot: ProductionSnapshot, refs: SceneReferences): NativeManifestReference[] {
+    return (refs.pictures ?? []).map((picture) => {
+      const asset = snapshot.assets[picture.assetId];
+      const block = picture.blockId ? snapshot.lockedBlocks[picture.blockId] : undefined;
+      return { picture: picture.picture, assetId: picture.assetId, label: picture.label, kind: picture.kind,
+        ...(picture.key ? { key: picture.key } : {}), ...(picture.blockId ? { blockId: picture.blockId } : {}),
+        ...(asset?.hash ? { hash: asset.hash } : {}), ...(block?.text ? { text: block.text } : {}) };
+    });
+  }
+
+  private nativePromptState(raw: string, manifest: NativeManifestReference[]) {
+    const analysis = analyzeNativePrompt(raw, manifest, { allowStandalonePictures: false });
+    return { analysis, effective: analysis.normalization.prompt, receipt: nativePromptReceipt(analysis, manifest) };
+  }
+
   private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip, index: number): Promise<StudioScenePlan> {
+    const wasAccepted = scene.status === "accepted";
     const snapshot = this.deps.store.snapshot(studio.productionId);
     // The episode dependency graph is the single authority for this clip's Picture manifest.
     // It resolves environment aliases and excludes the rest of the franchise catalog.
@@ -1426,10 +1471,27 @@ export class StudioService {
     const key = nativePromptKey({ brief: clip.brief, seconds: clip.seconds, images: media.references,
       appId: enhancer.id, mode: NATIVE_PROMPT_GENERATOR.mode, model: NATIVE_PROMPT_GENERATOR.model,
       maxLength: NATIVE_PROMPT_GENERATOR.maxLength, systemSha256: createHash("sha256").update(system).digest("hex") });
-    if (scene.compileKey === key && scene.prompts?.length)
-      return { ...declared, prompts: scene.prompts, windowSeconds: [clip.seconds],
-        ...(scene.compileWindows ? { compileWindows: scene.compileWindows } : {}),
-        ...(scene.compiledAt ? { compiledAt: scene.compiledAt } : {}), status: "compiled" };
+    const manifest = this.nativeManifest(snapshot, refs);
+    if (scene.compileKey === key && scene.prompts?.length) {
+      // A cached prompt is not trusted just because it exists. It is revalidated against the same
+      // contract the execution endpoint uses before it can be marked compiled again.
+      const raw = scene.rawPrompt ?? scene.prompts[0];
+      const checked = this.nativePromptState(raw, manifest);
+      const common = {
+        ...declared, prompts: [checked.effective], rawPrompt: raw,
+        rawPromptHash: checked.analysis.rawPromptHash, effectivePromptHash: checked.analysis.effectivePromptHash,
+        promptNormalization: { changed: checked.analysis.normalization.changed, changes: checked.analysis.normalization.changes,
+          diff: checked.analysis.normalization.diff },
+        promptValidation: checked.receipt,
+        ...(scene.compiledAt ? { compiledAt: scene.compiledAt } : {}),
+      };
+      if (!checked.analysis.ok)
+        return { ...common, promptState: "failed", status: wasAccepted ? "accepted" : "planned",
+          errors: [...new Set([...(scene.errors ?? []), ...checked.analysis.issues.map((issue) => `${issue.code}: ${issue.message}`)])] };
+      return { ...common, windowSeconds: [clip.seconds],
+        ...(scene.compileWindows ? { compileWindows: scene.compileWindows.map((window) => ({ ...window, prompt: checked.effective })) } : {}),
+        promptState: "validated", status: wasAccepted ? "accepted" : "compiled" };
+    }
     // Reference images are visual identity and location guidance, not a framing template. The
     // generator must open on the actual dramatic action with the declared participants already
     // placed, and must never add an undeclared character to a tightly staged clip.
@@ -1445,9 +1507,14 @@ export class StudioService {
       prompt: brief,
       ...media.values,
     } as Values, this.signalFor(studio))).trim();
-    const problems = nativePromptProblems(text);
-    if (problems.length)
-      throw new Error(`NATIVE_PROMPT_INVALID: ${problems.join("; ")}. The generated prompt was not rewritten or submitted.`);
+    const checked = this.nativePromptState(text, manifest);
+    // Syntax validation is structural; the contract below is the semantic reference contract.
+    // A malformed section is recorded as a failed prompt and never marked compiled.
+    const sectionProblems = nativePromptProblems(checked.effective);
+    const issues: NativePromptIssue[] = [
+      ...sectionProblems.map((message): NativePromptIssue => ({ code: "PROMPT_SECTIONS", message })),
+      ...checked.analysis.issues,
+    ];
     this.recordIntelligence(studio, {
       task: "h3_prompt", backend: "comfyui-prompt-enhancer", model: NATIVE_PROMPT_GENERATOR.model,
       at: now(), ms: Math.max(0, Math.round((performance.now() - started) * 10) / 10),
@@ -1459,8 +1526,20 @@ export class StudioService {
         repetition_penalty: NATIVE_PROMPT_GENERATOR.repetitionPenalty, thinking: NATIVE_PROMPT_GENERATOR.thinking,
         max_length: NATIVE_PROMPT_GENERATOR.maxLength, backend: "comfyui" },
     });
-    return { ...declared, prompts: [text], windowSeconds: [clip.seconds], compiledAt: now(), status: "compiled",
-      compileKey: key, compileWindows: [{ key, prompt: text }], errors: [] };
+    const provenance = {
+      ...declared, prompts: [checked.effective], rawPrompt: text, rawPromptHash: checked.analysis.rawPromptHash,
+      effectivePromptHash: checked.analysis.effectivePromptHash,
+      promptNormalization: { changed: checked.analysis.normalization.changed, changes: checked.analysis.normalization.changes,
+        diff: checked.analysis.normalization.diff },
+      promptValidation: { ...checked.receipt, ok: issues.length === 0, issues: [...issues] },
+      compileKey: key,
+    };
+    if (issues.length)
+      return { ...provenance, windowSeconds: [clip.seconds], promptState: "failed", status: "planned",
+        compileWindows: [{ key, prompt: checked.effective }],
+        errors: issues.map((issue) => `${issue.code}: ${issue.message}`) };
+    return { ...provenance, windowSeconds: [clip.seconds], compiledAt: now(), status: wasAccepted ? "accepted" : "compiled",
+      promptState: "validated", compileWindows: [{ key, prompt: checked.effective }], errors: [] };
   }
 
   private nativeIdentityManifest(snapshot: ProductionSnapshot, refs: SceneReferences) {
@@ -1492,9 +1571,20 @@ export class StudioService {
       const characters = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "character").map((picture) => picture.label))];
       const props = [...new Set((refs.pictures ?? []).filter((picture) => picture.kind === "prop").map((picture) => picture.label))];
       next.referenceAssetIds = refs.assets;
+      const manifest = this.nativeManifest(snapshot, refs);
       next.renderConfig = { ...next.renderConfig, ...built,
         global_prompt: scene.prompts?.[0] ?? next.renderConfig.global_prompt ?? "",
-        reference_manifest: refs.pictures ?? [], reference_asset_ids: refs.assets,
+        reference_manifest: manifest.map(({ text: _text, ...row }) => row), reference_asset_ids: refs.assets,
+        // The immutable execution unit: prompt hash, ordered manifest, identity text and the
+        // contract receipt the HTTP endpoint revalidates before admission.
+        native_prompt_contract: {
+          version: scene.promptValidation?.version ?? 1,
+          promptHash: scene.effectivePromptHash ?? "",
+          rawPromptHash: scene.rawPromptHash ?? "",
+          manifest: manifest.map(({ text: _text, ...row }) => row),
+          validation: scene.promptValidation,
+          mode: "ref2va",
+        },
         ...((refs.omitted ?? []).length ? { reference_omitted: refs.omitted } : {}),
         identity_manifest: this.nativeIdentityManifest(snapshot, refs),
         locked_report: { mode: "ref2va", dialogueFree: false,
@@ -1745,6 +1835,7 @@ export class StudioService {
         ...(prior.compileKey ? { compileKey: prior.compileKey } : {}),
         ...(prior.compileWindows?.length ? { compileWindows: prior.compileWindows } : {}),
         ...(prior.status === "compiled" ? { status: "compiled" as const } : {}),
+        ...(prior.status === "accepted" ? { status: "accepted" as const } : {}),
       } : base;
       const scene = await this.compileNativeClip(current, seed, clip, index);
       compiled.push(scene);
@@ -1753,6 +1844,10 @@ export class StudioService {
         scenes: [...live.scenes.filter((row) => row.id !== scene.id), scene],
         progress: this.progress(live, run, "compile", `native clip ${index + 1}/${plan.clips.length}: ${scene.title}`),
       }, `native-clip:${scene.id}`);
+      if (scene.status !== "compiled" && scene.status !== "accepted") {
+        const detail = (scene.errors ?? []).join(" | ") || "the native prompt failed contract validation";
+        throw new Error(`NATIVE_PROMPT_CONTRACT_INVALID: clip ${index + 1} (${scene.title}): ${detail}. The raw prompt is preserved; no GPU render was attempted and no later clip was compiled.`);
+      }
     }
     const runScenes = this.nativeRunScenes(current, compiled);
     const seconds = runScenes.reduce((sum, row) => sum + row.targetDurationSeconds, 0);
@@ -1773,6 +1868,25 @@ export class StudioService {
           ? [`The native clip plan runs ${seconds.toFixed(2)}s for a ${current.requestedDurationSeconds}s request; the story was not padded or truncated.`] : []),
         "Native creative path: technical media validation only; no artistic QA or automatic repair."],
     }, "native-prepared");
+    // The entire episode is audited through the same preparation and preflight code the HTTP
+    // endpoint uses. A deterministic prompt/reference defect must stop the run here, before the
+    // first GPU submission, not after a successful earlier clip.
+    const preparedRun = this.run(productionId, runId);
+    const readiness = auditNativeProductionReadiness({
+      snapshot: this.deps.store.snapshot(productionId),
+      run: { ...preparedRun, scenePlan: runScenes, studio: { ...current, scenes: compiled } },
+      apps: this.deps.apps,
+    });
+    if (!readiness.ok) {
+      const detail = readiness.clips.filter((clip) => !clip.ok)
+        .map((clip) => `clip ${clip.index + 1} (${clip.title}): ${clip.issues.map((issue) => issue.message).join("; ")}`)
+        .join(" || ");
+      this.deps.store.updateProductionRun(productionId, runId, {
+        scenePlan: runScenes, stage: "awaiting_human", status: "paused", currentSceneIndex: 0,
+        errors: [...new Set([...preparedRun.errors, `NATIVE_RENDER_READINESS_FAILED: ${detail}`])],
+      }, { kind: "agent", id: "studio" }, `studio:${runId}:native-readiness-failed:${preparedRun.revision}`);
+      throw new Error(`NATIVE_RENDER_READINESS_FAILED: ${detail}`);
+    }
     const preparedAt = this.run(productionId, runId).revision;
     this.deps.store.updateProductionRun(productionId, runId, {
       scenePlan: runScenes, stage: "render", status: "prepared", currentSceneIndex: 0, errors: [],

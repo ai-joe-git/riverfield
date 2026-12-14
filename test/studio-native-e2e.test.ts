@@ -86,13 +86,13 @@ function fixture() {
   return { out, media, store };
 }
 
-async function runProduction(seconds: number[], options: { invalidMedia?: boolean } = {}) {
+async function runProduction(seconds: number[], options: { invalidMedia?: boolean; promptText?: string; catchDrive?: boolean } = {}) {
   const { out, media, store } = fixture();
   const state = { creativeCalls: 0, identityCalls: 0, promptCalls: 0, renders: 0, observations: 0, validations: 0, concat: [] as string[] };
   const runtimeErrors: string[] = [];
   const service = new StudioService({
     store, apps, outDir: out, autoStart: false, allowLegacyText: false,
-    runner: { async generateText(app: { id: string }) { if (app.id !== "prompt-enhancer") throw new Error(`unexpected app ${app.id}`); state.promptCalls += 1; return prompt; } } as unknown as Runner,
+    runner: { async generateText(app: { id: string }) { if (app.id !== "prompt-enhancer") throw new Error(`unexpected app ${app.id}`); state.promptCalls += 1; return options.promptText ?? prompt; } } as unknown as Runner,
     localText: async ({ task }) => { if (task === "creative_plan") state.creativeCalls += 1; else state.identityCalls += 1; return { text: JSON.stringify(clipPlan(seconds)), receipt: receipt(task) }; },
     liveAdapters: (decide) => ({
       decide,
@@ -116,8 +116,10 @@ async function runProduction(seconds: number[], options: { invalidMedia?: boolea
   });
   const commission = service.commission({ brief: "Jake and Mia argue about the apology agent in their apartment.",
     durationSeconds: seconds.reduce((sum, value) => sum + value, 0), productionId: "native-e2e", title: "The Apology Agent", options: { creative: "native" } });
-  await service.drive(commission.productionId, commission.runId);
-  return { out, store, service, commission, state, runtimeErrors };
+  let driveError: Error | undefined;
+  try { await service.drive(commission.productionId, commission.runId); }
+  catch (error) { if (!options.catchDrive) throw error; driveError = error as Error; }
+  return { out, store, service, commission, state, runtimeErrors, driveError };
 }
 
 test("a 30-second native production completes four clips, assembles and delivers without observations", async () => {
@@ -168,6 +170,29 @@ test("a 30-second native production completes four clips, assembles and delivers
     await service.drive(commission.productionId, commission.runId);
     assert.equal(state.renders, 4);
     assert.equal(state.promptCalls, 4);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test("an invalid native prompt is rejected immediately after generation and never becomes compiled", async () => {
+  const invalid = prompt
+    .replace(" <Subject 3> is the Apartment in <Picture 3>.", "")
+    .replace(/<Subject 3>/g, "<Subject 2>");
+  const { out, store, service, commission, state } = await runProduction([8, 7], { promptText: invalid, catchDrive: true });
+  try {
+    const run = store.snapshot("native-e2e").productionRuns[commission.runId];
+    const studio = run.studio!;
+    assert.equal(state.promptCalls, 1, "validation stops the run after the first invalid generator response");
+    assert.equal(state.renders, 0, "no GPU render is attempted");
+    assert.notEqual(run.status, "completed");
+    const scene = studio.scenes[0];
+    assert.equal(scene.status, "planned");
+    assert.equal(scene.promptState, "failed");
+    assert.ok(scene.rawPrompt, "the raw generator response is preserved");
+    assert.ok(scene.promptValidation && scene.promptValidation.ok === false);
+    assert.ok(scene.promptValidation.issues.some((issue) => issue.code === "PICTURE_NOT_ASSOCIATED"));
+    assert.match(run.errors.join(" "), /NATIVE_PROMPT_CONTRACT_INVALID/);
+    assert.equal(run.scenePlan[0].status, "planned");
+    assert.equal(run.scenePlan[0].attempts, 0);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
@@ -240,7 +265,13 @@ test("a persisted native run with one approved clip resumes directly into the re
       targetDurationSeconds: value, intendedTransition: index === seconds.length - 1 ? "end" : "cut",
       selectedApp: "h3-dwd-director", profile: "build" as const, referenceAssetIds: ["asset-jake", "asset-mia", "asset-apartment"],
       renderConfig: { ...(index === 0 ? { global_prompt: prompt } : {}), target_frames: value * 24, prompt_enhancer: false, conditioning: "ref2va",
-        reference_asset_ids: ["asset-jake", "asset-mia", "asset-apartment"] },
+        reference_asset_ids: ["asset-jake", "asset-mia", "asset-apartment"],
+        reference_manifest: [
+          { picture: 1, assetId: "asset-jake", label: "Jake", kind: "character", key: "JAKE" },
+          { picture: 2, assetId: "asset-mia", label: "Mia", kind: "character", key: "MIA" },
+          { picture: 3, assetId: "asset-apartment", label: "Apartment", kind: "setting", key: "APARTMENT" },
+        ],
+        segment_windows: JSON.stringify({ windows: [{ start: 0, end: value * 24, prompt, images: [0, 1, 2], audios: [] }] }) },
       observationIds: [], continuityReviewIds: [], status: index === 0 ? "approved" as const : "planned" as const,
       jobIds: [], attempts: index === 0 ? 1 : 0, errors: [], ...(index === 0 ? { validation: { ok: true, errors: [], at: new Date().toISOString() } } : {}),
     }));
@@ -356,7 +387,7 @@ test("legacy productions still require their genuine observations", async () => 
 });
 
 
-test("a pre-admission reservation failure refunds render budget and retries once", async () => {
+test("a deterministic reference preflight failure refunds the reservation and pauses without a retry", async () => {
   const out = mkdtempSync(join(tmpdir(), "riverfield-pre-admission-"));
   try {
     const store = new ProductionStore(out);
@@ -375,17 +406,43 @@ test("a pre-admission reservation failure refunds render budget and retries once
       async startRender() { calls += 1; throw new ProductionPreAdmissionError("REFERENCE_PREFLIGHT: deterministic rejection"); },
     });
     const run = await engine.start("pre-admission", "pre-admission-run");
-    assert.equal(calls, 2, "one automatic retry, then a durable pause");
+    assert.equal(calls, 1, "a deterministic preflight rejection is not retried");
     assert.equal(run.status, "paused");
     assert.equal(run.budget.rendersUsed, 0, "pre-admission failures never consume the GPU render budget");
     assert.equal(run.scenePlan[0].attempts, 0);
     assert.equal(sceneRenderCount(run, scene.sceneId), 0);
-    assert.equal(run.jobs.filter((job) => job.kind === "render").length, 2, "both failed submissions remain auditable");
+    assert.equal(run.jobs.filter((job) => job.kind === "render").length, 1, "the failed submission remains auditable");
     assert.ok(run.jobs.filter((job) => job.kind === "render").every((job) => job.status === "failed" && !job.jobId));
     assert.match(run.errors.join(" "), /REFERENCE_PREFLIGHT/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
+
+test("an ambiguous pre-admission failure gets one bounded retry", async () => {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-pre-admission-generic-"));
+  try {
+    const store = new ProductionStore(out);
+    store.createProduction({ id: "pre-generic", title: "Pre Generic" }, actor, "p");
+    store.createSeason("pre-generic", { id: "pre-generic-s01", number: 1, title: "S01" }, actor, "s");
+    store.createEpisode("pre-generic", { id: "pre-generic-s01e01", seasonId: "pre-generic-s01", number: 1, title: "E01" }, actor, "e");
+    const scene: ProductionRunScene = { sceneId: "pre-generic-s01e01-sc001", title: "One", objective: "brief",
+      intendedEvents: [], dialogueRequirements: [], characterIds: [], locationIds: [], propIds: [], targetDurationSeconds: 8,
+      intendedTransition: "cut", selectedApp: "h3-dwd-director", profile: "build", referenceAssetIds: [],
+      renderConfig: { prompt_enhancer: false, target_frames: 192 }, observationIds: [], continuityReviewIds: [],
+      status: "planned", jobIds: [], attempts: 0, errors: [] };
+    store.createProductionRun("pre-generic", { id: "pre-generic-run", title: "Run", brief: "Run", profile: "build",
+      episodeId: "pre-generic-s01e01", scenePlan: [scene] }, actor, "run");
+    let calls = 0;
+    const engine = new ProductionRunEngine(store, {
+      async startRender() { calls += 1; throw new ProductionPreAdmissionError("LIVE_RENDER_PREPARE: temporary admission failure"); },
+    });
+    const run = await engine.start("pre-generic", "pre-generic-run");
+    assert.equal(calls, 2, "an ambiguous pre-admission failure still gets one bounded retry");
+    assert.equal(run.status, "paused");
+    assert.equal(run.budget.rendersUsed, 0);
+    assert.equal(run.scenePlan[0].attempts, 0);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
 
 test("the actual persisted native render requests pass the real request and reference preflight", { skip: !existsSync(join(process.cwd(), "out/productions/we-need-to-talk/snapshot.json")) }, async () => {
   const live = JSON.parse(readFileSync(join(process.cwd(), "out/productions/we-need-to-talk/snapshot.json"), "utf8"));

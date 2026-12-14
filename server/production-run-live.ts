@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ProductionPreAdmissionError, type AutonomyVerdict, type ReservationReconciliation, type RunAdapters, type RunContext, type RunHandle, type RenderResult, type ObservationResult, type ValidationResult } from "./production-run.ts";
-import type { ObservationReport } from "./production-types.ts";
+import type { ObservationReport, ProductionRunScene } from "./production-types.ts";
 import type { FileValue, Values } from "./runner.ts";
 import { H3DirectorForMode, planH3 } from "./h3-plan.ts";
 import { currentVideoApp } from "./retired-apps.ts";
@@ -198,45 +198,7 @@ export class LiveProductionRunAdapters implements RunAdapters {
   }
   async renderRequest(context: RunContext): Promise<{ app: string; values: Values; files: Record<string,FileValue> }> {
     const snapshot = await this.snapshot(context.run.productionId);
-    const scene = context.scene;
-    const refs = scene.referenceAssetIds.map((assetId) => snapshot.assets?.[assetId]).filter(Boolean);
-    if (refs.length !== scene.referenceAssetIds.length) throw new Error("LIVE_REFERENCE_ASSET_MISSING");
-    for (const asset of refs) {
-      if (!asset.path || !existsSync(asset.path)) throw new Error(`LIVE_REFERENCE_FILE_MISSING: ${asset.id}`);
-      if (asset.hash && sha256(readFileSync(asset.path)) !== asset.hash) throw new Error(`LIVE_REFERENCE_HASH_MISMATCH: ${asset.id}`);
-    }
-    const prompt = String(scene.renderConfig.global_prompt ?? this.scenePrompt(context, snapshot));
-    const targetFrames = Number(scene.renderConfig.target_frames);
-    const targetSeconds = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames / 24 : scene.targetDurationSeconds;
-    // A production planned under a parked engine keeps its scenes; only the engine changes.
-    const selectedApp = currentVideoApp(scene.selectedApp);
-    const isPi = selectedApp === H3DirectorForMode.fl2va;
-    const pureT2V = scene.renderConfig.conditioning === "t2v" || scene.renderConfig.t2v === true;
-    // Pure T2V: the reference assets are semantic sources only. No image, endpoint, video or
-    // reference-audio file is ever attached, even when the scene names canonical identities.
-    const attached = pureT2V || (isPi && !scene.renderConfig.segment_windows) ? [] : refs;
-    const windows = scene.renderConfig.segment_windows ?? planH3({
-      seconds: targetSeconds, prompts: [prompt], images: attached.map((_, index) => index),
-    }).segment_windows;
-    if (isPi && scene.renderConfig.requireOpeningFrame) {
-      const spec = typeof windows === "string" ? JSON.parse(windows) : windows;
-      if (!spec || typeof spec !== "object" || !("windows" in spec) || !Array.isArray(spec.windows) ||
-          !spec.windows.length || spec.windows.some((window: { first_frame?: number } | null) => !Number.isInteger(window?.first_frame)))
-        throw new Error("Assign an opening frame to every I2V window before rendering.");
-    }
-    const values: Values = {
-      ...scene.renderConfig,
-      render_profile: scene.profile,
-      ...(scene.renderConfig.production_upscale === "none" ? { production_upscale: "" } : {}),
-      production_id: context.run.productionId,
-      production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
-      // The app input is flex_mode; a ref2va scene that only carries `conditioning` used to fall
-      // back to the fl2va default and silently ignore its reference pictures.
-      ...(pureT2V ? { pure_t2v: true } : { flex_mode: scene.renderConfig.flex_mode === "fl2va" || scene.renderConfig.conditioning === "fl2va" ? "fl2va" : "ref2va" }),
-    };
-    const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
-    const app = this.apps?.get(selectedApp);
-    return { app: selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
+    return buildProductionRenderRequest(snapshot, context.scene, context.run.productionId, this.apps, this.scenePrompt(context, snapshot));
   }
   async startRender(context: RunContext): Promise<RunHandle<RenderResult>> {
     let prepared: Awaited<ReturnType<LiveProductionRunAdapters["renderRequest"]>>;
@@ -399,4 +361,51 @@ export class LiveProductionRunAdapters implements RunAdapters {
       await this.request(`/api/observation-jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }).catch(() => undefined);
     });
   }
+}
+
+export function buildProductionRenderRequest(snapshot: Snapshot, scene: ProductionRunScene,
+  productionId: string, apps?: ReadonlyMap<string, App>, fallbackPrompt = ""):
+  { app: string; values: Values; files: Record<string, FileValue> } {
+  const refs = scene.referenceAssetIds.map((assetId) => snapshot.assets?.[assetId]).filter(Boolean);
+  if (refs.length !== scene.referenceAssetIds.length) throw new Error("LIVE_REFERENCE_ASSET_MISSING");
+  for (const asset of refs) {
+    if (!asset.path || !existsSync(asset.path)) throw new Error(`LIVE_REFERENCE_FILE_MISSING: ${asset.id}`);
+    if (asset.hash && sha256(readFileSync(asset.path)) !== asset.hash) throw new Error(`LIVE_REFERENCE_HASH_MISMATCH: ${asset.id}`);
+  }
+  const prompt = String(scene.renderConfig.global_prompt ?? fallbackPrompt);
+  if (!prompt.trim()) throw new Error("LIVE_PROMPT_MISSING");
+  const targetFrames = Number(scene.renderConfig.target_frames);
+  const targetSeconds = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames / 24 : scene.targetDurationSeconds;
+  // A production planned under a parked engine keeps its scenes; only the engine changes.
+  const selectedApp = currentVideoApp(scene.selectedApp);
+  const isPi = selectedApp === H3DirectorForMode.fl2va;
+  const pureT2V = scene.renderConfig.conditioning === "t2v" || scene.renderConfig.t2v === true;
+  // Pure T2V: the reference assets are semantic sources only. No image, endpoint, video or
+  // reference-audio file is ever attached, even when the scene names canonical identities.
+  const attached = pureT2V || (isPi && !scene.renderConfig.segment_windows) ? [] : refs;
+  const windows = scene.renderConfig.segment_windows ?? planH3({
+    seconds: targetSeconds, prompts: [prompt], images: attached.map((_, index) => index),
+  }).segment_windows;
+  if (isPi && scene.renderConfig.requireOpeningFrame) {
+    const spec = typeof windows === "string" ? JSON.parse(windows) : windows;
+    if (!spec || typeof spec !== "object" || !("windows" in spec) || !Array.isArray(spec.windows) ||
+        !spec.windows.length || spec.windows.some((window: { first_frame?: number } | null) => !Number.isInteger(window?.first_frame)))
+      throw new Error("Assign an opening frame to every I2V window before rendering.");
+  }
+  const executionManifest = (Array.isArray(scene.renderConfig.reference_manifest) ? scene.renderConfig.reference_manifest as any[] : [])
+    .map((row) => ({ ...row, hash: row.hash ?? snapshot.assets?.[row.assetId]?.hash }));
+  const values: Values = {
+    ...scene.renderConfig,
+    reference_manifest: executionManifest,
+    render_profile: scene.profile,
+    ...(scene.renderConfig.production_upscale === "none" ? { production_upscale: "" } : {}),
+    production_id: productionId,
+    production_scene_id: scene.sceneId, global_prompt: prompt, prompt_enhancer: scene.renderConfig.prompt_enhancer !== false, segment_windows: windows,
+    // The app input is flex_mode; a ref2va scene that only carries `conditioning` used to fall
+    // back to the fl2va default and silently ignore its reference pictures.
+    ...(pureT2V ? { pure_t2v: true } : { flex_mode: scene.renderConfig.flex_mode === "fl2va" || scene.renderConfig.conditioning === "fl2va" ? "fl2va" : "ref2va" }),
+  };
+  const files = Object.fromEntries(attached.map((asset: any, index: number) => [`image${index+1}`, {bytes:new Uint8Array(readFileSync(asset.path)),name:basename(asset.path),type:"image/png"}]));
+  const app = apps?.get(selectedApp);
+  return { app: selectedApp, values: app ? directorRequestDefaults(app, values) as Values : values, files };
 }

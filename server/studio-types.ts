@@ -5,6 +5,7 @@
 //
 // This module deliberately has no runtime imports: production-types.ts depends on it.
 import type { StudioDesign } from "./studio-design.ts";
+import type { NativePromptContractReceipt, NativePromptNormalization } from "./native-prompt-contract.ts";
 
 export const STUDIO_VERSION = 1 as const;
 
@@ -111,6 +112,15 @@ export type StudioScenePlan = {
   compileKey?: string;
   /** Durable per-window prompts keyed by their exact native request hash. */
   compileWindows?: Array<{ key: string; prompt: string }>;
+  /** Native prompt lifecycle: generated, validated, or failed before rendering. */
+  promptState?: "generated" | "validated" | "failed";
+  /** Exactly what the prompt generator returned, before any deterministic normalization. */
+  rawPrompt?: string;
+  rawPromptHash?: string;
+  effectivePromptHash?: string;
+  promptNormalization?: Pick<NativePromptNormalization, "changed" | "changes" | "diff">;
+  /** The durable native Ref2VA contract receipt for the effective prompt and manifest. */
+  promptValidation?: NativePromptContractReceipt;
   qa?: StudioSceneQa;
   attempts?: number;
   candidateId?: string;

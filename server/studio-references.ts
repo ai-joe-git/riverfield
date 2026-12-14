@@ -6,7 +6,9 @@
 // reported so the harness can create them, never silently rendered as T2V.
 import type { ProductionSnapshot } from "./production-types.ts";
 import { bindSetting, entityKindFrom, type StudioDesign } from "./studio-design.ts";
+import { createHash } from "node:crypto";
 import { referenceEligibility } from "./studio-reference-plan.ts";
+import { analyzeNativePrompt } from "./native-prompt-contract.ts";
 import type { StudioIdentityState, StudioScenePlan } from "./studio-types.ts";
 
 const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -326,10 +328,20 @@ export function shotReferenceSlots(scene: SceneReferences, shot: StudioScenePlan
 
 /** Preflight the actual conditioning contract before an expensive GPU submission. The manifest,
  *  each window's ordered images array and the prompt's <Picture N> citations must agree. */
+export type NativeExecutionContract = {
+  version?: number;
+  promptHash?: string;
+  rawPromptHash?: string;
+  manifest?: Array<{ picture: number; assetId: string; hash?: string; label?: string; kind?: string; key?: string }>;
+  validation?: { ok?: boolean; issues?: Array<{ code: string; message: string }> };
+  mode?: string;
+};
+
 export function verifyReferenceExecution(
-  manifest: Array<{ picture: number; assetId: string; label?: string }>,
-  window: { images?: Array<number | string>; prompt?: string },
+  manifest: Array<{ picture: number; assetId: string; label?: string; hash?: string; kind?: string; key?: string }>,
+  window: { images?: Array<number | string>; prompt?: string; first_frame?: number | null; last_frame?: number | null },
   fileSlots?: string[],
+  options: { nativeContract?: NativeExecutionContract; allowStandalonePictures?: boolean } = {},
 ): string[] {
   const errors: string[] = [];
   if (!manifest.length) return errors;
@@ -343,9 +355,29 @@ export function verifyReferenceExecution(
       errors.push(`window image index ${String(raw)} is outside the ${manifest.length}-picture manifest`);
   }
   const submitted = new Set(images.map((raw) => Number(raw)));
-  // The native prompt generator occasionally closes a reference tag with ")" or "]" instead of
-  // ">". The semantic association is still present and the prompt bytes must not be rewritten;
-  // preflight recognizes the intended closing delimiter for validation only.
+  if (options.nativeContract) {
+    const contract = options.nativeContract;
+    if (contract.validation?.ok !== true)
+      errors.push("the compiled native prompt contract is not validated");
+    if (contract.promptHash && contract.promptHash !== createHash("sha256").update(String(window.prompt ?? "")).digest("hex"))
+      errors.push("the submitted effective prompt does not match the compiled prompt hash");
+    if (contract.manifest) {
+      const changed = contract.manifest.length !== manifest.length || contract.manifest.some((row, index) => {
+        const actual = manifest[index];
+        return !actual || row.picture !== actual.picture || row.assetId !== actual.assetId
+          || (row.hash ?? null) !== (actual.hash ?? null);
+      });
+      if (changed) errors.push("the ordered reference manifest or an image hash changed after compilation");
+    }
+    const analysis = analyzeNativePrompt(String(window.prompt ?? ""), manifest, {
+      allowStandalonePictures: options.allowStandalonePictures === true,
+      window, ...(fileSlots ? { fileSlots } : {}),
+    });
+    for (const issue of analysis.issues) errors.push(`${issue.code}: ${issue.message}`);
+    return [...new Set(errors)];
+  }
+  // Legacy prompts predate the native contract. They keep the historical tolerant delimiter
+  // preflight, but they are not marked as native-contract validated.
   const cited = new Set([...String(window.prompt ?? "").matchAll(/<\s*Picture\s+(\d+)\s*(?:>|\)|\]|\})/gi)].map((match) => Number(match[1])));
   for (const picture of cited) if (!pictures.has(picture))
     errors.push(`the prompt cites <Picture ${picture}> but the manifest has no such Picture`);

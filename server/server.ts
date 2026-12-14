@@ -9,6 +9,7 @@ import { referenceAttemptPlan, resolveReferenceParents } from "./reference-execu
 import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio-design.ts";
 import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
+import { auditNativeProductionReadiness } from "./studio-readiness.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
@@ -1734,8 +1735,9 @@ function startDwdBatch(app: App, values: Values, requestKey?: string, owner?: st
     if (!prompt) throw new Error(`Window ${index + 1} has no prompt`);
     const files = values.pure_t2v === true || values.pure_t2v === "true" ? {} : dwdWindowFiles(window, values);
     if (values.pure_t2v !== true && values.pure_t2v !== "true") {
-      const manifest = (meta?.render?.referenceManifest ?? []) as Array<{ picture: number; assetId: string; label?: string }>;
-      const preflight = verifyReferenceExecution(manifest, window, Object.keys(files));
+      const manifest = (meta?.render?.referenceManifest ?? []) as Array<{ picture: number; assetId: string; label?: string; hash?: string; kind?: string; key?: string }>;
+      const nativeContract = meta?.render?.nativePromptContract as import("./studio-references.ts").NativeExecutionContract | undefined;
+      const preflight = verifyReferenceExecution(manifest, window, Object.keys(files), { nativeContract });
       if (preflight.length) throw new Error(`REFERENCE_PREFLIGHT: window ${index + 1}: ${preflight.join("; ")}`);
     }
     const target = Object.keys(files).length ? referenceApp : textApp;
@@ -2445,6 +2447,13 @@ const server = createServer(async (req, res) => {
               if (saved && typeof saved === "object") refs = saved;
             } catch { /* no saved bootstrap */ }
           }
+          let readiness: ReturnType<typeof auditNativeProductionReadiness> | undefined;
+          try {
+            const readinessSnapshot = productions.snapshot(String(status.productionId ?? ""));
+            const readinessRun = readinessSnapshot.productionRuns?.[String(status.runId ?? "")];
+            if (readinessRun?.studio?.options.creative === "native" && readinessRun.status !== "completed")
+              readiness = auditNativeProductionReadiness({ snapshot: readinessSnapshot, run: readinessRun, apps: byId });
+          } catch { /* readiness is an audit surface, never a status failure */ }
           let referencePlanPreview: { total: number; ready?: boolean; message?: string;
             jobs: Array<{ blockId?: string; kind?: string; key?: string; label: string; mode?: string; app?: string;
               optional?: boolean; parentBlockIds?: string[]; blockedReason?: string }> } | undefined;
@@ -2476,6 +2485,7 @@ const server = createServer(async (req, res) => {
             ...(referenceOverlay.references ? { references: referenceOverlay.references } : {}),
             ...(referenceOverlay.reference_plan ? { reference_plan: referenceOverlay.reference_plan } : {}),
             ...(referenceOverlay.resolved_reference_error ? { resolved_reference_error: referenceOverlay.resolved_reference_error } : {}),
+            ...(readiness ? { render_readiness: readiness } : {}),
             ...(renderPermit ? { stage: "render", render_permit: renderPermit,
               next: ["Unload the local chat model, then call studio_control with action render_ready and this render_permit."] } : {}),
             gpu: { ...gpu, scheduler_busy: gpu.scheduler_busy || Boolean(referenceOverlay.refsActive || renderPermit || task.pending_text_task) } });
@@ -2490,6 +2500,15 @@ const server = createServer(async (req, res) => {
             throw new InputError("Unknown or expired text task for this studio");
           studioTextTasks.submit(body.task_id, body.text);
           return send(res, 200, { accepted: true, task_id: body.task_id });
+        }
+        if (id && req.method === "GET" && sub === "readiness") {
+          lanAccess(req);
+          const status = studio().status(id);
+          const snapshot = productions.snapshot(String(status.productionId ?? ""));
+          const run = snapshot.productionRuns?.[String(status.runId ?? "")];
+          if (!run || run.studio?.options.creative !== "native")
+            throw new InputError("Render readiness is a native Studio audit.");
+          return send(res, 200, auditNativeProductionReadiness({ snapshot, run, apps: byId }));
         }
         if (id && req.method === "GET" && sub === "delivery") return send(res, 200, studio().delivery(id));
         if (id && req.method === "POST" && sub === "control") {
@@ -3993,6 +4012,7 @@ const server = createServer(async (req, res) => {
             };
             const referenceManifest = jsonField("reference_manifest");
             const identityManifest = jsonField("identity_manifest");
+            const nativePromptContract = jsonField("native_prompt_contract");
             const lockedReport = jsonField("locked_report");
             const sceneId = typeof directed.production_scene_id === "string" ? directed.production_scene_id : "";
             const productionId = typeof directed.production_id === "string" ? directed.production_id : "";
@@ -4000,6 +4020,7 @@ const server = createServer(async (req, res) => {
             const renderMeta = {
               ...(referenceManifest ? { referenceManifest } : {}),
               ...(identityManifest ? { identityManifest } : {}),
+              ...(nativePromptContract ? { nativePromptContract } : {}),
               ...(lockedReport ? { lockedBlocks: lockedReport } : {}),
               ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}),
             };

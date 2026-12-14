@@ -563,6 +563,16 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     } catch (e) { return fail(e); }
   });
 
+  registerTool("studio_readiness", {
+    title: "Audit native render readiness without inference",
+    description: "Read-only deterministic audit of every remaining native clip through the same production render preparation and Ref2VA reference preflight used by the HTTP execution endpoint. Verifies the effective prompt against its ordered Picture manifest, canonical asset IDs and hashes, environment/character associations, conditioning mode, app availability, frame targets, existing render reservations and candidate recovery. Never creates History entries, reserves GPU attempts or submits inference. Run it before resuming a native production.",
+    inputSchema: { ...studioIdShape.shape },
+    annotations: { readOnlyHint: true },
+  }, async ({ studio_id }) => {
+    try { return text(await call(`/api/studio/${encodeURIComponent(studio_id)}/readiness`), true); }
+    catch (e) { return fail(e); }
+  });
+
   registerTool("studio_control", {
     title: "Pause, resume or cancel an autonomous production",
     description: "Durable controls for a studio production. Resume continues from the persisted checkpoint and reconciles an in-flight render instead of duplicating it. A run that paused before its first render for missing references has one call that builds them all: action references first reinspects any previously rejected candidates of a new original identity under the current visual-first contract (adopting a structurally valid one with its audit trail), then generates only the missing required character sheets, environment plates and visually distinctive/continuity-bearing props from the studio's own locked blocks (including an original production's newly established identities), attaches each image to its block and resumes the run. Narrative importance never creates a reference dependency; ordinary props and fixed furniture are not mandatory references. Simple props use one clean isolated product image rather than a four-view sheet. If no mandatory jobs remain, the same action resumes the run safely instead of stranding it. The external client never creates images or locked blocks by hand. The STYLE block is textual; a visual STYLE image is generated only when explicitly requested. It returns immediately and reports progress in studio_status.references; do not create those images by hand and do not end the turn to wait. Cancel keeps every completed scene.",

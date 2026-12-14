@@ -10,6 +10,7 @@ import { nativeH3FrameCount } from "./studio-native.ts";
 import type { ProductionStore } from "./production-store.ts";
 import { deriveObservedState } from "./observed-state.ts";
 import { contextHash, resolveAcceptedObservation } from "./observation-selection.ts";
+import { isDeterministicNativeFailure } from "./studio-failure.ts";
 
 export class ProductionRunError extends Error { code: string; constructor(code: string, message: string) { super(message); this.code = code; this.name = code; } }
 /** A failure proven to occur before backend admission. It does not consume a GPU render attempt. */
@@ -429,7 +430,12 @@ export class ProductionRunEngine {
         } catch (error) {
           const current = this.run(productionId, run.id);
           if (current.status !== "running") return current;
-          if (error instanceof ProductionPreAdmissionError || /REFERENCE_PREFLIGHT|LIVE_RENDER_PREPARE|DWD_FROZEN_WORKFLOW_MISMATCH/.test((error as Error).message)) {
+          if (error instanceof ProductionPreAdmissionError || /REFERENCE_PREFLIGHT|LIVE_RENDER_PREPARE|DWD_FROZEN_WORKFLOW_MISMATCH|NATIVE_PROMPT_CONTRACT_INVALID/.test((error as Error).message)) {
+            // A deterministic prompt/reference contract error will fail identically on every
+            // retry. Park it immediately and keep the reservation as audit evidence. Only an
+            // ambiguous pre-admission failure gets one bounded retry.
+            if (isDeterministicNativeFailure((error as Error).message))
+              return this.releasePreAdmissionReservation(current, current.scenePlan[index], error as Error, true);
             if (preAdmissionRetries >= 1) return this.releasePreAdmissionReservation(current, current.scenePlan[index], error as Error);
             preAdmissionRetries += 1;
             run = this.releasePreAdmissionReservation(current, current.scenePlan[index], error as Error, false);
