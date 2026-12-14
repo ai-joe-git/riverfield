@@ -7,7 +7,7 @@ import type { App } from "./registry.ts";
 import type { ProductionRun, ProductionSnapshot } from "./production-types.ts";
 import { buildProductionRenderRequest } from "./production-run-live.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
-import { analyzeNativePrompt, referencePlaceForms, referencePlaceHead, type NativeManifestReference } from "./native-prompt-contract.ts";
+import { analyzeNativePrompt, referenceIdentityProblem, referencePlaceHead, type NativeManifestReference } from "./native-prompt-contract.ts";
 
 export type ReadinessIssue = { code: string; message: string; picture?: number; subject?: number; window?: number };
 export type ReadinessClip = {
@@ -83,16 +83,11 @@ export function auditNativeProductionReadiness(input: {
           referenceIssues.push({ code: "REFERENCE_MANIFEST_CHANGED", message: `Picture ${row.picture} no longer matches the compiled manifest.`, picture: row.picture });
       }
       const head = referencePlaceHead(row);
-      const observed = asset?.lineage?.qa?.observedAppearance;
-      if (head && observed) {
-        const text = String(observed).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, " ").trim();
-        const forms = referencePlaceForms(head);
-        const matchesHead = forms.some((form) => new RegExp(`(?:^| )${form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: |$)`).test(text));
-        if (!matchesHead)
-          referenceIssues.push({ code: "CANONICAL_REFERENCE_IDENTITY_MISMATCH",
-            message: `Picture ${row.picture} is declared as "${row.label ?? row.assetId}", but its accepted reference QA observed no "${head}" in the image; inspect or regenerate this canonical reference before rendering.`,
-            picture: row.picture });
-      }
+      const problem = referenceIdentityProblem(head, asset?.lineage?.qa?.observedAppearance);
+      if (problem)
+        referenceIssues.push({ code: "CANONICAL_REFERENCE_IDENTITY_MISMATCH",
+          message: `Picture ${row.picture} is declared as "${row.label ?? row.assetId}", but ${problem}.`,
+          picture: row.picture });
     }
     if (manifest.length > 9)
       referenceIssues.push({ code: "REFERENCE_CAPACITY", message: `${manifest.length} references exceed the nine native Picture slots.` });

@@ -10,6 +10,7 @@ import { designPrompt, parseProductionDesign, type StudioDesign } from "./studio
 import { adjudicateDesignFindings, blockingDesignFindings, designQaPrompt, designRegressionFindings, designRepairPrompt, deterministicDesignFindings, mergeDesignFindings, parseDesignQa, type DesignFinding, type DesignReviewStep } from "./studio-design-qa.ts";
 import { verifyReferenceExecution } from "./studio-references.ts";
 import { auditNativeProductionReadiness } from "./studio-readiness.ts";
+import { referenceIdentityProblem, referencePlaceHead } from "./native-prompt-contract.ts";
 import { referenceQaAcceptance } from "./reference-qa.ts";
 import { comfyWorkerStaysResident } from "./comfy-mode.ts";
 import { directorRequestDefaults } from "./director-request.ts";
@@ -975,6 +976,14 @@ async function inspectReference(job: ReferenceJob, assetPath: string, styleText:
       if (check.contradictory) check = { ...check, reasons: [...check.reasons, "reinspection also returned a rejection without a concrete defect"] };
       if (check.incomplete) check = { ...check, reasons: [...check.reasons, "reinspection also returned an incomplete mandatory QA verdict"] };
     }
+  }
+  // A generated setting plate must actually establish the declared physical place. The QA
+  // inspector's own observed appearance is deterministic evidence; this prevents accepting a
+  // street, office or unrelated room as the playground the prompt asked for.
+  if (check.accept && job.kind === "SETTING") {
+    const head = referencePlaceHead({ picture: 0, assetId: job.blockId, label: job.label, kind: "setting", key: job.key });
+    const problem = referenceIdentityProblem(head, check.observedAppearance);
+    if (problem) check = { ...check, accept: false, reasons: [...check.reasons, problem] };
   }
   return { accept: check.accept, reasons: check.reasons, observed: cleanText(verdict.observed_subject),
     ...(check.observedAppearance ? { observedAppearance: check.observedAppearance } : {}),
@@ -2479,9 +2488,16 @@ const server = createServer(async (req, res) => {
             ...(refs ? { refs } : {}),
             ...(referencePlanPreview ? { preview: referencePlanPreview } : {}),
           });
+          const readinessBlocker = readiness && !readiness.ok
+            ? `NATIVE_RENDER_READINESS_FAILED: ${readiness.summary.failed} clip(s) fail the native prompt/reference contract: `
+              + readiness.clips.filter((clip) => !clip.ok).slice(0, 4)
+                .map((clip) => `clip ${clip.index + 1} ${clip.title} [${clip.issues.map((issue) => issue.code).join(", ")}]`).join("; ")
+            : undefined;
+          const blockers = readinessBlocker ? [readinessBlocker, ...referenceOverlay.activeBlockers] : referenceOverlay.activeBlockers;
           return send(res, 200, { ...status, ...task, ...referenceOverlay.referenceView,
-            ...(referenceOverlay.activeBlockers.length ? { activeBlockers: referenceOverlay.activeBlockers,
-              ...(referenceOverlay.blocking ? { blocking: referenceOverlay.blocking, last_error: referenceOverlay.last_error } : {}) } : {}),
+            ...(blockers.length ? { activeBlockers: blockers,
+              ...(blockers[0] ? { blocking: blockers[0], last_error: blockers[0] } : {}) } : {}),
+            ...(readinessBlocker ? { failure_code: "NATIVE_PROMPT_INVALID" } : {}),
             ...(referenceOverlay.references ? { references: referenceOverlay.references } : {}),
             ...(referenceOverlay.reference_plan ? { reference_plan: referenceOverlay.reference_plan } : {}),
             ...(referenceOverlay.resolved_reference_error ? { resolved_reference_error: referenceOverlay.resolved_reference_error } : {}),

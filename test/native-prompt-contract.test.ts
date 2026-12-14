@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { analyzeNativePrompt, normalizeNativePrompt, type NativeManifestReference } from "../server/native-prompt-contract.ts";
+import { analyzeNativePrompt, normalizeNativePrompt, referenceIdentityProblem, type NativeManifestReference } from "../server/native-prompt-contract.ts";
 
 const fixture = () => JSON.parse(readFileSync(new URL("./fixtures/south-park-native-prompts.json", import.meta.url), "utf8"));
 const RUN_ID = "studio-south-park-suite-404-mxmxdars";
@@ -114,4 +114,11 @@ test("the actual eight-clip South Park production fixture preserves one pass and
   const results = data.productionRuns[RUN_ID].studio.scenes.map((row: any, index: number) =>
     analyzeNativePrompt(row.prompts[0], manifestFor(data, index), { window: windowFor(data, index) }));
   assert.deepEqual(results.map((row: any) => row.ok), [true, false, false, false, false, false, false, false]);
+});
+
+test("the reference QA's observed appearance must establish the declared environment", () => {
+  assert.match(String(referenceIdentityProblem("playground", "a salmon-pink wall, two doors, a bench, a blue kiosk, a sidewalk and street lamps")),
+    /does not establish the declared "playground"/);
+  assert.equal(referenceIdentityProblem("hallway", "a one-point-perspective interior corridor with lavender walls"), undefined);
+  assert.equal(referenceIdentityProblem("playground", undefined), undefined);
 });

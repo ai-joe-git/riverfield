@@ -202,6 +202,16 @@ export function referencePlaceForms(head: string): string[] {
   return PLACE_FAMILIES[head] ?? [head];
 }
 
+/** A deterministic check of the reference inspector's recorded observed appearance. It does not
+ *  judge artistry: it only requires the declared physical environment head to be present. */
+export function referenceIdentityProblem(head: string | undefined, observed: string | undefined): string | undefined {
+  if (!head || !clean(observed)) return undefined;
+  const text = normalizeAlias(String(observed));
+  const forms = referencePlaceForms(head);
+  if (forms.some((form) => hasPhrase(text, form))) return undefined;
+  return `the accepted reference's observed appearance does not establish the declared "${head}" environment; inspect or regenerate it before rendering`;
+}
+
 const humanWords = ["boy", "man", "woman", "girl", "child", "adult", "person", "character", "kid", "teenager",
   "robot", "animal", "creature", "figure", "face", "hair", "wearing", "dressed", "human", "people"];
 
