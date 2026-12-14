@@ -1039,7 +1039,11 @@ function bootstrapStudioReferences(studioId: string, options: { force?: boolean 
   const state = snapshot.productionRuns[runId]?.studio;
   if (!state) throw new InputError("This studio run has no identity state");
   if (state.options.creative === "native") snapshot = reconcileNativeIdentityMetadata(productionId, state);
-  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references, plan: state.creativePlan });
+  // A native commission must plan before it can know its mandatory references. Do not turn the
+  // accumulated catalog into a generation queue while planning is still pending.
+  if (state.options.creative === "native" && !state.creativePlan)
+    throw new InputError("NATIVE_DEPENDENCIES_PENDING: the native creative plan does not exist yet. Resume the Studio through creative planning first; reference generation starts only after the clip plan is persisted.");
+  const plan = referencePlan(snapshot, state.identity, { force: options.force === true, style: state.options.style, design: state.design, brief: state.brief, references: state.options.references, plan: state.creativePlan, native: state.options.creative === "native" });
   if (!plan.length && state.options.creative === "native" && state.creativePlan && !state.identity.cast.length)
     throw new InputError("NATIVE_IDENTITIES_PENDING: resume the Studio once. The native creative plan is persisted; the resume establishes its identity blocks, then action references generates the missing sheets, plates and props and resumes the same production.");
   if (!plan.length) {
@@ -2410,6 +2414,8 @@ const server = createServer(async (req, res) => {
               ...(options.resolution === "720p" || options.resolution === "1080p" || options.resolution === "2k" ? { resolution: options.resolution } : {}),
               ...(typeof options.language === "string" ? { language: options.language } : {}),
               ...(typeof options.style === "string" ? { style: options.style } : {}),
+              ...(typeof options.max_visible_characters === "number" ? { maxVisibleCharacters: options.max_visible_characters } : {}),
+              ...(typeof options.max_speaking_characters === "number" ? { maxSpeakingCharacters: options.max_speaking_characters } : {}),
               ...(typeof options.tone === "string" ? { tone: options.tone } : {}),
               ...(typeof options.audience === "string" ? { audience: options.audience } : {}),
               ...(typeof options.seed === "number" ? { seed: options.seed } : {}),
@@ -2439,14 +2445,20 @@ const server = createServer(async (req, res) => {
               if (saved && typeof saved === "object") refs = saved;
             } catch { /* no saved bootstrap */ }
           }
-          let referencePlanPreview: { total: number; jobs: Array<{ blockId?: string; label: string }> } | undefined;
+          let referencePlanPreview: { total: number; ready?: boolean; message?: string;
+            jobs: Array<{ blockId?: string; kind?: string; key?: string; label: string; mode?: string; app?: string;
+              optional?: boolean; parentBlockIds?: string[]; blockedReason?: string }> } | undefined;
           try {
             const planSnapshot = productions.snapshot(String(status.productionId ?? ""));
             const planState = planSnapshot.productionRuns?.[String(status.runId ?? "")]?.studio;
             if (planState) {
+              const native = planState.options.creative === "native";
               const plan = referencePlan(planSnapshot, planState.identity, { force: false, style: planState.options.style,
-                design: planState.design, brief: planState.brief, references: planState.options.references, plan: planState.creativePlan });
-              referencePlanPreview = { total: plan.length, jobs: plan.map((job) => ({ blockId: job.blockId, kind: job.kind, key: job.key, label: job.label,
+                design: planState.design, brief: planState.brief, references: planState.options.references, plan: planState.creativePlan,
+                native });
+              referencePlanPreview = { total: plan.length, ready: !native || Boolean(planState.creativePlan),
+                ...(native && !planState.creativePlan ? { message: "Native dependency plan pending: the creative plan does not exist yet." } : {}),
+                jobs: plan.map((job) => ({ blockId: job.blockId, kind: job.kind, key: job.key, label: job.label,
                 mode: job.mode, app: job.app, ...(job.optional ? { optional: true } : {}), ...(job.parentBlockIds ? { parentBlockIds: job.parentBlockIds } : {}),
                 ...(job.blockedReason ? { blockedReason: job.blockedReason } : {}) })) };
             }

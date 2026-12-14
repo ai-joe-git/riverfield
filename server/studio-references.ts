@@ -150,6 +150,10 @@ function aliasMatches(text: string, value: string): boolean {
  *  blocked before the GPU; optional props past the nine native slots are reported, never silently
  *  dropped. */
 export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioIdentityState, scene: StudioScenePlan, explicit: string[] = [], design?: StudioDesign): SceneReferences {
+  // A native clip declares its visible participants and its environment. Its manifest is exact:
+  // scanning prose for more characters or props would pull an off-screen speaker, a historical
+  // identity or an incidental object into a two-character H3 shot.
+  const declaredOnly = scene.declaredOnly === true;
   const cast = castReferenceAssets(snapshot, identity);
   const assets: string[] = [];
   const byBlock = new Map<string, number>();
@@ -195,9 +199,10 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   }
   // A character the scene or a shot names is on screen even when the structured cast forgot it.
   // Match the canonical label/key/alias tokens only, never a generic role like "robot", so this
-  // adds relevant identities instead of injecting the whole production into every shot.
+  // adds relevant identities instead of injecting the whole production into every shot. Native
+  // clips never take this path: their participants are exactly the plan's declared cast.
   const sceneText = normalizeAlias([scene.title, scene.synopsis, scene.action, ...(scene.shots ?? []).map((shot) => shot.description)].join(" "));
-  for (const row of identity.cast) {
+  if (!declaredOnly) for (const row of identity.cast) {
     if (seenCharacters.has(keyOf(row.key))) continue;
     const block = row.blockId ? snapshot.lockedBlocks[row.blockId] : undefined;
     const aliases = [row.key.replace(/_/g, " "), row.name, block?.label, ...(block?.aliases ?? [])].filter(Boolean) as string[];
@@ -213,7 +218,7 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
   const fixtureText = design
     ? normalizeAlias(design.settings.flatMap((setting) => [...(setting.zones ?? []), ...(setting.fixtures ?? [])]).join(" "))
     : "";
-  if (fixtureText) {
+  if (fixtureText && !declaredOnly) {
     const designKind = new Map((design?.entities ?? []).map((entity) => [entity.key, entity.kind]));
     for (const row of identity.cast) {
       if (seenCharacters.has(keyOf(row.key)) || row.recurring === false) continue;
@@ -251,7 +256,18 @@ export function sceneReferences(snapshot: ProductionSnapshot, identity: StudioId
       .filter((word) => word.length >= 4 && !GENERIC_NAME_WORDS.has(word)));
     for (const word of words) propWordOwners.set(word, (propWordOwners.get(word) ?? 0) + 1);
   }
-  for (const prop of propBlocks) {
+  if (declaredOnly) {
+    // The dependency graph already decided which props belong in this manifest. An explicitly
+    // declared, accepted optional prop may be attached; it simply never creates a job by itself.
+    const declaredProps = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.kind === "PROP" && block.status !== "archived");
+    for (const value of propIds) {
+      const prop = declaredProps.find((block) => block.id === value || block.key === value);
+      if (!prop) { missing.push(`prop reference: ${value}`); continue; }
+      const assetId = prop.source?.assetIds?.[0];
+      if (!assetId || !snapshot.assets[assetId]) { missing.push(`prop reference: ${prop.label}`); continue; }
+      add(assetId, { label: prop.label, kind: "prop", key: prop.key, blockId: prop.id });
+    }
+  } else for (const prop of propBlocks) {
     const labelWords = normalizeAlias(prop.label).split(/\s+/).filter((word) => word.length > 0 && !PROP_STOP.has(word.toUpperCase()));
     const keyWords = normalizeAlias(prop.key.replace(/_/g, " ")).split(/\s+/).filter((word) => word.length > 0 && !PROP_STOP.has(word.toUpperCase()));
     const words = [...new Set([...labelWords, ...keyWords])];

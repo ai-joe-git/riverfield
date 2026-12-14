@@ -511,6 +511,8 @@ export function build(base=BASE, surface: McpSurface = process.env.RIVERFIELD_MC
     review_checkpoints: z.boolean().optional().describe("Stop at each accepted scene for human review. Default false: autonomous draft."),
     references: z.array(z.string().max(160)).max(12).optional().describe("Explicit production asset IDs used as references when pure_t2v is false."),
     creative_architecture: z.enum(["native", "legacy"]).optional().describe("native (default) = creative clips + the native multimodal Ref2VA prompt generator. legacy = the old screenplay/design/pacing pipeline, only for preserved productions or comparisons."),
+    max_visible_characters: z.number().int().min(1).max(12).optional().describe("Explicit user staging constraint: maximum visible characters in one shot/clip. Omit unless the user requested a hard limit."),
+    max_speaking_characters: z.number().int().min(1).max(12).optional().describe("Explicit user staging constraint: maximum distinct speaking characters per independently rendered clip, including off-screen speakers. Omit unless the user requested a hard limit."),
   });
   const studioIdShape = z.object({ studio_id: z.string().min(1).max(200).describe("The studioId returned by studio_produce.") });
 

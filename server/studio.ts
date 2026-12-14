@@ -26,10 +26,11 @@ import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
-import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeH3FrameCount, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, nativeReferenceView, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, explicitCharacterLimits, nativeH3FrameCount, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, nativeReferenceView, parseNativeIdentities, parseNativePlan, validateNativeCharacterLimits, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
 import { canonicalAppearanceText, referenceEligibility } from "./studio-reference-plan.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
+import { nativeDependencyGraph, type NativeClipDependency } from "./studio-dependencies.ts";
 import { reviewStudioShots } from "./studio-shot-vision.ts";
 import {
   STUDIO_VERSION, type StudioCompileProgress, type StudioOptions, type StudioReceipt, type StudioScenePlan, type StudioStage, type StudioState,
@@ -120,6 +121,10 @@ export function studioOptions(overrides: Partial<StudioOptions> = {}): StudioOpt
     references: Array.isArray(merged.references) ? merged.references.slice(0, 12) : [],
     seed: Number.isSafeInteger(merged.seed) && merged.seed >= 0 ? merged.seed : 0,
     creative: merged.creative === "native" ? "native" : "legacy",
+    ...(Number.isInteger(merged.maxVisibleCharacters) && Number(merged.maxVisibleCharacters) >= 1
+      ? { maxVisibleCharacters: clamp(Number(merged.maxVisibleCharacters), 1, 12) } : {}),
+    ...(Number.isInteger(merged.maxSpeakingCharacters) && Number(merged.maxSpeakingCharacters) >= 1
+      ? { maxSpeakingCharacters: clamp(Number(merged.maxSpeakingCharacters), 1, 12) } : {}),
   };
 }
 
@@ -284,6 +289,11 @@ export class StudioService {
     if (brief.length > 64000) throw new Error("The brief is limited to 64,000 characters.");
     const durationSeconds = durationOf(input.durationSeconds);
     const options = studioOptions(input.options);
+    // A structured limit in the commission prose is a real user constraint, not a style hint.
+    // It is carried in options so every native planning step validates the same number.
+    const limits = explicitCharacterLimits(brief);
+    if (options.maxVisibleCharacters === undefined && limits.visible) options.maxVisibleCharacters = limits.visible;
+    if (options.maxSpeakingCharacters === undefined && limits.speaking) options.maxSpeakingCharacters = limits.speaking;
     if (options.references.length && input.options?.pureT2V === undefined) options.pureT2V = false;
     // T2V is only a user decision. A harness cannot switch to pure text-to-video to escape a
     // missing reference: without an explicit request in the brief, the commission stays Ref2VA.
@@ -291,7 +301,19 @@ export class StudioService {
     if (options.pureT2V && !/\b(?:text[- ]to[- ]video|t2v|pure t2v|without (?:any )?references?|no references?)\b/i.test(brief))
       options.pureT2V = false;
     const productions = this.deps.store.list().map((row) => ({ id: row.id, title: row.title, logline: row.logline }));
-    const franchise = resolveFranchise(brief, this.library, productions);
+    // An explicit production ID is authoritative. Its title (or its previous franchise identity)
+    // must never be replaced by a lower-confidence textual guess from dialogue or another title.
+    let franchise: ReturnType<typeof resolveFranchise>;
+    if (input.productionId) {
+      const explicit = this.deps.store.snapshot(input.productionId);
+      const previous = Object.values(explicit.productionRuns ?? {}).map((row) => row.studio?.identity?.franchise).filter(Boolean).at(-1);
+      const known = [explicit.production.title, previous].find((name) => name && this.library.characters.some((character) => character.franchise === name));
+      franchise = known
+        ? { franchise: known, characters: this.library.characters.filter((character) => character.franchise === known), score: 20, productionId: input.productionId }
+        : { characters: [], score: 0 };
+    } else {
+      franchise = resolveFranchise(brief, this.library, productions);
+    }
     const identity = resolveProduction(this.deps.store, {
       brief, ...(input.title || franchise.franchise ? { title: input.title || franchise.franchise } : {}),
       ...(input.episodeTitle ? { episodeTitle: input.episodeTitle } : {}),
@@ -1355,9 +1377,11 @@ export class StudioService {
       if (!row) throw new Error(`NATIVE_PLAN_UNKNOWN_CHARACTER: "${value}" is not in the canonical cast. Use a key from the reference catalog.`);
       return row.key;
     });
-    const setting = matchingSettingBlock(snapshot, clip.location)
-      ?? Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "SETTING"
-        && (normalizeEntityKey(block.label) === normalizeEntityKey(clip.location) || normalizeEntityKey(block.key) === normalizeEntityKey(clip.location)));
+    // The persisted plan's location key is authoritative. A fuzzy scene-label match is only a
+    // legacy fallback; it must never substitute a different historical room for the planned one.
+    const setting = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "SETTING"
+      && (normalizeEntityKey(block.key) === normalizeEntityKey(clip.location) || normalizeEntityKey(block.label) === normalizeEntityKey(clip.location)))
+      ?? matchingSettingBlock(snapshot, clip.location);
     if (!setting) throw new Error(`NATIVE_PLAN_UNKNOWN_LOCATION: "${clip.location}" has no canonical SETTING block. Use a label from the reference catalog.`);
     const propIds = clip.props.map((value) => {
       const prop = Object.values(snapshot.lockedBlocks ?? {}).find((block) => block.kind === "PROP"
@@ -1369,6 +1393,7 @@ export class StudioService {
     const id = `${produced}-${episodeSlugOf(studio)}-sc${String(index + 1).padStart(3, "0")}`;
     return {
       id, number: index + 1, act: 1, title: clip.title, location: setting.label,
+      environmentKey: setting.key, declaredOnly: true,
       characters: [...new Set(characters)], propIds: [...new Set(propIds)],
       synopsis: clip.brief, action: clip.brief, dialogue: [], shots: [],
       targetSeconds: clip.seconds, transition: index === plan.clips.length - 1 ? "end" : "cut",
@@ -1376,9 +1401,17 @@ export class StudioService {
     };
   }
 
-  private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip): Promise<StudioScenePlan> {
+  private async compileNativeClip(studio: StudioState, scene: StudioScenePlan, clip: NativeClip, index: number): Promise<StudioScenePlan> {
     const snapshot = this.deps.store.snapshot(studio.productionId);
-    const refs = sceneReferences(snapshot, studio.identity, scene,
+    // The episode dependency graph is the single authority for this clip's Picture manifest.
+    // It resolves environment aliases and excludes the rest of the franchise catalog.
+    const graph = studio.creativePlan ? nativeDependencyGraph(snapshot, studio.creativePlan, { verifyFile: false }) : undefined;
+    const dependency: NativeClipDependency | undefined = graph?.clips[index];
+    const declared: StudioScenePlan = dependency ? { ...scene,
+      characters: dependency.characters,
+      ...(dependency.settingBlockKey ? { environmentKey: dependency.settingBlockKey } : {}),
+      propIds: dependency.manifestProps } : scene;
+    const refs = sceneReferences(snapshot, studio.identity, declared,
       studio.options.pureT2V ? [] : studio.options.references, undefined);
     const blockers = refs.missing.filter((item) => /^(?:character reference|SETTING:|environment plate|prop reference|reference capacity)/.test(item));
     if (!studio.options.pureT2V && blockers.length)
@@ -1391,10 +1424,16 @@ export class StudioService {
       appId: enhancer.id, mode: NATIVE_PROMPT_GENERATOR.mode, model: NATIVE_PROMPT_GENERATOR.model,
       maxLength: NATIVE_PROMPT_GENERATOR.maxLength, systemSha256: createHash("sha256").update(system).digest("hex") });
     if (scene.compileKey === key && scene.prompts?.length)
-      return { ...scene, prompts: scene.prompts, windowSeconds: [clip.seconds],
+      return { ...declared, prompts: scene.prompts, windowSeconds: [clip.seconds],
         ...(scene.compileWindows ? { compileWindows: scene.compileWindows } : {}),
         ...(scene.compiledAt ? { compiledAt: scene.compiledAt } : {}), status: "compiled" };
-    const brief = `${clip.seconds}-second multishot scene. ${clip.brief}`;
+    // Reference images are visual identity and location guidance, not a framing template. The
+    // generator must open on the actual dramatic action with the declared participants already
+    // placed, and must never add an undeclared character to a tightly staged clip.
+    const brief = `${clip.seconds}-second multishot scene. ${clip.brief} `
+      + "The attached reference images define identity and location only: do not copy an environment plate's composition or use a reference image as the opening frame. "
+      + "Open on the actual dramatic scene with the declared characters already positioned in their intended staging. "
+      + "Use only the characters this clip declares; an off-screen voice is heard but is not visible and is not a reference subject.";
     const started = performance.now();
     const text = (await this.deps.runner.generateText(enhancer, {
       prompt_mode: NATIVE_PROMPT_GENERATOR.mode,
@@ -1417,7 +1456,7 @@ export class StudioService {
         repetition_penalty: NATIVE_PROMPT_GENERATOR.repetitionPenalty, thinking: NATIVE_PROMPT_GENERATOR.thinking,
         max_length: NATIVE_PROMPT_GENERATOR.maxLength, backend: "comfyui" },
     });
-    return { ...scene, prompts: [text], windowSeconds: [clip.seconds], compiledAt: now(), status: "compiled",
+    return { ...declared, prompts: [text], windowSeconds: [clip.seconds], compiledAt: now(), status: "compiled",
       compileKey: key, compileWindows: [{ key, prompt: text }], errors: [] };
   }
 
@@ -1434,8 +1473,13 @@ export class StudioService {
 
   private nativeRunScenes(studio: StudioState, compiled: StudioScenePlan[]): ProductionRunScene[] {
     const snapshot = this.deps.store.snapshot(studio.productionId);
-    return compiled.map((scene) => {
-      const refs = sceneReferences(snapshot, studio.identity, scene,
+    const graph = studio.creativePlan ? nativeDependencyGraph(snapshot, studio.creativePlan, { verifyFile: false }) : undefined;
+    return compiled.map((scene, index) => {
+      const dependency = graph?.clips[index];
+      const declared: StudioScenePlan = dependency ? { ...scene, characters: dependency.characters,
+        ...(dependency.settingBlockKey ? { environmentKey: dependency.settingBlockKey } : {}),
+        propIds: dependency.manifestProps } : scene;
+      const refs = sceneReferences(snapshot, studio.identity, declared,
         studio.options.pureT2V ? [] : studio.options.references, undefined);
       const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
       const built = buildSegmentWindows(scene, [nativeH3FrameCount(Math.max(5, Math.round(scene.targetSeconds * 24)))], studio.identity,
@@ -1667,6 +1711,7 @@ export class StudioService {
         maxTokens: 4096,
       });
       plan = parseNativePlan(text, current.requestedDurationSeconds);
+      validateNativeCharacterLimits(plan, { visible: current.options.maxVisibleCharacters, speaking: current.options.maxSpeakingCharacters });
       current = this.patch(current, runId, { creativePlan: plan,
         progress: this.progress(current, run, "plan", `planned ${plan.clips.length} natural clips`),
       }, "native-plan-ready");
@@ -1698,7 +1743,7 @@ export class StudioService {
         ...(prior.compileWindows?.length ? { compileWindows: prior.compileWindows } : {}),
         ...(prior.status === "compiled" ? { status: "compiled" as const } : {}),
       } : base;
-      const scene = await this.compileNativeClip(current, seed, clip);
+      const scene = await this.compileNativeClip(current, seed, clip, index);
       compiled.push(scene);
       const live = this.run(productionId, runId).studio!;
       current = this.patch(live, runId, {

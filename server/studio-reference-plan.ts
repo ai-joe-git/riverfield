@@ -8,9 +8,9 @@
 // damage) from the accepted canonical parent; it must never be used to seed an unrelated identity.
 // A previous version chained every sheet through the style plate: a wrong style plate contaminated
 // every character and environment. That blanket chain is deliberately not coming back.
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import type { Asset, IdentityAuthority, LockedBlock, ProductionSnapshot, ReferenceRole, ReferenceView } from "./production-types.ts";
+import type { IdentityAuthority, LockedBlock, ProductionSnapshot, ReferenceRole, ReferenceView } from "./production-types.ts";
+import { referenceEligibility, type ReferenceEligibility } from "./reference-eligibility.ts";
+import { nativeDependencyGraph } from "./studio-dependencies.ts";
 import type { StudioIdentityState } from "./studio-types.ts";
 import type { StudioDesign, StudioEntityKind } from "./studio-design.ts";
 import { nativeReferenceRole, nativeReferenceView, type NativePlan } from "./studio-native.ts";
@@ -63,50 +63,8 @@ export type ReferenceJob = {
   representation?: ReferenceView;
 };
 
-export type ReferenceEligibility = { accepted: boolean; asset?: Asset; reason?: string };
-
-/** One authoritative eligibility rule for reference reuse and bootstrap skipping:
- *  the block and asset must exist, be non-stale, carry matching source hashes, pass applicable
- *  QA, and (for a derived asset) still have its recorded parents. Imported/human-approved legacy
- *  assets without lineage remain eligible. */
-export function referenceEligibility(snapshot: ProductionSnapshot, block: LockedBlock | undefined,
-  options: { verifyFile?: boolean } = {}): ReferenceEligibility {
-  if (!block) return { accepted: false, reason: "the canonical block is missing" };
-  if (block.kind !== "CHARACTER" && block.kind !== "SETTING" && block.kind !== "PROP" && block.kind !== "STYLE") return { accepted: false, reason: `${block.key} is not a reference-bearing block` };
-  if (block.status === "stale") return { accepted: false, reason: `${block.label} is marked stale` };
-  if (block.status === "archived") return { accepted: false, reason: `${block.label} is archived` };
-  const assetIds = Array.isArray(block.source?.assetIds) ? block.source.assetIds.filter(Boolean) : [];
-  if (!assetIds.length) return { accepted: false, reason: `${block.label} has no accepted canonical asset` };
-  for (const assetId of assetIds) {
-    const asset = snapshot.assets[assetId];
-    if (!asset) continue;
-    if (asset.kind !== "image") continue;
-    if (block.source?.assetHashes?.[assetId] && asset.hash && block.source.assetHashes[assetId] !== asset.hash)
-      return { accepted: false, reason: `${block.label}'s recorded source hash no longer matches ${assetId}` };
-    const qa = asset.lineage?.qa?.status;
-    if (qa === "rejected") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} was rejected by reference QA` };
-    if (qa === "stale") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} was invalidated` };
-    if (qa === "unverified") return { accepted: false, reason: `${block.label}'s generated asset ${assetId} has no completed reference QA` };
-    if (asset.lineage) {
-      for (const parentId of asset.lineage.parentAssetIds ?? []) {
-        const parent = snapshot.assets[parentId];
-        if (!parent) return { accepted: false, reason: `${block.label}'s parent asset ${parentId} is missing` };
-        const expected = asset.lineage.parentHashes?.[parentId];
-        if (expected && parent.hash && expected !== parent.hash)
-          return { accepted: false, reason: `${block.label}'s parent ${parentId} changed after derivation` };
-      }
-    }
-    if (options.verifyFile !== false) {
-      if (!asset.path || !existsSync(asset.path)) return { accepted: false, reason: `${block.label}'s accepted file is missing` };
-      if (asset.hash) {
-        const actual = createHash("sha256").update(readFileSync(asset.path)).digest("hex");
-        if (actual !== asset.hash) return { accepted: false, reason: `${block.label}'s accepted file hash does not match` };
-      }
-    }
-    return { accepted: true, asset };
-  }
-  return { accepted: false, reason: `${block.label}'s accepted asset record is missing` };
-}
+export { referenceEligibility };
+export type { ReferenceEligibility };
 
 const clean = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const clip = (value: string, max = 2200) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
@@ -328,7 +286,12 @@ const jobAuthority = (block: LockedBlock): IdentityAuthority | undefined =>
 
 export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioIdentityState, "cast">,
   options: { force?: boolean; style?: string; design?: StudioDesign; editApp?: Exclude<ReferenceEditApp, "h3-image">; verifyFiles?: boolean;
-    brief?: string; styleReference?: boolean; references?: string[]; plan?: NativePlan } = {}): ReferenceJob[] {
+    brief?: string; styleReference?: boolean; references?: string[]; plan?: NativePlan; native?: boolean } = {}): ReferenceJob[] {
+  // A native commission plans before it knows its mandatory dependencies. Before the persisted
+  // creative plan exists, the catalog is context only: exposing every missing historical asset
+  // would make planning depend on its own downstream result.
+  if (options.native === true && !options.plan) return [];
+  const nativeGraph = options.plan ? nativeDependencyGraph(snapshot, options.plan, { verifyFile: options.verifyFiles }) : undefined;
   const blocks = Object.values(snapshot.lockedBlocks ?? {}).filter((block) => block.status !== "archived");
   const allBlocks = Object.values(snapshot.lockedBlocks ?? {});
   const castBlocks = new Set(studio.cast.map((row) => row.blockId).filter((value): value is string => !!value));
@@ -410,11 +373,16 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
     });
     const role = definition ? nativeReferenceRole(definition, options.plan!.clips) : referenceRoleOf(block);
     if (role === "fixture" || role === "optional") return undefined;
+    if (nativeGraph && !nativeGraph.jobBlockIds.includes(block.id)) return undefined;
     const canonicalKind = block.kind;
     const representation: ReferenceView = block.kind === "CHARACTER" ? "turnaround"
       : block.kind === "SETTING" ? "plate" : definition ? nativeReferenceView(definition) : block.source?.referenceView ?? "multi-view";
-    if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
-    if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
+    // Legacy productions keep their original cast/design scoping. Native productions are scoped
+    // exclusively by their persisted clip plan, never by the full accumulated catalog.
+    if (!options.plan) {
+      if (block.kind === "CHARACTER" && !castBlocks.has(block.id)) return undefined;
+      if (block.kind === "SETTING" && canonicalSettings && !canonicalSettings.has(block.key)) return undefined;
+    }
     const variation = clean(options.design?.settings.find((setting) => setting.key === block.key)?.variation
       ?? options.design?.entities.find((entity) => entity.key === block.key)?.variation
       ?? options.design?.props.find((prop) => prop.key === block.key)?.variation) || "a new view of the same subject";
@@ -478,8 +446,11 @@ export function referencePlan(snapshot: ProductionSnapshot, studio: Pick<StudioI
     return undefined;
   };
 
-  // Topological order by variant depth: a canonical root always precedes its descendants.
-  const ordered = [...blocks].sort((a, b) => depthOf(a) - depthOf(b) || Number(Boolean(a.variantOf)) - Number(Boolean(b.variantOf)));
+  // Topological order by variant depth: a canonical root always precedes its descendants. A
+  // native graph is already parent-first and episode-scoped.
+  const ordered = nativeGraph
+    ? nativeGraph.jobBlockIds.map((id) => byId.get(id)).filter((block): block is LockedBlock => Boolean(block))
+    : [...blocks].sort((a, b) => depthOf(a) - depthOf(b) || Number(Boolean(a.variantOf)) - Number(Boolean(b.variantOf)));
   for (const block of ordered) {
     const job = make(block);
     if (job) jobs.push(job);

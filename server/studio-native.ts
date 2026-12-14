@@ -344,3 +344,45 @@ export function nativePromptProblems(text: string): string[] {
   }
   return problems;
 }
+
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+};
+const numberFrom = (value: string | undefined): number | undefined => {
+  if (!value) return undefined;
+  const key = clean(value).toLowerCase();
+  if (/^\d+$/.test(key)) return Number(key);
+  return NUMBER_WORDS[key];
+};
+
+/** Explicit user staging limits written in the commission prose. Narrow on purpose: only a
+ *  clear maximum/count phrase is a structured constraint, never an incidental number. */
+export function explicitCharacterLimits(brief: string): { visible?: number; speaking?: number } {
+  const text = clean(brief);
+  const visible = numberFrom(
+    /(?:maximum|max(?:imum)?|at most|no more than|up to)\s+(?:of\s+)?([a-z]+|\d+)\s+(?:visible\s+)?(?:characters?|people|figures)\s+(?:per|in any|in a|on)\s+(?:shot|frame|clip)/i.exec(text)?.[1]
+    ?? /(?:maximum|max(?:imum)?|at most|no more than|up to)\s+(?:of\s+)?([a-z]+|\d+)\s+visible\s+(?:characters?|people|figures)/i.exec(text)?.[1]);
+  const speaking = numberFrom(
+    /([a-z]+|\d+)\s+(?:distinct\s+)?speaking\s+(?:characters?|speakers?|voices?)/i.exec(text)?.[1]
+    ?? /(?:maximum|max(?:imum)?|at most|no more than|up to|only)\s+(?:of\s+)?([a-z]+|\d+)\s+(?:distinct\s+)?speaking\s+(?:characters?|speakers?|voices?)/i.exec(text)?.[1]);
+  return { ...(visible ? { visible } : {}), ...(speaking ? { speaking } : {}) };
+}
+
+/** Deterministic validation of explicit user limits only. It never judges artistic staging and
+ *  never runs for a commission that did not request a limit. */
+export function validateNativeCharacterLimits(plan: NativePlan,
+  limits: { visible?: number; speaking?: number }): void {
+  if (!limits.visible && !limits.speaking) return;
+  for (const [index, clip] of plan.clips.entries()) {
+    if (limits.visible && clip.characters.length > limits.visible)
+      throw new Error(`NATIVE_CONSTRAINT_VIOLATION: clip ${index + 1} (${clip.title}) declares ${clip.characters.length} visible characters; the commission allows at most ${limits.visible}. Split the clip; do not add or merge dialogue.`);
+    if (!limits.speaking) continue;
+    const speakers = new Set(clip.characters.map((key) => clean(key).toUpperCase()));
+    for (const match of clip.brief.matchAll(/(?:^|[\s.!?])([A-Z][A-Za-z0-9.'-]*(?:\s+[A-Z][A-Za-z0-9.'-]*)?)\s*:\s*["\u201c]/g)) {
+      const name = clean(match[1]).toUpperCase();
+      if (!/^(?:SCENE|CLIP|CUT|INT|EXT|TITLE)\b/.test(name)) speakers.add(name);
+    }
+    if (speakers.size > limits.speaking)
+      throw new Error(`NATIVE_CONSTRAINT_VIOLATION: clip ${index + 1} (${clip.title}) has ${speakers.size} distinct speakers; the commission allows at most ${limits.speaking}. Split the clip; do not add or merge dialogue.`);
+  }
+}

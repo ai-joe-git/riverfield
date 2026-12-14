@@ -108,7 +108,8 @@ test("identity blocks are created as drafts, reused, and an approved block is ne
     style: "live-action sitcom", settings: [{ key: "LOBBY", name: "Lobby", description: "A hotel lobby." }],
   });
   assert.equal(identity.approval, "draft");
-  assert.equal(identity.cast.length, 3);
+  // The franchise roster is context, not a mandatory cast: only Sheldon and Leonard are named.
+  assert.equal(identity.cast.length, 2);
   assert.ok(identity.cast.every((row) => row.blockId));
   assert.equal(identity.settings[0].blockId !== undefined, true);
 

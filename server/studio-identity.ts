@@ -72,8 +72,9 @@ const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const namesFranchise = (brief: string, franchise: string) => {
   const name = clean(franchise);
   if (!name) return false;
-  // A quoted title is always an explicit request.
-  if (new RegExp(`["\u201c']${escapeRe(name)}["\u201d']`).test(brief)) return true;
+  // A quoted title is always an explicit request. The closing quote must be a real closing
+  // quote: the apostrophe in `"Nobody's charging..."` is dialogue, not a title delimiter.
+  if (new RegExp(`"${escapeRe(name)}"|\u201c${escapeRe(name)}\u201d|'${escapeRe(name)}'`).test(brief)) return true;
   // A one-word title ("Nobody", "Friends") is a common word: only quotes may select it.
   if (name.split(/\s+/).filter(Boolean).length < 2) return false;
   // A multi-word title must be framed as a title, not happen to appear as words: "The Office
@@ -81,8 +82,8 @@ const namesFranchise = (brief: string, franchise: string) => {
   for (const variant of new Set([name, name.replace(/^the\s+/i, "")])) {
     if (variant.length < 3 || variant.toLowerCase() === "the") continue;
     const title = escapeRe(variant).replace(/\\ +/g, "\\s+");
-    if (new RegExp(`(?:episode|season|series|show|film|movie|production|sitcom|comedy|adaptation|remake)\\s+(?:of|called|titled|named|in)\\s+${title}(?![\\w])`, "i").test(brief)) return true;
-    if (new RegExp(`(?<![\\w])${title}\\s+(?:episode|season|series|show|film|movie)`, "i").test(brief)) return true;
+    if (new RegExp(`(?:episode|season|series|show|film|movie|production|sitcom|comedy|adaptation|remake|story|part|fan\\s+(?:episode|film|fiction|fic))\\s+(?:of|called|titled|named|in|from|based\\s+on|set\\s+in)?\\s*(?:a|an|the)?\\s*(?:brand[- ]new\\s+)?(?:original\\s+)?(?:unofficial\\s+)?${title}(?![\\w])`, "i").test(brief)) return true;
+    if (new RegExp(`(?<![\\w])${title}\\s+(?:fan\\s+)?(?:episode|season|series|show|film|movie|style|universe|world|franchise|adaptation|remake|story)`, "i").test(brief)) return true;
   }
   return false;
 };
@@ -122,7 +123,10 @@ function pairsCapitalizedNames(brief: string, characters: LibraryCharacter[]): b
 
 /** Match an explicit franchise, or a brief naming several of its characters. No fuzzy guessing. */
 export function resolveFranchise(brief: string, library: CharacterLibrary, productions: Array<{ id: string; title: string; logline?: string }> = []): FranchiseResolution {
-  const text = norm(brief);
+  // Character dialogue is story evidence, never a franchise-selection command. Keep short quoted
+  // titles such as "The Office"; drop quoted sentences/paragraphs from character-name scoring.
+  const evidenceBrief = clean(brief.replace(/"[^"]{20,}"/g, " ").replace(/\u201c[^\u201d]{20,}\u201d/g, " "));
+  const text = norm(evidenceBrief);
   const original = declaresOriginalProduction(brief);
   const byFranchise = new Map<string, LibraryCharacter[]>();
   for (const character of library.characters) {
@@ -131,21 +135,22 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
     byFranchise.set(character.franchise, rows);
   }
   let best: FranchiseResolution = { characters: [], score: 0 };
+  const titledRows: FranchiseResolution[] = [];
   for (const [franchise, characters] of byFranchise) {
     let score = 0;
     // A short franchise name must be a whole word: "ER" is inside "univer", and a substring hit
     // turns an original series into a library franchise with the wrong title and cast.
     const titled = namesFranchise(brief, franchise);
-    if (titled) score += 12;
+    if (titled) { score += 12; titledRows.push({ franchise, characters, score }); }
     let fullNames = 0;
     for (const character of characters) {
       // ONLY a complete, properly capitalised name is evidence. A single shared word — "Mark
       // dialogue absence…", "winter light", "short film", "claws on wood" — is ordinary brief
       // vocabulary, never a character request.
-      if (mentionsName(text, character.name, brief)) { score += 5; fullNames += 1; }
+      if (mentionsName(text, character.name, evidenceBrief)) { score += 5; fullNames += 1; }
     }
     // No full name, but two first names written as a cast list ("Sheldon and Leonard").
-    const paired = !fullNames && pairsCapitalizedNames(brief, characters);
+    const paired = !fullNames && pairsCapitalizedNames(evidenceBrief, characters);
     if (paired) score += 5;
     // An explicitly original production is not a franchise match on a passing word. It still
     // accepts a clearly quoted title or a real cast request.
@@ -158,6 +163,14 @@ export function resolveFranchise(brief: string, library: CharacterLibrary, produ
       const characters = byFranchise.get(production.title) ?? [];
       return { franchise: production.title, characters, score: 20, productionId: production.id };
     }
+  }
+  // An explicitly named franchise outranks incidental character-name or production-title
+  // scoring. A quoted or clearly framed title is a user command, not a hint to be outvoted by
+  // words that happen to appear elsewhere in the brief or in dialogue.
+  if (titledRows.length) {
+    titledRows.sort((a, b) => b.score - a.score);
+    const titledBest = titledRows[0];
+    return { ...titledBest, score: Math.max(titledBest.score, best.score) };
   }
   // "SUITE 404" is an original Riverfield production, not a library franchise.
   const suite = productions.find((production) => /\bsuite\s*404\b/i.test(brief) && /suite\s*404/i.test(production.title));
@@ -265,15 +278,25 @@ export type CastResolution = {
 export function resolveCast(input: {
   brief: string; franchise?: string; library: CharacterLibrary; snapshot: ProductionSnapshot; limit?: number;
 }): CastResolution {
-  const text = norm(input.brief);
+  // Quoted dialogue is story evidence, not a cast-selection command.
+  const evidenceBrief = clean(input.brief.replace(/"[^"]{20,}"/g, " ").replace(/\u201c[^\u201d]{20,}\u201d/g, " "));
+  const text = norm(evidenceBrief);
   const limit = input.limit ?? 6;
   const pool = input.franchise ? input.library.characters.filter((character) => character.franchise === input.franchise) : [];
+  // A franchise roster is context, not a mandatory cast. A distinctive first or last name written
+  // in the user's prose (Kyle, Cartman, Mackey) is an explicit cast request; unnamed franchise
+  // extras never become dependencies just because the roster is large.
+  const distinctive = (name: string) => norm(name).split(/\s+/)
+    .filter((word) => word.length >= 4 && !STOP_WORDS.has(word))
+    .some((word) => new RegExp(`(?<![\\w])${word[0].toUpperCase() + word.slice(1)}(?![\\w])`).test(evidenceBrief));
+  const namedCharacter = (character: LibraryCharacter) => mentionsName(text, character.name, evidenceBrief) || distinctive(character.name);
   const ranked = [...pool].sort((a, b) => {
-    const named = (character: LibraryCharacter) => mentions(text, character.name) ? 1 : 0;
+    const named = (character: LibraryCharacter) => namedCharacter(character) ? 1 : 0;
     return named(b) - named(a) || (b.status === "good" ? 1 : 0) - (a.status === "good" ? 1 : 0);
-  }).filter((character) => character.status === "good" || mentions(text, character.name));
-  const namedInBrief = ranked.filter((character) => mentions(text, character.name)).map((character) => character.name);
-  const chosen = ranked.slice(0, limit);
+  }).filter((character) => character.status === "good" || namedCharacter(character));
+  const namedLibrary = ranked.filter(namedCharacter);
+  const namedInBrief = namedLibrary.map((character) => character.name);
+  const chosen = namedLibrary.length ? namedLibrary : ranked.slice(0, limit);
   const cast: StudioIdentityCast[] = chosen.map((character) => ({
     key: keyOf(character.name), name: character.name, source: "character-library",
     libraryId: character.id, actor: character.actor,

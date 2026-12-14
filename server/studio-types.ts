@@ -45,6 +45,10 @@ export type StudioOptions = {
   reviewCheckpoints: boolean;
   /** Existing production assets the caller explicitly wants as references. */
   references: string[];
+  /** Explicit user staging constraint: at most this many visible characters per clip. */
+  maxVisibleCharacters?: number;
+  /** Explicit user staging constraint: at most this many distinct speaking characters per clip. */
+  maxSpeakingCharacters?: number;
   /** native = creative clips + the native multimodal Ref2VA prompt generator (default for new
    *  commissions). legacy = the old screenplay/design/pacing pipeline (preserved productions). */
   creative: "native" | "legacy";
@@ -85,6 +89,9 @@ export type StudioScenePlan = {
   characters: string[];
   /** Canonical PROP keys the scene explicitly uses; a structured binding for reference planning. */
   propIds?: string[];
+  /** Native clip: its reference manifest is exactly the declared participants. Text inference
+   *  must never add an off-screen speaker or an unrelated catalog identity. */
+  declaredOnly?: boolean;
   synopsis: string;
   action: string;
   dialogue: StudioDialogue[];

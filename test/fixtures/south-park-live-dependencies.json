@@ -1,0 +1,2014 @@
+{
+ "production": {
+  "id": "south-park-suite-404",
+  "title": "South Park",
+  "logline": "Cartman discovers SUITE 404, a Japanese hotel drama about a room nobody can find, and refuses to shut up about it. Randy turns the garage into Room 404. The room turns out to be a closet, and Kenny is in it.",
+  "status": "draft",
+  "createdAt": "2026-12-01T23:00:54.701Z",
+  "createdBy": "agent",
+  "style": "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines"
+ },
+ "episodes": [
+  {
+   "id": "s1-e01",
+   "productionId": "south-park-suite-404",
+   "seasonId": "s1",
+   "number": 1,
+   "title": "Room 404",
+   "status": "active",
+   "createdAt": "2026-12-01T23:00:59.457Z"
+  },
+  {
+   "id": "s1-e02",
+   "productionId": "south-park-suite-404",
+   "seasonId": "s1",
+   "number": 2,
+   "title": "Recess Is Free — Part 1: The Free Trial",
+   "status": "draft",
+   "createdAt": "2026-12-14T07:02:01.856Z"
+  }
+ ],
+ "productionRuns": {
+  "studio-south-park-suite-404-mxmxdars": {
+   "status": "paused",
+   "stage": "awaiting_human",
+   "errors": [
+    "Ref2VA cannot render unreferenced subjects: character reference: Mr. Mackey. Create each missing character sheet, empty environment plate and required prop from the canonical blocks, then resume. The native prompt generator cannot see an image that does not exist and will not invent one."
+   ],
+   "studio": {
+    "version": 1,
+    "studioId": "studio-south-park-suite-404-mxmxdars",
+    "productionId": "south-park-suite-404",
+    "seasonId": "s1",
+    "episodeId": "s1-e02",
+    "episodeTitle": "Recess Is Free — Part 1: The Free Trial",
+    "episodeNumber": 2,
+    "title": "South Park",
+    "logline": "Create a new episode of \"South Park\" (explicit franchise: South Park). Use the canonical South Park franchise library, specifically Eric Cartman, Kyle Broflovski, Butters Stotch (Leopold Stotch), and Mr. Mackey. No other franchise or character. This is a fresh original fan-written story, not a remake of any existing episode. Title: Recess Is Free — Part 1: The Free Trial. This is the first 90-second part of a ten-part, fifteen-minute continuous episode. Only produce part 1. Classic flat 2D cutout animation, authentic character designs, American English native audio, sharp adult satire, natural dry performances, original character-driven dialogue. The school has converted recess to a paid subscription. Cartman resells access; Kyle wants to help Butters, who sincerely just wants to play. The later nine parts escalate the monetization of childhood to parents and the whole town; do not resolve this story yet. Preserve the emotional core, jokes, and cliffhanger below. Use natural independent clips of 3–15 seconds, not rigid equal cuts. 1. School hallway, Kyle and Mr. Mackey. Mackey: \"Recess is still free, m'kay. Access to recess is nine ninety-nine.\" Kyle: \"That's the same fucking thing.\" Mackey: \"No, it's two different buttons on the website.\" 2. Playground gate, Kyle and Cartman at a cardboard sales booth. Kyle: \"You're charging kids to go outside?\" Cartman: \"I'm not charging you to have fun, Kyle. I'm charging you to have it here.\" 3. Butters and Cartman at the booth. Butters: \"Well, I brought a dollar. How much childhood does that get me?\" Cartman: \"Depends. You planning on running?\" Butters: \"I was hoping to.\" Cartman silently takes the dollar and points to a tiny patch of pavement. 4. Kyle and Butters, beside the playground. Butters looks wistfully at an empty swing outside his allocated square. Butters: \"I can stand here till lunch. That's pretty good, huh?\" Kyle: \"Butters, you paid a dollar to stand still.\" Butters: \"I didn't wanna be a burden.\" 5. Kyle and Cartman at the booth. Kyle: \"Dude, he's crying.\" Cartman: \"Yeah, and that's a separate department.\" Kyle: \"Give him my recess.\" Cartman: \"Transfer fee.\" 6. Kyle and Mr. Mackey at the office doorway. Kyle: \"He's selling us our own damn childhood!\" Mackey: \"Technically, Eric doesn't own childhood, m'kay. He owns the distribution rights.\" Deadpan pause. 7. Butters and Cartman at booth. Butters: \"Can I get my dollar back?\" Cartman: \"Sure. You got a parent who can co-sign a refund?\" Butters: \"My dad's gonna ground me.\" Cartman: \"Grounding is actually our fastest-growing competitor.\" 8. Kyle and Cartman. Kyle: \"Tomorrow nobody pays. Not one kid.\" Cartman: \"That's fine, Kyle. I sold tomorrow to your dad.\" Kyle: \"You sold WHAT?\" Hold on Cartman's smug silent face, hard cut to black. No resolution. HARD H3 CONSTRAINT: at most two visible characters in any shot and at most two distinct speaking characters in any independently rendered clip, including offscreen voices. A change of pair requires a new clip. No crowds or third speakers. No overlapping dialogue; alternate mouth movements and silent reaction beats, simple front or three-quarter shots, characters speak to each other, not audience. Every clip is self-contained with actors already in correct positions on opening frame; environment references are identity guidance not opening shots. Use properly matched reference citation tags and actual canonical images for relevant cast and setting. Ordinary booth, money, swing and pavement do not require dedicated prop references. No legible text necessary, no subtitles, narrator, laugh track, generic AI commentary, forced montage or padding. Reuse canonical franchise identity references, never reuse prior generated clips or episode prompts. Native Ref2VA, DWD UltraFrame 2+1 720p, native audio, technical validation on H3 native frame grid, lossless assembly and final first-class Library delivery. No legacy creative or artistic QA pipeline.",
+    "brief": "Create a new episode of \"South Park\" (explicit franchise: South Park). Use the canonical South Park franchise library, specifically Eric Cartman, Kyle Broflovski, Butters Stotch (Leopold Stotch), and Mr. Mackey. No other franchise or character. This is a fresh original fan-written story, not a remake of any existing episode. Title: Recess Is Free — Part 1: The Free Trial. This is the first 90-second part of a ten-part, fifteen-minute continuous episode. Only produce part 1. Classic flat 2D cutout animation, authentic character designs, American English native audio, sharp adult satire, natural dry performances, original character-driven dialogue. The school has converted recess to a paid subscription. Cartman resells access; Kyle wants to help Butters, who sincerely just wants to play. The later nine parts escalate the monetization of childhood to parents and the whole town; do not resolve this story yet. Preserve the emotional core, jokes, and cliffhanger below. Use natural independent clips of 3–15 seconds, not rigid equal cuts. 1. School hallway, Kyle and Mr. Mackey. Mackey: \"Recess is still free, m'kay. Access to recess is nine ninety-nine.\" Kyle: \"That's the same fucking thing.\" Mackey: \"No, it's two different buttons on the website.\" 2. Playground gate, Kyle and Cartman at a cardboard sales booth. Kyle: \"You're charging kids to go outside?\" Cartman: \"I'm not charging you to have fun, Kyle. I'm charging you to have it here.\" 3. Butters and Cartman at the booth. Butters: \"Well, I brought a dollar. How much childhood does that get me?\" Cartman: \"Depends. You planning on running?\" Butters: \"I was hoping to.\" Cartman silently takes the dollar and points to a tiny patch of pavement. 4. Kyle and Butters, beside the playground. Butters looks wistfully at an empty swing outside his allocated square. Butters: \"I can stand here till lunch. That's pretty good, huh?\" Kyle: \"Butters, you paid a dollar to stand still.\" Butters: \"I didn't wanna be a burden.\" 5. Kyle and Cartman at the booth. Kyle: \"Dude, he's crying.\" Cartman: \"Yeah, and that's a separate department.\" Kyle: \"Give him my recess.\" Cartman: \"Transfer fee.\" 6. Kyle and Mr. Mackey at the office doorway. Kyle: \"He's selling us our own damn childhood!\" Mackey: \"Technically, Eric doesn't own childhood, m'kay. He owns the distribution rights.\" Deadpan pause. 7. Butters and Cartman at booth. Butters: \"Can I get my dollar back?\" Cartman: \"Sure. You got a parent who can co-sign a refund?\" Butters: \"My dad's gonna ground me.\" Cartman: \"Grounding is actually our fastest-growing competitor.\" 8. Kyle and Cartman. Kyle: \"Tomorrow nobody pays. Not one kid.\" Cartman: \"That's fine, Kyle. I sold tomorrow to your dad.\" Kyle: \"You sold WHAT?\" Hold on Cartman's smug silent face, hard cut to black. No resolution. HARD H3 CONSTRAINT: at most two visible characters in any shot and at most two distinct speaking characters in any independently rendered clip, including offscreen voices. A change of pair requires a new clip. No crowds or third speakers. No overlapping dialogue; alternate mouth movements and silent reaction beats, simple front or three-quarter shots, characters speak to each other, not audience. Every clip is self-contained with actors already in correct positions on opening frame; environment references are identity guidance not opening shots. Use properly matched reference citation tags and actual canonical images for relevant cast and setting. Ordinary booth, money, swing and pavement do not require dedicated prop references. No legible text necessary, no subtitles, narrator, laugh track, generic AI commentary, forced montage or padding. Reuse canonical franchise identity references, never reuse prior generated clips or episode prompts. Native Ref2VA, DWD UltraFrame 2+1 720p, native audio, technical validation on H3 native frame grid, lossless assembly and final first-class Library delivery. No legacy creative or artistic QA pipeline.",
+    "requestedDurationSeconds": 90,
+    "provenance": "franchise",
+    "plannedDurationSeconds": 90,
+    "options": {
+     "profile": "build",
+     "productionConfirmed": false,
+     "textTasks": false,
+     "app": "h3-dwd-director",
+     "resolution": "720p",
+     "language": "English (US)",
+     "aspect": "16:9",
+     "style": "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines",
+     "tone": "",
+     "audience": "",
+     "pureT2V": false,
+     "seed": 0,
+     "maxRendersPerScene": 3,
+     "maxTotalRenders": 400,
+     "wallClockMinutes": 1440,
+     "reviewCheckpoints": false,
+     "references": [],
+     "creative": "native"
+    },
+    "identity": {
+     "productionTitle": "South Park",
+     "style": "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines",
+     "cast": [
+      {
+       "key": "ERIC_CARTMAN",
+       "name": "Eric Cartman",
+       "source": "character-library",
+       "libraryId": "eric-cartman",
+       "actor": "Trey Parker",
+       "description": "ERIC CARTMAN — A large, rounded, peach-skinned head with a smooth contour. Two oversized, perfectly circular white eyes with small black dot pupils, positioned close together near the center. A simple, thin black curved line for a mouth, slightly upturned at the corners, with a short horizontal line beneath it. A teal-blue beanie covers the top of the head, featuring a bright yellow band along its lower edge and a matching yellow pom-pom centered on the crown. The torso is clad in a solid red long-sleeved shirt with three small, round black buttons aligned vertically down the center front; no distinct collar or trim is visible. Two yellow mittens are attached to the sides of the torso, one on each arm, appearing as rounded shapes. Below the red shirt, brown trousers are visible, forming the lower body. The overall silhouette is broad, rounded, and compact.",
+       "recurring": true,
+       "blockId": "lb-character-eric-cartman"
+      },
+      {
+       "key": "KYLE_BROFLOVSKI",
+       "name": "Kyle Broflovski",
+       "source": "character-library",
+       "libraryId": "kyle-broflovski",
+       "actor": "Matt Stone",
+       "description": "KYLE BROFLOVSKI — A large, rounded pale-peach head with a flat lower jaw; two oversized white oval eyes with small black dot pupils set close together; a short, slightly downturned black line for a mouth. Headwear is a bright green trapper-style hat with a darker green horizontal band across the forehead and matching green ear-flaps hanging on both sides; no pom-pom is visible. Torso garment is an orange zip-up jacket with a vertical black centerline, a dark green collar trim, and two square chest pockets outlined in black with V-shaped flaps placed symmetrically left and right of the zipper. Hands are round green mittens at each side of the waist. Legs show a dark teal or grey-green trouser section below the jacket hem. Silhouette word: round.",
+       "recurring": true,
+       "blockId": "lb-character-kyle-broflovski"
+      },
+      {
+       "key": "BUTTERS_STOTCH",
+       "name": "Butters Stotch",
+       "source": "writer-original",
+       "recurring": true,
+       "description": "BUTTERS STOTCH — Butters Stotch from South Park. A small boy with a short visible blond tuft, no hat, an aqua jacket, dark green trousers and yellow mittens.",
+       "blockId": "lb-character-butters-stotch"
+      },
+      {
+       "key": "KENNY_MCCORMICK",
+       "name": "Kenny McCormick",
+       "source": "character-library",
+       "libraryId": "kenny-mccormick",
+       "actor": "Matt Stone",
+       "description": "Kenny McCormick, portrayed by Matt Stone, from South Park. Tested as rendering consistently in MiniMax-H3.",
+       "recurring": true,
+       "blockId": "lb-character-kenny-mccormick"
+      },
+      {
+       "key": "RANDY_MARSH",
+       "name": "Randy Marsh",
+       "source": "character-library",
+       "libraryId": "randy-marsh",
+       "actor": "Trey Parker",
+       "description": "Randy Marsh, portrayed by Trey Parker, from South Park. Tested as rendering consistently in MiniMax-H3.",
+       "recurring": true,
+       "blockId": "lb-character-randy-marsh"
+      },
+      {
+       "key": "STAN_MARSH",
+       "name": "Stan Marsh",
+       "source": "character-library",
+       "libraryId": "stan-marsh",
+       "actor": "Trey Parker",
+       "description": "Stan Marsh, portrayed by Trey Parker, from South Park. Tested as rendering consistently in MiniMax-H3.",
+       "recurring": true,
+       "blockId": "lb-character-stan-marsh"
+      },
+      {
+       "key": "MR_MACKEY",
+       "name": "Mr. Mackey",
+       "source": "design",
+       "description": "MR MACKEY — Mr. Mackey, the South Park Elementary school counsellor, is a grown adult man drawn in the show's flat paper-cutout style. He has a large, round, pale-peach face with a wide flat jaw, no nose, short neat brown hair, and small dark eyes rendered as tiny dots within large white ovals; his mouth is a thin, tired but friendly line. He wears a rumpled brown jacket over a plain collared shirt and dark trousers, and stands with a soft, slightly slouched, well-meaning posture. His delivery carries his habitual nervous, upbeat 'm'kay' cadence. New identity for this production with no canonical full-body reference available; appearance is a design proposal to be confirmed against the franchise.",
+       "recurring": true,
+       "blockId": "lb-character-mr-mackey"
+      }
+     ],
+     "settings": [
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_HALLWAY",
+       "name": "South Park Elementary Hallway",
+       "description": "South Park Elementary Hallway. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+       "blockId": "lb-setting-south-park-elementary-hallway"
+      },
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "name": "South Park Elementary playground, at the kiosk",
+       "description": "South Park Elementary playground, at the kiosk. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+       "blockId": "lb-setting-south-park-elementary-playground-at-the-kiosk"
+      },
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_SNOWY_MORNING",
+       "name": "South Park Elementary playground, snowy morning",
+       "description": "South Park Elementary playground, snowy morning. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+       "blockId": "lb-setting-south-park-elementary-playground-snowy-morning"
+      }
+     ],
+     "approval": "draft",
+     "franchise": "South Park"
+    },
+    "actCount": 1,
+    "scenes": [
+     {
+      "id": "south-park-e02-sc001",
+      "number": 1,
+      "act": 1,
+      "title": "Native clip plan",
+      "location": "",
+      "characters": [
+       "ERIC_CARTMAN",
+       "KYLE_BROFLOVSKI"
+      ],
+      "synopsis": "",
+      "action": "",
+      "dialogue": [],
+      "shots": [],
+      "targetSeconds": 90,
+      "transition": "end",
+      "soundscape": "",
+      "music": "N/A",
+      "status": "planned"
+     }
+    ],
+    "scriptReview": {
+     "performed": false,
+     "issues": [],
+     "repairs": [],
+     "acts": [
+      {
+       "index": 1,
+       "title": "Act I",
+       "scenes": 4,
+       "seconds": 90
+      }
+     ],
+     "totalSeconds": 0
+    },
+    "qa": {
+     "status": "incomplete",
+     "scenes": 1,
+     "accepted": 0,
+     "warnings": 0,
+     "failures": 0,
+     "unverified": 0,
+     "checksPerformed": [],
+     "checksNotPerformed": []
+    },
+    "limitations": [
+     "Ref2VA cannot render unreferenced subjects: character reference: Mr. Mackey. Create each missing character sheet, empty environment plate and required prop from the canonical blocks, then resume. The native prompt generator cannot see an image that does not exist and will not invent one."
+    ],
+    "unresolvedDefects": [],
+    "progress": {
+     "stage": "needs_attention",
+     "sceneIndex": 0,
+     "scenesTotal": 1,
+     "completedScenes": 0,
+     "percent": 0,
+     "message": "Ref2VA cannot render unreferenced subjects: character reference: Mr. Mackey. Create each missing character sheet, empty environment plate and required prop from the canonical blocks, then resume. The native prompt generator cannot see an image that does not exist and will not invent one.",
+     "updatedAt": "2026-12-14T07:06:28.020Z"
+    },
+    "commandKey": "south-park-recess-is-free-part-01-explicit-franchise-20261214",
+    "createdAt": "2026-12-14T07:02:10.889Z",
+    "updatedAt": "2026-12-14T07:06:36.190Z",
+    "intelligence": [
+     {
+      "task": "creative_plan",
+      "backend": "halogen",
+      "model": "qwen4-35b-a3b-abliterated",
+      "runtimeVersion": "0.23.1",
+      "at": "2026-12-14T07:05:47.838Z",
+      "ms": 202572.8,
+      "systemSha256": "c7c7c0abd0c51c147c0f6f2029d9c2ba8271a0975d3801ad0e2e3aec2968339d",
+      "userSha256": "38b95e712f7f89e6310c9f90c9f601205d86d523347779c03babf247df5866e9",
+      "promptTokens": 40137,
+      "completionTokens": 16747,
+      "reasoningTokens": 12932,
+      "answerTokens": 3815,
+      "finishReason": "stop",
+      "requestParameters": {
+       "stream": false,
+       "temperature": 1,
+       "top_p": 0.95,
+       "top_k": 20,
+       "min_p": 0,
+       "presence_penalty": 0,
+       "repetition_penalty": 1,
+       "enable_thinking": true,
+       "preserve_thinking": true,
+       "reasoning_effort": "high",
+       "max_tokens": 73728,
+       "max_thinking_tokens": 49152,
+       "seed": 0
+      },
+      "references": [
+       {
+        "slot": "image1",
+        "sha256": "10e22a66ef2b78077f39d8c3d8c6d4479d408d045f4da3ba96487b4bbd1eee0b"
+       },
+       {
+        "slot": "image2",
+        "sha256": "5bad5ad918ba22cc2cc39971e6810bcace7a39d4191bc5f7bc5c18cdc50b0115"
+       },
+       {
+        "slot": "image3",
+        "sha256": "5a0025871d2ba13e2fb838c5bcafbcbfd476ac9f0c44f638aa0c2ef9cc87ca71"
+       },
+       {
+        "slot": "image4",
+        "sha256": "14e12cd0e13c5e929eb8b6a6c25e007089a6086d6977a34d5190a4c36d898765"
+       },
+       {
+        "slot": "image5",
+        "sha256": "d3286d51aac5650f88c9472d00b7b7144708eb77d1c753dbabd0d216b48c518c"
+       },
+       {
+        "slot": "image6",
+        "sha256": "35a5b451d43420a271bf366dceafe0f23bfc940ee31ab6ca08eb4fae3b915487"
+       }
+      ]
+     }
+    ],
+    "creativePlan": {
+     "title": "Recess Is Free — Part 1: The Free Trial",
+     "logline": "When South Park Elementary turns recess into a paid subscription, Cartman cashes in by reselling access while Kyle tries to save a genuinely heartbreaking Butters — but the monetization of childhood only begins here.",
+     "style": "Classic South Park 2D paper-cutout animation: flat, matte construction-paper characters with thick black outlines and stiff, limited rest-pose bodies; simple flat 2D backgrounds with no gradients or depth; even, shadowless daylight lighting; a cold Colorado-winter palette of grey skies, white snow and the characters' flat primary colours. Sharp adult satire performed with dry, deadpan timing and natural American-English dialogue. Preserve the canonical franchise look exactly.",
+     "identities": [
+      {
+       "key": "ERIC_CARTMAN",
+       "kind": "character",
+       "label": "Eric Cartman",
+       "description": "Eric 'Cartman' Cartman is a heavyset fourth-grade boy drawn in South Park's flat paper-cutout style. His head is a large, perfectly round, smooth peach-coloured shape with no nose, no ears and no visible hair; his two oversized eyes are flat white ovals set close together, each with a small black dot pupil, and his mouth is a thin, simple black line with a short horizontal line beneath it, forming a smug, flat expression. He wears a teal-blue knit beanie with a bright yellow band along its lower edge and a matching yellow pom-pom centred on the crown. His torso is covered by a solid bright-red jacket with a single vertical row of small black buttons down the centre front, and his arms end in simple rounded yellow hands. His silhouette is wide and bottom-heavy. Canonical franchise design; appearance fixed by the attached reference image.",
+       "aliases": [
+        "Cartman",
+        "Eric"
+       ],
+       "entityKind": "human",
+       "zones": [],
+       "fixtures": [],
+       "referenceRole": "required",
+       "referenceView": "turnaround"
+      },
+      {
+       "key": "KYLE_BROFLOVSKI",
+       "kind": "character",
+       "label": "Kyle Broflovski",
+       "description": "Kyle Broflovski is a fourth-grade boy drawn in South Park's flat paper-cutout style. His head is a large, round, pale-peach shape with a flat lower jaw and no nose; his two oversized eyes are flat white ovals set close together with small black dot pupils, and his mouth is a short, thin, slightly downturned black line. He wears a bright green trapper-style hat with a darker green horizontal band across the forehead and matching green ear-flaps hanging at the sides, and no pom-pom. His torso is covered by an orange zip-up jacket with a vertical black centre line, a dark green collar trim and two square chest pockets outlined in dark green; his arms end in simple rounded green hands. Canonical franchise design; appearance fixed by the attached reference image.",
+       "aliases": [
+        "Kyle"
+       ],
+       "entityKind": "human",
+       "zones": [],
+       "fixtures": [],
+       "referenceRole": "required",
+       "referenceView": "turnaround"
+      },
+      {
+       "key": "BUTTERS_STOTCH",
+       "kind": "character",
+       "label": "Butters Stotch",
+       "description": "Butters (Leopold 'Butters' Stotch) is a small fourth-grade boy drawn in South Park's flat paper-cutout style. His head is a large round pale-peach shape with no nose, topped by a short spiky tuft of bright yellow-blond hair; he wears no hat. His two oversized eyes are flat white ovals with small black dot pupils and his mouth is a thin, simple, slightly downturned black line, giving an anxious and earnest look. He wears an aqua-teal jacket with a vertical black centre line and dark green trousers; his arms end in simple rounded yellow mittens. Canonical franchise design; appearance fixed by the attached reference image.",
+       "aliases": [
+        "Butters",
+        "Leopold Stotch"
+       ],
+       "entityKind": "human",
+       "zones": [],
+       "fixtures": [],
+       "referenceRole": "required",
+       "referenceView": "turnaround"
+      },
+      {
+       "key": "MR_MACKEY",
+       "kind": "character",
+       "label": "Mr. Mackey",
+       "description": "Mr. Mackey, the South Park Elementary school counsellor, is a grown adult man drawn in the show's flat paper-cutout style. He has a large, round, pale-peach face with a wide flat jaw, no nose, short neat brown hair, and small dark eyes rendered as tiny dots within large white ovals; his mouth is a thin, tired but friendly line. He wears a rumpled brown jacket over a plain collared shirt and dark trousers, and stands with a soft, slightly slouched, well-meaning posture. His delivery carries his habitual nervous, upbeat 'm'kay' cadence. New identity for this production with no canonical full-body reference available; appearance is a design proposal to be confirmed against the franchise.",
+       "aliases": [
+        "Mister Mackey",
+        "Mr. Mackey"
+       ],
+       "entityKind": "human",
+       "zones": [],
+       "fixtures": [],
+       "referenceRole": "required",
+       "referenceView": "turnaround"
+      },
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_HALLWAY",
+       "kind": "setting",
+       "label": "South Park Elementary Hallway",
+       "description": "The interior hallway of South Park Elementary in flat paper-cutout style: long pale institutional walls, a flat linoleum floor and a row of plain classroom doors and lockers rendered as simple flat shapes with a bulletin board, all without depth or texture. Even, shadowless fluorescent lighting and a cold, muted colour palette. A plain interior door at one end marks the school office doorway. Geography, entrances and light sources stay fixed for continuity.",
+       "aliases": [
+        "South Park Elementary hallway",
+        "school office doorway"
+       ],
+       "entityKind": "other",
+       "zones": [
+        "hallway",
+        "office doorway"
+       ],
+       "fixtures": [
+        "classroom doors",
+        "lockers",
+        "bulletin board",
+        "office door"
+       ],
+       "referenceRole": "required",
+       "referenceView": "plate"
+      },
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "kind": "setting",
+       "label": "South Park Elementary playground, at the kiosk",
+       "description": "The South Park Elementary outdoor playground on a cold, overcast Colorado winter day in flat paper-cutout style: flat snow-dusted ground, a simple play structure and a chain swing set in the distance rendered as plain shapes, bare winter trees and a flat grey sky, all shadowless and otherwise empty. Cartman's recess 'kiosk' is a makeshift sales booth of taped-together brown cardboard set up near the playground gate; it is scene content, not a fixed fixture. Geography and light stay fixed for continuity.",
+       "aliases": [
+        "playground sales booth"
+       ],
+       "entityKind": "other",
+       "zones": [
+        "playground",
+        "sales booth area",
+        "playground gate"
+       ],
+       "fixtures": [
+        "play structure",
+        "swing set",
+        "gate"
+       ],
+       "referenceRole": "required",
+       "referenceView": "plate"
+      },
+      {
+       "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_SNOWY_MORNING",
+       "kind": "setting",
+       "label": "South Park Elementary playground, snowy morning",
+       "description": "A quiet stretch of the South Park Elementary playground on a cold, overcast winter morning in flat paper-cutout style: flat snow-covered ground, a lone empty chain swing on its frame and a small bare patch of pavement in the distance, plain bare trees and a flat grey sky, all shadowless and otherwise empty. Geography and light stay fixed for continuity.",
+       "aliases": [
+        "beside the playground"
+       ],
+       "entityKind": "other",
+       "zones": [
+        "swing area",
+        "pavement patch"
+       ],
+       "fixtures": [
+        "swing set"
+       ],
+       "referenceRole": "required",
+       "referenceView": "plate"
+      }
+     ],
+     "clips": [
+      {
+       "title": "Two Different Buttons",
+       "seconds": 10,
+       "brief": "In a quiet school hallway, Kyle confronts Mr. Mackey about the new paid-recess policy. Mackey, with his habitual nervous cheer, tells him, 'Recess is still free, m'kay. Access to recess is nine ninety-nine.' Kyle, exasperated, replies, 'That's the same fucking thing.' Mackey, completely missing the contradiction, deadpans, 'No, it's two different buttons on the website.' The two speak only to each other; keep the tone dry and satirical and let the absurdity of the school's logic land as the beat.",
+       "location": "SOUTH_PARK_ELEMENTARY_HALLWAY",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "MR_MACKEY"
+       ],
+       "props": [],
+       "continuity": "Opening scene of Part 1. Establish the premise that the school has moved recess behind a paid subscription. Kyle (orange jacket, green hat) is visibly irritated; Mr. Mackey (brown jacket) is cheerfully oblivious. Daytime, cold overcast winter; interior hallway fluorescent light. Cartman's booth has not appeared yet."
+      },
+      {
+       "title": "Charging to Have It Here",
+       "seconds": 11,
+       "brief": "At the playground gate, Cartman has set up a shakedown sales booth out of taped-together cardboard. Kyle arrives, appalled, and asks, 'You're charging kids to go outside?' Cartman, smug and unbothered, answers, 'I'm not charging you to have fun, Kyle. I'm charging you to have it here.' Only the two boys are present; the comedy comes from Cartman's corporate logic against Kyle's growing outrage, with the cold, empty winter playground behind them.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "ERIC_CARTMAN"
+       ],
+       "props": [],
+       "continuity": "Cartman (red jacket, teal hat) now runs a taped-cardboard sales booth near the playground gate; his wardrobe and the booth are fixed. Kyle arrives still angry from the hallway and does not yet know the specifics of Cartman's scheme. Cold winter daylight."
+      },
+      {
+       "title": "How Much Childhood",
+       "seconds": 13,
+       "brief": "At the cardboard booth, earnest little Butters approaches Cartman. Butters asks, 'Well, I brought a dollar. How much childhood does that get me?' Cartman, without a hint of mercy, asks, 'Depends. You planning on running?' Butters, innocently, says, 'I was hoping to.' Cartman says nothing further: he silently takes the dollar and points Butters toward a tiny patch of pavement. The silent, physical beat is the punchline; let it play without dialogue and keep only the two boys present.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "characters": [
+        "BUTTERS_STOTCH",
+        "ERIC_CARTMAN"
+       ],
+       "props": [],
+       "continuity": "Same booth and cold daylight as the previous Cartman scene. Butters (aqua jacket) arrives earnestly and his single dollar is scene content. Cartman remains smug and unchanged. Kyle is not present in this scene."
+      },
+      {
+       "title": "Paid to Stand Still",
+       "seconds": 12,
+       "brief": "Beside the playground, Butters stands on the small patch of pavement Cartman assigned him, glancing wistfully at an empty swing just out of reach. Butters says, 'I can stand here till lunch. That's pretty good, huh?' Kyle, pained, tells him, 'Butters, you paid a dollar to stand still.' Butters looks down and murmurs, 'I didn't wanna be a burden.' This is the emotional core of the episode; keep it quiet and sincere, with only the two boys present.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_SNOWY_MORNING",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "BUTTERS_STOTCH"
+       ],
+       "props": [],
+       "continuity": "Butters has already paid his dollar and now stands on a small allocated patch of pavement beside the playground, the empty swing visible beyond. Butters is wistful and trying not to complain; Kyle is sympathetic. Same cold winter daylight. Cartman is not present."
+      },
+      {
+       "title": "Separate Department",
+       "seconds": 11,
+       "brief": "Back at the booth, Kyle, watching Butters cry off-screen, turns on Cartman: 'Dude, he's crying.' Cartman, coldly amused, replies, 'Yeah, and that's a separate department.' Kyle snaps, 'Give him my recess.' Cartman, flat, says, 'Transfer fee.' Only Kyle and Cartman are visible; Butters stays off-screen and is referenced only in dialogue. The dark comedy is in Cartman's total desensitisation.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "ERIC_CARTMAN"
+       ],
+       "props": [],
+       "continuity": "Return to the booth under cold daylight. Kyle is upset; Cartman is unchanged and coldly amused. The booth geography is fixed. Butters is not on screen — his crying is referenced only in dialogue, never shown."
+      },
+      {
+       "title": "Distribution Rights",
+       "seconds": 10,
+       "brief": "At the school office doorway, Kyle explodes: 'He's selling us our own damn childhood!' Mackey, deadpan and matter-of-fact, corrects him: 'Technically, Eric doesn't own childhood, m'kay. He owns the distribution rights.' Follow with a held, silent deadpan pause between them. Keep the tone dry; the joke is Mackey's casual acceptance of the injustice, and only the two men are present.",
+       "location": "SOUTH_PARK_ELEMENTARY_HALLWAY",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "MR_MACKEY"
+       ],
+       "props": [],
+       "continuity": "Kyle moves Mr. Mackey to the school office doorway (interior, same hallway light). Kyle is now genuinely angry; Mackey is deadpan and matter-of-fact. Same cold day; both wardrobes fixed."
+      },
+      {
+       "title": "Fastest-Growing Competitor",
+       "seconds": 12,
+       "brief": "At the booth, Butters timidly asks Cartman, 'Can I get my dollar back?' Cartman replies, 'Sure. You got a parent who can co-sign a refund?' Butters, worried, says, 'My dad's gonna ground me.' Cartman, with a glint, answers, 'Grounding is actually our fastest-growing competitor.' Only the two boys are present; the satire turns a childhood fear of punishment into a business metric.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "characters": [
+        "BUTTERS_STOTCH",
+        "ERIC_CARTMAN"
+       ],
+       "props": [],
+       "continuity": "Back at the booth under cold daylight. Butters wants his dollar back and is anxious about being grounded; Cartman is smug. Kyle is not present. Booth geography is fixed."
+      },
+      {
+       "title": "I Sold Tomorrow",
+       "seconds": 11,
+       "brief": "At the booth, Kyle delivers his ultimatum: 'Tomorrow nobody pays. Not one kid.' Cartman, smug and in control, answers, 'That's fine, Kyle. I sold tomorrow to your dad.' Kyle recoils: 'You sold WHAT?' Hold on Cartman's smug, silent face, then hard cut to black. No resolution — this is the cliffhanger that carries into Part 2, and only the two boys are present.",
+       "location": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+       "characters": [
+        "KYLE_BROFLOVSKI",
+        "ERIC_CARTMAN"
+       ],
+       "props": [],
+       "continuity": "Final beat at the booth under cold daylight. Kyle issues his ultimatum; Cartman is smug and in control. Hold on Cartman's smug silent face, then hard cut to black with no resolution; Part 2 continues the story. Both wardrobes and the booth geography are fixed."
+      }
+     ]
+    }
+   }
+  }
+ },
+ "lockedBlocks": {
+  "lb-character-eric-cartman": {
+   "id": "lb-character-eric-cartman",
+   "productionId": "south-park-suite-404",
+   "kind": "CHARACTER",
+   "key": "ERIC_CARTMAN",
+   "label": "Eric cartman",
+   "aliases": [
+    "ERIC CARTMAN",
+    "Eric cartman"
+   ],
+   "text": "ERIC CARTMAN — A large, rounded, peach-skinned head with a smooth contour. Two oversized, perfectly circular white eyes with small black dot pupils, positioned close together near the center. A simple, thin black curved line for a mouth, slightly upturned at the corners, with a short horizontal line beneath it. A teal-blue beanie covers the top of the head, featuring a bright yellow band along its lower edge and a matching yellow pom-pom centered on the crown. The torso is clad in a solid red long-sleeved shirt with three small, round black buttons aligned vertically down the center front; no distinct collar or trim is visible. Two yellow mittens are attached to the sides of the torso, one on each arm, appearing as rounded shapes. Below the red shirt, brown trousers are visible, forming the lower body. The overall silhouette is broad, rounded, and compact.",
+   "hash": "f20bcd2a896e40bf9081066a22288433c1bcf2aa381c2541f84fc21ae12cac2b",
+   "version": 2,
+   "status": "draft",
+   "source": {
+    "method": "import",
+    "assetIds": [
+     "sp-char-eric-cartman"
+    ],
+    "assetHashes": {
+     "sp-char-eric-cartman": "10e22a66ef2b78077f39d8c3d8c6d4479d408d045f4da3ba96487b4bbd1eee0b"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1",
+    "authority": "franchise",
+    "referenceRole": "required",
+    "referenceView": "turnaround",
+    "designIntent": "ERIC CARTMAN — A large, rounded, peach-skinned head with a smooth contour. Two oversized, perfectly circular white eyes with small black dot pupils, positioned close together near the center. A simple, thin black curved line for a mouth, slightly upturned at the corners, with a short horizontal line beneath it. A teal-blue beanie covers the top of the head, featuring a bright yellow band along its lower edge and a matching yellow pom-pom centered on the crown. The torso is clad in a solid red long-sleeved shirt with three small, round black buttons aligned vertically down the center front; no distinct collar or trim is visible. Two yellow mittens are attached to the sides of the torso, one on each arm, appearing as rounded shapes. Below the red shirt, brown trousers are visible, forming the lower body. The overall silhouette is broad, rounded, and compact.",
+    "establishedAt": "2026-12-10T01:47:19.620Z"
+   },
+   "createdAt": "2026-12-08T16:20:00.907Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-14T07:06:02.669Z",
+   "characterTraits": {
+    "hatShape": "pom-pom beanie",
+    "hatColors": "blue with yellow trim and pom-pom",
+    "hood": "none",
+    "outerwear": "jacket",
+    "outerwearColor": "red",
+    "mittenColor": "yellow",
+    "hairVisibility": "hidden"
+   }
+  },
+  "lb-character-kyle-broflovski": {
+   "id": "lb-character-kyle-broflovski",
+   "productionId": "south-park-suite-404",
+   "kind": "CHARACTER",
+   "key": "KYLE_BROFLOVSKI",
+   "label": "Kyle broflovski",
+   "aliases": [
+    "KYLE BROFLOVSKI",
+    "Kyle broflovski"
+   ],
+   "text": "KYLE BROFLOVSKI — A large, rounded pale-peach head with a flat lower jaw; two oversized white oval eyes with small black dot pupils set close together; a short, slightly downturned black line for a mouth. Headwear is a bright green trapper-style hat with a darker green horizontal band across the forehead and matching green ear-flaps hanging on both sides; no pom-pom is visible. Torso garment is an orange zip-up jacket with a vertical black centerline, a dark green collar trim, and two square chest pockets outlined in black with V-shaped flaps placed symmetrically left and right of the zipper. Hands are round green mittens at each side of the waist. Legs show a dark teal or grey-green trouser section below the jacket hem. Silhouette word: round.",
+   "hash": "453c95c68f04fcab29e61c46d8abaac46199d8df601be6de98cd8e2dee53dd18",
+   "version": 2,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-char-kyle-broflovski"
+    ],
+    "assetHashes": {
+     "sp-char-kyle-broflovski": "5bad5ad918ba22cc2cc39971e6810bcace7a39d4191bc5f7bc5c18cdc50b0115"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1",
+    "authority": "franchise",
+    "referenceRole": "required",
+    "referenceView": "turnaround",
+    "designIntent": "KYLE BROFLOVSKI — A large, rounded pale-peach head with a flat lower jaw; two oversized white oval eyes with small black dot pupils set close together; a short, slightly downturned black line for a mouth. Headwear is a bright green trapper-style hat with a darker green horizontal band across the forehead and matching green ear-flaps hanging on both sides; no pom-pom is visible. Torso garment is an orange zip-up jacket with a vertical black centerline, a dark green collar trim, and two square chest pockets outlined in black with V-shaped flaps placed symmetrically left and right of the zipper. Hands are round green mittens at each side of the waist. Legs show a dark teal or grey-green trouser section below the jacket hem. Silhouette word: round.",
+    "establishedAt": "2026-12-09T11:46:51.617Z"
+   },
+   "createdAt": "2026-12-08T15:35:07.513Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-14T07:06:06.274Z",
+   "characterTraits": {
+    "hatShape": "earflap hat",
+    "hatColors": "green",
+    "hood": "down",
+    "outerwear": "jacket",
+    "outerwearColor": "orange",
+    "mittenColor": "green",
+    "hairVisibility": "hidden"
+   }
+  },
+  "lb-style-studio-style": {
+   "id": "lb-style-studio-style",
+   "productionId": "south-park-suite-404",
+   "kind": "STYLE",
+   "key": "STUDIO_STYLE",
+   "label": "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines house style",
+   "aliases": [
+    "STUDIO STYLE",
+    "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines house style"
+   ],
+   "text": "South Park paper cutout animation, construction-paper characters, flat matte backgrounds, thick black outlines",
+   "hash": "82fd7e258a51712f8727aab1bac9b2769bd7392dae0a5f883d131a0051455c8a",
+   "version": 1,
+   "status": "draft",
+   "isDefault": true,
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {}
+   },
+   "createdAt": "2026-12-08T13:18:52.902Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:18:52.902Z"
+  },
+  "lb-setting-south-park-main-street-plaza": {
+   "id": "lb-setting-south-park-main-street-plaza",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_MAIN_STREET_PLAZA",
+   "label": "South Park Main Street Plaza",
+   "aliases": [
+    "SOUTH PARK MAIN STREET PLAZA",
+    "South Park Main Street Plaza"
+   ],
+   "text": "South Park Main Street Plaza. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "64aaff8495a4e93c3416aef2504d87c76d919e95be29e346e2cbf6195a22f257",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T13:21:07.670Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:21:07.670Z"
+  },
+  "lb-setting-mackenzie-s-hardware-store-snowman-section": {
+   "id": "lb-setting-mackenzie-s-hardware-store-snowman-section",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "MACKENZIE_S_HARDWARE_STORE_SNOWMAN_SECTION",
+   "label": "Mackenzie's Hardware Store (Snowman Section)",
+   "aliases": [
+    "MACKENZIE S HARDWARE STORE SNOWMAN SECTION",
+    "Mackenzie's Hardware Store (Snowman Section)"
+   ],
+   "text": "Mackenzie's Hardware Store (Snowman Section). The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "f88a7955f7686ec31b0e8d1baaf5b0b84360b50b0bf8b7f0d4fdf2ba643d294c",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T13:21:07.907Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:21:07.907Z"
+  },
+  "lb-setting-the-department-store-aisle": {
+   "id": "lb-setting-the-department-store-aisle",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_DEPARTMENT_STORE_AISLE",
+   "label": "The Department Store Aisle",
+   "aliases": [
+    "THE DEPARTMENT STORE AISLE",
+    "The Department Store Aisle"
+   ],
+   "text": "The Department Store Aisle. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "b7f925a15eddba0203703c21e12d26ddf96810fdf942edd34e750d20c5db260e",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T13:21:08.132Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:21:08.132Z"
+  },
+  "lb-setting-town-hall-meeting-room": {
+   "id": "lb-setting-town-hall-meeting-room",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "TOWN_HALL_MEETING_ROOM",
+   "label": "Town Hall Meeting Room",
+   "aliases": [
+    "TOWN HALL MEETING ROOM",
+    "Town Hall Meeting Room"
+   ],
+   "text": "Town Hall Meeting Room. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "fe75190a4a1e3b6db99ee1792a4e313c4f65d35a5770d14c1402f8350da56235",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T13:21:08.351Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:21:08.351Z"
+  },
+  "lb-setting-snowy-main-street-colorado": {
+   "id": "lb-setting-snowy-main-street-colorado",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SNOWY_MAIN_STREET_COLORADO",
+   "label": "Snowy Main Street, Colorado",
+   "aliases": [
+    "SNOWY MAIN STREET COLORADO",
+    "Snowy Main Street, Colorado"
+   ],
+   "text": "Snowy Main Street, Colorado. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "be050738579130c530bf10e5e64e554b339b53e641be74de4b884c8e18b8c597",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T13:42:08.729Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T13:42:08.729Z"
+  },
+  "lb-setting-self-checkout-lane-at-the-local-grocery-store": {
+   "id": "lb-setting-self-checkout-lane-at-the-local-grocery-store",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SELF_CHECKOUT_LANE_AT_THE_LOCAL_GROCERY_STORE",
+   "label": "Self-checkout lane at the local grocery store",
+   "aliases": [
+    "SELF CHECKOUT LANE AT THE LOCAL GROCERY STORE",
+    "Self-checkout lane at the local grocery store"
+   ],
+   "text": "Self-checkout lane at the local grocery store. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "7ce1c5335edfdfb9ed8c9021f5787b5a38f757d7ada22ad36f7e9ec43a5ce707",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T14:40:44.381Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T14:40:44.381Z"
+  },
+  "lb-setting-the-same-checkout-lane-now-crowded-with-boys": {
+   "id": "lb-setting-the-same-checkout-lane-now-crowded-with-boys",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_SAME_CHECKOUT_LANE_NOW_CROWDED_WITH_BOYS",
+   "label": "The same checkout lane, now crowded with boys",
+   "aliases": [
+    "THE SAME CHECKOUT LANE NOW CROWDED WITH BOYS",
+    "The same checkout lane, now crowded with boys"
+   ],
+   "text": "The same checkout lane, now crowded with boys. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "b206fee5746b9ce70bf3c6ce79195b92606cc03e2a5911bd1c3453b2e523da82",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T14:40:44.748Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T14:40:44.748Z"
+  },
+  "lb-setting-the-polished-marble-floor-near-the-kiosk": {
+   "id": "lb-setting-the-polished-marble-floor-near-the-kiosk",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_POLISHED_MARBLE_FLOOR_NEAR_THE_KIOSK",
+   "label": "The polished marble floor near the kiosk",
+   "aliases": [
+    "THE POLISHED MARBLE FLOOR NEAR THE KIOSK",
+    "The polished marble floor near the kiosk"
+   ],
+   "text": "The polished marble floor near the kiosk. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "21e27542112410e1e053b5800c7e51058cb19894c5ac46064f99e88e2e7109ea",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T14:40:45.101Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T14:40:45.101Z"
+  },
+  "lb-setting-the-kiosk-s-built-in-monitor-screen": {
+   "id": "lb-setting-the-kiosk-s-built-in-monitor-screen",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_KIOSK_S_BUILT_IN_MONITOR_SCREEN",
+   "label": "The kiosk's built-in monitor screen",
+   "aliases": [
+    "THE KIOSK S BUILT IN MONITOR SCREEN",
+    "The kiosk's built-in monitor screen"
+   ],
+   "text": "The kiosk's built-in monitor screen. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "ea33d2715d9e9a5ac8dee4d0e9e9c0d6551731a60b943ba1f555bd828ee5d1e4",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T14:40:45.459Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T14:40:45.459Z"
+  },
+  "lb-setting-south-park-elementary-hallway": {
+   "id": "lb-setting-south-park-elementary-hallway",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_HALLWAY",
+   "label": "South Park Elementary Hallway",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY HALLWAY",
+    "South Park Elementary Hallway"
+   ],
+   "text": "South Park Elementary Hallway. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "0ab033796fd3dc65089f62b0ea11c5c3a5bad88f61a84bdaf888dbe2fbd507c5",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01",
+    "authority": "original-unestablished",
+    "referenceRole": "required",
+    "referenceView": "plate",
+    "designIntent": "South Park Elementary Hallway. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous."
+   },
+   "createdAt": "2026-12-08T15:17:05.194Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-14T07:06:17.184Z"
+  },
+  "lb-setting-school-gymnasium-floor": {
+   "id": "lb-setting-school-gymnasium-floor",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SCHOOL_GYMNASIUM_FLOOR",
+   "label": "School Gymnasium Floor",
+   "aliases": [
+    "SCHOOL GYMNASIUM FLOOR",
+    "School Gymnasium Floor"
+   ],
+   "text": "School Gymnasium Floor. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "57beca757e352b809281d06961d3778d663409f62a912418cd8affce8831f834",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T15:17:05.579Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T15:17:05.579Z"
+  },
+  "lb-setting-town-square-steps": {
+   "id": "lb-setting-town-square-steps",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "TOWN_SQUARE_STEPS",
+   "label": "Town Square Steps",
+   "aliases": [
+    "TOWN SQUARE STEPS",
+    "Town Square Steps"
+   ],
+   "text": "Town Square Steps. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "deae8da7cca72cdd5a72d7d53be19a49101ff70c679631cca39d54a158fe3c2a",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T15:17:05.962Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T15:17:05.962Z"
+  },
+  "lb-setting-outside-the-school": {
+   "id": "lb-setting-outside-the-school",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "OUTSIDE_THE_SCHOOL",
+   "label": "Outside The School",
+   "aliases": [
+    "OUTSIDE THE SCHOOL",
+    "Outside The School"
+   ],
+   "text": "Outside The School. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "23e6038371d3379624d2b3449212b29586437e25d205c46572aef3abd33bad12",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T15:17:06.389Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T15:17:06.389Z"
+  },
+  "lb-setting-fast-food-bubba-burgers": {
+   "id": "lb-setting-fast-food-bubba-burgers",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "FAST_FOOD_BUBBA_BURGERS",
+   "label": "Fast food bubba burgers",
+   "aliases": [
+    "FAST FOOD BUBBA BURGERS",
+    "Fast food bubba burgers"
+   ],
+   "text": "A pale yellow stucco wall with a brown shingled gable roof and a small circular vent at the peak forms the boundary, fronted by a dark brown wooden porch railing. Tall green palm trees with light trunks stand on the left and right, flanked by dense green shrubs and small orange-and-yellow flowers along the base. Distant grey-blue mountains rise behind the structure under a light blue sky with soft white clouds. The ground is a mix of green grass and a tan dirt path in the foreground. A red-and-white striped awning spans the porch, displaying menu items in red text; a yellow sign with red lettering sits centre above the entrance, while a round green-and-yellow logo hangs on the right door. Lighting is even and bright, suggesting midday sun.",
+   "hash": "c26aa6733221c655a608f854b392ef58e6dd7901917c11ede40cd959fc5841a3",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-fast-food-bubba-burgers"
+    ],
+    "assetHashes": {
+     "sp-loc-fast-food-bubba-burgers": "29af6903694df229a46187806566b623f47882f8b7b76919d6b058bf89619572"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-08T17:17:20.671Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-08T17:17:20.671Z"
+  },
+  "lb-setting-fast-food-burgerking": {
+   "id": "lb-setting-fast-food-burgerking",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "FAST_FOOD_BURGERKING",
+   "label": "Fast food burgerking",
+   "aliases": [
+    "FAST FOOD BURGERKING",
+    "Fast food burgerking"
+   ],
+   "text": "The building features dark grey horizontal siding on the left and right sections, with a central beige panelled wall above a brown stone base. Small green shrubs line the front of the stone base. A white snow-covered tree is visible on the far left. The sky is light blue with a large white cloud shape behind the roofline. The ground consists of a grey concrete sidewalk and a black asphalt parking lot with white painted lines. On the left screen position, there is a white-framed glass door with a poster showing a burger and text, next to a red mailbox. In the centre, two sets of three-pane blue-tinted windows sit beneath white awnings. On the right screen position, a red and white sign displays a circular logo and an arrow pointing right, alongside a menu board. Lighting appears even and bright, suggesting midday.",
+   "hash": "921de804d8aa3435b6aa67df356b11a1d187e0c05349aa8d54cfc2139abf39a5",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-fast-food-burgerking"
+    ],
+    "assetHashes": {
+     "sp-loc-fast-food-burgerking": "93e00fe49b022dc4329297c5e1bc1246066577a6decb1800fad6c61643112ec9"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-08T17:18:09.385Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-08T17:18:09.385Z"
+  },
+  "lb-setting-fast-food-kuwahara-saimin": {
+   "id": "lb-setting-fast-food-kuwahara-saimin",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "FAST_FOOD_KUWAHARA_SAIMIN",
+   "label": "Fast food kuwahara saimin",
+   "aliases": [
+    "FAST FOOD KUWAHARA SAIMIN",
+    "Fast food kuwahara saimin"
+   ],
+   "text": "A single-storey building features vertical blue corrugated metal walls with white trim around a left window and central display window, topped by a brown shingled roof with grey chimneys. Tall green palm trees rise on the left and right edges, backed by rounded green bushes and small yellow flowers near the base. Distant grey-brown mountains sit beneath a light blue sky filled with soft white clouds. A dark grey asphalt road runs across the foreground, bordered by a concrete step platform in front of the shop. A rectangular white signboard with red and blue lettering sits centred above the entrance; smaller menu boards hang inside the windows, while a blue door with a small window is positioned on the right side beside a white handrail. Lighting appears even and bright, suggesting midday sun.",
+   "hash": "7ad1fde1232f1dce9746c4e02900100ccf69821bb80a9c82f5f0bad84c00f333",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-fast-food-kuwahara-saimin"
+    ],
+    "assetHashes": {
+     "sp-loc-fast-food-kuwahara-saimin": "4c5369111fdda65b6f71f8e1d0abec8301a69dc07279dc8c1deaf86966c083c3"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-08T17:18:58.186Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-08T17:18:58.186Z"
+  },
+  "lb-setting-cour-de-l-cole-de-south-park-sous-la-neige": {
+   "id": "lb-setting-cour-de-l-cole-de-south-park-sous-la-neige",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "COUR_DE_L_COLE_DE_SOUTH_PARK_SOUS_LA_NEIGE",
+   "label": "Cour de l'école de South Park, sous la neige",
+   "aliases": [
+    "COUR DE L COLE DE SOUTH PARK SOUS LA NEIGE",
+    "Cour de l'école de South Park, sous la neige"
+   ],
+   "text": "Cour de l'école de South Park, sous la neige. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "94db7e7c349f19707725288e9ceb0c8e4fdbfd3c60997b2d1110cbe6df37cd07",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:39:15.021Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:39:15.021Z"
+  },
+  "lb-setting-banc-de-neige-devant-l-cole": {
+   "id": "lb-setting-banc-de-neige-devant-l-cole",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "BANC_DE_NEIGE_DEVANT_L_COLE",
+   "label": "Banc de neige devant l'école",
+   "aliases": [
+    "BANC DE NEIGE DEVANT L COLE",
+    "Banc de neige devant l'école"
+   ],
+   "text": "Banc de neige devant l'école. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "49d8d3fee1eb64eaa525e761e66bad74c10caefd09e0b0697f123d585734fb55",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:39:15.695Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:39:15.695Z"
+  },
+  "lb-setting-table-de-n-gociation-en-plein-air-couverte-de-ne": {
+   "id": "lb-setting-table-de-n-gociation-en-plein-air-couverte-de-ne",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "TABLE_DE_N_GOCIATION_EN_PLEIN_AIR_COUVERTE_DE_NE",
+   "label": "Table de négociation en plein air, couverte de neige",
+   "aliases": [
+    "TABLE DE N GOCIATION EN PLEIN AIR COUVERTE DE NE",
+    "Table de négociation en plein air, couverte de neige"
+   ],
+   "text": "Table de négociation en plein air, couverte de neige. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "760b915afc7f59182b7141a9f9ff779dc9eb1d8be510b56f2a81c1c7524a1f27",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:39:16.325Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:39:16.325Z"
+  },
+  "lb-setting-rue-principale-de-south-park": {
+   "id": "lb-setting-rue-principale-de-south-park",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "RUE_PRINCIPALE_DE_SOUTH_PARK",
+   "label": "Rue principale de South Park",
+   "aliases": [
+    "RUE PRINCIPALE DE SOUTH PARK",
+    "Rue principale de South Park"
+   ],
+   "text": "Rue principale de South Park. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "eb764a027e0a75d11ddd19135fceb2f45e50b92d6900597b4cd425ecb2c94ee0",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:39:16.947Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:39:16.947Z"
+  },
+  "lb-setting-the-established-setting": {
+   "id": "lb-setting-the-established-setting",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_ESTABLISHED_SETTING",
+   "label": "the established setting",
+   "aliases": [
+    "THE ESTABLISHED SETTING",
+    "the established setting"
+   ],
+   "text": "the established setting. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "5e2bd7b1b52136cc084a512d5bc64222832e0789ba3119f26ec86c87e826975d",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:42:19.749Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:42:19.749Z"
+  },
+  "lb-setting-south-park-elementary-playground-snowy-morning": {
+   "id": "lb-setting-south-park-elementary-playground-snowy-morning",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_SNOWY_MORNING",
+   "label": "South Park Elementary playground, snowy morning",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY PLAYGROUND SNOWY MORNING",
+    "South Park Elementary playground, snowy morning"
+   ],
+   "text": "South Park Elementary playground, snowy morning. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "439416ba574ecb2cb201585410df3a3808f5a749883ff0e91f91773697682365",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01",
+    "authority": "original-unestablished",
+    "referenceRole": "required",
+    "referenceView": "plate",
+    "designIntent": "South Park Elementary playground, snowy morning. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous."
+   },
+   "createdAt": "2026-12-08T19:47:03.246Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-14T07:06:24.403Z"
+  },
+  "lb-setting-south-park-elementary-playground-at-the-kiosk": {
+   "id": "lb-setting-south-park-elementary-playground-at-the-kiosk",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_AT_THE_KIOSK",
+   "label": "South Park Elementary playground, at the kiosk",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY PLAYGROUND AT THE KIOSK",
+    "South Park Elementary playground, at the kiosk"
+   ],
+   "text": "South Park Elementary playground, at the kiosk. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "847e4210aaaa0dbf978b591552e0e386a17e58dc440839df53e78149d5ba34ef",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01",
+    "authority": "original-unestablished",
+    "referenceRole": "required",
+    "referenceView": "plate",
+    "designIntent": "South Park Elementary playground, at the kiosk. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous."
+   },
+   "createdAt": "2026-12-08T19:47:03.920Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-14T07:06:20.778Z"
+  },
+  "lb-setting-south-park-elementary-playground-then-town-squar": {
+   "id": "lb-setting-south-park-elementary-playground-then-town-squar",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_THEN_TOWN_SQUAR",
+   "label": "South Park Elementary playground, then town square edge",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY PLAYGROUND THEN TOWN SQUAR",
+    "South Park Elementary playground, then town square edge"
+   ],
+   "text": "South Park Elementary playground, then town square edge. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "480a98bca675899965ed484b46bb3b549e484f8525691787499ee734668a8b10",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:47:04.595Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:47:04.595Z"
+  },
+  "lb-setting-south-park-elementary-playground-frozen-tableau": {
+   "id": "lb-setting-south-park-elementary-playground-frozen-tableau",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_PLAYGROUND_FROZEN_TABLEAU",
+   "label": "South Park Elementary playground, frozen tableau",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY PLAYGROUND FROZEN TABLEAU",
+    "South Park Elementary playground, frozen tableau"
+   ],
+   "text": "South Park Elementary playground, frozen tableau. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "d85b189934bc8d99b46b260b934f0a2d2c962b84988c7880d83baaa1d8ab7cde",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:47:05.269Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:47:05.269Z"
+  },
+  "lb-setting-south-park-elementary-cafeteria-lunch-line": {
+   "id": "lb-setting-south-park-elementary-cafeteria-lunch-line",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_CAFETERIA_LUNCH_LINE",
+   "label": "South Park Elementary cafeteria, lunch line",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY CAFETERIA LUNCH LINE",
+    "South Park Elementary cafeteria, lunch line"
+   ],
+   "text": "South Park Elementary cafeteria, lunch line. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "0ee95020338273bd7717f278442094dae0132897a98516f3b7797dd074c354a1",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:59:16.116Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:59:16.116Z"
+  },
+  "lb-setting-south-park-elementary-cafeteria-side-table": {
+   "id": "lb-setting-south-park-elementary-cafeteria-side-table",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SOUTH_PARK_ELEMENTARY_CAFETERIA_SIDE_TABLE",
+   "label": "South Park Elementary cafeteria, side table",
+   "aliases": [
+    "SOUTH PARK ELEMENTARY CAFETERIA SIDE TABLE",
+    "South Park Elementary cafeteria, side table"
+   ],
+   "text": "South Park Elementary cafeteria, side table. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "4d712b325218146c134bc589180a64fc37fa681be7c5d3987486705d4ab108f4",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:59:16.789Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:59:16.789Z"
+  },
+  "lb-setting-school-front-steps-and-parking-lot": {
+   "id": "lb-setting-school-front-steps-and-parking-lot",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "SCHOOL_FRONT_STEPS_AND_PARKING_LOT",
+   "label": "School front steps and parking lot",
+   "aliases": [
+    "SCHOOL FRONT STEPS AND PARKING LOT",
+    "School front steps and parking lot"
+   ],
+   "text": "School front steps and parking lot. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "d97d8dee1b80f52f2e28c11a6d0beef78e9b50976d5ce9ff87e372ada752470d",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T19:59:17.463Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T19:59:17.463Z"
+  },
+  "lb-setting-the-established-location": {
+   "id": "lb-setting-the-established-location",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_ESTABLISHED_LOCATION",
+   "label": "the established location",
+   "aliases": [
+    "THE ESTABLISHED LOCATION",
+    "the established location"
+   ],
+   "text": "the established location. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "fa6732b51b8486b4286795ed042fd3c54738c54ff4028b81a7b12824a7564d77",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-08T20:15:30.476Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-08T20:15:30.476Z"
+  },
+  "lb-setting-king-soopers-grocery-store-self-checkout-lane": {
+   "id": "lb-setting-king-soopers-grocery-store-self-checkout-lane",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "KING_SOOPERS_GROCERY_STORE_SELF_CHECKOUT_LANE",
+   "label": "King Soopers grocery store, self-checkout lane",
+   "aliases": [
+    "KING SOOPERS GROCERY STORE SELF CHECKOUT LANE",
+    "King Soopers grocery store, self-checkout lane"
+   ],
+   "text": "King Soopers grocery store, self-checkout lane. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "54bbacefd190df776cc6d4ea125aa44c7870da4e2a0ce14e616e6e296f33bcb7",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T04:42:44.647Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-09T04:42:44.647Z"
+  },
+  "lb-setting-center-for-criminally-insane-children": {
+   "id": "lb-setting-center-for-criminally-insane-children",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "CENTER_FOR_CRIMINALLY_INSANE_CHILDREN",
+   "label": "Center for criminally insane children",
+   "aliases": [
+    "CENTER FOR CRIMINALLY INSANE CHILDREN",
+    "Center for criminally insane children"
+   ],
+   "text": "Buildings feature dark brown paneling and dark blue-tinted window grids. Three dark green conical trees stand on the left. The sky is a clear, solid light blue without clouds. The ground consists of a dark grey asphalt road in the foreground, a light grey concrete walkway, and a patch of green grass on the right. A large white monument sign with blue graphics and text areas sits on the right side of the frame. Lighting is bright and even from the upper left, suggesting daytime.",
+   "hash": "c1c02c7961757816810c2184236f7251cd18a63d7f80f06ed78b28f0f33e3f17",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-center-for-criminally-insane-children"
+    ],
+    "assetHashes": {
+     "sp-loc-center-for-criminally-insane-children": "3078184f1ad56d1ef96f51861dffc7e507a2f2345f0a688f18c995d96041c17c"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:06.741Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:06.741Z"
+  },
+  "lb-setting-center-for-disease-control": {
+   "id": "lb-setting-center-for-disease-control",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "CENTER_FOR_DISEASE_CONTROL",
+   "label": "Center for disease control",
+   "aliases": [
+    "CENTER FOR DISEASE CONTROL",
+    "Center for disease control"
+   ],
+   "text": "A large multi-story office building with a grey grid-like facade and windows stands in the background behind a low tan stone wall and black metal fencing. Deciduous and coniferous trees with dark green foliage line the perimeter. The sky is a clear light blue with white cumulus clouds on the left and right sides. The ground consists of green grass with no visible snow or pavement. A large dark blue monument sign with a white upper panel and a green circular emblem is positioned on the left side of the screen, with large grey boulders scattered near the center and right foreground. The scene is evenly lit by bright daylight.",
+   "hash": "2c30ea97a108b52ac5103e6e5a4002396692b6561b0ac8ab5d90db743ed9cddb",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-center-for-disease-control"
+    ],
+    "assetHashes": {
+     "sp-loc-center-for-disease-control": "9f39c867d66e1a9c2188194afc6982833393040828ad6d0f975c4350da8eba50"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:16.925Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:16.925Z"
+  },
+  "lb-setting-grocery-stores-and-pharmacies-grocery-mart": {
+   "id": "lb-setting-grocery-stores-and-pharmacies-grocery-mart",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "GROCERY_STORES_AND_PHARMACIES_GROCERY_MART",
+   "label": "Grocery stores and pharmacies grocery mart",
+   "aliases": [
+    "GROCERY STORES AND PHARMACIES GROCERY MART",
+    "Grocery stores and pharmacies grocery mart"
+   ],
+   "text": "A long single-story commercial building features light grey upper walls, dark blue lower panels, and dark grey vertical columns, centered around a gabled section with a dark blue textured face, white trim, and blue double doors. Behind the structure, green mountains with white snow-capped peaks rise against a light blue sky containing flat white clouds. The foreground consists of a dark asphalt parking lot marked with white diagonal parking lines and a curb painted in segments of red and yellow. Four grey light poles with rectangular fixtures and cylindrical yellow bases are positioned at the far left, left-center, right-center, and far right edges of the frame. A shopping cart return object sits to the left of center, while the lighting is flat and even, suggesting daytime.",
+   "hash": "27f11278b6f86186fc5674b212cecc240f0060e407fb25a50373465e8ea95985",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-grocery-stores-and-pharmacies-grocery-mart"
+    ],
+    "assetHashes": {
+     "sp-loc-grocery-stores-and-pharmacies-grocery-mart": "06107da0aa26a8d72854d1dd19c1844d639743a6119d48eb99b4c4b7b85035d9"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:26.448Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:26.448Z"
+  },
+  "lb-setting-mccormick-science-wing": {
+   "id": "lb-setting-mccormick-science-wing",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "MCCORMICK_SCIENCE_WING",
+   "label": "McCormick Science Wing",
+   "aliases": [
+    "MCCORMICK SCIENCE WING",
+    "McCormick Science Wing"
+   ],
+   "text": "Muted olive-green walls and grey ceiling frame a central double door made of golden-yellow panels with a grey bottom kickplate and two small dark square windows. To the left stands a tall vertical banner with a yellow and orange gradient featuring white scientific icons like an atom and gear. Above the door is a wide white rectangular sign with a black atom symbol and text. On the right wall, a small grey plaque displays room numbers. The floor is a smooth, polished golden-brown surface. Overhead, a large rectangular fluorescent light fixture emits a bright yellow-green glow from the center of the ceiling.",
+   "hash": "832d9c634bd1c3d8a4cf11e54582d6bfa7b933fa97e7066674bc7cd96e9f69d1",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-mccormick-science-wing"
+    ],
+    "assetHashes": {
+     "sp-loc-mccormick-science-wing": "f9b2c94b4dea96acc8ba99512da86d0c70ff3b8080f64f83beb202295aff4185"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:35.391Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:35.391Z"
+  },
+  "lb-setting-the-small-bar": {
+   "id": "lb-setting-the-small-bar",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_SMALL_BAR",
+   "label": "The Small Bar",
+   "aliases": [
+    "THE SMALL BAR",
+    "The Small Bar"
+   ],
+   "text": "The central building features a flat purple facade with a light grey cornice, flanked by taller dark brown building walls. No trees or vegetation are visible. There are no mountains or sky; the upper background is dark with scattered yellow rectangular window lights. The ground is a flat blue-grey pavement with no snow. A brown wooden crate sits on the far left, a brown door with a silver mail slot is in the center, and a grey metal trash bin is on the right. The scene represents night, illuminated by flat ambient light and internal yellow glows.",
+   "hash": "e905dcbf3b07b68ef92c465104d64bc855dad4bbe50e8c6adc6e00acfabd394d",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-the-small-bar"
+    ],
+    "assetHashes": {
+     "sp-loc-the-small-bar": "c618c8989d96fcd28d49a46ef326817895586e26c7b767c345a18def19506966"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:45.877Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:45.877Z"
+  },
+  "lb-setting-the-t-shirt-factory": {
+   "id": "lb-setting-the-t-shirt-factory",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THE_T_SHIRT_FACTORY",
+   "label": "The t shirt factory",
+   "aliases": [
+    "THE T SHIRT FACTORY",
+    "The t shirt factory"
+   ],
+   "text": "Three buildings form the boundary: a blue structure with a green door on the left, a brown structure on the right, and a central pale yellow building with double glass doors and dark blue trim. Large dark green mountain shapes with white peaks rise behind the buildings under a light blue sky. The ground consists of a light grey paved surface and a dark grey strip at the bottom edge, with white snow accumulating on the building roofs and at the base of the mountains. A red and white t-shirt icon sits on the left side of the central building's roofline, and a yellow t-shirt icon sits on the right. Flat, even lighting indicates daytime with no directional shadows.",
+   "hash": "6ea951460be20285d141f23d344fc9477da782df01d1fd781fedd5f821604274",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-the-t-shirt-factory"
+    ],
+    "assetHashes": {
+     "sp-loc-the-t-shirt-factory": "aaf1dcfb228f3a9b989e81229207b6fdccbb3184415f88eebde4fd51e5110a64"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:57:55.081Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:57:55.081Z"
+  },
+  "lb-setting-three-feathers-indian-casino": {
+   "id": "lb-setting-three-feathers-indian-casino",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "THREE_FEATHERS_INDIAN_CASINO",
+   "label": "Three feathers indian casino",
+   "aliases": [
+    "THREE FEATHERS INDIAN CASINO",
+    "Three feathers indian casino"
+   ],
+   "text": "A low golden-yellow building with a central red upper facade and a towering grey conical structure decorated with yellow and purple patterns sits against dark green rolling mountains under a clear light blue sky. A large glowing yellow sunburst sits directly above the cone's peak. Green saguaro cacti line the building's base, and a central walkway features a fountain with blue feathers above it. The foreground is a dark grey parking lot marked with yellow lines and bordered by a grey curb. Bright, even lighting with no visible shadows suggests midday.",
+   "hash": "bc10904702ef3e46753f654caa4e0e1ecc83f4b362842e8516ccef226c7358be",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-three-feathers-indian-casino"
+    ],
+    "assetHashes": {
+     "sp-loc-three-feathers-indian-casino": "0f9434db1b811f4ab09e35dbaf53541aa8c672243731fb524b4d9228f5295475"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T04:58:04.149Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T04:58:04.149Z"
+  },
+  "lb-setting-build-a-bear-workshop": {
+   "id": "lb-setting-build-a-bear-workshop",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "BUILD_A_BEAR_WORKSHOP",
+   "label": "Build A Bear Workshop",
+   "aliases": [
+    "BUILD A BEAR WORKSHOP",
+    "Build A Bear Workshop"
+   ],
+   "text": "The central building facade is pale yellow with blue vertical columns striped in yellow and red, flanked by lower brown structures. Large glass display windows reveal brown teddy bears and colorful plush toys inside. Above the flat yellow storefront sign sits a brown triangular pediment topped with a large brown bear figure holding a red heart, a blue film reel, and a red spool. A circular white sign with a blue border and a central brown bear figure is mounted at the top center. No trees or mountains are visible. The sky is bright blue with stylized white clouds along the horizon. The ground is a flat grey paved surface with a multicolored oval mat positioned at the center entrance. The scene is evenly lit from the front, indicating daytime.",
+   "hash": "9cb6d54aa5cfb62e17e8d4780002fcc51ba0966d3987818345dbd8b13f615d3a",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-build-a-bear-workshop"
+    ],
+    "assetHashes": {
+     "sp-loc-build-a-bear-workshop": "e54a6abbd4ade6d75e80328d22dc615ee81acb79981f8b761796687e7f093c14"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T05:09:00.648Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T05:09:00.648Z"
+  },
+  "lb-setting-two-towers-video-store": {
+   "id": "lb-setting-two-towers-video-store",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "TWO_TOWERS_VIDEO_STORE",
+   "label": "Two Towers Video Store",
+   "aliases": [
+    "TWO TOWERS VIDEO STORE",
+    "Two Towers Video Store"
+   ],
+   "text": "Flat dark stone boundary walls with red crenellated tops and grey stone detailing flank a central structure with horizontal yellow and red stripes. A line of dark green coniferous trees sits behind the lower commercial storefronts. Rounded green mountains with jagged white snow caps rise beneath a dark grey night sky scattered with white star dots. A grey asphalt parking lot with yellow painted lines and a white border occupies the foreground. Three light blue storefront windows with white graphic symbols are positioned along the center of the main building facade. Faint ambient night lighting uniformly illuminates the scene.",
+   "hash": "222fdb6de47d9c0c9f706555334443c3c7330840128dfdba59cd4ce8d7a18493",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-two-towers-video-store"
+    ],
+    "assetHashes": {
+     "sp-loc-two-towers-video-store": "4b4efa9a9c1c56c75aed63094f2221e0f62b959a9e67c467772c61a6e20ab267"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T05:09:10.762Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T05:09:10.762Z"
+  },
+  "lb-setting-photo-do-jo": {
+   "id": "lb-setting-photo-do-jo",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "PHOTO_DO_JO",
+   "label": "Photo do jo",
+   "aliases": [
+    "PHOTO DO JO",
+    "Photo do jo"
+   ],
+   "text": "The setting features a row of flat-walled buildings in dark blue, tan, and beige with teal-framed windows, set against a backdrop of solid dark green hill shapes. Above, a dark night sky is scattered with small white dots representing stars. The ground consists of a dark grey road surface in the immediate foreground, bordered by a thick layer of white snow covering the sidewalks and the flat rooftops. Centered on the screen is a building facade painted dark blue with a mustard-yellow door, attached to a grey structure featuring a large circular window with a white rim. A small, light-colored rectangular sign with dark geometric markings is mounted above the door. The scene is depicted under flat, ambient lighting consistent with a starry night.",
+   "hash": "c000c25bbe24ff3cd307a6e0f1845876155a1bc3b4e9c5818136b052ca9d95ee",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-photo-do-jo"
+    ],
+    "assetHashes": {
+     "sp-loc-photo-do-jo": "d3ecaa6b4d11a2f730073c1d3987b1208a89e3cbfcbc7bd77edcfb73f0576997"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T05:22:30.832Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T05:22:30.832Z"
+  },
+  "lb-character-butters-stotch": {
+   "id": "lb-character-butters-stotch",
+   "productionId": "south-park-suite-404",
+   "kind": "CHARACTER",
+   "key": "BUTTERS_STOTCH",
+   "label": "Butters Stotch",
+   "aliases": [
+    "BUTTERS STOTCH",
+    "Butters Stotch"
+   ],
+   "text": "BUTTERS STOTCH — Butters Stotch from South Park. A small boy with a short visible blond tuft, no hat, an aqua jacket, dark green trousers and yellow mittens.",
+   "hash": "9795528e0cd1210d578af7523db6c2f94875087cc6bfef3bf2c998f8a5c15178",
+   "version": 1,
+   "characterTraits": {
+    "hatShape": "none",
+    "hatColors": "none",
+    "hood": "none",
+    "outerwear": "jacket",
+    "outerwearColor": "aqua",
+    "hairVisibility": "visible blond tuft"
+   },
+   "status": "draft",
+   "source": {
+    "method": "import",
+    "assetIds": [
+     "sp-char-buttersstotch"
+    ],
+    "assetHashes": {
+     "sp-char-buttersstotch": "5a0025871d2ba13e2fb838c5bcafbcbfd476ac9f0c44f638aa0c2ef9cc87ca71"
+    },
+    "episodeId": "s1-e01",
+    "authority": "franchise",
+    "referenceRole": "required",
+    "referenceView": "turnaround",
+    "designIntent": "BUTTERS STOTCH — Butters Stotch from South Park. A small boy with a short visible blond tuft, no hat, an aqua jacket, dark green trousers and yellow mittens.",
+    "establishedAt": "2026-12-10T08:13:28.517Z"
+   },
+   "createdAt": "2026-12-09T11:55:45.674Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-14T07:06:09.865Z"
+  },
+  "lb-setting-king-soopers-self-checkout-and-freezer-aisle": {
+   "id": "lb-setting-king-soopers-self-checkout-and-freezer-aisle",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "KING_SOOPERS_SELF_CHECKOUT_AND_FREEZER_AISLE",
+   "label": "King Soopers Self-Checkout and Freezer Aisle",
+   "aliases": [
+    "KING SOOPERS SELF CHECKOUT AND FREEZER AISLE",
+    "King Soopers Self-Checkout and Freezer Aisle"
+   ],
+   "text": "King Soopers Self-Checkout and Freezer Aisle. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "c2bc72f1c65a3c65ce110d4eb34f4994d572dce20d3daf2fb528c347a802d242",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T12:03:07.781Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-09T12:03:07.781Z"
+  },
+  "lb-setting-king-soopers-self-checkout-lane-south-park": {
+   "id": "lb-setting-king-soopers-self-checkout-lane-south-park",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "KING_SOOPERS_SELF_CHECKOUT_LANE_SOUTH_PARK",
+   "label": "King Soopers self-checkout lane, South Park",
+   "aliases": [
+    "KING SOOPERS SELF CHECKOUT LANE SOUTH PARK",
+    "King Soopers self-checkout lane, South Park"
+   ],
+   "text": "King Soopers self-checkout lane, South Park — an empty 2D paper-cutout supermarket interior with cream walls, a flat tiled floor, rectangular ceiling lights, empty shelving and a bare counter; no characters, self-checkout terminals, machines, registers, screens, props or objects, and every subject comes from its own picture.",
+   "hash": "ba934107ff5650e54855838776b680682b93c4a88334ae3a5052d47569d1216a",
+   "version": 2,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "asset-20261210-091008518-9e9c-1"
+    ],
+    "assetHashes": {
+     "asset-20261210-091008518-9e9c-1": "1fd59141943189d98212dc551fab229da69e7c589dd77ed299379ea7643eed9d"
+    },
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T13:56:44.527Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-10T09:15:24.383Z"
+  },
+  "lb-setting-bar": {
+   "id": "lb-setting-bar",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "BAR",
+   "label": "Bar",
+   "aliases": [
+    "BAR",
+    "Bar"
+   ],
+   "text": "The building facade is constructed of flat mustard-brown material with a dark brown horizontal trim along the roofline. Dark green coniferous trees are partially visible at the far left and right edges. The ground consists of a grey paved sidewalk with visible seam lines, bordered by small mounds of white snow along the base of the wall and on the roof. A vertical rectangular sign with a pink background and red shapes is mounted on the left side of the wall. A horizontal white rectangular sign with red and black shapes is positioned above the center double doors. The central dark grey doors feature two round yellow windows and silver horizontal push bars. Flanking the doors are three rectangular windows with grey frames emitting a solid bright yellow glow. The scene is illuminated by the artificial yellow light from the windows and signs, suggesting a dark winter evening.",
+   "hash": "3716e9b34f8fc2da8f8a4c86186e3a3e2b37e51fc5e67607e75fb89bc3843b2e",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-bar"
+    ],
+    "assetHashes": {
+     "sp-loc-bar": "fa45448c3a4413706d44eff73e0a83369941d5fff14a64fe994b844a45f99d12"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T14:00:14.654Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T14:00:14.654Z"
+  },
+  "lb-setting-king-soopers-self-checkout-lane-aisle-six": {
+   "id": "lb-setting-king-soopers-self-checkout-lane-aisle-six",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "KING_SOOPERS_SELF_CHECKOUT_LANE_AISLE_SIX",
+   "label": "King Soopers self-checkout lane, aisle six",
+   "aliases": [
+    "KING SOOPERS SELF CHECKOUT LANE AISLE SIX",
+    "King Soopers self-checkout lane, aisle six"
+   ],
+   "text": "King Soopers self-checkout lane, aisle six. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "d9cee7ea492a0143d1d54c3205f038ef645e4f996956b9edbe7b4477818fefcd",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T14:04:08.455Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-09T14:04:08.455Z"
+  },
+  "lb-setting-exterior-king-soopers-parking-lot-south-park-col": {
+   "id": "lb-setting-exterior-king-soopers-parking-lot-south-park-col",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "EXTERIOR_KING_SOOPERS_PARKING_LOT_SOUTH_PARK_COL",
+   "label": "Exterior, King Soopers parking lot, South Park, Colorado",
+   "aliases": [
+    "EXTERIOR KING SOOPERS PARKING LOT SOUTH PARK COL",
+    "Exterior, King Soopers parking lot, South Park, Colorado"
+   ],
+   "text": "Exterior, King Soopers parking lot, South Park, Colorado. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "138e66030f53821db3dc78f756fcda56b6965a4d5d73e94c9d27f0693a2fdbd7",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T14:24:47.639Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-09T14:24:47.639Z"
+  },
+  "lb-setting-stotch-house": {
+   "id": "lb-setting-stotch-house",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "STOTCH_HOUSE",
+   "label": "Stotch house",
+   "aliases": [
+    "STOTCH HOUSE",
+    "Stotch house"
+   ],
+   "text": "A brown wooden plank fence runs across the midground behind a two-story red house and an attached red garage with a brown door. Snow-capped green coniferous trees are visible on the far left and right edges. Distant dark green hills sit beneath a solid light cyan sky with no clouds. The ground is covered in white snow, with a grey paved driveway in the foreground leading to the garage on the right. A small grey cylindrical bin stands to the right of the garage door. A small pink rectangular object is mounted beside the dark brown front door on the left side of the house. The scene is evenly lit with flat illumination.",
+   "hash": "26219fdab8b9412449a862393755dbb0fb0e7372eb84a4cbf7216602a21f1a6a",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-stotch-house"
+    ],
+    "assetHashes": {
+     "sp-loc-stotch-house": "839d654e73f296c879b105dd287e488c3a19103de2d8c33deae9038cff7f2cb7"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T15:41:23.058Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T15:41:23.058Z"
+  },
+  "lb-setting-le-place": {
+   "id": "lb-setting-le-place",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "LE_PLACE",
+   "label": "Le place",
+   "aliases": [
+    "LE PLACE",
+    "Le place"
+   ],
+   "text": "A single-storey building features a lower wall of grey and brown pebble-stone masonry above a dark green base, topped by white horizontal siding beneath a flat grey roof. In front, dense low hedges of dark and light green foliage flank a central light-grey concrete walkway leading to double brown wooden doors with small square windows. Above the entrance, a white arched canopy supported by four dark grey posts displays teal cursive script over smaller black capital letters. Behind the structure, rounded dark-green mountain silhouettes rise against a near-black night sky scattered with tiny yellow star points; no clouds are visible.",
+   "hash": "f0f0f9a4d99f9914c8e188816ba06a8b56c1c7ab25977f6cca84c5981dccf7de",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "asset-analysis",
+    "assetIds": [
+     "sp-loc-le-place"
+    ],
+    "assetHashes": {
+     "sp-loc-le-place": "24b44c07ad9375f248c4cfcfcdcf94760cb64c3ba15576ef2f305bd21d680c1c"
+    },
+    "analysisVersion": "lbp-analysis-v1",
+    "model": "qwen3.8-27b-heretic-w4a8",
+    "promptVersion": "identity-grid-v1"
+   },
+   "createdAt": "2026-12-09T17:07:40.638Z",
+   "createdBy": "locked-blocks-auto",
+   "updatedAt": "2026-12-09T17:07:40.638Z"
+  },
+  "lb-setting-king-soopers-supermarket-self-checkout-lane": {
+   "id": "lb-setting-king-soopers-supermarket-self-checkout-lane",
+   "productionId": "south-park-suite-404",
+   "kind": "SETTING",
+   "key": "KING_SOOPERS_SUPERMARKET_SELF_CHECKOUT_LANE",
+   "label": "King Soopers supermarket, self-checkout lane",
+   "aliases": [
+    "KING SOOPERS SUPERMARKET SELF CHECKOUT LANE",
+    "King Soopers supermarket, self-checkout lane"
+   ],
+   "text": "King Soopers supermarket, self-checkout lane. The physical geography, entrances, furniture and light sources are fixed for every scene in this production so the space stays continuous.",
+   "hash": "31e326a281fcfe996890d3918c32b8b7c2aa4abbbedca240a732f22e4290aa7c",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e01"
+   },
+   "createdAt": "2026-12-09T22:16:22.783Z",
+   "createdBy": "studio-identity",
+   "updatedAt": "2026-12-09T22:16:22.783Z"
+  },
+  "lb-character-mr-mackey": {
+   "id": "lb-character-mr-mackey",
+   "productionId": "south-park-suite-404",
+   "kind": "CHARACTER",
+   "key": "MR_MACKEY",
+   "label": "Mr. Mackey",
+   "aliases": [
+    "Mr. Mackey",
+    "Mister Mackey",
+    "MR MACKEY"
+   ],
+   "entityKind": "human",
+   "text": "MR MACKEY — Mr. Mackey, the South Park Elementary school counsellor, is a grown adult man drawn in the show's flat paper-cutout style. He has a large, round, pale-peach face with a wide flat jaw, no nose, short neat brown hair, and small dark eyes rendered as tiny dots within large white ovals; his mouth is a thin, tired but friendly line. He wears a rumpled brown jacket over a plain collared shirt and dark trousers, and stands with a soft, slightly slouched, well-meaning posture. His delivery carries his habitual nervous, upbeat 'm'kay' cadence. New identity for this production with no canonical full-body reference available; appearance is a design proposal to be confirmed against the franchise.",
+   "hash": "3da1a253ba269f4293a1723a4ab8126a56728a4d44b79a4e087a7fbb7f1ea9d0",
+   "version": 1,
+   "status": "draft",
+   "source": {
+    "method": "text",
+    "assetIds": [],
+    "assetHashes": {},
+    "episodeId": "s1-e02",
+    "authority": "original-unestablished",
+    "referenceRole": "required",
+    "referenceView": "turnaround",
+    "designIntent": "Mr. Mackey, the South Park Elementary school counsellor, is a grown adult man drawn in the show's flat paper-cutout style. He has a large, round, pale-peach face with a wide flat jaw, no nose, short neat brown hair, and small dark eyes rendered as tiny dots within large white ovals; his mouth is a thin, tired but friendly line. He wears a rumpled brown jacket over a plain collared shirt and dark trousers, and stands with a soft, slightly slouched, well-meaning posture. His delivery carries his habitual nervous, upbeat 'm'kay' cadence. New identity for this production with no canonical full-body reference available; appearance is a design proposal to be confirmed against the franchise."
+   },
+   "createdAt": "2026-12-14T07:06:13.548Z",
+   "createdBy": "studio-native",
+   "updatedAt": "2026-12-14T07:06:13.548Z"
+  }
+ },
+ "assets": {
+  "sp-char-buttersstotch": {
+   "id": "sp-char-buttersstotch",
+   "productionId": "south-park-suite-404",
+   "kind": "image",
+   "label": "ButtersStotch",
+   "path": "/home/zardoz/freefield/out/media/south-park/character-models/buttersstotch.png",
+   "hash": "5a0025871d2ba13e2fb838c5bcafbcbfd476ac9f0c44f638aa0c2ef9cc87ca71",
+   "category": "characters",
+   "tags": [
+    "south-park",
+    "character-models"
+   ],
+   "createdAt": "2026-12-02T00:03:26.566Z",
+   "createdBy": "api"
+  },
+  "sp-char-eric-cartman": {
+   "id": "sp-char-eric-cartman",
+   "productionId": "south-park-suite-404",
+   "kind": "image",
+   "label": "Eric-cartman",
+   "path": "/home/zardoz/freefield/out/media/south-park/character-models/eric-cartman.png",
+   "hash": "10e22a66ef2b78077f39d8c3d8c6d4479d408d045f4da3ba96487b4bbd1eee0b",
+   "category": "characters",
+   "tags": [
+    "south-park",
+    "character-models"
+   ],
+   "createdAt": "2026-12-02T00:04:44.454Z",
+   "createdBy": "api"
+  },
+  "sp-char-kyle-broflovski": {
+   "id": "sp-char-kyle-broflovski",
+   "productionId": "south-park-suite-404",
+   "kind": "image",
+   "label": "Kyle-broflovski",
+   "path": "/home/zardoz/freefield/out/media/south-park/character-models/kyle-broflovski.png",
+   "hash": "5bad5ad918ba22cc2cc39971e6810bcace7a39d4191bc5f7bc5c18cdc50b0115",
+   "category": "characters",
+   "tags": [
+    "south-park",
+    "character-models"
+   ],
+   "createdAt": "2026-12-02T00:06:41.749Z",
+   "createdBy": "api"
+  }
+ }
+}

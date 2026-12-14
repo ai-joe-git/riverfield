@@ -32,6 +32,9 @@ export type ReferenceProgress = {
 
 export type ReferencePlanPreview = {
   total: number;
+  /** False while a native commission has not persisted its creative plan yet. */
+  ready?: boolean;
+  message?: string;
   jobs: Array<{ blockId?: string; label: string }>;
 };
 
@@ -50,9 +53,12 @@ export function referenceStatusOverlay(input: {
   const plannedBlockIds = new Set((preview?.jobs ?? []).map((job) => job.blockId).filter(Boolean));
   const plannedFailure = !refsActive && planKnown && (preview?.total ?? 0) > 0 && latestFailure && plannedBlockIds.has(latestFailure.blockId)
     ? latestFailure : undefined;
-  const pendingBlocker = !refsActive && !plannedFailure && planKnown && (preview?.total ?? 0) > 0
-    ? `References pending: ${preview!.total} visual job(s) — ${preview!.jobs.map((job) => job.label).join(", ")}. The STYLE block is text-only and does not require an image.`
-    : undefined;
+  const planPending = !refsActive && planKnown && preview?.ready === false;
+  const pendingBlocker = planPending
+    ? preview!.message ?? "Native dependency plan pending: the creative plan does not exist yet."
+    : !refsActive && !plannedFailure && planKnown && (preview?.total ?? 0) > 0
+      ? `References pending: ${preview!.total} visual job(s) — ${preview!.jobs.map((job) => job.label).join(", ")}. The STYLE block is text-only and does not require an image.`
+      : undefined;
   const referenceBlocker = plannedFailure
     ? `Reference QA ${plannedFailure.incomplete || (Array.isArray(plannedFailure.unsupportedDefects) && plannedFailure.unsupportedDefects.length) ? "returned an unverified inspection for" : "rejected"} ${plannedFailure.label}${plannedFailure.contradictory ? " (contradictory rejection)" : ""}: ${(Array.isArray(plannedFailure.defects) && plannedFailure.defects.some((defect: any) => defect.grounded !== false)
       ? plannedFailure.defects.filter((defect: any) => defect.grounded !== false).map((defect: any) => `${defect.region || "image"}: expected ${defect.expected || "contract"}, observed ${defect.observed || "deviation"}`).join("; ")
