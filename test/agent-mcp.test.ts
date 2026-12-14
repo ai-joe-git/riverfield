@@ -1,128 +1,111 @@
-import {test} from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import {createServer, type Server } from "node:http";
-import {once} from "node:events";
-import {StreamableHTTPServerTransport} from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import {build} from "../mcp/server.ts";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { StudioMcp, resultData } from "../server/agent-mcp.ts";
 
-// These tests exercise the engineering surface; external agents get the smaller studio surface.
-process.env.RIVERFIELD_MCP_SURFACE = "full";
-import {StudioMcp,resultData} from "../server/agent-mcp.ts";
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const OUT_DIR = mkdtempSync(join(tmpdir(), "riverfield-mcp-reset-"));
+process.env.RIVERFIELD_OUT = OUT_DIR;
 
-/** A stub studio API, so the real MCP server can be exercised without ComfyUI or a GPU. */
-function studio(received: any[] = []) {
-  const app = { id: "z-image", name: "Z Image", section: "image", status: "ready", pack: "image",
-    inputs: [
-      { id: "prompt", type: "textarea", label: "Prompt" },
-      { id: "render_profile", type: "select", label: "Render profile", options: [{ value: "build", label: "Build & Test" }, { value: "production", label: "Production" }] },
-      { id: "production_megapixels", type: "slider", label: "Production resolution", min: 0.1, max: 3, step: 0.1, default: 0.4 },
-      { id: "production_upscale", type: "select", label: "Production upscale", options: [{ value: "", label: "Off" }, { value: "x2", label: "X2" }, { value: "x4", label: "X4" }], default: "" },
-      { id: "production_upscale_detail", type: "slider", label: "Production detail", min: 0, max: 1, step: 0.05, default: 1 },
-    ],
-    renderProfile: { supported: true, build_megapixels: 0.1, production_default_megapixels: 0.4, generation: { min: 0.1, max: 3, step: 0.1 }, upscale: null, detail: null },
-    outputs: [{ node: "9", type: "image" }], models: [] };
-  const h3 = {
-    id: "h3-studio-director-flash", name: "H3 Studio Director Flash", section: "video", status: "ready", pack: "h3",
-    inputs: [{ id: "segment_windows", type: "textarea", label: "Timeline" },
-      { id: "segment_count", type: "number", label: "Segments", default: 1 },
-      { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: true },
-      { id: "seed", type: "seed", label: "Seed", default: -1 }],
-    outputs: [{ node: "1", type: "video" }], models: [],
-  };
-  const catalog = [app, ...Array.from({ length: 24 }, (_, i) => ({
-    id: `flash-director-${i}`, name: `Flash Director ${i}`, section: "video", status: "ready", pack: "h3",
-  })), h3];
+function fixtureApp(id: string, name: string, section: string, inputs: any[], outputs: any[] = []) {
+  return { id, name, section, summary: `${name} summary`, status: "ready", inputs, outputs, presets: [], models: [], section_label: section };
+}
+
+function stubApi(out: string, received: any[]) {
+  const app = fixtureApp("z-image", "Z Image", "image", [
+    { id: "prompt", type: "textarea", label: "Prompt" },
+    { id: "image1", type: "image", label: "Picture 1", required: false },
+    { id: "image2", type: "image", label: "Picture 2", required: false },
+    { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: false },
+  ], [{ type: "image" }]);
+  const h3 = fixtureApp("h3-dwd-director", "H3 DWD UltraFrame — Director", "video", [
+    { id: "global_prompt", type: "textarea", label: "Global prompt" },
+    { id: "image1", type: "image", label: "Picture 1", required: false },
+    { id: "image2", type: "image", label: "Picture 2", required: false },
+    { id: "image3", type: "image", label: "Picture 3", required: false },
+    { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: false },
+    { id: "seed", type: "seed", label: "Seed", default: 0 },
+  ], [{ type: "video" }]);
+  const filler = Array.from({ length: 24 }, (_, index) => fixtureApp(`filler-${index}`, `Filler ${index}`, "image", []));
+  const catalog = [app, h3, ...filler];
+  const mediaDir = join(out, "media"); mkdirSync(mediaDir, { recursive: true });
+  const actorPath = join(mediaDir, "actor.png"); writeFileSync(actorPath, PNG);
+  const setPath = join(mediaDir, "set.png"); writeFileSync(setPath, PNG);
   const snapshot = {
-    schemaVersion: 1, production: { id: "fixture", title: "Fixture", status: "active" }, revision: 2,
-    seasons: [{ id: "s1", productionId: "fixture", number: 1, title: "Season" }],
-    episodes: [{ id: "e1", seasonId: "s1", number: 1, title: "Episode" }],
-    scenes: [{ id: "scene", episodeId: "e1", number: 1, title: "Scene" }],
+    schemaVersion: 1, production: { id: "fixture", title: "Fixture", status: "active" }, revision: 1,
+    seasons: [], episodes: [], scenes: [], candidates: {}, observations: {}, continuityReviews: {},
     assets: {
-      actor: { id: "actor", label: "Actor reference", kind: "image", category: "characters", path: "/fixture/actor.png" },
-      set: { id: "set", label: "Environment", kind: "image", category: "environments", path: "/fixture/set.png" },
+      actor: { id: "actor", label: "Cartman", kind: "image", category: "characters", path: actorPath, hash: null,
+        tags: ["character"], createdAt: "2026-01-01T00:00:00Z" },
+      set: { id: "set", label: "School Playground", kind: "image", category: "environments", path: setPath, hash: null,
+        tags: ["location"], createdAt: "2026-01-02T00:00:00Z" },
     },
-    observations: { heavy: { report: "long observation evidence ".repeat(65_000) } },
-    continuityReviews: {},
+    productionRuns: {
+      delivery: { studio: { delivery: { video: { assetId: "set", url: "/api/productions/fixture/media?assetId=set" },
+        actualDurationSeconds: 10, requestedDurationSeconds: 10, profile: "build", verification: "verified",
+        qa: { status: "incomplete" }, deliveredAt: "2026-01-03T00:00:00Z", episodeId: "e1" }, episodeTitle: "Fixture Film" } },
+    },
   };
-  const plans = new Map<string, any>();
   const server = createServer(async (req, res) => {
-    const request = new Request(new URL(req.url!, "http://local"), { method: req.method, headers: req.headers as any, body: (["POST","PUT"].includes(req.method!) ? req : undefined) as any, duplex: "half" } as any);
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const body = Buffer.concat(chunks);
+    const request = new Request(new URL(req.url!, "http://local"), { method: req.method, headers: req.headers as any,
+      body: ["POST", "PUT"].includes(req.method!) ? body : undefined, duplex: "half" } as any);
     const url = new URL(request.url);
-    const send = (body: unknown) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
-    if (url.pathname === "/api/apps") return send({ apps: catalog });
-    if (url.pathname === "/api/studio/studio-13/control" && req.method === "POST") {
-      const body = await request.json() as any;
-      received.push({ control: body });
-      return send({ accepted: true, action: body.action });
+    received.push({ method: req.method, path: url.pathname });
+    const send = (status: number, value: unknown, type = "application/json") => {
+      res.writeHead(status, { "content-type": type }); res.end(type === "application/json" ? JSON.stringify(value) : value as any);
+    };
+    if (url.pathname === "/api/gpu") return send(200, { state: "idle" });
+    if (url.pathname === "/api/apps") return send(200, { apps: catalog });
+    if (url.pathname === "/api/productions") return send(200, { productions: [{ id: "fixture", title: "Fixture" }] });
+    if (url.pathname === "/api/productions/fixture") return send(200, snapshot);
+    if (url.pathname === "/api/media/search") {
+      return send(200, { total: 2, limit: 24, offset: 0, hasMore: false, items: [
+        { assetId: "actor", productionId: "fixture", productionTitle: "Fixture", label: "Cartman", kind: "image",
+          category: "characters", tags: ["character"], url: "/api/productions/fixture/media?assetId=actor" },
+        { assetId: "set", productionId: "fixture", productionTitle: "Fixture", label: "School Playground", kind: "image",
+          category: "environments", tags: ["location"], url: "/api/productions/fixture/media?assetId=set" },
+      ] });
     }
-    if (url.pathname === "/api/studio" && req.method === "POST") {
-      const body = await request.json() as any;
-      received.push({ studio: body });
-      return send({ studioId: "studio-13", productionId: "fixture", episodeId: "e1", runId: "studio-13",
-        status: "queued", stage: "write", title: "13-second native clip", requestedDurationSeconds: body.duration_seconds,
-        progress: { completedScenes: 0, scenesTotal: 1, percent: 0 }, next: [] });
-    }
-    if (url.pathname === "/api/productions/fixture") return send(snapshot);
-    if (url.pathname === "/api/productions/fixture/candidates") {
-      const body = await request.json() as any;
-      const candidate = { id: body.id, sourceRunId: body.runId, label: "Draft",
-        bindings: body.bindings.map((binding: any) => ({ ...binding, id: "binding-1", candidateId: body.id })) };
-      return send({ ...snapshot, candidates: { unrelated: { id: "unrelated" }, [body.id]: candidate } });
-    }
-    if (url.pathname === "/api/plans" && req.method === "POST") {
-      const body = await request.json() as any;
-      const id = `plan_${plans.size + 1}`;
-      const plan = { ...body, id, revision: 1, createdAt: new Date().toISOString(), expiresAt: "2099-01-01T00:00:00.000Z", hash: "test-plan" };
-      plans.set(id, plan);
-      return send({ plan_id: id, plan_revision: 1, plan_hash: "test-plan", app: body.app, mode: body.mode,
-        ready: body.windows.every((window: any) => String(window.prompt ?? "").trim()), requiredPrompts: body.requiredPrompts,
-        frames: body.frames, seconds: body.seconds, segmentFrames: body.segmentLengths?.[0] ?? null,
-        segmentSeconds: body.segmentLengths?.[0] ? body.segmentLengths[0] / 24 : null,
-        segmentLengths: body.segmentLengths, overlapFrames: body.overlapFrames, requiredWords: body.requiredWords, pacing: body.pacing,
-        shortfallSeconds: body.shortfallSeconds, overrunSeconds: body.overrunSeconds, note: body.note, expires_at: plan.expiresAt });
-    }
-    if (url.pathname.startsWith("/api/plans/") && req.method === "GET") {
-      const plan = plans.get(url.pathname.split("/").at(-1)!);
-      if (!plan) { res.writeHead(404, { "content-type": "application/json" }); res.end("{}"); return; }
-      return send(plan);
-    }
-    if (url.pathname === "/api/productions/fixture/locked-blocks/analysis-jobs" && req.method === "POST") {
-      const body = await request.json() as any;
-      received.push({ analysis: body });
-      return send({ id: "lbjob-1", status: "running", progress: { done: 0, total: (body.assetIds || []).length }, results: [] });
-    }
-    if (url.pathname === "/api/productions/fixture/locked-blocks/analysis-jobs/lbjob-1" && req.method === "GET") {
-      return send({ id: "lbjob-1", status: "succeeded", progress: { done: 1, total: 1 },
-        results: [{ assetId: "actor", key: "ACTOR", blockStatus: "draft", cached: false }] });
-    }
-    if (url.pathname === "/api/productions/fixture/observation-jobs" && req.method === "POST") {
-      const body = await request.json() as any;
-      received.push({ observation: body });
-      return send({ id: "obs-1", status: "queued", observer: { requested: body.observer, mode: body.observer === "native" ? "native" : "workspace" } });
-    }
-    if (url.pathname === "/api/apps/h3-studio-director-flash/run") {
-      received.push(Object.fromEntries((await request.formData()).entries()));
-      return send({ id: "h3-job", app: h3.id, status: "starting" });
-    }
-    if (url.pathname === "/api/apps/z-image/run") {
+    if (url.pathname === "/api/productions/fixture/media") return send(200, PNG, "image/png");
+    if (url.pathname === "/api/productions/fixture/media-metadata") return send(200, { duration: 10, width: 1280, height: 704, fps: 24, audio: true, videoCodec: "h264" });
+    if (url.pathname === "/api/productions/fixture/frame" || url.pathname === "/api/productions/fixture/contact-sheet") return send(200, PNG, "image/png");
+    if (url.pathname === "/api/history/job-image/files/out-01.png") return send(200, PNG, "image/png");
+    if (url.pathname === "/api/apps/z-image/run" || url.pathname === "/api/apps/h3-dwd-director/run") {
       const form = await request.formData();
-      received.push(Object.fromEntries([...form.entries()].map(([k, v]) => [k, typeof v === "string" ? v : (v as File).name])));
-      return send({ id: "job-1", app: "z-image", status: "succeeded" });
+      received.push({ path: url.pathname, form: Object.fromEntries([...form.entries()].map(([key, value]) =>
+        [key, typeof value === "string" ? value : (value as File).name])) });
+      return send(202, { id: url.pathname.includes("z-image") ? "job-image" : "job-video",
+        app: url.pathname.includes("z-image") ? "z-image" : "h3-dwd-director", status: "starting" });
     }
-    if (url.pathname === "/api/history/job-1/production") { received.push({ production: await request.json() as any }); return send({ id: "job-2", app: "z-image", status: "starting", preview: "job-1", render: { profile: "production" }, lineage: { preview: "job-1" } }); }
-    if (url.pathname === "/api/history/job-1") return send({ id: "job-1", app: "z-image", status: "succeeded", outputs: [{ file: "out-01.png", type: "image" }], inputs: [] });
-    if (url.pathname === "/api/media") { received.push({ media: await request.json() as any }); return send({ id: "m1", outputs: [] }); }
-    if (url.pathname === "/api/gpu/workspace") return send({ managed: true, state: "running", port: 8189, queue: { running: 0, pending: 0 } });
-    if (url.pathname === "/api/gpu/wake" && req.method === "POST") { received.push({ gpu: "wake" }); return send({ managed: true, state: "running", port: 8189 }); }
-    if (url.pathname === "/api/gpu/restart" && req.method === "POST") { received.push({ gpu: "restart" }); return send({ managed: true, state: "running", port: 8189 }); }
-    res.writeHead(404); res.end("{}");
+    if (url.pathname === "/api/history/job-image") return send(200, { id: "job-image", app: "z-image", status: "succeeded",
+      outputs: [{ type: "image", file: "out-01.png", name: "out-01.png", width: 1280, height: 704,
+        url: "/api/history/job-image/files/out-01.png" }],
+      production_assets: [{ id: "asset-new", kind: "image", label: "New image", category: "references" }] });
+    if (url.pathname === "/api/history/job-image/cancel") return send(200, { canceled: true });
+    if (url.pathname === "/api/sequences/assemble") {
+      const body = await request.json();
+      received.push({ path: url.pathname, body });
+      return send(200, { id: "assembly-1",
+        outputs: [{ type: "video", file: "final.mp4", name: "final.mp4", url: "/api/media/assembly-1/files/final.mp4", hash: "abc" }],
+        production_assets: [{ id: "asset-final", kind: "video", label: "Final Film", category: "episodes" }] });
+    }
+    return send(404, { error: `unexpected ${url.pathname}` });
   });
   return { server, received };
 }
 
-async function serve(base: string, surface?: "studio" | "full") {
+async function serve(base: string) {
+  const { build } = await import("../mcp/server.ts");
   const http = createServer(async (req, res) => {
-    const mcp = build(base, surface);   // one server per request, exactly like mcp/server.ts
+    const mcp = build(base, "studio");
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { void transport.close(); void mcp.close(); });
     await mcp.connect(transport);
@@ -133,194 +116,153 @@ async function serve(base: string, surface?: "studio" | "full") {
   return { http, url: `http://127.0.0.1:${(http.address() as any).port}/mcp` };
 }
 
-test("the agent talks to the real MCP server: discovery, guidance, idempotent run and media", async () => {
-  const { server: api, received } = studio();
-  api.listen(0, "127.0.0.1"); await once(api, "listening");
-  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+test("the MCP surface is exactly the six execution tools", async () => {
+  const { server, received } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
   const { http, url } = await serve(base);
-  const client = new StudioMcp(url);
-  try {
-    const tools = await client.tools();
-    const names = tools.map((t) => t.name);
-    for (const expected of ["list_apps", "get_app", "run_app", "job", "wait_job", "cancel_job", "history", "gpu", "examples", "media","plan_segments","render_production","locked_blocks","analyze_scene_native","prompt_writer"])
-      assert.ok(names.includes(expected), `MCP must expose ${expected}`);
-    assert.ok(!names.includes("autoshorts"), "AutoShorts must no longer be an MCP tool");
-
-    const listed = resultData(await client.call("list_apps", {}));
-    assert.equal(listed.apps[0].id, "z-image");
-    assert.equal(listed.count, 26);
-    assert.equal(listed.apps.length, 16);
-    assert.equal(listed.nextOffset, 16);
-    const page = resultData(await client.call("list_apps", { section: "video", query: "director flash", limit: 3, offset: 2 }));
-    assert.deepEqual(page.apps.map((a: { id: string }) => a.id), ["flash-director-2", "flash-director-3", "flash-director-4"]);
-    assert.equal(page.nextOffset, 5);
-
-    const metadata = await client.call("get_production", { productionId: "fixture" });
-    const summary = resultData(metadata);
-    assert.equal(summary.production.id, "fixture");
-    assert.equal(summary.counts.observations, 1);
-    assert.ok(JSON.stringify(metadata).length < 1024);
-    assert.equal(summary.observations, undefined);
-    const scope = resultData(await client.call("production_scope", { productionId: "fixture", episodeId: "e1", assetCategory: "characters" }));
-    assert.equal(scope.scenes[0].id, "scene");
-    assert.deepEqual(scope.assets.map((a: { path: string }) => a.path), ["/fixture/actor.png"]);
-    assert.equal(scope.assetCount, 1);
-    const full = resultData(await client.call("get_production", { productionId: "fixture", includeSnapshot: true }));
-    assert.ok(full.observations.heavy.report.length > 1_000_000);
-
-    const described = resultData(await client.call("get_app", { app: "z-image" }));
-    assert.ok(described.prompting?.rules?.length, "get_app must return workflow prompting guidance");
-    assert.ok(described.inputs[0].id === "prompt");
-    assert.equal(described.renderProfile?.supported, true, "get_app exposes the render-profile contract");
-    const named=resultData(await client.call("get_app",{app:"Z Image"}));assert.equal(named.id,"z-image");
-
-    const plan=resultData(await client.call("plan_segments",{prompts:["Arrival","Exit"]}));assert.ok(plan.frames<350&&plan.frames>0,"two short prompts get two short windows, not two stretched scenes");assert.deepEqual(plan.segmentLengths,[56,56]);assert.equal(plan.overlapFrames,0);assert.equal(plan.requiredWords.length,2);assert.ok(plan.requiredWords[0].seconds<7.292,"the budget follows the content-sized window");assert.ok(plan.pacing,"the native plan states its speech budget");assert.equal(received.length,0,"pure planning never submits a job");
-    const fixed=resultData(await client.call("plan_segments",{prompts:["Arrival","Exit"],segment_seconds:7.3}));assert.equal(fixed.frames,350);assert.equal(fixed.segmentFrames,175);
-    const timing = resultData(await client.call("plan_segments", {
-      app: "h3-studio-director-flash", total_seconds: 50,
-    }));
-    assert.equal(timing.requiredPrompts, 7);
-    assert.equal(timing.frames, 1225);
-    assert.equal(timing.overlapFrames, 0);
-    assert.deepEqual(timing.windows.map((window: any) => window.start), [0, 175, 350, 525, 700, 875, 1050]);
-    const continuous = resultData(await client.call("plan_segments", {
-      app: "h3-studio-director-flash", segment_seconds: 10,
-      prompts: ["Same camera, first part", "Same camera, continuation"], overlap_frames: 39, include_timeline: true,
-    }));
-    assert.equal(continuous.overlapFrames, 39);
-    assert.ok(continuous.seconds > 15);
-    const continuousWindows = JSON.parse(continuous.segment_windows).windows;
-    assert.equal(continuousWindows[1].start, continuousWindows[0].end - 39);
-    const endpointPlan = resultData(await client.call("plan_segments", {
-      app:"h3-studio-director-flash", prompts:["First scene", "Second scene"],
-      segment_first_frames:[1,null], segment_last_frames:[0,1], include_timeline: true,
-    }));
-    assert.deepEqual(JSON.parse(endpointPlan.segment_windows).windows.map((w:any)=>[w.first_frame??null,w.last_frame??null]),[[1,0],[null,1]]);
-    const invalidOverlap = await client.call("plan_segments", { app: "h3-studio-director-flash", overlap_frames: 2 });
-    assert.equal(invalidOverlap.isError, true);
-    assert.equal(received.length, 0);
-    const invalid=await client.call("run_app",{app:"z-image",values:{prompt:"x",invented_model:"turbo"}});assert.equal(invalid.isError,true);assert.match(JSON.stringify(invalid),/Unknown input invented_model/);assert.equal(received.length,0,"invented parameters cannot be silently ignored");
-    const compact = resultData(await client.call("plan_segments", { app: "h3-studio-director-flash", prompts: ["A", "B"] }));
-    assert.ok(compact.plan_id, "the validated plan has a durable handle");
-    assert.equal(compact.segment_windows, undefined, "the raw timeline is not retransmitted");
-    assert.deepEqual(compact.segmentLengths, [56, 56]);
-    const plannedRun = await client.call("run_app", { app: "h3-studio-director-flash", plan_id: compact.plan_id,
-      values: { prompt_enhancer: false, seed: 7 } });
-    assert.ok(!plannedRun.isError, JSON.stringify(plannedRun));
-    const plannedForm = received.at(-1);
-    assert.equal(plannedForm.plan_id, compact.plan_id);
-    assert.deepEqual(JSON.parse(plannedForm.segment_windows).windows.map((window: any) => window.end - window.start), compact.segmentLengths);
-    const bypass = await client.call("run_app", { app: "h3-studio-director-flash", plan_id: compact.plan_id,
-      values: { segment_windows: JSON.stringify({ windows: [] }) } });
-    assert.equal(bypass.isError, true, "a plan owns its timeline");
-    const analysis = resultData(await client.call("locked_blocks", { productionId: "fixture", action: "analyze", assetIds: ["actor"] }));
-    assert.ok(analysis.job_id, "analyze returns a job handle instead of blocking the MCP call");
-    assert.equal(analysis.poll.action, "job");
-    assert.equal(received.at(-1).analysis.assetIds[0], "actor");
-    const analysisDone = resultData(await client.call("locked_blocks", { productionId: "fixture", action: "job", jobId: analysis.job_id }));
-    assert.equal(analysisDone.status, "succeeded");
-    assert.equal(analysisDone.results[0].key, "ACTOR");
-    const nativeObservation = resultData(await client.call("analyze_scene_native", { productionId: "fixture", sceneId: "scene",
-      candidateId: "candidate-1", visual: true, asr: true }));
-    assert.equal(nativeObservation.observer.mode, "native");
-    assert.equal(received.at(-1).observation.observer, "native");
-    assert.equal(received.at(-1).observation.workspace_observer, undefined, "the native tool never forwards a BlackRiver observer");
-    const forcedNative = resultData(await client.call("analyze_scene", { productionId: "fixture", sceneId: "scene",
-      candidateId: "candidate-1", observer: "native", workspace_observer: { chat: { baseUrl: "http://x", model: "m", vision: false } } }));
-    assert.equal(forcedNative.observer.mode, "native");
-    assert.equal(received.at(-1).observation.observer, "native");
-    assert.equal(received.at(-1).observation.workspace_observer, undefined, "observer:native bypasses the desktop handoff");
-
-
-    await client.call("run_app", { app: "z-image", values: { prompt: "a grandmother" }, request_id: "conv:tool" });
-    assert.equal(received.at(-1).request_id, "conv:tool", "run_app must forward the idempotency key");
-    const namedRun=await client.call("run_app",{app:"Z Image",values:{prompt:"named app"}});assert.ok(!namedRun.isError);assert.equal(received.at(-1).prompt,"named app");
-    const profiled=await client.call("run_app",{app:"z-image",values:{prompt:"preview",render_profile:"build"}});assert.ok(!profiled.isError);assert.equal(received.at(-1).render_profile,"build","run_app forwards an explicit render profile");
-    const productionRun=await client.call("run_app",{app:"z-image",values:{prompt:"production",render_profile:"production",production_megapixels:0.8,production_upscale:"x2",production_upscale_detail:0.4}});
-    assert.ok(!productionRun.isError,JSON.stringify(productionRun));
-    assert.equal(received.at(-1).render_profile,"production");assert.equal(received.at(-1).production_megapixels,"0.8");assert.equal(received.at(-1).production_upscale,"x2");assert.equal(received.at(-1).production_upscale_detail,"0.4","MCP forwards the same production controls the Director UI writes");
-    const promoted=await client.call("render_production",{id:"job-1",production_megapixels:0.8,production_upscale:"x2",production_upscale_detail:0.5});
-    assert.ok(!promoted.isError,JSON.stringify(promoted));assert.equal(resultData(promoted).id,"job-2");
-    assert.deepEqual(received.at(-1).production,{production_megapixels:0.8,production_upscale:"x2",production_upscale_detail:0.5},"render_production forwards only explicit rendering choices");
-
-    const timeline = { windows: timing.windows.map((window: any) => ({ ...window, prompt: 'She says "Exit".\nHard cut.' })), videos: [], audios: [] };
-    const h3Run = await client.call("run_app", { app: "h3-studio-director-flash", values: { segment_windows: timeline }, request_id: "hard-cut" });
-    assert.equal(resultData(h3Run).id, "h3-job");
-    assert.equal(received.at(-1).request_id, "hard-cut");
-    assert.deepEqual(JSON.parse(received.at(-1).segment_windows), timeline);
-    const registered = resultData(await client.call("register_candidate", { productionId: "fixture", runId: "h3-job",
-      bindings: [{ sceneId: "scene", segmentIndex: 0, timelineStartFrame: 0, timelineEndFrame: 175 }] }));
-    assert.match(registered.candidate_id, /^[a-f0-9-]{36}$/);
-    assert.equal(registered.bindings[0].candidateId, registered.candidate_id);
-    assert.equal(registered.run_id, "h3-job");
-    assert.ok(JSON.stringify(registered).length < 1024);
-    const job = resultData(await client.call("job", { id: "job-1" }));
-    assert.equal(job.status, "succeeded");
-    assert.ok(String(job.outputs[0].path).endsWith("out-01.png"), "job returns real absolute artifact paths");
-
-    await client.call("media", { operation: "probe", path: "/etc/hostname" });
-    assert.equal(received.at(-1).media.operation, "probe", "media is exposed through the same MCP server");
-  } finally {
-    await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
-  }
-});
-
-test("the default MCP surface exposes the studio tools, the reference image path and the GPU probe", async () => {
-  const { server: api } = studio();
-  api.listen(0, "127.0.0.1"); await once(api, "listening");
-  const base = `http://127.0.0.1:${(api.address() as any).port}`;
-  const { http, url } = await serve(base, "studio");
   const client = new StudioMcp(url);
   try {
     const names = (await client.tools()).map((tool) => tool.name).sort();
-    assert.deepEqual(names, ["comfyui", "dwd_batches", "gpu", "job", "locked_blocks", "media_inspect", "production_scope", "review_run", "run_app", "studio_control", "studio_delivery", "studio_produce", "studio_readiness", "studio_recompile", "studio_recover", "studio_recovery_status", "studio_reference_repair", "studio_revise", "studio_status", "studio_text", "wait_job"]);
-    const status = resultData(await client.call("comfyui", { action: "status" }));
-    assert.equal(status.state, "running");
-    assert.equal(status.port, 8189);
-    const restarted = resultData(await client.call("comfyui", { action: "restart" }));
-    assert.equal(restarted.state, "running");
+    assert.deepEqual(names, ["assemble", "job", "media_inspect", "media_search", "run_workflow", "workflows"]);
+    for (const removed of ["studio_produce", "studio_status", "studio_control", "studio_revise", "studio_text",
+      "studio_readiness", "studio_reference_repair", "studio_recompile", "studio_recover", "studio_recovery_status",
+      "locked_blocks", "review_run", "run_app", "list_apps", "get_app", "plan_segments", "production_scope"])
+      assert.ok(!names.includes(removed), `removed tool ${removed} must not return`);
+    assert.equal(received.length, 0);
   } finally {
-    await client.close(); http.closeAllConnections?.(); api.closeAllConnections?.(); await new Promise<void>(r => http.close(() => r())); await new Promise<void>(r => api.close(() => r()));
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
-test("the agent refuses a non-loopback MCP endpoint", () => {
-  assert.throws(() => new StudioMcp("https://example.com/mcp"), /local studio MCP/);
-});
-
-test("the MCP studio commission accepts a standalone 13-second native clip", async () => {
-  const { server: api, received } = studio();
-  api.listen(0, "127.0.0.1"); await once(api, "listening");
-  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+test("workflows discovers image and H3 Ref2VA workflows with exact inputs and no graph", async () => {
+  const { server } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
   const { http, url } = await serve(base);
   const client = new StudioMcp(url);
   try {
-    const result = await client.call("studio_produce", {
-      brief: "A 13-second multishot scene: a man argues with a talking ATM while his friend tries to reason with him.",
-      duration_seconds: 13,
-      options: { creative_architecture: "native" },
-    });
-    assert.equal(Boolean(result.isError), false, JSON.stringify(result));
-    const body = received.find((row) => row.studio)?.studio;
-    assert.equal(body.duration_seconds, 13, "the 3-second floor must accept a 13-second native commission");
-    assert.equal(body.options.creative_architecture, "native");
-    const receipt = resultData(result);
-    assert.equal(receipt.requestedDurationSeconds, 13);
-    assert.equal(receipt.progress.scenesTotal, 1);
-  } finally { await client.close(); http.close(); api.close(); }
+    const all = resultData(await client.call("workflows", { query: "image" }));
+    assert.ok(all.workflows.some((workflow: any) => workflow.workflow_id === "z-image"));
+    const image = resultData(await client.call("workflows", { workflow_id: "z-image" })).workflows[0];
+    assert.equal(image.workflow_id, "z-image");
+    assert.equal(image.prompt_input, "prompt");
+    assert.ok(image.inputs.some((input: any) => input.id === "image1" && input.type === "image"));
+    assert.match(image.prompting, /Write the complete image prompt yourself/);
+    assert.equal(image.graph, undefined);
+    assert.equal(image.workflowPath, undefined);
+    const h3 = resultData(await client.call("workflows", { workflow_id: "h3-dwd-director" })).workflows[0];
+    assert.ok(h3.modalities.includes("video"));
+    assert.equal(h3.prompt_input, "global_prompt");
+    assert.ok(h3.inputs.some((input: any) => input.id === "image1"));
+    assert.match(h3.prompting, /six sections/);
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
-test("the MCP client can trigger the native reference bootstrap without manual identity work", async () => {
-  const { server: api, received } = studio();
-  api.listen(0, "127.0.0.1"); await once(api, "listening");
-  const base = `http://127.0.0.1:${(api.address() as any).port}`;
+test("media_search and media_inspect return actual catalog rows and image bytes", async () => {
+  const { server } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
   const { http, url } = await serve(base);
   const client = new StudioMcp(url);
   try {
-    const result = await client.call("studio_control", { studio_id: "studio-13", action: "references" });
-    assert.equal(Boolean(result.isError), false, JSON.stringify(result));
-    const body = received.find((row) => row.control)?.control;
-    assert.equal(body.action, "references", "the external client only asks the Studio to bootstrap references");
-    assert.equal(body.production_id, undefined, "the client does not orchestrate identities or blocks");
-  } finally { await client.close(); http.close(); api.close(); }
+    const found = resultData(await client.call("media_search", { query: "Cartman" }));
+    assert.equal(found.items[0].assetId, "actor");
+    assert.equal(found.items[0].productionId, "fixture");
+    const inspected = await client.call("media_inspect", { production_id: "fixture", asset_id: "actor", kind: "image" });
+    assert.notEqual(inspected.isError, true, JSON.stringify(inspected));
+    const image = (inspected.content as any[]).find((item) => item.type === "image");
+    assert.ok(image?.data, "media_inspect must return actual image content");
+    assert.equal(image.mimeType, "image/png");
+    const frame = await client.call("media_inspect", { production_id: "fixture", asset_id: "set", kind: "frame", timestamp: 1.5 });
+    assert.ok((frame.content as any[]).some((item) => item.type === "image"));
+    const metadata = resultData(await client.call("media_inspect", { production_id: "fixture", asset_id: "set", kind: "metadata" }));
+    assert.equal(metadata.height, 704);
+    assert.equal(metadata.audio, true);
+    const generated = await client.call("media_inspect", { history_id: "job-image", kind: "image" });
+    assert.ok((generated.content as any[]).some((item) => item.type === "image" && item.data));
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("run_workflow preserves the exact prompt and ordered references and creates no hidden creative call", async () => {
+  const { server, received } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const prompt = "subject_definitions:\n<Subject 1> is Cartman in <Picture 1>.\n<Subject 2> is the playground environment in <Picture 2>.\nsummary: Cartman speaks.\nretention_analysis: <Subject 1>: fully_preserved. <Subject 2>: fully_preserved.\ndetailed_description: [Shot 1] Cartman stands in <Subject 2>.\noverall_soundscape: Cold wind.\nnon_diegetic_music: N/A";
+    const result = resultData(await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director",
+      prompt,
+      reference_assets: [{ asset_id: "actor", production_id: "fixture" }, { asset_id: "set", production_id: "fixture" }],
+      workflow_parameters: { prompt_enhancer: false, seed: 7 },
+      production: { production_id: "fixture", label: "Scene 1", category: "renders" },
+      request_id: "exact-request-1",
+    }));
+    assert.equal(result.job_id, "job-video");
+    const form = received.filter((row) => row.form).at(-1)!.form;
+    assert.equal(Buffer.from(form.__riverfield_prompt_b64, "base64").toString("utf8"), prompt, "the external prompt is passed byte-for-byte");
+    assert.equal(form.global_prompt, undefined);
+    assert.equal(form.prompt, undefined);
+    assert.equal(form.prompt_enhancer, "false", "the caller controls prompt enhancement");
+    assert.equal(form.seed, "7");
+    assert.equal(form.request_id, "exact-request-1");
+    assert.equal(form.image1, "actor.png");
+    assert.equal(form.image2, "set.png");
+    assert.match(form.production_asset, /"label":"Scene 1"/);
+    assert.ok(received.every((row) => !row.path.startsWith("/api/studio")), "no Studio orchestration endpoint was called");
+    assert.ok(received.every((row) => !/reference|preflight|readiness|recover|recompile/i.test(row.path)), "no hidden reference or QA endpoint was called");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("job returns status and outputs, and cancels explicitly", async () => {
+  const { server } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const job = resultData(await client.call("job", { job_id: "job-image" }));
+    assert.equal(job.status, "succeeded");
+    assert.equal(job.outputs[0].type, "image");
+    assert.equal(job.production_assets[0].id, "asset-new");
+    const canceled = resultData(await client.call("job", { job_id: "job-image", cancel: true }));
+    assert.equal(canceled.cancel_requested, true);
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("assemble accepts ordered production asset IDs and returns the Library deliverable", async () => {
+  const { server, received } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const assembled = resultData(await client.call("assemble", {
+      asset_ids: ["actor", "set"], production_id: "fixture", title: "Final Fixture Film", request_id: "assembly-request-1",
+    }));
+    assert.equal(assembled.job_id, "assembly-1");
+    assert.equal(assembled.production_assets[0].id, "asset-final");
+    const call = received.filter((row) => row.path === "/api/sequences/assemble" && row.body).at(-1)!;
+    assert.deepEqual(call.body.assetIds, ["actor", "set"]);
+    assert.equal(call.body.productionId, "fixture");
+    assert.equal(call.body.title, "Final Fixture Film");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

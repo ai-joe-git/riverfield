@@ -1,189 +1,135 @@
-# RiverField MCP
+# Riverfield MCP — execution engine
 
-**Start here: `studio_produce`.** One creative brief and one runtime commission a complete
-production. Riverfield resolves the franchise and its tested characters, writes and directs the
-episode, compiles native H3 prompts, renders scene by scene, QA-checks, repairs and delivers the
-assembled video. Do not orchestrate `plan_segments` / `run_app` / `wait_job` / `review_run` for an
-ordinary production; they remain available for explicit manual control and experiments.
+**The external LLM thinks. Riverfield executes.**
 
-```jsonc
-// 1. commission (returns immediately)
-{ "brief": "Create a hilarious new 3-minute episode of The Big Bang Theory.",
-  "duration_seconds": 180 }
-// 2. poll studio_status with the returned studio_id
-// 3. read studio_delivery for the final video and QA summary
-```
+Riverfield's MCP is a small execution surface. The external agent writes the story, dialogue and
+complete model-specific prompts, chooses the characters, locations, reference images and workflow
+parameters, inspects the actual media, decides whether a result is good, and chooses the final
+clips. Riverfield validates and runs the selected workflow, returns the job and real outputs, and
+assembles the clips the caller selected.
 
-| Studio tool | What it does |
-|---|---|
-| `studio_produce` | commission a complete episode from a brief and a duration; existing franchises and original universes |
-| `studio_status` | durable stage, scene progress, per-scene QA, script review, limitations |
-| `studio_control` | pause, resume or cancel; resume reconciles an in-flight render instead of duplicating it |
-| `studio_revise` | rewrite and re-render one scene from explicit notes, then continue |
-| `studio_delivery` | authoritative delivery object: final video path/URL, durations, profile, QA, limitations |
+There is no hidden creative planner, screenplay writer, prompt rewriter, reference planner, QA
+judge, recovery loop or autonomous Studio orchestration in this surface.
 
-Optional overrides are documented in the tool schema (profile, app, language, style, tone, seed,
-per-scene render budget, wall-clock budget, review checkpoints, references). None is required.
-
-The Studio is also available as `POST /api/studio`, with `GET /api/studio/:id`,
-`POST /api/studio/:id/control`, `POST /api/studio/:id/revise` and `GET /api/studio/:id/delivery`.
-See [`../docs/studio-architecture.md`](../docs/studio-architecture.md).
-
----
-
-## Advanced: manual studio control
-
-An agent can still drive the studio the way the web UI does: list apps, read their inputs, start a
-run, wait for it, take the files. It is a thin client of RiverField's own API — no ComfyUI knowledge
-here, and nothing new to learn about the backend.
-
-`./start.sh` launches it with the app: **http://127.0.0.1:3010/mcp** (HTTP, streamable).
-`./run-mcp.sh --stdio` is the same server over stdio, for clients that spawn it (opencode, Claude
-Desktop). The app itself must be running: the MCP calls it.
+`./start.sh` starts the MCP at **http://127.0.0.1:3010/mcp**. `./run-mcp.sh --stdio` serves the same
+six tools over stdio.
 
 ## Tools
 
-| Tool | What it does |
-|---|---|
-| `list_apps` | every app with section, status and pack (`section: audio`, `3d`, … to filter) |
-| `get_app` | one manifest: inputs with `type`, `default`, `options`, `file` (path input) and `panel` (driven by a custom UI, still settable here), presets, outputs, models, notes, example |
-| `plan_segments` | validate a Director timeline and return a durable `plan_id` with adaptive `segmentLengths`, budgets and a real `promptValidation`. The full timeline stays server-side; execute it with `run_app({plan_id, values:{…}})`. Pass `segment_identities` (one per prompt) for typed casting. `include_timeline:true` is the explicit opt-in for the raw string |
-| `preflight_plan` | compose and audit a plan's exact final prompts without a GPU: per-segment sha256, block ids/hashes, identities, pacing, style and blocking issues (`include_prompts:true` for full text) |
-| `run_app` | start a run: `values` by input id (numbers, strings, booleans, arrays, **JSON strings**), `files` by absolute path for `image`/`video`/`audio` inputs, optional `preset` → returns the history id. `plan_id` executes a validated plan without retransmitting its prompts or windows. `t2v: true` enforces pure text-to-video and rejects every reference slot. With `values.production_id`, Riverfield injects the canonical locked identity blocks after the enhancer and automatically initializes missing blocks from the named assets (cached; `locked_blocks_policy` auto/require_approved/off). H3 Directors accept `render_profile: "build"` (0.1 MP, no upscale) or `"production"` (0.3 MP and RelayVSR x2 by default, `production_megapixels`, `production_upscale: "off"/"x2"/"x4"`); the current manifests start in Production, while a manifest with no declared profile stays legacy |
-| `render_production` | promote a succeeded H3 Director preview to a new Production generation; its exact creative payload is preserved and only rendering parameters change |
-| `job` | one run: status, progress, queue position, outputs so far (absolute paths), resolved render metadata and lineage |
-| `wait_job` | poll until it finishes (10 min by default) and return the output files |
-| `cancel_job` | ask the backend to stop a run |
-| `history` | the studio's history: what ran, with what values, where the files are |
-| `gpu` | backend warm? which app is loaded, VRAM in use |
-| `examples` | the lab example of an app: the exact values and inputs that made it |
-| `locked_blocks` | canonical production identity: list, analyse the real assets, draft, edit, approve, unlock, archive, or preview the injected prompt |
-| `prompt_writer` | the complete native writer system prompt in bounded chunks (max 2,000 chars; `offset`, `limit`, `next_offset`, `complete`, `sha256`, `total`); reassemble in order and verify with `assembled_length`/`assembled_sha256`, never read local source files |
-| `review_run` | review a finished run; for a production-scoped run it starts native QA (visual, ASR, comparison, alignment) and returns the compact result plus every check not performed |
-| `get_run_qa` | poll the evidence-backed QA verdict for a run; `incomplete` is never a pass |
-| `analyze_scene` | evidence-only observation; `observer:auto` falls back to the native observer when the BlackRiver model cannot do the work |
-| `analyze_scene_native` | explicit fallback when no BlackRiver model is ready: Riverfield's installed observer and Whisper Turbo, no desktop handoff |
+### `workflows`
 
-Outputs come back as absolute paths (`out/history/<id>/out-01.png`), so an agent can open them
-directly.
-### Production Engine
+Discover installed workflows. Returns compact metadata and the actual input schema:
 
-The Locked Block Protocol is documented in [`../docs/locked-block-protocol.md`](../docs/locked-block-protocol.md).
-`locked_blocks` is the only identity surface an agent needs; `run_app` composes and validates it
-server-side, so a lower-level call cannot bypass it.
+- workflow ID, name, section, summary;
+- modalities and outputs;
+- input IDs, types, defaults, ranges, options, file inputs and presets;
+- compact native-prompting guidance;
+- no ComfyUI graph.
 
-The Production Engine tools are additive and local-only: `list_productions`, `create_production`,
-`get_production`, `create_season`, `create_episode`, `create_scene`, `get_scene_context`,
-`register_candidate`, `record_scene_observation` and `propose_canonical_changes`.
+Use `workflow_id`, `query`, `section` or `modality` to narrow the list.
 
-Agents may create drafts, index immutable candidates, record observations and propose canonical
-changes. They cannot approve those changes. There is **no MCP approval or rollback tool**:
-canonical approval requires the interactive `npm run production -- approve ...` CLI. The
-`register_candidate` tool references a succeeded history run and explicit final-output frame
-bindings; it never copies the media. See [`../docs/production-engine-phase0.md`](../docs/production-engine-phase0.md).
+### `media_search`
 
+Search the existing media catalog: character sheets, environment plates, reference and generated
+images, generated videos, audio and completed films.
 
-`get_app` marks each input: `file: true` means it takes an entry in `run_app.files` (absolute
-path), `panel: true` means the web UI drives it from a custom panel but the API accepts it like
-any other input, and `derived: true` means the shared render-profile resolver consumes it rather
-than binding it to a workflow node. Optional pass-through nodes (the ROCm `H3SLAAttentionROCM`) are bypassed by the
-runner when the backend does not ship their class, so the same app runs on CUDA or Intel XPU. Complex structures travel as **JSON strings** in `values` — the app's `notes`
-field documents them (that is how the Studio Director's Material Planner is driven).
+Filters include `query`, `character`, `franchise`, `location`, `type`, `production`, `category`,
+`tag`, `asset_id`, `limit` and `offset`. Results contain stable asset IDs, production IDs, labels,
+tags, hashes and media URLs. Nothing is selected or approved automatically.
 
-## From opencode
+### `media_inspect`
+
+Return actual image content for a reference image, generated image, video frame or contact sheet,
+or return technical media metadata. Use `production_id` + `asset_id` from `media_search`, or
+`history_id` for a generated job.
+
+Riverfield does not invoke a vision model, write a visual description, score the media or decide
+whether it is acceptable. The external agent performs its own visual analysis. Native video and
+audio are exposed through media URLs and metadata when a client cannot consume them inline.
+
+### `run_workflow`
+
+Execute an installed workflow with exactly the caller's inputs:
 
 ```jsonc
 {
-  "mcp": {
-    "riverfield": {
-      "type": "local",
-      "command": ["/home/zardoz/freefield/run-mcp.sh", "--stdio"],
-      "enabled": true
-    }
-  }
+  "workflow_id": "h3-dwd-director",
+  "prompt": "the complete native prompt written by the external agent",
+  "reference_assets": [
+    { "asset_id": "asset-kyle", "production_id": "south-park" },
+    { "asset_id": "asset-cartman", "production_id": "south-park" },
+    { "asset_id": "asset-playground", "production_id": "south-park" }
+  ],
+  "workflow_parameters": { "prompt_enhancer": false, "seed": 7 },
+  "production": {
+    "production_id": "south-park",
+    "episode_id": "s1-e02",
+    "label": "Scene 1",
+    "category": "renders"
+  },
+  "request_id": "scene-1-v1"
 }
 ```
 
-Or point a remote-capable client at `http://127.0.0.1:3010/mcp` (no auth; it listens on
-127.0.0.1 only — set `RIVERFIELD_MCP_HOST` to open it, at your own risk).
+- The prompt is passed through a base64 transport so its exact bytes reach the workflow. It is not
+  rewritten.
+- `reference_assets` preserves order exactly. A reference may be a production asset ID or an
+  absolute local media path; object form can pin an explicit workflow input slot such as `image1`.
+- `workflow_parameters` are validated against the workflow's actual input schema. Unknown inputs
+  are rejected.
+- If a workflow has an optional prompt enhancer, it remains at the caller-selected value. Pass
+  `prompt_enhancer: false` to guarantee no enhancement.
+- `production` archives the output as a reusable production asset. It is required for later
+  assembly by asset ID and for Library delivery.
+- Returns the job ID immediately. Poll `job`.
 
-Claude Desktop, stdio:
+### `job`
 
-```json
-{
-  "mcpServers": {
-    "riverfield": { "command": "/home/zardoz/freefield/run-mcp.sh", "args": ["--stdio"] }
-  }
-}
-```
+Return one execution job's real state, progress, errors, output files, media metadata and
+production asset IDs. Set `cancel: true` to ask the backend to stop it when possible. A failed job
+is reported as failed; Riverfield does not rewrite prompts or retry automatically.
 
-## By hand
+### `assemble`
 
-```sh
-# what the studio can do
-curl -s http://127.0.0.1:3010/mcp -H 'content-type: application/json' \
-  -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_apps","arguments":{"section":"video"}}}'
-
-# one picture
-curl -s http://127.0.0.1:3010/mcp -H 'content-type: application/json' \
-  -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_app","arguments":{"app":"z-image","values":{"prompt":"a red bicycle, studio light"}}}}'
-```
-
-## Studio Director (Material Planner) from an agent
-
-`studio-director` exposes the whole Material Planner. Two ways, both through `values`:
+Losslessly assemble the ordered clips selected by the external agent:
 
 ```jsonc
-// simple: equal windows, every picture/audio on every segment
-{ "app": "studio-director",
-  "values": { "global_prompt": "a 1990s sitcom set", "duration": 8, "segment_count": 2,
-              "segment_prompts": "wide shot\nclose up", "detail": 0.7, "two_stage": false },
-  "files": { "image1": "/abs/pilot.png", "image2": "/abs/station.png" } }
-
-// exact: explicit windows, per-segment ordered media, video clip timing
-{ "app": "studio-director",
-  "values": { "segment_windows": "{\"windows\":[
-      {\"start\":0,\"end\":192,\"prompt\":\"shot 1\",\"images\":[0],\"audios\":[]},
-      {\"start\":153,\"end\":345,\"prompt\":\"shot 2\",\"images\":[0,1],\"audios\":[0]}],
-      \"videos\":[{\"index\":0,\"start\":0,\"duration\":6,\"trimStart\":0,\"referenceMode\":\"guide\"}],
-      \"audios\":[{\"index\":0,\"start\":0,\"duration\":6,\"trimStart\":0}]}" },
-  "files": { "image1": "/abs/a.png", "image2": "/abs/b.png",
-             "audio1": "/abs/voice.wav", "video1": "/abs/clip.mp4" } }
+{
+  "asset_ids": ["asset-scene-1", "asset-scene-2", "asset-scene-3"],
+  "production_id": "south-park",
+  "episode_id": "s1-e02",
+  "title": "Recess Is Free — Part 1",
+  "category": "episodes"
+}
 ```
 
-Frames are 24 fps, window lengths should be `5 + 17n`, new windows use hard cuts (zero overlap). Set overlap explicitly only to extend the same continuous camera take, for example beyond 15 seconds.
-`images`/`audios` are 0-based indices into `image1..image9` / `audio1..audio3`; `videos` are
-timeline clips indexed into `video1..video3` and are sliced per segment by their time window.
-`get_app` returns the full notes for the app.
+No automatic reordering, transitions, music, dialogue or padding. When `production_id` and
+`title` are supplied, the final video is archived as a production asset tagged
+`library-deliverable` and appears in the production-first Library. `segments` with
+`history_id`/`file` is available when clips were not archived as production assets.
 
-`GET /health` answers `{"ok":true,...}` while the app is reachable.
+## Technical safeguards retained
+
+- Workflow input validation and unknown-input rejection.
+- Asset existence, path safety and SHA-256 integrity checks.
+- Valid media formats and file-input type checks.
+- GPU scheduling, memory protection and native H3 frame-grid alignment.
+- Job persistence, request deduplication and explicit cancellation.
+- Technical output metadata.
+- Lossless assembly where the selected clips are compatible.
+
+No semantic parser rejects a valid generation because it disagrees with the story, environment or
+subject description. If the selected workflow cannot execute the request, the real technical error
+is returned.
 
 ## Environment
 
 | Variable | Default | |
 |---|---|---|
-| `RIVERFIELD_URL` | `http://127.0.0.1:3000` | where the app listens |
-| `RIVERFIELD_MCP_PORT` | `3010` | HTTP port |
-| `RIVERFIELD_MCP_HOST` | `127.0.0.1` | HTTP bind address |
-| `RIVERFIELD_OUT` | `<repo>/out` | where history lives (for absolute paths) |
+| `RIVERFIELD_URL` | `http://127.0.0.1:3000` | where the Riverfield app listens |
+| `RIVERFIELD_MCP_PORT` | `3010` | MCP HTTP port |
+| `RIVERFIELD_MCP_HOST` | `127.0.0.1` | MCP bind address |
+| `RIVERFIELD_OUT` | `<repo>/out` | media/history root |
 
-
-For H3 DWD UltraFrame hard cuts, call `plan_segments` with
-`app: "h3-dwd-director"` (Ref2VA, FL2VA, I2V and T2V all run on it). `overlap_frames` defaults to `0`. Request timing
-without prompts first, then send the completed timeline object in
-`run_app.values.segment_windows` together with the ordered file slots. The MCP
-server serializes the timeline. The existing JSON string form also works.
-`register_candidate` returns the exact `candidate_id` and scene bindings for
-`analyze_scene` in a compact receipt.
-
-
-### H3 mode defaults
-
-Use the app returned by `plan_segments` or each entry of `plan_director_batches`.
-FL2VA uses pi-H3 1.5 Director. This covers text-only windows and windows with optional opening
-and closing images. Ref2VA uses Flash H3 Director with ordered reference pictures.
-Explicit app IDs still select that app. Single shots can use `h3-piflow-flf2v`,
-`h3-piflow-i2v` or `h3-piflow-t2v`. Their Build & Test preset is 0.4 MP and two steps, using the pi-H3 1.5 2-step DWD adapter.
-Production is 0.97 MP and four steps, using the pi-H3 1.5 4-step DWD adapter. Both start without upscaling.
+The Riverfield web UI, Library, installed workflows, ComfyUI integration, H3/DWD engines, model
+weights, render profiles and existing media remain unchanged.

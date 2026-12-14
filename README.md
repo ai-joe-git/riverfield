@@ -4,31 +4,25 @@ Open-source Higgsfield on ComfyUI: every app is one folder, every model is open 
 
 **RiverField is a fork of [Freefield](https://github.com/neuregex/freefield) by Sammir Femat (neuregex), MIT.**
 
-## Autonomous Studio
+## Execution engine
 
-One brief and one runtime are enough. Riverfield resolves the franchise and its tested characters,
-writes and directs the episode, compiles native H3 prompts with canonical identities, renders scene
-by scene with DWD UltraFrame (draft: 2+1 Fast at 720p; production when confirmed: 3+1 Cinema at
-1080p; 2K only on request), observes and QA-checks every scene,
-repairs what is recoverable, assembles the episode and delivers it. The production is durable and
-resumable; a restart never duplicates a render. Canonical approval remains a human CLI action.
+**The external LLM thinks. Riverfield executes.**
+
+Riverfield's MCP is a small execution surface, not an autonomous creative agent. An external
+MCP-compatible LLM writes the story, dialogue and complete native prompts, selects characters,
+locations and reference images, chooses workflow parameters, inspects the actual media, decides
+whether a result is good, and assembles the final clips. Riverfield validates and runs the chosen
+workflow, persists the job, returns the real outputs and assembles the caller-selected media.
 
 ```text
-MCP:  studio_produce({ brief, duration_seconds }) → studio_status → studio_delivery
-HTTP: POST /api/studio                          → GET /api/studio/:id → .../delivery
-UI:   Productions → Autonomous studio
+MCP:  workflows → media_search → media_inspect → run_workflow → job → assemble
 ```
 
-`duration_seconds` accepts 30 seconds, 3 minutes, 30 minutes or longer. Existing franchises,
-SUITE 404 and entirely original productions share the same hierarchy:
-Production → Season → Episode → Act → Scene → Segment → Shot.
+There is no hidden creative planner, screenplay writer, prompt rewriter, reference planner, QA
+judge, recovery loop or autonomous Studio orchestration in the MCP surface. The web UI keeps its
+existing Studio/Productions features; they are not exposed as MCP orchestration.
 
-The Riverfield Agent can detect image input for Halogen connections at `127.0.0.1:8731` from the
-selected model’s advertised input modalities. This covers Qwen4-35B-A3B and Abliterated when their
-vision tower is active. The connection’s **Image attachments** setting can also explicitly send
-images or use file references only.
-
-Architecture, QA policy, MCP surface and limitations: [`docs/studio-architecture.md`](docs/studio-architecture.md).
+See [`mcp/README.md`](mcp/README.md) for the exact six-tool contract.
 
 ## RiverField apps
 
@@ -172,14 +166,15 @@ Five things are not an app:
   `<Picture N>` / `<Audio N>` references, and a global prompt. It writes `segment_windows`, a JSON document the
   `RiverFieldH3Planner` node (the `riverfield-comfy-nodes` pack, source in `comfy-nodes/`) turns into the
   planner's `timeline_data`.
-- **An MCP server** (`mcp/server.ts`) — ten tools (`list_apps`, `get_app`, `run_app`, `job`, `wait_job`,
-  `cancel_job`, `history`, `gpu`, `examples`, `media`) over the studio's own API, streamable HTTP on
-  `http://127.0.0.1:3010/mcp` started with the app, or stdio with `./run-mcp.sh --stdio`. `get_app` flags
-  file inputs and panel-driven inputs and returns **workflow-specific prompting guidance** (Pika H3 Flex
-  Ref2VA/FL2VA field formats, MiniMax H3 dialogue tags, RelayVSR pairing, Material Planner `segment_windows`
-  shape) so an agent prompts correctly instead of hallucinating inputs. `run_app` takes an optional
-  `request_id` idempotency key: retrying returns the original job instead of paying for a second generation.
-  Outputs come back as absolute paths, `.glb` included. See [`mcp/README.md`](mcp/README.md).
+- **An MCP execution server** (`mcp/server.ts`) — six tools (`workflows`, `media_search`,
+  `media_inspect`, `run_workflow`, `job`, `assemble`) over Riverfield's own execution API,
+  streamable HTTP on `http://127.0.0.1:3010/mcp` started with the app, or stdio with
+  `./run-mcp.sh --stdio`. `workflows` returns each installed workflow's actual input schema and
+  compact native-prompting guidance without the ComfyUI graph. `run_workflow` submits the external
+  agent's exact prompt and ordered references; it does not rewrite, plan or QA them. `job` exposes
+  the real job state and outputs. `assemble` losslessly joins the selected clips and registers the
+  final film in the Library when production metadata is supplied. See
+  [`mcp/README.md`](mcp/README.md).
 - **Riverfield Agent** (`server/agent.ts`, `web/js/agent.js`) — a native chat that uses that same MCP server
   as its only route into the studio. See [Riverfield Agent](#riverfield-agent).
 
@@ -188,9 +183,8 @@ blue `#8DB4FF` accent with cyan and violet supports, and mint `#58E6B1` only for
 `:root` block of `web/app.css`.
 
 `./start.sh` starts the backend (ComfyUI + comfy-api-proxy + gateway), the web app and the MCP; `./stop.sh` stops
-them. ComfyUI then stays resident on `:8189` until `./stop.sh`: the studio no longer parks it behind your back.
-`./start.sh --on-demand` starts it cold instead and lets the studio park the worker before a harness LLM task;
-the MCP's `comfyui` tool (`status`, `start`, `restart`) can bring it back at any time.
+them. ComfyUI then stays resident on `:8189` until `./stop.sh`. `./start.sh --on-demand` starts it cold instead.
+GPU status remains available through the Riverfield HTTP API and the web UI.
 `./update.sh` updates from **RiverField origin/main**, fast-forward only, then applies available local
 overlays and validates. `./update.sh --check-upstream` only fetches and lists recent **Freefield** commits;
 it never merges them. See [the synchronization policy](docs/upstream-sync.md).
@@ -209,8 +203,8 @@ The **LLM decides** what to do, the **MCP tools** provide the capabilities, and 
 the work. There is no hardcoded director, storyboard schema or fixed video engine.
 
 ```text
-user message → your chosen LLM → MCP tool discovery → get_app (manifest + prompting guidance)
-            → run_app → job/wait_job → real artifact shown in chat → optional upscale/export
+user message → your chosen LLM → MCP tool discovery → workflows (schema + prompting guidance)
+            → run_workflow → job/media_inspect → real artifact shown in chat
 ```
 
 For narrative video, the studio adds a **pre-production gate** on top of that loop: the agent first asks
@@ -238,20 +232,19 @@ the approved runtime.
 - **Real agentic loop.** Multi-step reasoning, native function calling where supported, an explicit
   JSON tool protocol as a fallback, incremental streaming of text and tool activity, bounded step limits,
   cancellation, and honest errors. A tool that was not run is never reported as done. Repeating the same
-  non-polling tool call with identical arguments in one turn stops the turn instead of looping; `job`,
-  `wait_job`, `history`, `gpu`, `cancel_job` and project-state operations remain repeatable.
+  non-polling tool call with identical arguments in one turn stops the turn instead of looping; `job`
+  and media-inspection operations remain repeatable.
 - **Managed GGUF runtime.** Optional llama.cpp Vulkan process ownership, model-scoped profiles,
   55 structured controls plus searchable build-specific expert options, and automatic LLM/media
   memory handoff. External local/remote API connections stay available. Durable project references,
   explicit engine locks and H3 preflight constrain common agent mistakes. See
   [runtime setup, safety and limitations](docs/native-runtime.md).
-- **Anti-hallucination guardrails.** The agent must `get_app` before `run_app`; tool arguments are validated
-  against the live MCP schema; file paths are scoped to History, your uploads and examples; `run_app` carries
-  an idempotency key so a retry cannot silently pay for a second generation; native video dialogue is never
-  confused with TTS narration.
-- **Workflow-aware prompting.** `get_app` returns per-app guidance (Pika H3 Flex Ref2VA/FL2VA field formats,
-  MiniMax H3 speaker/dialogue tags, Material Planner `segment_windows` geometry, RelayVSR model pairing) so the
-  model prompts each engine correctly instead of inventing inputs.
+- **Anti-hallucination guardrails.** The external agent must read `workflows` before `run_workflow`; tool
+  arguments are validated against the live MCP schema; file paths are scoped to History, uploads and examples;
+  `run_workflow` carries an idempotency key so a retry cannot silently pay for a second generation.
+- **Workflow-aware prompting.** `workflows` returns each execution workflow's actual input schema and compact
+  native-prompting guidance (H3 Ref2VA/FL2VA prompt structure, image-edit slots, audio/music description) so the
+  external model prompts each engine correctly instead of inventing inputs.
 - **Media-first chat.** Generated images, videos and audio render inline at their chronological origin, attached
   to the tool call, job and conversation turn that produced them, with verified dimensions, duration, engine and
   runtime plus download, History and reuse actions. A conversation-header **Media** drawer indexes every artifact
@@ -266,7 +259,7 @@ the approved runtime.
   and pilot approval are always studio actions, never model decisions; drafting the plan itself does not need a
   second tool-approval click.
 - **Persistence and recovery.** Conversations, tool calls, job IDs, artifact origins and job states live in
-  `out/agent/`. `run_app`, `job`, `wait_job` and `cancel_job` results merge monotonically: a succeeded job never
+  `out/agent/`. Execution job results merge monotonically: a succeeded `job` never
   regresses to running. Startup migration persists recovered terminal states and legacy media origins; after a
   restart, running jobs are reconnected through History rather than resubmitted.
 - **Shared GPU queue.** Agent LLM calls never hold the inference slot while a media job runs, so the agent
@@ -774,30 +767,16 @@ own Civitai terms; it is the only app here marked 18+.
 
 ### Driving Riverfield from BlackRiver Workspace
 
-Connect the local MCP HTTP server at `http://127.0.0.1:3010/mcp`. Work and Chat can look up
-`production_scope` for production, season, episode and reference IDs. `get_app` and `plan_segments`
-describe a workflow and its native windows. `run_app` submits a preview, `register_candidate` binds it
-to the scene, `analyze_scene` produces its visual and ASR evidence, and `render_production` can start
-from the verified preview. Canonical decisions remain explicit actions. For the H3 DWD Director, pass
-`app: "h3-dwd-director"` and the wanted segment duration to `plan_segments`; Build & Test is a direct
-two-step render at 0.4 MP with no upscale, Production is 2+1.
+Connect the local MCP execution server at `http://127.0.0.1:3010/mcp`. The external Work/Chat agent
+starts with `workflows`, searches references with `media_search`, inspects them with
+`media_inspect`, writes the complete native prompt itself, submits it with `run_workflow`, polls
+`job`, and finally calls `assemble` with the ordered clip asset IDs. It never asks Riverfield to
+invent the story, select a franchise, rewrite a prompt or judge the result.
 
-To keep the model context small, start with `production_scope` for IDs and references. Filter by
-`assetCategory` or `assetQuery` to get the matching paths. `get_production` returns a summary by
-default; the full export stays available with `includeSnapshot: true` or through the production HTTP
-API. Use `list_apps` with `section`, `query` and `nextOffset` when needed, then `get_app` for a
-workflow's exact settings.
-
-With a managed, compatible local runtime in BlackRiver, `prepare_app_run` and
-`prepare_production_render` use its local OpenAI URL and the loaded model ID to write the prompts.
-Riverfield picks the exact system text of its manifest per mode, keeps image continuity and order,
-then validates the produced prompts. The GPU moves to ComfyUI after this step; the render uses the
-prepared prompts. A preparation error is returned before the render. The explicit option to disable
-the enhancer is kept. The local path supports text and PNG/JPEG/WebP with a vision model. Reference
-videos still go through the Riverfield video enhancer.
-
-The writer must be on the loopback interface, at `/v1`. Preparation requests and the adjacent
-asynchronous control are restricted to local services; hosted deployments keep their existing path.
+`run_workflow` accepts the exact workflow input IDs returned by `workflows`, an ordered
+`reference_assets` array (production asset IDs or absolute local paths), and explicit
+`workflow_parameters`. Pass `prompt_enhancer: false` when the workflow must not enhance the prompt.
+Supply `production` metadata to archive the output and make it reusable by asset ID.
 A `start` or `resume` of the production run stops at the engine's decision point. A preparation stays
 usable for 24 hours for the recorded revision and scene, including after a restart.
 `prepare_production_render` returns the final prompts, the model, the revision and `preparationId`.
@@ -833,11 +812,10 @@ what happens with the exact dialogue and the ordered reference IDs of each segme
 the frame count. The writer receives that brief and the segment images in order, with the installed
 instructions of the autonomous workflow. Receipts flag discrepancies in the separately supplied
 dialogue. The audio track verifies what was actually spoken. It records a hard-cut plan whose batches
-respect the app's media slots. Submit each `director_batch` handle to `run_app` with the same technical
-settings. Batches keep a stable key. After success, `assemble_director_batches` checks the receipts,
-the video/audio formats and the expected frame count, then assembles without re-encoding. Receipts
-live under `out/workspace-app-preparations`, `out/workspace-preparations` and
-`out/workspace-render-audit`.
+respect the app's media slots. These Workspace/Studio preparation features remain web-UI tooling and
+are not part of the execution-only MCP surface. Through MCP, submit the exact `segment_windows` and
+ordered reference assets with `run_workflow`, then use `job` and `assemble`. Receipts live under
+`out/workspace-app-preparations`, `out/workspace-preparations` and `out/workspace-render-audit`.
 
 For a BlackRiver-driven review, `analyze_scene` uses its active vision model and the Qwen3-ASR enabled
 in Halogen NPU. The `asrModel` field names the wanted checkpoint. BlackRiver re-checks existing files

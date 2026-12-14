@@ -2863,6 +2863,77 @@ const server = createServer(async (req, res) => {
         return send(res, 404, { error: "not found" });
       }
 
+      if (area === "media" && id === "search" && (req.method === "GET" || req.method === "HEAD")) {
+        lanAccess(req);
+        const query = cleanText(url.searchParams.get("q") ?? "").toLowerCase();
+        const assetId = cleanText(url.searchParams.get("asset_id") ?? "");
+        const type = cleanText(url.searchParams.get("type") ?? "");
+        const productionFilter = cleanText(url.searchParams.get("production") ?? "").toLowerCase();
+        const category = cleanText(url.searchParams.get("category") ?? "").toLowerCase();
+        const tag = cleanText(url.searchParams.get("tag") ?? "").toLowerCase();
+        const character = cleanText(url.searchParams.get("character") ?? "").toLowerCase();
+        const franchise = cleanText(url.searchParams.get("franchise") ?? "").toLowerCase();
+        const location = cleanText(url.searchParams.get("location") ?? "").toLowerCase();
+        const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 24) || 24));
+        const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+        const matches = (asset: any, production: any) => {
+          if (assetId && asset.id !== assetId) return false;
+          if (type && type !== "film" && asset.kind !== type) return false;
+          if (productionFilter && production.id.toLowerCase() !== productionFilter && production.title.toLowerCase() !== productionFilter) return false;
+          if (category && !String(asset.category ?? "").toLowerCase().includes(category)) return false;
+          if (tag && !(asset.tags ?? []).some((value: string) => value.toLowerCase() === tag || value.toLowerCase().includes(tag))) return false;
+          const lineage = asset.lineage ?? {};
+          const haystack = `${asset.label} ${asset.category} ${(asset.tags ?? []).join(" ")} ${lineage.canonicalKey ?? ""} ${lineage.canonicalBlockId ?? ""} ${production.title}`.toLowerCase();
+          if (query && !haystack.includes(query)) return false;
+          if (character && !haystack.includes(character)) return false;
+          if (franchise && !production.title.toLowerCase().includes(franchise) && !haystack.includes(franchise)) return false;
+          if (location && !haystack.includes(location)) return false;
+          return true;
+        };
+        const rows: any[] = [];
+        const seen = new Set<string>();
+        for (const snapshot of productions.snapshots()) {
+          const production = snapshot.production;
+          for (const asset of Object.values(snapshot.assets)) {
+            if (!matches(asset, production)) continue;
+            const key = `${production.id}:${asset.id}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            rows.push({
+              assetId: asset.id, productionId: production.id, productionTitle: production.title,
+              label: asset.label, kind: asset.kind, category: asset.category, tags: asset.tags,
+              ...(asset.hash ? { sha256: asset.hash } : {}), ...(asset.sourceRunId ? { sourceRunId: asset.sourceRunId } : {}),
+              createdAt: asset.createdAt,
+              url: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}`,
+              ...(asset.kind === "video" ? { posterUrl: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}&w=640` } : {}),
+              ...(asset.lineage ? { lineage: { canonicalKey: asset.lineage.canonicalKey, canonicalBlockId: asset.lineage.canonicalBlockId,
+                parentAssetIds: asset.lineage.parentAssetIds, qa: asset.lineage.qa?.status, ...(asset.lineage.qa?.observedAppearance ? { observedAppearance: asset.lineage.qa.observedAppearance } : {}) } } : {}),
+            });
+          }
+          for (const run of Object.values(snapshot.productionRuns ?? {})) {
+            const delivery = run.studio?.delivery;
+            if (!delivery?.video?.assetId || !delivery.video.url) continue;
+            const asset = snapshot.assets[delivery.video.assetId];
+            const film = { id: delivery.video.assetId, kind: "video", label: run.studio?.episodeTitle ?? run.studio?.title ?? delivery.video.assetId,
+              category: "deliveries", tags: ["film", "delivery"], lineage: undefined };
+            if (!matches(film, production)) continue;
+            const key = `${production.id}:${delivery.video.assetId}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            rows.push({
+              assetId: delivery.video.assetId, productionId: production.id, productionTitle: production.title,
+              label: run.studio?.episodeTitle ?? run.studio?.title ?? delivery.video.assetId, kind: "video", category: "deliveries",
+              tags: ["film", "delivery"], mediaType: "film", url: delivery.video.url, downloadUrl: delivery.video.url,
+              posterUrl: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(delivery.video.assetId)}&w=640`,
+              ...(asset?.hash ? { sha256: asset.hash } : {}), duration: delivery.actualDurationSeconds, resolution: delivery.resolution,
+              fps: delivery.fps, audio: delivery.media?.audio, deliveredAt: delivery.deliveredAt ?? run.updatedAt,
+            });
+          }
+        }
+        rows.sort((a, b) => String(b.deliveredAt ?? b.createdAt ?? "").localeCompare(String(a.deliveredAt ?? a.createdAt ?? "")));
+        const page = rows.slice(offset, offset + limit);
+        return send(res, 200, { items: page, total: rows.length, limit, offset, hasMore: offset + page.length < rows.length });
+      }
       if (area === "library" && id === "episodes" && (req.method === "GET" || req.method === "HEAD")) {
         lanAccess(req);
         // Final episodes are first-class library artifacts: one playable/downloadable row per
@@ -2900,6 +2971,34 @@ const server = createServer(async (req, res) => {
               ...(delivery.video.sha256 ? { sha256: delivery.video.sha256 } : {}),
               deliveredAt: delivery.deliveredAt,
               exists: Boolean(delivery.video.path && existsSync(delivery.video.path)),
+            });
+          }
+          // Explicitly assembled deliverables are first-class Library films too. They do not need
+          // a Studio run or any hidden orchestration: the external agent selected the clips and
+          // called assemble; the archived asset is tagged and appears here.
+          const deliveredIds = new Set(episodes.filter((row) => row.productionId === production.id).map((row) => row.assetId));
+          for (const asset of Object.values(snapshot.assets)) {
+            if (asset.kind !== "video" || !asset.tags.includes("library-deliverable") || deliveredIds.has(asset.id)) continue;
+            const measured = asset.path && existsSync(asset.path) ? probeMedia(asset.path) : undefined;
+            const episodeTag = asset.tags.find((tag) => tag.startsWith("episode:"));
+            const episode = episodeTag ? snapshot.episodes.find((row) => row.id === episodeTag.slice("episode:".length)) : undefined;
+            const season = episode ? snapshot.seasons.find((row) => row.id === episode.seasonId) : undefined;
+            const duration = measured?.duration ?? 0;
+            episodes.push({
+              studioId: `assembly:${asset.id}`, productionId: production.id, productionTitle: production.title,
+              title: asset.label, episodeTitle: asset.label,
+              ...(episode ? { episodeId: episode.id, episodeNumber: episode.number } : {}), ...(season ? { seasonNumber: season.number } : {}),
+              url: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}`,
+              downloadUrl: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}`,
+              assetId: asset.id,
+              posterUrl: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}&w=640`,
+              duration, requestedDurationSeconds: duration, profile: "build", verification: "verified",
+              verdict: "completed_unverified", qa: "not_run", status: "completed", technicalValidation: "passed",
+              artisticReview: "not_performed", artisticStatus: "not_run",
+              resolution: measured?.width && measured?.height ? { width: measured.width, height: measured.height } : undefined,
+              fps: measured?.fps, audio: measured?.audio ?? false, mediaType: "video",
+              ...(asset.hash ? { sha256: asset.hash } : {}), deliveredAt: asset.createdAt,
+              exists: Boolean(asset.path && existsSync(asset.path)),
             });
           }
         }
@@ -4257,6 +4356,14 @@ const server = createServer(async (req, res) => {
           const request = await toRequest(req);
           const form = await request.formData();
           const requestValues = await readValues(app, request, form);
+          // Multipart text fields can normalize line endings. The execution contract accepts an
+          // optional base64 transport for the prompt so the exact external bytes reach the graph.
+          const exactPrompt = form.get("__riverfield_prompt_b64");
+          if (typeof exactPrompt === "string" && exactPrompt) {
+            const promptInput = app.inputs.find((input) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
+            if (!promptInput) throw new InputError("This workflow has no prompt input for exact prompt transport.");
+            requestValues.values[promptInput.id] = Buffer.from(exactPrompt, "base64").toString("utf8");
+          }
           // The DWD Director is a per-window runner, not one graph: its timeline renders through
           // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
           if (app.id === DWD_DIRECTOR_APP) {
@@ -4484,9 +4591,42 @@ const server = createServer(async (req, res) => {
         return send(res, 202, view);
       }
       if (area === "sequences" && req.method === "POST" && id === "assemble") {
-        const body = await (await toRequest(req)).json().catch(() => null) as { segments?: unknown; planId?: unknown } | null;
+        const body = await (await toRequest(req)).json().catch(() => null) as {
+          segments?: unknown; planId?: unknown; assetIds?: unknown; productionId?: unknown; episodeId?: unknown;
+          title?: unknown; category?: unknown; registerLibrary?: unknown } | null;
+        const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
+        if (assetIds.length) {
+          if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
+          const snapshots = productions.snapshots();
+          const paths = assetIds.map((assetId) => {
+            for (const snapshot of snapshots) {
+              const asset = snapshot.assets[assetId];
+              if (!asset) continue;
+              if (asset.kind !== "video" || !asset.path || !existsSync(asset.path))
+                throw new InputError(`ASSEMBLY_ASSET_INVALID: ${assetId} is not a readable video asset.`);
+              return resolveMediaPath(asset.path, productionMediaRoots(outDir));
+            }
+            throw new InputError(`ASSEMBLY_ASSET_MISSING: ${assetId}`);
+          });
+          const output = await media.concatMany(paths);
+          const productionId = typeof body?.productionId === "string" ? body.productionId : "";
+          if (!productionId) return send(res, 200, output);
+          const title = cleanText(body?.title) || "Assembly";
+          const episodeId = typeof body?.episodeId === "string" && body.episodeId ? body.episodeId : undefined;
+          const category = body?.category === "renders" ? "renders" : "episodes";
+          const snapshot = productions.snapshot(productionId);
+          const scope = checkedProductionScope(snapshot, { productionId, ...(episodeId ? { episodeId } : {}),
+            asset: { productionId, ...(episodeId ? { episodeId } : {}), label: title, category } });
+          const actor = { kind: "agent" as const, id: "mcp-assembly" };
+          const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Assembly", output.outputs);
+          for (const asset of assets)
+            productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
+              tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
+          return send(res, 200, { ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
+            ({ id, kind: assetKind, label, category: assetCategory })) });
+        }
         const segments = Array.isArray(body?.segments) ? body.segments : [];
-        if (!segments.length || segments.length > 512) throw new InputError("assemble needs 1 to 512 approved segments");
+        if (!segments.length || segments.length > 512) throw new InputError("assemble needs 1 to 512 approved segments or ordered assetIds");
         const plan = typeof body?.planId === "string" ? workspaceProduction.batchPlan(body.planId) : undefined;
         if (body?.planId !== undefined) {
           localAccess(req);
