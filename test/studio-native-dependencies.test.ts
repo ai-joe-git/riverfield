@@ -142,6 +142,22 @@ test("planning precedes native dependency generation: no catalog blocker before 
   assert.match(overlay.activeBlockers.join(" "), /Native dependency plan pending/);
 });
 
+test("studio_status replaces a stale reference compiler error with the current plan", () => {
+  const stale = "Ref2VA cannot render unreferenced subjects: character reference: Mr. Mackey.";
+  const overlay = referenceStatusOverlay({ completed: false, currentBlockers: [stale],
+    preview: { total: 3, ready: true, jobs: [
+      { blockId: "mackey", label: "Mr. Mackey" },
+      { blockId: "hall", label: "South Park Elementary Hallway" },
+      { blockId: "yard", label: "South Park Elementary playground, at the kiosk" },
+    ] } });
+  assert.deepEqual(overlay.activeBlockers, [
+    "References pending: 3 visual job(s) — Mr. Mackey, South Park Elementary Hallway, South Park Elementary playground, at the kiosk. The STYLE block is text-only and does not require an image.",
+  ]);
+  const resolved = referenceStatusOverlay({ completed: false, currentBlockers: [stale],
+    preview: { total: 0, ready: true, jobs: [] } });
+  assert.deepEqual(resolved.activeBlockers, []);
+});
+
 test("dozens of historical environment blocks do not become current-episode reference jobs", () => {
   const blocks: any[] = [];
   for (let n = 0; n < 30; n += 1)

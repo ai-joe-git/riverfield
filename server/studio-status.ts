@@ -65,8 +65,14 @@ export function referenceStatusOverlay(input: {
       : (plannedFailure.reasons ?? []).join("; "))}`
     : undefined;
   const activeReferenceBlocker = referenceBlocker ?? pendingBlocker;
+  // A known current plan supersedes a historical reference error. The old compiler message names
+  // only the subject that happened to fail first; keeping it alongside the current plan would
+  // report two different dependency sets to the same caller.
+  const currentBlockers = planKnown
+    ? input.currentBlockers.filter((blocker) => !/^Ref2VA cannot render unreferenced subjects:|^References pending:/.test(blocker))
+    : input.currentBlockers;
   const activeBlockers = input.completed ? []
-    : [...input.currentBlockers, ...(activeReferenceBlocker && !input.currentBlockers.includes(activeReferenceBlocker) ? [activeReferenceBlocker] : [])];
+    : [...currentBlockers, ...(activeReferenceBlocker && !currentBlockers.includes(activeReferenceBlocker) ? [activeReferenceBlocker] : [])];
   const currentError = activeBlockers[0];
   const referenceView = refsActive && refs ? {
     status: "running" as const,
