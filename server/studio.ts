@@ -26,7 +26,7 @@ import { PACING_VERSION } from "./pacing.ts";
 import { compileScene, studioSceneCompileKey, type WindowCheckpoint } from "./studio-compile.ts";
 import { productionMediaRoots, resolveMediaPath } from "./production-media.ts";
 import { resolveNativeWriter } from "./workspace-writer.ts";
-import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, nativeReferenceView, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
+import { NATIVE_CREATIVE_SYSTEM, NATIVE_IDENTITY_SYSTEM, NATIVE_PROMPT_GENERATOR, nativeH3FrameCount, nativeIdentityAuthority, nativeIdentityPrompt, nativePlanPrompt, nativePromptKey, nativePromptProblems, nativeReferenceRole, nativeReferenceView, parseNativeIdentities, parseNativePlan, type NativeClip, type NativeIdentityDefinition, type NativePlan } from "./studio-native.ts";
 import { canonicalAppearanceText, referenceEligibility } from "./studio-reference-plan.ts";
 import { bindStudioShots, coerceInserts, demoteNarrators, isVoiceKey, normalizeBeatContract, shotDialogueQa } from "./studio-shot-contract.ts";
 import { matchingSettingBlock, referenceSelection, sceneReferences, shotReferenceSlots, type SceneReferences } from "./studio-references.ts";
@@ -1438,7 +1438,7 @@ export class StudioService {
       const refs = sceneReferences(snapshot, studio.identity, scene,
         studio.options.pureT2V ? [] : studio.options.references, undefined);
       const explicitCount = studio.options.pureT2V ? 0 : studio.options.references.filter((id) => refs.assets.includes(id)).length;
-      const built = buildSegmentWindows(scene, [Math.max(5, Math.round(scene.targetSeconds * 24))], studio.identity,
+      const built = buildSegmentWindows(scene, [nativeH3FrameCount(Math.max(5, Math.round(scene.targetSeconds * 24)))], studio.identity,
         studio.productionId, refs.assets, refs, explicitCount);
       const next = this.runScene(studio.productionId, scene, studio.options, studio.identity, refs.assets);
       const styleText = studio.identity.style || studio.options.style || "";

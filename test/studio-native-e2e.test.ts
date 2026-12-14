@@ -14,6 +14,7 @@ import { referenceStatusOverlay } from "../server/studio-status.ts";
 import { MediaTools } from "../server/media.ts";
 import { archiveProductionOutputs } from "../server/production-output.ts";
 import { ProductionPreAdmissionError, ProductionRunEngine, sceneRenderCount } from "../server/production-run.ts";
+import { nativeH3FrameCount } from "../server/studio-native.ts";
 import { LiveProductionRunAdapters } from "../server/production-run-live.ts";
 import { verifyReferenceExecution } from "../server/studio-references.ts";
 import type { ProductionRunScene } from "../server/production-types.ts";
@@ -128,7 +129,8 @@ test("a 30-second native production completes four clips, assembles and delivers
     const studio = run.studio!;
     assert.equal(run.status, "completed");
     assert.ok(studio.delivery, "final delivery was registered");
-    assert.ok(Math.abs(studio.delivery!.actualDurationSeconds - 30) <= 0.1);
+    const expectedSeconds = seconds.reduce((sum, value) => sum + nativeH3FrameCount(value * 24) / 24, 0);
+    assert.ok(Math.abs(studio.delivery!.actualDurationSeconds - expectedSeconds) <= 0.1);
     assert.equal(studio.delivery!.verification, "unverified", "native delivery does not claim artistic QA");
     assert.equal(studio.delivery!.qa.status, "incomplete");
     assert.match(studio.limitations.join(" "), /technical media validation only/i);
@@ -157,10 +159,10 @@ test("a 30-second native production completes four clips, assembles and delivers
     assert.ok(existsSync(studio.delivery!.video.path), "the delivered media exists");
     const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,nb_frames:format=duration",
       "-of", "json", studio.delivery!.video.path], { encoding: "utf8" }));
-    assert.equal(probe.streams.find((stream: any) => stream.codec_type === "video").nb_frames, "720");
+    assert.equal(probe.streams.find((stream: any) => stream.codec_type === "video").nb_frames, String(seconds.reduce((sum, value) => sum + nativeH3FrameCount(value * 24), 0)));
     assert.ok(probe.streams.some((stream: any) => stream.codec_type === "audio"), "native audio survives assembly");
     const delivered = service.delivery(commission.studioId, commission.productionId);
-    assert.ok(Math.abs(delivered.actualDurationSeconds - 30) <= 0.1);
+    assert.ok(Math.abs(delivered.actualDurationSeconds - expectedSeconds) <= 0.1);
     assert.equal(delivered.scenes, 4);
     // Re-entering a completed run is a no-op: no duplicate clips or prompts.
     await service.drive(commission.productionId, commission.runId);
@@ -180,7 +182,7 @@ test("a 13-second native production completes from commission to delivery", asyn
     assert.equal(state.renders, 1);
     assert.equal(state.observations, 0);
     assert.ok(run.studio!.delivery);
-    assert.ok(Math.abs(run.studio!.delivery!.actualDurationSeconds - 13) <= 0.1);
+    assert.ok(Math.abs(run.studio!.delivery!.actualDurationSeconds - nativeH3FrameCount(13 * 24) / 24) <= 0.1);
     assert.equal(service.receipt(run).progress!.scenesTotal, 1);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

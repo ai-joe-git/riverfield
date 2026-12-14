@@ -143,6 +143,10 @@ The native path adds one creative planning contract and one explicit native gene
 - DWD parent entries are recognized through their manifest and valid child jobs, not by requiring a direct backend job ID. A restart keeps such a parent queued; the next request restarts its durable loop and reuses verified children.
 - Active DWD batch loops are tracked in-process. A re-submission either returns the active view or restarts the loop after a process restart.
 
+### H3 frame grid
+
+H3 samples in `17k+5` frame steps. A requested 7-second clip is 168 frames at 24 fps, but the nearest H3 grid is 175 frames (7.2917 s). Native run scenes now snap requested clip lengths to that grid. A persisted clip rendered on the grid is normalized to its actual grid frame count before technical validation; the creative prompt and its bytes are unchanged. Assembly uses the normalized per-clip frame counts, so a 30-second four-clip plan can legitimately assemble to 734 frames rather than a nonexistent 720-frame grid.
+
 ### Technical media validation
 
 Native approval requires deterministic evidence, not candidate registration alone:

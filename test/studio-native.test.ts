@@ -9,7 +9,7 @@ import { loadRegistry } from "../server/registry.ts";
 import type { Runner } from "../server/runner.ts";
 import type { StudioCompletion, StudioIntelligenceReceipt, StudioIntelligenceTask } from "../server/studio-intelligence.ts";
 import { createHash } from "node:crypto";
-import { NATIVE_PROMPT_GENERATOR } from "../server/studio-native.ts";
+import { NATIVE_PROMPT_GENERATOR, nativeH3FrameCount } from "../server/studio-native.ts";
 
 const actor = { kind: "agent" as const, id: "test" };
 const apps = new Map(loadRegistry(process.cwd()).apps.map((app) => [app.id, app]));
@@ -198,7 +198,7 @@ test("a 13-second native commission is exactly one multishot clip, not a legacy 
     assert.equal(studio.scenes[0].prompts?.length, 1);
     const windows = JSON.parse(String(run.scenePlan[0].renderConfig.segment_windows)).windows;
     assert.equal(windows.length, 1, "one natural multishot clip, not two legacy windows");
-    assert.equal(windows[0].end - windows[0].start, 13 * 24);
+    assert.equal(windows[0].end - windows[0].start, nativeH3FrameCount(13 * 24));
     assert.equal(calls, 1, "the native prompt generator was called once");
   } finally { rmSync(out, { recursive: true, force: true }); }
 });

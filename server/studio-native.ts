@@ -9,6 +9,13 @@ export const NATIVE_CLIP_MAX_SECONDS = 15;
 export const NATIVE_CLIP_MIN_SECONDS = 3;
 export const NATIVE_MAX_CLIPS = 24;
 
+/** H3 samples 17k+5 frames. A requested 7-second clip (168 frames) is rendered as 175 frames. */
+export function nativeH3FrameCount(frames: number): number {
+  const f = Math.max(22, Math.min(362, Math.round(Number(frames) || 22)));
+  const k = Math.max(1, Math.min(21, Math.round((f - 5) / 17)));
+  return 17 * k + 5;
+}
+
 /** The installed native prompt generator from the working workflow. The model file and the
  *  sampling policy are part of the creative contract, not a generic "bigger model" choice. */
 export const NATIVE_PROMPT_GENERATOR = {

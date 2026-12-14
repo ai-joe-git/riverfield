@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import type { Candidate, ObservationReport, ProductionRun, ProductionRunBudget, ProductionRunScene } from "./production-types.ts";
 import { probeMedia } from "./production-media.ts";
+import { nativeH3FrameCount } from "./studio-native.ts";
 import type { ProductionStore } from "./production-store.ts";
 import { deriveObservedState } from "./observed-state.ts";
 import { contextHash, resolveAcceptedObservation } from "./observation-selection.ts";
@@ -466,6 +467,19 @@ export class ProductionRunEngine {
         // the output bytes; no creative defect loop is part of this architecture.
         if (run.studio?.options.creative === "native") {
           const candidate = scene.candidateId ? this.snapshot(productionId).candidates[scene.candidateId] : undefined;
+          const video = candidate?.outputs.find((output) => output.type === "video");
+          const probe = video?.path && existsSync(video.path) ? probeMedia(video.path) : undefined;
+          const actualFrames = Number(video?.frameCount ?? probe?.frameCount);
+          const expectedFrames = Number(scene.renderConfig.target_frames) || Math.round(scene.targetDurationSeconds * 24);
+          if (Number.isInteger(actualFrames) && actualFrames !== expectedFrames && nativeH3FrameCount(expectedFrames) === actualFrames) {
+            const seconds = actualFrames / 24;
+            const scenePlan = run.scenePlan.map((row, i) => i === index ? { ...row, targetDurationSeconds: seconds,
+              renderConfig: { ...row.renderConfig, target_frames: actualFrames } } : row);
+            const scenes = run.studio?.scenes.map((row, i) => i === index ? { ...row, targetSeconds: seconds, windowSeconds: [seconds] } : row);
+            run = this.update(productionId, run, { scenePlan, ...(run.studio && scenes ? { studio: { ...run.studio, scenes } } : {}) },
+              `run:${run.id}:native-frame-grid:${scene.sceneId}:${actualFrames}`);
+            scene = run.scenePlan[index];
+          }
           const errors = nativeClipTechnicalErrors(scene, candidate);
           if (errors.length) return this.fail(productionId, run, new ProductionRunError("RUN_TECHNICAL_VALIDATION_FAILED", errors.join("; ")));
           run = this.markScene(run, index, { status: "validated", validation: { ok: true, errors: [], at: now() } });
