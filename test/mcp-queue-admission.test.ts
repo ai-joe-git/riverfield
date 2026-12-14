@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { StudioMcp, resultData } from "../server/agent-mcp.ts";
+
+async function listen(server: any) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return (server.address() as { port: number }).port;
+}
+
+test("five H3 submissions queue FIFO without a 409 and execute one at a time", { timeout: 30_000 }, async () => {
+  const out = mkdtempSync("/tmp/riverfield-mcp-queue-");
+  const jobs = new Map<string, { id: string; status: string; created: string; started: string; finished: string | null }>();
+  let nextJob = 0;
+  let active: string | null = null;
+  let memoryBlockedUntil = 0;
+  let maxConcurrent = 0;
+  const started: string[] = [];
+  const finish = (id: string) => {
+    const job = jobs.get(id); if (!job) return;
+    job.status = "succeeded"; job.finished = new Date().toISOString();
+    if (active === id) active = null;
+  };
+  const backend = createServer(async (req, res) => {
+    const url = new URL(req.url!, "http://mock");
+    const send = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    if (url.pathname === "/") return send(200, { ok: true });
+    if (url.pathname === "/riverfield/admission") {
+      if (Date.now() < memoryBlockedUntil)
+        return send(409, { code: "MEMORY_PRESSURE", error: "MEMORY_PRESSURE: render needs 101417 MiB RAM and 24576 MiB device headroom." });
+      return send(200, { admitted: true });
+    }
+    if (url.pathname === "/riverfield/prepare") return send(200, { freed: false });
+    if (url.pathname.startsWith("/object_info/")) return send(200, { [url.pathname.split("/").at(-1)!]: {} });
+    if (url.pathname === "/api/v2/jobs" && req.method === "POST") {
+      const id = `queue-job-${++nextJob}`;
+      const now = new Date().toISOString();
+      jobs.set(id, { id, status: "running", created: now, started: now, finished: null });
+      active = id; started.push(id); maxConcurrent = Math.max(maxConcurrent, active ? 1 : 0);
+      return send(201, { id, status: "queued", created_at: now, started_at: now, completed_at: null,
+        urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` }, outputs: [] });
+    }
+    if (url.pathname.startsWith("/api/v2/jobs/")) {
+      const id = url.pathname.split("/").at(-1)!;
+      const job = jobs.get(id);
+      if (!job) return send(404, {});
+      if (req.method === "DELETE") { finish(id); return send(200, { canceled: true }); }
+      return send(200, { id: job.id, status: job.status, created_at: job.created, started_at: job.started,
+        completed_at: job.finished, urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` }, outputs: [] });
+    }
+    return send(404, {});
+  });
+  const backendPort = await listen(backend);
+  const reservation = createServer(), port = await listen(reservation);
+  await new Promise<void>((done) => reservation.close(() => done()));
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "server/server.ts"], {
+    env: { ...process.env, PORT: String(port), RIVERFIELD_HOST: "127.0.0.1", RIVERFIELD_OUT: out,
+      COMFY_BASE_URL: `http://127.0.0.1:${backendPort}`, RIVERFIELD_PASSCODE: "", RIVERFIELD_MAX_ACTIVE: "0",
+      RIVERFIELD_MAX_RUNS_PER_DAY: "0", RIVERFIELD_HALOGEN: "0", RIVERFIELD_MEMORY_RETRY_MS: "50,50,50" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  server.stdout!.on("data", (data) => log += data);
+  server.stderr!.on("data", (data) => log += data);
+  let client: StudioMcp | undefined;
+  const wait = async <T>(read: () => Promise<T | undefined>, timeoutMs = 8_000): Promise<T> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const value = await read();
+      if (value !== undefined) return value;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`condition not reached: ${log}`);
+  };
+  try {
+    await wait(async () => log.includes("riverfield on") ? true : undefined, 15_000);
+    client = new StudioMcp(base + "/mcp");
+    const submitted: any[] = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const result = await client.call("run_workflow", {
+        workflow_id: "h3-dwd-t2v",
+        prompt: `[Shot 1] Queue test ${index}: <d>[English] Line ${index}.</d>`,
+        request_id: `queue-request-${index}`,
+      });
+      assert.notEqual(result.isError, true, JSON.stringify(result));
+      submitted.push(resultData(result));
+    }
+    assert.equal(started.length, 1, "only the first job reaches GPU admission while it runs");
+    const first = await wait(async () => {
+      const job = resultData(await client!.call("job", { job_id: submitted[0].job_id }));
+      return job.status === "running" ? job : undefined;
+    });
+    assert.equal(first.status, "running");
+    const queued = [];
+    for (const job of submitted.slice(1)) {
+      const state = resultData(await client.call("job", { job_id: job.job_id }));
+      queued.push(state);
+    }
+    assert.ok(queued.every((job: any) => job.status === "queued"), JSON.stringify(queued.map((job: any) => [job.status, job.queue])));
+    assert.deepEqual(queued.map((job: any) => job.queue), [1, 2, 3, 4]);
+    assert.equal(maxConcurrent, 1, "the queue never starts two GPU jobs at once");
+
+    // A queued job can be canceled before it ever reaches the backend.
+    const sixth = resultData(await client.call("run_workflow", {
+      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Cancel me: <d>[English] No.</d>", request_id: "queue-request-6",
+    }));
+    const canceled = resultData(await client.call("job", { job_id: sixth.job_id, cancel: true }));
+    assert.equal(canceled.cancel_requested, true);
+    const sixthState = await wait(async () => {
+      const job = resultData(await client!.call("job", { job_id: sixth.job_id }));
+      return job.status === "canceled" ? job : undefined;
+    });
+    assert.equal(sixthState.status, "canceled");
+    assert.equal(started.length, 1, "a canceled queued job is never submitted");
+
+    // Drain the first job. The next admission is briefly memory-blocked, so it stays queued
+    // and retries instead of failing or loading another model.
+    memoryBlockedUntil = Date.now() + 200;
+    finish(started[0]);
+    const second = await wait(async () => {
+      const job = resultData(await client!.call("job", { job_id: submitted[1].job_id }));
+      return job.status === "running" ? job : undefined;
+    }, 5_000);
+    assert.equal(second.status, "running");
+    assert.ok(started.length >= 2);
+    while (active) {
+      for (const id of [...jobs.keys()]) if (jobs.get(id)?.status === "running") finish(id);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    // Finish any remaining queued jobs as they start.
+    await wait(async () => {
+      if (active) { finish(active); return undefined; }
+      const statuses = [];
+      for (const job of submitted) statuses.push(resultData(await client!.call("job", { job_id: job.job_id })).status);
+      return statuses.every((status: string) => status === "succeeded") ? statuses : undefined;
+    }, 10_000);
+    assert.deepEqual(started, ["queue-job-1", "queue-job-2", "queue-job-3", "queue-job-4", "queue-job-5"]);
+    assert.equal(maxConcurrent, 1);
+    assert.ok(!log.includes("MEMORY_PRESSURE"), "the accepted requests were not rejected with 409");
+
+    const replay = resultData(await client.call("run_workflow", {
+      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Queue test 1: <d>[English] Line 1.</d>", request_id: "queue-request-1",
+    }));
+    assert.equal(replay.job_id, submitted[0].job_id, "the same request key returns the original job");
+    assert.equal(started.length, 5, "a duplicate request never reaches the backend again");
+  } finally {
+    await client?.close();
+    server.kill("SIGTERM");
+    if (server.exitCode === null) await once(server, "exit");
+    backend.closeAllConnections();
+    await new Promise<void>((done) => backend.close(() => done()));
+    rmSync(out, { recursive: true, force: true });
+  }
+});

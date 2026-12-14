@@ -2138,6 +2138,58 @@ async function runStandalonePromptEnhancer(app: App, values: Values, signal?: Ab
 }
 
 /** Submit in the background; the entry tells the UI how it goes. */
+/** Memory admission is an execution-time concern. Queued jobs wait here, inside the existing
+ *  one-at-a-time inference scheduler, and retry without reloading models. */
+const MEMORY_RETRY_MS = (process.env.RIVERFIELD_MEMORY_RETRY_MS || "2000,4000,8000,15000")
+  .split(",").map((value) => Number(value)).filter((value) => Number.isFinite(value) && value >= 10);
+const MEMORY_RETRY_DELAYS = MEMORY_RETRY_MS.length ? MEMORY_RETRY_MS : [2000, 4000, 8000, 15000];
+const isMemoryAdmission = (error: unknown) => {
+  const e = error as { code?: string; message?: string; status?: number };
+  return e?.code === "MEMORY_PRESSURE" || e?.code === "RENDER_ADMISSION_UNAVAILABLE"
+    || /MEMORY_PRESSURE|RENDER_ADMISSION_UNAVAILABLE|render needs \d+ MiB/i.test(String(e?.message ?? error));
+};
+async function waitForMemoryAdmission(signal: AbortSignal, attempt: number) {
+  const delay = MEMORY_RETRY_DELAYS[Math.min(attempt, MEMORY_RETRY_DELAYS.length - 1)];
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, delay);
+    const stop = () => { clearTimeout(timer); resolve(); };
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+  });
+  signal.throwIfAborted();
+}
+async function submitWithMemoryAdmission(input: {
+  app: App; values: Values; preset?: string;
+  verifyGraph?: (graph: App["graph"]) => void; verifyRuntime?: () => Promise<void>;
+  entry: Entry; signal: AbortSignal;
+}) {
+  const h3Video = !guard.hosted && input.app.section === "video" && input.app.id.includes("h3");
+  let attempt = 0;
+  for (;;) {
+    input.signal.throwIfAborted();
+    if (h3Video) {
+      try { await getRunner().admitRender(input.app.id); }
+      catch (error) {
+        if (!isMemoryAdmission(error)) throw error;
+        history.setQueue(input.entry.id, 0);
+        history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
+        await waitForMemoryAdmission(input.signal, attempt++);
+        continue;
+      }
+    }
+    try {
+      const job = await getRunner().submit(input.app, input.values, input.preset, input.verifyGraph, input.verifyRuntime);
+      history.setQueue(input.entry.id, null);
+      return job;
+    } catch (error) {
+      if (!h3Video || !isMemoryAdmission(error)) throw error;
+      history.setQueue(input.entry.id, 0);
+      history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
+      await waitForMemoryAdmission(input.signal, attempt++);
+    }
+  }
+}
+
 function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
   if(requestKey){
     const old=history.findRequest(requestKey, owner);
@@ -2244,8 +2296,9 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // park. The render must start only after Halogen is verified gone and its GTT is released.
         await halogen.parkForComfy(controller.signal);
         controller.signal.throwIfAborted();
-        const job = await getRunner().submit(app, { ...runValues, prompt_enhancer: false }, preset,
-          prepared || imageText || h3Profile ? graph => {
+        const job = await submitWithMemoryAdmission({
+          app, values: { ...runValues, prompt_enhancer: false }, preset, entry, signal: controller.signal,
+          verifyGraph: prepared || imageText || h3Profile ? graph => {
             if (prepared) verifyWorkspaceGraph(app, runValues, graph, prepared.prompts);
             if (imageText) rewireImageTextBranch(graph as Record<string, any>, imageText.branch, imageText.text);
             if (h3Profile) {
@@ -2254,7 +2307,8 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
               if (!checked.ok) throw new Error(`H3_OPTIMIZED_GRAPH_INVALID: ${checked.problems.join("; ")}`);
             }
           } : undefined,
-          h3Profile ? () => verifyH3OptimizedRuntime(getRunner(), h3Profile) : undefined);
+          verifyRuntime: h3Profile ? () => verifyH3OptimizedRuntime(getRunner(), h3Profile) : undefined,
+        });
         if (h3Profile?.applied)
           history.setRender(entry, { ...(entry.render ?? {}), h3Profile: { id: h3Profile.id, templateSha256: h3Profile.templateSha256,
             nonce: h3Profile.nonce, guard: h3Profile.guardId, release: h3Profile.releaseId,
@@ -4583,10 +4637,6 @@ const server = createServer(async (req, res) => {
             resolved = consistency.values;
             lockedReport = consistency.report;
             enforceLockedApproval(lockedReport, resolved);
-          }
-          if (!guard.hosted && app.section === "video" && app.id.includes("h3") && !(requestKey && studioRenderPreflight.has(requestKey))) {
-            await halogen.parkForComfy();
-            await getRunner().admitRender(app.id);
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
           const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };

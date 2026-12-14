@@ -396,6 +396,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       const entry = await call(`/api/apps/${encodeURIComponent(app.id)}/run`, { method: "POST", body: fd });
       return text({
         job_id: entry.id, workflow_id: app.id, status: entry.status ?? "starting",
+        queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         request_id: request_id ?? null,
         outputs: (entry.outputs ?? []).map((output: Any) => ({ type: output.type, file: output.file, name: output.name,
           ...(output.url ? { url: output.url } : {}), ...(output.duration ? { duration: output.duration } : {}),
@@ -426,6 +427,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       const entry = await call(`/api/history/${encodeURIComponent(job_id)}`);
       return text({
         job_id: entry.id, workflow_id: entry.app, status: entry.status, created: entry.created, started: entry.started, finished: entry.finished,
+        queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         ...(entry.progress ? { progress: entry.progress } : {}), ...(entry.error ? { error: entry.error } : {}),
         outputs: (entry.outputs ?? []).map((output: Any) => ({ type: output.type, file: output.file, name: output.name,
           ...(output.url ? { url: output.url } : {}), ...(output.duration ? { duration: output.duration } : {}),
