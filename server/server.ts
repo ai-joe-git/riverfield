@@ -2162,9 +2162,10 @@ async function waitForMemoryAdmission(signal: AbortSignal, attempt: number) {
 async function submitWithMemoryAdmission(input: {
   app: App; values: Values; preset?: string;
   verifyGraph?: (graph: App["graph"]) => void; verifyRuntime?: () => Promise<void>;
-  entry: Entry; signal: AbortSignal;
+  entry: Entry; signal: AbortSignal; admit?: boolean;
 }) {
-  const h3Video = !guard.hosted && input.app.section === "video" && input.app.id.includes("h3");
+  // A Studio-preflight render already admitted with its own profile just before startRun.
+  const h3Video = input.admit !== false && !guard.hosted && input.app.section === "video" && input.app.id.includes("h3");
   let attempt = 0;
   for (;;) {
     input.signal.throwIfAborted();
@@ -2299,6 +2300,7 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         controller.signal.throwIfAborted();
         const job = await submitWithMemoryAdmission({
           app, values: { ...runValues, prompt_enhancer: false }, preset, entry, signal: controller.signal,
+          admit: !(requestKey && studioRenderPreflight.has(requestKey)),
           verifyGraph: prepared || imageText || h3Profile ? graph => {
             if (prepared) verifyWorkspaceGraph(app, runValues, graph, prepared.prompts);
             if (imageText) rewireImageTextBranch(graph as Record<string, any>, imageText.branch, imageText.text);
