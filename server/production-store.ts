@@ -843,6 +843,7 @@ export class ProductionStore {
     lineageQa?: NonNullable<Asset["lineage"]>["qa"];
     referenceStatus?: Asset["referenceStatus"]; supersededBy?: string; supersededAt?: string; supersededReason?: string;
     replacesAssetId?: string; adoptedBy?: string; adoptedAt?: string; adoptedReason?: string; adoptionSource?: string;
+    referenceQa?: Asset["referenceQa"];
   }, actor: Actor, commandKey?: string): ProductionSnapshot {
     const snap = this.snapshot(productionId);
     const current = snap.assets[assetId];
@@ -862,6 +863,7 @@ export class ProductionStore {
       ...(input.adoptedAt !== undefined ? { adoptedAt: input.adoptedAt } : {}),
       ...(input.adoptedReason !== undefined ? { adoptedReason: input.adoptedReason } : {}),
       ...(input.adoptionSource !== undefined ? { adoptionSource: input.adoptionSource } : {}),
+      ...(input.referenceQa !== undefined ? { referenceQa: input.referenceQa } : {}),
     };
     return this.append(productionId, "asset.updated", { asset }, actor, commandKey ?? `asset:update:${assetId}:${asset.category}:${JSON.stringify(asset.tags)}:${asset.label}`);
   }

@@ -704,6 +704,9 @@ export type Asset = {
   supersededReason?: string;
   /** The asset this one replaced when it was activated as a canonical reference. */
   replacesAssetId?: string;
+  /** Durable QA evidence for an adopted or regenerated canonical reference. */
+  referenceQa?: { status: "accepted" | "rejected"; reasons: string[]; checkedAt: string;
+    observedAppearance?: string; source: "adoption" | "generation" };
   /** Explicit adoption/alias provenance, for example a library model reused as a canonical plate. */
   adoptedBy?: string;
   adoptedAt?: string;

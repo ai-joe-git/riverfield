@@ -151,6 +151,7 @@ function fixture() {
     episodeId: "recovery-s01e01", scenePlan: runScenes as any, selectedApplications: ["h3-dwd-director"] }, actor, "run");
   store.updateProductionRun("recovery", "recovery-run", {
     status: "paused", stage: "awaiting_human", currentSceneIndex: 1, scenePlan: runScenes as any,
+    errors: ["LIVE_SERVICE_500: REFERENCE_PREFLIGHT: window 1: the manifest carries <Picture 3> but the prompt never associates it with a subject"],
     studio: {
       version: 1, studioId: "recovery-run", productionId: "recovery", seasonId: "recovery-s01", episodeId: "recovery-s01e01",
       title: "Recovery", logline: "Recovery fixture", brief: "Recovery fixture", requestedDurationSeconds: 24, plannedDurationSeconds: 24,
@@ -233,6 +234,8 @@ test("adoption activates atomically, supersedes the old bytes and invalidates on
     assert.ok(after.assets[badAsset.id].tags.includes("superseded-reference"));
     assert.equal(after.assets[goodAsset.id].referenceStatus, "active");
     assert.equal(after.assets[goodAsset.id].replacesAssetId, badAsset.id);
+    assert.equal(after.assets[goodAsset.id].referenceQa?.status, "accepted");
+    assert.equal(after.assets[goodAsset.id].referenceQa?.source, "adoption");
     const studio = after.productionRuns["recovery-run"].studio!;
     assert.equal(studio.scenes[0].status, "accepted", "accepted clip untouched");
     assert.equal(studio.scenes[0].prompts?.[0], before.productionRuns["recovery-run"].studio!.scenes[0].prompts![0]);
@@ -285,6 +288,8 @@ test("targeted native recompilation uses the new reference hash, validates immed
     const run = after.productionRuns["recovery-run"];
     const studio = run.studio!;
     assert.equal(run.status, "paused", "recovery does not auto-resume");
+    assert.equal(run.errors.length, 0, "resolved preflight errors are no longer current blockers");
+    assert.ok(studio.resolvedErrors?.some((message) => /REFERENCE_PREFLIGHT/.test(message)), "the historical error remains inspectable");
     assert.equal(studio.scenes[0].status, "accepted");
     for (const index of [1, 2]) {
       const scene = studio.scenes[index];

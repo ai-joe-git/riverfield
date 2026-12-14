@@ -303,6 +303,9 @@ export type StudioState = {
     assetId?: string; media?: Record<string, unknown>; createdAt: string };
   limitations: string[];
   unresolvedDefects: string[];
+  /** Historical deterministic failures that a later repair resolved. They stay inspectable but
+   *  are no longer current blockers. */
+  resolvedErrors?: string[];
   progress: StudioProgress;
   /** Native creative clip plan, when this run uses the simplified pipeline. */
   creativePlan?: import("./studio-native.ts").NativePlan;

@@ -56,6 +56,8 @@ export type RecoveryPlan = {
     sceneIds?: string[];
   }>;
   readyToResume: boolean;
+  actionable: boolean;
+  currentReadinessOk: boolean;
   summary: { repairs: number; recompiles: number; preserved: number; failedReadiness: number };
 };
 
@@ -214,6 +216,8 @@ export function nativeRecoveryPlan(input: {
     preserveSceneIds: preserve, validateSceneIds: readiness.clips.filter((clip) => !clip.accepted).map((clip) => clip.sceneId),
     actions,
     readyToResume: readiness.ok && repairs.length === 0 && recompile.length === 0,
+    actionable: repairs.length > 0 || recompile.length > 0,
+    currentReadinessOk: readiness.ok,
     summary: { repairs: repairs.length, recompiles: recompile.length, preserved: preserve.length, failedReadiness: readiness.summary.failed },
   };
 }
@@ -290,6 +294,8 @@ export async function commitReferenceReplacement(input: {
       referenceStatus: "active", ...(previousAssetIds[0] ? { replacesAssetId: previousAssetIds[0] } : {}),
       adoptedBy: input.actor.id, adoptedAt: at, adoptedReason: clean(input.reason),
       adoptionSource: input.adoptionSource ?? "existing-production-asset",
+      referenceQa: { status: "accepted", reasons: qa.reasons, checkedAt: at,
+        ...(qa.observedAppearance ? { observedAppearance: qa.observedAppearance } : {}), source: "adoption" },
     }, input.actor, `${input.commandKey}:activate:${asset.id}`);
     const canonicalText = clean(input.canonicalText);
     const textChanged = Boolean(canonicalText) && canonicalText !== block.text;
@@ -457,6 +463,9 @@ export function finalizeReferenceActivation(input: {
     tags: unique([...asset.tags, "active-reference", `active-for:${block.key}`]),
     referenceStatus: "active", ...(previousAssetIds[0] ? { replacesAssetId: previousAssetIds[0] } : {}),
     adoptedAt: at, adoptedReason: clean(input.reason), adoptionSource: "native-reference-generation",
+    ...(asset.lineage?.qa ? { referenceQa: { status: asset.lineage.qa.status === "accepted" ? "accepted" as const : "rejected" as const,
+      reasons: asset.lineage.qa.reasons ?? [], checkedAt: asset.lineage.qa.checkedAt ?? at,
+      ...(asset.lineage.qa.observedAppearance ? { observedAppearance: asset.lineage.qa.observedAppearance } : {}), source: "generation" as const } } : {}),
   }, { kind: "agent", id: "studio-recovery" }, `${input.commandKey}:activate:${asset.id}`);
   const updated = input.store.snapshot(input.productionId).lockedBlocks[block.id];
   const canonicalText = clean(input.canonicalText);

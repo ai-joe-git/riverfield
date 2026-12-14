@@ -83,7 +83,7 @@ export function auditNativeProductionReadiness(input: {
           referenceIssues.push({ code: "REFERENCE_MANIFEST_CHANGED", message: `Picture ${row.picture} no longer matches the compiled manifest.`, picture: row.picture });
       }
       const head = referencePlaceHead(row);
-      const problem = referenceIdentityProblem(head, asset?.lineage?.qa?.observedAppearance);
+      const problem = referenceIdentityProblem(head, asset?.referenceQa?.observedAppearance ?? asset?.lineage?.qa?.observedAppearance);
       if (problem)
         referenceIssues.push({ code: "CANONICAL_REFERENCE_IDENTITY_MISMATCH",
           message: `Picture ${row.picture} is declared as "${row.label ?? row.assetId}", but ${problem}.`,

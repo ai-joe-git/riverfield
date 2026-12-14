@@ -499,7 +499,7 @@ export class StudioService {
       // evidence instead of being mistaken for a current failure.
       activeBlockers: run.status === "completed" ? []
         : (["paused", "failed", "awaiting_human"].includes(run.status) && run.errors.length ? [run.errors.at(-1)!] : []),
-      resolvedErrors: run.status === "completed" ? [...new Set(run.errors)] : [],
+      resolvedErrors: [...new Set([...(studio.resolvedErrors ?? []), ...(run.status === "completed" ? run.errors : [])])],
       blockingFindings: studio.scenes.flatMap(scene => scene.qa?.blockingFindings ?? []),
       identity: { approval: studio.identity.approval, cast: studio.identity.cast.map((row) => ({ key: row.key, name: row.name, source: row.source })) },
       scriptReview: studio.scriptReview,
@@ -585,9 +585,10 @@ export class StudioService {
       const rendersStarted = run.jobs.some((job) => job.kind === "render") ||
         run.scenePlan.some((scene) => (scene.attempts ?? 0) > 0 || !!scene.candidateId ||
           ["rendering", "candidate_registered", "observed", "validated", "awaiting_human", "approved", "rejected"].includes(scene.status));
-      if (["awaiting_human", "failed"].includes(run.status) && rendersStarted &&
-          !TRANSIENT_STUDIO_ERROR.test(String((run.errors ?? []).at(-1) ?? "")))
-        throw new Error(`This autonomous draft needs a decision: ${run.errors.at(-1) ?? "a QA defect could not be repaired"}. Call studio_revise with notes, then resume.`);
+      const lastError = (run.errors ?? []).at(-1);
+      if (["awaiting_human", "failed"].includes(run.status) && rendersStarted && lastError &&
+          !TRANSIENT_STUDIO_ERROR.test(String(lastError)))
+        throw new Error(`This autonomous draft needs a decision: ${lastError}. Call studio_revise with notes, then resume.`);
       const resume = async () => {
         await this.active.get(studioId)?.catch(() => {});
         let current = this.run(run.productionId, studioId);
@@ -876,6 +877,18 @@ export class StudioService {
       }, { kind: "agent", id: "studio-recompile" }, commandKey);
       let current = this.run(production, run.id);
       let readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run: current, apps: this.deps.apps });
+      if (readiness.ok && current.errors.length) {
+        const recoveryOnly = /REFERENCE_PREFLIGHT|NATIVE_PROMPT|NATIVE_RENDER_READINESS|NATIVE_RECOMPILE|PICTURE_|REFERENCE_IDENTITY|REFERENCE_QA|REFERENCE_REPLACED/;
+        const resolved = current.errors.filter((message) => recoveryOnly.test(message));
+        const keep = current.errors.filter((message) => !recoveryOnly.test(message));
+        if (resolved.length) {
+          this.deps.store.updateProductionRun(production, run.id, { errors: keep,
+            studio: { ...current.studio!, resolvedErrors: [...new Set([...(current.studio!.resolvedErrors ?? []), ...resolved])] } },
+            { kind: "agent", id: "studio-recompile" }, `${commandKey}:resolved-errors`);
+          current = this.run(production, run.id);
+          readiness = auditNativeProductionReadiness({ snapshot: this.deps.store.snapshot(production), run: current, apps: this.deps.apps });
+        }
+      }
       let resumed = false;
       if (input.resume === true && readiness.ok) {
         await this.control(studioId, production, "resume");
