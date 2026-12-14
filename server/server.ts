@@ -2876,6 +2876,12 @@ const server = createServer(async (req, res) => {
         const location = cleanText(url.searchParams.get("location") ?? "").toLowerCase();
         const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") ?? 24) || 24));
         const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+        const wordMatch = (text: string, phrase: string) => {
+          if (!phrase) return true;
+          const normalized = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          const needle = phrase.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          return new RegExp(`(?:^| )${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: |$)`).test(normalized);
+        };
         const matches = (asset: any, production: any) => {
           if (assetId && asset.id !== assetId) return false;
           if (type && type !== "film" && asset.kind !== type) return false;
@@ -2884,10 +2890,10 @@ const server = createServer(async (req, res) => {
           if (tag && !(asset.tags ?? []).some((value: string) => value.toLowerCase() === tag || value.toLowerCase().includes(tag))) return false;
           const lineage = asset.lineage ?? {};
           const haystack = `${asset.label} ${asset.category} ${(asset.tags ?? []).join(" ")} ${lineage.canonicalKey ?? ""} ${lineage.canonicalBlockId ?? ""} ${production.title}`.toLowerCase();
-          if (query && !haystack.includes(query)) return false;
-          if (character && !haystack.includes(character)) return false;
-          if (franchise && !production.title.toLowerCase().includes(franchise) && !haystack.includes(franchise)) return false;
-          if (location && !haystack.includes(location)) return false;
+          if (query && !wordMatch(haystack, query)) return false;
+          if (character && !wordMatch(haystack, character)) return false;
+          if (franchise && !wordMatch(production.title, franchise) && !wordMatch(haystack, franchise)) return false;
+          if (location && !wordMatch(haystack, location)) return false;
           return true;
         };
         const rows: any[] = [];
