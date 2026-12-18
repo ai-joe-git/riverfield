@@ -28,7 +28,9 @@ function dialoguePeriods(prompt: string, changed: string[]) {
 
 /** Drop voice clauses from a soundscape, then guarantee a non-empty continuous ambience. */
 function soundscape(prompt: string, changed: string[]) {
-  const section = /^([ \t]*)overall_soundscape:[ \t]*(.*)$/im.exec(prompt);
+  // SuperPrompt V7 stitches prepend/clip/append with ", " on one line, so a section can begin
+  // after a comma as well as at the start of a line. Never append a duplicate soundscape.
+  const section = /(^|[,\n][ \t]*)overall_soundscape:[ \t]*([^\n]*)/im.exec(prompt);
   const cleaned = (value: string) => value
     .split(/(?<=[.,])\s+|\s+and\s+/)
     .filter((clause) => !VOICE_WORDS.test(clause))
@@ -39,15 +41,18 @@ function soundscape(prompt: string, changed: string[]) {
     changed.push("soundscape added");
     return `${prompt.trimEnd()}\noverall_soundscape: ${DEFAULT_AMBIENCE}`;
   }
+  const separator = section[1];
   const body = section[2].trim();
   // An explicit N/A is the user asking for complete silence; never override it.
   if (/^N\/A\.?$/i.test(body)) return prompt;
-  const value = cleaned(body) || DEFAULT_AMBIENCE;
+  // Only rewrite clauses when a voice word actually needs removing; otherwise keep the
+  // writer's exact ambience wording and punctuation.
+  const value = VOICE_WORDS.test(body) ? (cleaned(body) || DEFAULT_AMBIENCE) : body;
   const withBed = /continues (?:steadily )?(?:through|throughout)/i.test(value)
     ? value : `${/[.!?]$/.test(value) ? value : `${value}.`} The ambience continues steadily through the whole shot.`;
   if (withBed === body) return prompt;
   changed.push(body ? "soundscape cleaned" : "soundscape filled");
-  return prompt.replace(section[0], `${section[1]}overall_soundscape: ${withBed}`);
+  return prompt.replace(section[0], `${separator}overall_soundscape: ${withBed}`);
 }
 
 /** A window with no `<d>` is wordless: name it and put "silently" in the action. */
@@ -60,11 +65,13 @@ function wordless(prompt: string, changed: string[]) {
     additions.push("Everyone in frame moves and reacts silently.");
   if (!additions.length) return prompt;
   changed.push("wordless window");
-  const at = /^overall_soundscape:/im.exec(prompt);
+  const at = /(^|[,\n][ \t]*)overall_soundscape:/im.exec(prompt);
   if (at) {
     const head = prompt.slice(0, at.index).trimEnd();
-    const tail = prompt.slice(at.index);
-    return `${head} ${additions.join(" ")}\n${tail}`;
+    const separator = at[1];
+    const tail = prompt.slice(at.index + separator.length);
+    if (!separator) return `${additions.join(" ")} ${tail}`;
+    return `${head} ${additions.join(" ")}${separator}${tail}`;
   }
   return `${prompt.trimEnd()} ${additions.join(" ")}`;
 }

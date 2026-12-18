@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Riverfield MCP — execution only.
 //
-// The external agent writes the story, selects the references, writes the complete native prompt,
-// chooses the workflow parameters and decides whether the result is good. Riverfield validates and
-// executes the selected workflow, returns the job and the real media, and assembles the clips the
-// caller explicitly selected. There is no hidden creative LLM, reference planner, QA judge or
-// autonomous Studio loop in this surface.
+// The external agent writes the story/creative brief, selects the references, chooses workflow
+// parameters and decides whether the result is good. For H3 video workflows Riverfield runs the
+// mandatory validated SuperPrompt compiler before inference; other families receive their declared
+// direct inputs. Riverfield validates and executes the selected workflow, returns the job and real
+// media, and assembles the clips the caller explicitly selected. There is no hidden creative
+// planner, reference planner, QA judge or autonomous Studio loop in this surface.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -18,6 +19,7 @@ import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { InputError, inputErrorBody } from "../server/input-error.ts";
 import { mediaKind, productionMediaRoots, resolveMediaPath } from "../server/production-media.ts";
+import { validateCreativeBrief } from "../server/superprompt-compiler.ts";
 
 const BASE = (process.env.RIVERFIELD_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const PORT = Number(process.env.RIVERFIELD_MCP_PORT || 3010);
@@ -25,6 +27,8 @@ const HOST = process.env.RIVERFIELD_MCP_HOST || "127.0.0.1";
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = process.env.RIVERFIELD_OUT || resolve(ROOT, "out");
 const PUBLIC_BASE = (process.env.RIVERFIELD_PUBLIC_URL || "").replace(/\/$/, "") || undefined;
+const INTERNAL_SECRET = process.env.RIVERFIELD_INTERNAL_SECRET || process.env.RIVERFIELD_TOKEN || "riverfield-local-internal";
+const INTERNAL_WORKFLOW_IDS = new Set(["prompt-enhancer", "ltx-prompt-generator", "studio-writer"]);
 const DONE = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
 
 type Any = Record<string, any>;
@@ -35,7 +39,9 @@ class StudioHttpError extends Error {
 }
 
 async function api(path: string, init?: RequestInit, base = BASE): Promise<any> {
-  const res = await fetch(base + path, init);
+  const headers: Record<string, string> = { ...((init?.headers as Record<string, string> | undefined) ?? {}),
+    "x-riverfield-internal": INTERNAL_SECRET, "x-riverfield-mcp": "1" };
+  const res = await fetch(base + path, { ...init, headers });
   const raw = await res.text();
   let body: any = null;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
@@ -85,6 +91,14 @@ function promptingGuide(app: Any): string {
   const id = String(app.id);
   const inputs: Any[] = Array.isArray(app.inputs) ? app.inputs : [];
   const hasInput = (inputId: string) => inputs.some((input) => input.id === inputId);
+  const contract = app.prompt_contract;
+  if (contract?.required && contract.compiler_id === "superprompt-h3") {
+    return "Submit a plain creative brief, not H3 conditioning syntax. Describe the story beat, characters, references, action, camera intent and any exact dialogue lines (use creative_brief.dialogue for ordered lines with speaker/language) in prompt or creative_brief. "
+      + "Riverfield's mandatory SuperPrompt compiler (exact validated H3 guides and production envelope) converts the brief into the model conditioning prompt with the canonical Qwen3.8 compiler model, validates dialogue/references, and records both brief and compiled prompt in the generation receipt. "
+      + "Do not write subject_definitions/integrated_multimodal_description sections, <d> tags or [Shot] timelines; do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
+      + (contract.compiler_ready === false ? `Compiler unavailable: ${contract.compiler_error ?? "unknown reason"}.` : "Compiler ready.");
+  }
+  if (contract?.kind === "parameter_validation") return contract.guidance;
   const hasPromptEnhancer = hasInput("prompt_enhancer");
   const enhancerNote = hasPromptEnhancer
     ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
@@ -132,7 +146,11 @@ function compactWorkflow(app: Any) {
     ...inputs.map((input: Any) => input.type === "image" ? "image" : input.type === "video" ? "video" : input.type === "audio" ? "audio" : ""),
     ...(Array.isArray(app.outputs) ? app.outputs.map((output: Any) => output.type === "image" ? "image" : output.type === "video" ? "video" : output.type === "audio" ? "audio" : "") : []),
   ].filter(Boolean))];
-  const ready = app.riverflash ? app.riverflash.availability?.ready === true : app.runnable !== false && app.status !== "draft";
+  const compilerReady = app.prompt_contract?.required ? app.prompt_contract.compiler_ready !== false : true;
+  const ready = !compilerReady ? false
+    : app.riverflash ? app.riverflash.availability?.ready === true
+    : app.prompt_contract?.required ? app.runnable !== false && app.status !== "draft"
+    : app.ready !== undefined ? app.ready === true : app.runnable !== false && app.status !== "draft";
   return {
     workflow_id: app.id,
     name: app.name,
@@ -157,6 +175,11 @@ function compactWorkflow(app: Any) {
     outputs: Array.isArray(app.outputs) ? app.outputs.map((output: Any) => ({ type: output.type,
       ...(output.label ? { label: output.label } : {}), ...(output.node ? { node: output.node } : {}) })) : [],
     prompt_input: inputs.some((input: Any) => input.id === "prompt") ? "prompt" : inputs.some((input: Any) => input.id === "global_prompt") ? "global_prompt" : inputs.some((input: Any) => input.id === "window_prompt") ? "window_prompt" : null,
+    prompt_input_role: app.prompt_contract?.required ? "creative_brief" : app.prompt_contract?.kind === "direct_input" ? "direct_prompt" : app.prompt_contract?.kind === "parameter_validation" ? "none" : null,
+    prompt_contract: app.prompt_contract ?? null,
+    ...(app.prompt_contract?.required ? { compiler_readiness: app.prompt_contract.compiler_ready !== false ? "ready" : "unavailable",
+      compiler_id: app.prompt_contract.compiler_id, compiler_version: app.prompt_contract.compiler_version ?? null,
+      compiler_model: app.prompt_contract.compiler_model ?? null } : {}),
     prompting: promptingGuide(app),
     inputs: inputs.map(compactInput),
     ...(app.notes && String(app.notes).length <= 1200 ? { notes: app.notes } : {}),
@@ -174,7 +197,8 @@ function compactWorkflow(app: Any) {
 
 async function allApps(base = BASE): Promise<Any[]> {
   const body = await api("/api/apps", undefined, base);
-  return Array.isArray(body?.apps) ? body.apps : [];
+  const rows = Array.isArray(body?.apps) ? body.apps : [];
+  return rows.filter((row: Any) => !INTERNAL_WORKFLOW_IDS.has(String(row.id)));
 }
 
 async function findWorkflow(workflowId: string, base = BASE): Promise<Any> {
@@ -288,6 +312,8 @@ function publicProductionScope(scope: Any): Any {
     ...(scope.sceneId ? { scene_id: scope.sceneId } : {}),
     ...(asset.productionTitle ? { production_title: asset.productionTitle } : {}),
     ...(asset.episodeTitle ? { episode_title: asset.episodeTitle } : {}),
+    ...(asset.sceneTitle ? { scene_title: asset.sceneTitle } : {}),
+    ...(asset.sceneNumber !== undefined ? { scene_number: asset.sceneNumber } : {}),
   };
 }
 
@@ -313,7 +339,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("workflows", {
     title: "Discover Riverfield workflows",
-    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and compact native-prompting guidance. No ComfyUI graph is returned. The external agent chooses a workflow and supplies every creative parameter explicitly.",
+    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and prompt contracts. H3 video workflows advertise prompt_input_role=creative_brief, the mandatory SuperPrompt compiler id/version/model and live compiler_ready status; external agents must submit a plain creative brief, never H3 conditioning syntax. No ComfyUI graph is returned.",
     inputSchema: {
       workflow_id: z.string().max(160).optional().describe("One workflow ID or exact name."),
       query: z.string().max(200).optional().describe("Text search over workflow ID, name, summary and section."),
@@ -422,10 +448,18 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("run_workflow", {
     title: "Run an existing Riverfield workflow",
-    description: "Submit the external agent's exact prompt, ordered reference assets and workflow parameters to an installed Riverfield workflow. The prompt is not rewritten and no planning, reference generation, identity resolution or QA model is invoked. If the workflow has an optional prompt_enhancer input, it stays at the caller-selected value; pass prompt_enhancer:false to guarantee no enhancement. Reference order is preserved exactly. Returns the job immediately; poll job.",
+    description: "Submit a workflow request. For H3 video workflows, prompt or creative_brief is a plain creative brief: Riverfield's mandatory SuperPrompt compiler turns it into the model conditioning prompt using the validated local Qwen3.8 compiler, validates dialogue/references and records both brief and compiled prompt in the receipt. Raw H3 syntax, prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the job immediately; poll job.",
     inputSchema: {
       workflow_id: z.string().min(1).max(160).describe("Workflow ID from workflows."),
-      prompt: z.string().max(200000).optional().describe("The exact prompt text. It is passed to the selected workflow unchanged."),
+      prompt: z.string().max(200000).optional().describe("Creative brief for H3 workflows (plain story/character/reference/action/camera/dialogue intent, no H3 syntax), or the declared prompt for non-compiled workflows."),
+      creative_brief: z.strictObject({
+        brief: z.string().min(12).max(20000).optional().describe("Plain creative brief for H3 SuperPrompt compilation; do not include H3 sections, <d> tags or [Shot] timelines."),
+        dialogue: z.array(z.strictObject({ speaker: z.string().max(120).optional(), text: z.string().min(1).max(2000), language: z.string().max(40).optional() })).max(64).optional()
+          .describe("Ordered exact spoken lines. Riverfield preserves words, speaker assignment, language tags and order."),
+        style: z.string().max(4000).optional().describe("Visual medium, palette, lighting and rendering intent."),
+        continuity: z.string().max(4000).optional().describe("What must remain true from a previous clip."),
+      }).optional().describe("Structured creative brief for H3 video workflows. Mandatory SuperPrompt compilation applies; unknown fields and bypasses are rejected."),
+      duration_policy: z.enum(["max", "strict"]).optional().describe("Requested-vs-actual duration policy. max (default for max_duration fields) records short/over results as explicit warnings; strict fails the job on a duration mismatch. Riverfield never loops, stretches or replaces media."),
       reference_assets: z.array(z.union([
         z.string().max(500),
         z.object({ asset_id: z.string().max(200), production_id: z.string().max(160).optional(),
@@ -438,28 +472,70 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         scene_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "scene_id must be a lowercase slug (a-z, 0-9, hyphen)").optional(),
         production_title: z.string().trim().min(1).max(200).optional().describe("Optional production title used only when creating a new production; conflicting existing titles are rejected."),
         episode_title: z.string().trim().min(1).max(200).optional().describe("Optional episode title used only when creating a new episode; conflicting existing titles are rejected."),
+        scene_title: z.string().trim().min(1).max(200).optional().describe("Optional scene title used only when creating a new scene; conflicting existing titles are rejected."),
+        scene_number: z.number().int().min(1).max(100000).optional().describe("Optional explicit positive scene number; conflicting existing numbers are rejected."),
         label: z.string().max(160).optional(),
         category: z.enum(["characters", "environments", "props", "scene-frames", "renders", "episodes", "references"]).optional(),
         frame_role: z.enum(["first", "last"]).optional().describe("Required for category=scene-frames."),
-      }).optional().describe("Archive the generated output as a production asset. A new production_id and requested episode_id are initialized automatically and idempotently; existing metadata is never overwritten. Required when the external agent wants to reuse the result by asset ID or assemble it later."),
+      }).optional().describe("Archive the generated output as a production asset. New production, episode and explicit scene IDs are initialized automatically and idempotently; existing metadata is never overwritten. Required when the external agent wants to reuse the result by asset ID or assemble it later."),
       request_id: z.string().min(1).max(200).optional().describe("Durable idempotency key. A retry returns the original job."),
       preset: z.string().max(160).optional(),
     },
-  }, async ({ workflow_id, prompt, reference_assets = [], workflow_parameters = {}, production, request_id, preset }) => {
+  }, async ({ workflow_id, prompt, creative_brief, duration_policy, reference_assets = [], workflow_parameters = {}, production, request_id, preset }) => {
     try {
       const app = await findWorkflow(workflow_id, base);
+      const compilerContract = app.prompt_contract;
+      const compilerRequired = compilerContract?.required === true && compilerContract.compiler_id === "superprompt-h3";
+      if (compilerRequired && compilerContract.compiler_ready === false)
+        throw new InputError(`PROMPT_COMPILER_UNAVAILABLE: ${compilerContract.compiler_error ?? "the mandatory SuperPrompt compiler is unavailable"}`,
+          [{ code: "PROMPT_COMPILER_UNAVAILABLE", field: "workflow_id", message: "mandatory H3 compiler is unavailable" }]);
+      if (!compilerRequired && creative_brief !== undefined)
+        throw new InputError("creative_brief is only valid for H3 video workflows with the mandatory SuperPrompt compiler; use prompt for this workflow.");
       const values: Any = { ...(workflow_parameters ?? {}) };
       const promptInput = app.inputs.find((input: Any) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
-      if (prompt !== undefined) {
+      if (compilerRequired) {
+        if (preset) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
+          [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
+        const forbidden = new Set(["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "system", "enhancer_model",
+          "compiled_prompt", "native_prompt", "h3_prompt", "prompt_b64", "prompt_base64", "prompt_json", "brief_b64", "encoded_prompt",
+          "payload", "enhance", "enable_prompt_enhancer", "expand_prompt", "template", "templates", "segment_prompts",
+          "segment_windows", "advanced_timeline_json", "prompt_contract", "compiler"]);
+        for (const key of Object.keys(values)) {
+          if (key.startsWith("__") || forbidden.has(key) || /^(?:compiled|native|h3|raw|system)_?prompt$/i.test(key) || (promptInput && key === promptInput.id))
+            throw new InputError(`MANDATORY_COMPILER_BYPASS: ${key} is not accepted for H3 video workflows through MCP. Submit a plain creative brief in prompt or creative_brief; Riverfield compiles it mandatorily.`,
+              [{ code: "MANDATORY_COMPILER_BYPASS", field: key, message: `${key} bypasses the mandatory H3 SuperPrompt compiler` }]);
+        }
+      }
+      let effectivePrompt: string | undefined = prompt;
+      const structuredBrief: Any | undefined = compilerRequired && creative_brief
+        ? { ...creative_brief, ...(creative_brief.brief === undefined && prompt !== undefined ? { brief: prompt } : {}) }
+        : undefined;
+      if (compilerRequired) {
+        if (creative_brief?.brief && prompt !== undefined && creative_brief.brief.trim() !== prompt.trim())
+          throw new InputError("Pass the creative brief in prompt or creative_brief.brief, not two different briefs.");
+        effectivePrompt = creative_brief?.brief ?? prompt;
+        if (effectivePrompt === undefined || !String(effectivePrompt).trim())
+          throw new InputError("CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
+            [{ code: "CREATIVE_BRIEF_REQUIRED", field: "prompt", message: "creative brief is required for H3 video workflows" }]);
+        effectivePrompt = validateCreativeBrief(String(effectivePrompt));
+        for (const line of creative_brief?.dialogue ?? []) {
+          if (/<\s*d\s*>|<<</i.test(line.text) || /\(S\d+\)/.test(line.text))
+            throw new InputError("CREATIVE_BRIEF_REQUIRED: dialogue lines must be plain text without H3 markup or speaker IDs.",
+              [{ code: "CREATIVE_BRIEF_REQUIRED", field: "creative_brief.dialogue", message: "H3 markup is not accepted in dialogue text" }]);
+        }
+      }
+      if (effectivePrompt !== undefined) {
         if (!promptInput) throw new InputError(`Workflow ${app.id} has no prompt input.`);
         delete values[promptInput.id];
       }
-      // No hidden creative rewrite: the caller's prompt is submitted as-is unless the caller
-      // explicitly opts into the workflow's optional native enhancer.
-      if (app.inputs.some((input: Any) => input.id === "prompt_enhancer") && values.prompt_enhancer === undefined)
-        values.prompt_enhancer = false;
-      if (app.inputs.some((input: Any) => input.id === "expand") && values.expand === undefined)
-        values.expand = false;
+      if (!compilerRequired) {
+        // No hidden creative rewrite for other families: the caller's declared prompt is submitted
+        // as-is unless the caller explicitly opts into the workflow's optional native enhancer.
+        if (app.inputs.some((input: Any) => input.id === "prompt_enhancer") && values.prompt_enhancer === undefined)
+          values.prompt_enhancer = false;
+        if (app.inputs.some((input: Any) => input.id === "expand") && values.expand === undefined)
+          values.expand = false;
+      }
       const fileInputs = app.inputs.filter((input: Any) => ["image", "video", "audio"].includes(input.type));
       const inlineFileKeys = Object.keys(values).filter((key) => fileInputs.some((input: Any) => input.id === key));
       if (inlineFileKeys.length) throw new InputError(`File input(s) must be supplied through reference_assets, not workflow_parameters: ${inlineFileKeys.join(", ")}.`);
@@ -483,8 +559,15 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         appendValue(fd, input, values[input.id]);
       }
       fd.append("__riverfield_execution_only", "1");
-      if (prompt !== undefined) fd.append("__riverfield_prompt_b64", Buffer.from(prompt, "utf8").toString("base64"));
-      if (preset) fd.append("preset", preset);
+      if (effectivePrompt !== undefined) fd.append("__riverfield_prompt_b64", Buffer.from(effectivePrompt, "utf8").toString("base64"));
+      if (structuredBrief) fd.append("__riverfield_creative_brief", JSON.stringify(structuredBrief));
+      if (duration_policy) fd.append("__riverfield_audio_duration_policy", duration_policy);
+      if (compilerRequired) fd.append("__riverfield_reference_manifest", JSON.stringify(resolved.map((reference) => ({
+        slot: assignedSlot.get(reference) ?? reference.slot ?? null,
+        asset_id: reference.assetId ?? null, production_id: reference.productionId ?? null,
+        label: reference.label, kind: reference.kind, sha256: reference.sha256,
+      }))));
+      if (preset && !compilerRequired) fd.append("preset", preset);
       if (request_id) fd.append("request_id", request_id);
       if (production) {
         if (!production.label) throw new InputError("production.label is required when archiving the workflow output.");
@@ -494,6 +577,8 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           ...(production.scene_id ? { sceneId: production.scene_id } : {}),
           ...(production.production_title ? { productionTitle: production.production_title } : {}),
           ...(production.episode_title ? { episodeTitle: production.episode_title } : {}),
+          ...(production.scene_title ? { sceneTitle: production.scene_title } : {}),
+          ...(production.scene_number !== undefined ? { sceneNumber: production.scene_number } : {}),
           label: production.label,
           category: production.category ?? (app.section === "video" ? "renders" : "references"),
           ...(production.frame_role ? { frameRole: production.frame_role } : {}),
@@ -501,10 +586,12 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
       }
       const entry = await call(`/api/apps/${encodeURIComponent(app.id)}/run`, { method: "POST", body: fd });
       return text(publicMediaUrls({
-        job_id: entry.id, workflow_id: app.id, status: entry.status ?? "starting",
+        job_id: entry.id, workflow_id: app.id, ...(entry.app && entry.app !== app.id ? { executed_workflow_id: entry.app } : {}), status: entry.status ?? "starting",
         queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         request_id: request_id ?? null,
         ...(entry.production ? { production: publicProductionScope(entry.production) } : {}),
+        ...(compilerRequired ? { compilation_required: true, compiler: { id: compilerContract.compiler_id, version: compilerContract.compiler_version, model: compilerContract.compiler_model } } : {}),
+        ...(entry.compilation ? { compilation: entry.compilation } : {}),
         outputs: (entry.outputs ?? []).map((output: Any) => ({ type: output.type, file: output.file, name: output.name,
           ...(output.url ? { url: output.url } : {}), ...(output.duration ? { duration: output.duration } : {}),
           ...(output.width ? { width: output.width } : {}), ...(output.height ? { height: output.height } : {}),
@@ -543,6 +630,8 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           ...(output.fps ? { fps: output.fps } : {}), ...(output.audio !== undefined ? { audio: output.audio } : {}),
           ...(output.hash ? { sha256: output.hash } : {}) })),
         ...(entry.production ? { production: publicProductionScope(entry.production) } : {}),
+        ...(entry.compilation ? { compilation: entry.compilation } : {}),
+        ...(entry.duration_contract ? { duration_contract: entry.duration_contract } : {}),
         ...(entry.production_assets ? { production_assets: entry.production_assets } : {}),
         ...(entry.receipt ? { receipt: entry.receipt } : {}),
       }, publicBase), true);
@@ -573,9 +662,11 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         fade_out_seconds: z.number().min(0).optional().describe("Fade-out duration at the end of the audible interval. Default 0."),
         loop: z.boolean().optional().describe("Loop the source to fill its playback interval. Default false."),
       })).max(64).optional().describe("Explicitly placed audio tracks mixed against the final video timeline. Tracks may overlap. Nothing is selected or reordered for you."),
+      audio_coverage: z.enum(["any", "full"]).optional().describe("Audio timeline coverage intent. any (default) records gaps explicitly; full rejects any audible gap with AUDIO_COVERAGE_INCOMPLETE. Riverfield never loops, stretches or replaces tracks unless loop:true is explicit."),
+      duration_policy: z.enum(["max", "strict"]).optional().describe("Track requested-vs-available duration mismatch policy. max records shortfalls as warnings; strict rejects with AUDIO_DURATION_MISMATCH. Riverfield never silently stretches or loops."),
       request_id: z.string().max(200).optional().describe("Durable idempotency key. The same key with identical inputs returns the original assembly; different inputs are rejected."),
     },
-  }, async ({ asset_ids, segments, production_id, episode_id, production_title, episode_title, title, category, original_audio_volume, audio_tracks, request_id }) => {
+  }, async ({ asset_ids, segments, production_id, episode_id, production_title, episode_title, title, category, original_audio_volume, audio_tracks, audio_coverage, duration_policy, request_id }) => {
     try {
       if (!asset_ids?.length && !segments?.length) throw new InputError("Pass ordered asset_ids or segments.");
       if (asset_ids?.length && segments?.length) throw new InputError("Pass asset_ids or segments, not both.");
@@ -585,6 +676,8 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         ...(production_title ? { productionTitle: production_title } : {}), ...(episode_title ? { episodeTitle: episode_title } : {}),
         ...(title ? { title } : {}), ...(category ? { category } : {}), ...(request_id ? { requestId: request_id } : {}),
         ...(original_audio_volume !== undefined ? { originalAudioVolume: original_audio_volume } : {}),
+        ...(audio_coverage ? { audioCoverage: audio_coverage } : {}),
+        ...(duration_policy ? { durationPolicy: duration_policy } : {}),
         ...(audio_tracks?.length ? { audioTracks: audio_tracks.map((track) => ({
           assetId: track.asset_id, ...(track.production_id ? { productionId: track.production_id } : {}),
           ...(track.source_start_seconds !== undefined ? { sourceStartSeconds: track.source_start_seconds } : {}),
@@ -605,6 +698,8 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           ...(item.url ? { url: item.url } : {}), ...(item.hash ? { sha256: item.hash } : {}), ...(item.metadata ? { metadata: item.metadata } : {}) })),
         ...(output.production_assets ? { production_assets: output.production_assets } : {}),
         ...(output.receipt ? { receipt: output.receipt } : {}),
+        ...(output.receipt?.timeline_audit ? { timeline_audit: output.receipt.timeline_audit } : {}),
+        ...(output.receipt?.duration_contract ? { duration_contract: output.receipt.duration_contract } : {}),
       }, publicBase), true);
     } catch (error) { return fail(error); }
   });

@@ -1030,6 +1030,11 @@ async function buildReceipt(input: {
     ...(row.cuda_graph ? { cuda_graph: row.cuda_graph } : {}),
   });
   const parsedStages = (input.parsed.stages as Record<string, number> | undefined) ?? undefined;
+  const isRelayVsr = input.plan.profile === "relayvsr-upscale";
+  const engineKind = isRelayVsr ? "relayvsr" : "h3-dwd";
+  const stageLabels = isRelayVsr
+    ? { dit_s: "RelayVSR DiT 1-step sampling", vae_s: "RelayVSR Flash VAE decode", enc_s: "Input/preprocess", total_s: "RelayVSR total engine time" }
+    : { dit_s: "H3 DWD pi-Flow sampling", vae_s: "SolH3DWDHead direct decode", enc_s: "H3 text + reference encode", total_s: "H3 DWD total engine time" };
   return {
     schema: "riverfield-generation-receipt-v1",
     engine: "riverflash",
@@ -1054,6 +1059,9 @@ async function buildReceipt(input: {
       })),
     },
     timings: {
+      profile: input.plan.profile,
+      engine_kind: engineKind,
+      stage_labels: stageLabels,
       created_at: input.createdAt,
       started_at: input.startedAt.toISOString(),
       finished_at: input.completedAt.toISOString(),
@@ -1226,6 +1234,14 @@ export async function comfyReceiptForRiverFlash(options: {
   }
   const started = options.entry.started ?? options.entry.created;
   const finished = options.entry.finished ?? new Date().toISOString();
+  const prompt = typeof options.values.prompt === "string" ? options.values.prompt : "";
+  const promptSha = prompt ? createHash("sha256").update(prompt).digest("hex") : null;
+  const scalar = (source: Values) => Object.fromEntries(Object.entries(source).filter(([, value]) =>
+    typeof value === "string" || typeof value === "number" || typeof value === "boolean"));
+  const requestedScalar = scalar(options.values);
+  const effectiveScalar = scalar(options.execution.values);
+  const modelConfiguration = Object.fromEntries(Object.entries(effectiveScalar).filter(([key]) =>
+    /model|unet|clip|vae|adapter|lora|steps|sampler|schedule|shift|cfg|quant|profile|seed|frames|duration|width|height|aspect|megapixels/i.test(key)));
   return {
     schema: "riverfield-generation-receipt-v1",
     engine: "comfyui",
@@ -1234,8 +1250,20 @@ export async function comfyReceiptForRiverFlash(options: {
     adapter_version: RIVERFLASH_ADAPTER_VERSION,
     profile: options.execution.profile,
     target_app: options.execution.targetAppId,
-    parameters: options.execution.parameters,
-    inputs: { references: options.entry.inputs.filter((i) => i.type === "image").map((i) => ({ slot: i.id, name: i.name, file: i.file })) },
+    parameters: {
+      ...options.execution.parameters,
+      ...(promptSha ? { prompt_sha256: promptSha } : {}),
+      ...(prompt ? { prompt_chars: prompt.length } : {}),
+    },
+    inputs: {
+      ...(promptSha ? { prompt_sha256: promptSha, prompt_chars: prompt.length } : {}),
+      references: options.entry.inputs.filter((i) => i.type === "image").map((i) => ({ slot: i.id, name: i.name, file: i.file })),
+    },
+    requested_parameters: requestedScalar,
+    effective_parameters: effectiveScalar,
+    model_configuration: modelConfiguration,
+    compilation: options.entry.compilation ?? null,
+    duration_contract: options.entry.duration_contract ?? null,
     timings: {
       created_at: options.entry.created, started_at: started, finished_at: finished,
       queue_ms: Math.max(0, new Date(started).getTime() - new Date(options.entry.created).getTime()),

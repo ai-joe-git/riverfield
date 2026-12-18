@@ -102,17 +102,29 @@ function parseLine(raw: string): { speaker?: string; speakerId?: string; languag
   let rest = line;
   const leading = /^\[([^\]]{1,40})\]\s*([\s\S]*)$/.exec(rest);
   if (leading) { language = leading[1].trim(); rest = leading[2].trim(); }
-  // `Akari (S1): "text"` / `Akari: [English] "text"` / `S1: text`
-  const attributed = /^(.{1,120}?):\s*(?:\[([^\]]{1,40})\]\s*)?["“']?([^"”']+)["”']?\s*$/.exec(rest);
+  // `Akari (S1): "text"` / `Akari: [English] "text"` / `S1: text` / `Elias: [English] I thought I'd never come back.`
+  const attributed = /^(.{1,120}?):\s*([\s\S]*)$/.exec(rest);
   if (attributed) {
     const who = attributed[1].trim();
-    const id = /\((S\d{1,3}(?:,S\d{1,3})*)\)\s*$/.exec(who)?.[1];
-    const speaker = cleanName(who.replace(/\s*\(S\d{1,3}(?:,S\d{1,3})*\)\s*$/, ""));
+    let body = attributed[2].trim();
+    let attributedLanguage: string | undefined;
+    const bodyLeading = /^\[([^\]]{1,40})\]\s*([\s\S]*)$/.exec(body);
+    if (bodyLeading) { attributedLanguage = bodyLeading[1].trim(); body = bodyLeading[2].trim(); }
+    const idFromName = /\((S\d{1,3}(?:,S\d{1,3})*)\)\s*$/.exec(who)?.[1];
+    const speakerName = cleanName(who.replace(/\s*\(S\d{1,3}(?:,S\d{1,3})*\)\s*$/, ""));
+    const directId = /^S\d{1,3}$/i.test(speakerName) ? speakerName.toUpperCase() : undefined;
+    const speakerId = idFromName ?? directId;
+    const speaker = speakerName && !/^S\d+$/i.test(speakerName) ? speakerName : undefined;
+    // Strip one matching outer quote pair, but keep internal apostrophes/quotes verbatim.
+    if (body.length >= 2) {
+      const first = body[0], last = body[body.length - 1];
+      if ((first === '"' && last === '"') || (first === "“" && last === "”") || (first === "'" && last === "'"))
+        body = body.slice(1, -1).trim();
+    }
+    const lang = attributedLanguage ?? language;
     return {
-      ...(speaker && !/^S\d+$/i.test(speaker) ? { speaker } : {}),
-      ...(id ? { speakerId: id } : {}),
-      ...(attributed[2] || language ? { language: attributed[2]?.trim() ?? language } : {}),
-      text: attributed[3].trim(),
+      ...(speaker ? { speaker } : {}), ...(speakerId ? { speakerId } : {}),
+      ...(lang ? { language: lang } : {}), text: body,
     };
   }
   return { ...(language ? { language } : {}), text: rest };
@@ -184,9 +196,14 @@ export function extractDialogueMetadata(input: {
     if (!clean || /^S\d+$/i.test(clean)) return;
     const key = clean.toLowerCase();
     const previous = characters.get(key);
-    characters.set(key, { name: clean, ...previous, ...extra, source: extra.source ?? previous?.source ?? "authored" });
+    characters.set(key, { name: previous?.name ?? clean, ...previous, ...extra, source: extra.source ?? previous?.source ?? "authored" });
   };
-  for (const [name, row] of identities) addCharacter(name, { ...(row.picture ? { picture: row.picture } : {}), ...(row.subject ? { subject: row.subject } : {}), source: "reference" });
+  const castNames = new Map<string, string>();
+  for (const row of input.cast ?? []) {
+    const key = cleanName(row.name).toLowerCase();
+    if (key) castNames.set(key, cleanName(row.name));
+  }
+  for (const [name, row] of identities) addCharacter(castNames.get(name) ?? name, { ...(row.picture ? { picture: row.picture } : {}), ...(row.subject ? { subject: row.subject } : {}), source: "reference" });
   if (mediaIdentity.size) {
     // The filename identity is authoritative only when the brief does not define that Picture.
     for (const [slot, name] of mediaIdentity) {

@@ -79,7 +79,11 @@ export type Entry = {
   writer?: LocalWriterReceipt[];
   /** Generation receipt: actual backend, pinned engine revision, parameters, timings, file hash and output metadata. */
   receipt?: Record<string, unknown>;
-  error: { message: string; class_type?: string | null; node?: string | null } | null;
+  /** Mandatory SuperPrompt compilation record (brief, compiled conditioning, compiler/model/config, timing, references). */
+  compilation?: Record<string, unknown>;
+  /** Audio duration contract and final assembly timeline audit, when applicable. */
+  duration_contract?: Record<string, unknown>;
+  error: { message: string; class_type?: string | null; node?: string | null; code?: string; issues?: string[]; details?: Record<string, unknown> } | null;
   /** Per-node wall time observed from the backend's own progress stream. Cheap: it never asks
    *  the device to synchronize. `ms` is set only when an actual ComfyUI execution boundary
    *  (`executed`) closed the node. A progress transition gives `lastKnownMs`, never a measured
@@ -445,6 +449,17 @@ export class History {
     this.save(entry);
   }
 
+  /** Record the mandatory compilation evidence on every compiled H3 run. */
+  setCompilation(entry: Entry, compilation: Record<string, unknown>): void {
+    entry.compilation = compilation;
+    this.save(entry);
+  }
+
+  setDurationContract(entry: Entry, contract: Record<string, unknown>): void {
+    entry.duration_contract = contract;
+    this.save(entry);
+  }
+
   /** Replace the recorded non-file values after a prompt preflight enhances a director timeline. */
   updateValues(entry: Entry, values: Values): void {
     const shown: Record<string, unknown> = { ...entry.values };
@@ -476,11 +491,13 @@ export class History {
   }
 
   /** The submit failed (bad workflow, backend unreachable, missing models): keep the reason with the run. */
-  fail(entry: Entry, message: string, status: Status = "failed"): void {
+  fail(entry: Entry, message: string, status: Status = "failed",
+    extra: { code?: string; issues?: string[]; details?: Record<string, unknown> } = {}): void {
     entry.status = status;
     entry.finished = new Date().toISOString();
     entry.total = secondsBetween(entry.created, entry.finished);
-    entry.error = { message };
+    entry.error = { message, ...(extra.code ? { code: extra.code } : {}), ...(extra.issues ? { issues: extra.issues } : {}),
+      ...(extra.details ? { details: extra.details } : {}) };
     this.save(entry);
     this.live.delete(entry.id);
   }

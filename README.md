@@ -9,20 +9,30 @@ Open-source Higgsfield on ComfyUI: every app is one folder, every model is open 
 **The external LLM thinks. Riverfield executes.**
 
 Riverfield's MCP is a small execution surface, not an autonomous creative agent. An external
-MCP-compatible LLM writes the story, dialogue and complete native prompts, selects characters,
-locations and reference images, chooses workflow parameters, inspects the actual media, decides
-whether a result is good, and assembles the final clips. Riverfield validates and runs the chosen
-workflow, persists the job, returns the real outputs and assembles the caller-selected media.
+MCP-compatible LLM writes the story, dialogue and creative brief, selects characters, locations and
+reference images, chooses workflow parameters, inspects the actual media, decides whether a result
+is good, and assembles the final clips. For H3 video workflows Riverfield's mandatory SuperPrompt
+compiler turns the brief into the validated native conditioning prompt with the canonical local
+Qwen3.8 model and records full provenance; raw H3 syntax and compiler bypasses are rejected. Other
+families keep their declared direct inputs, and RelayVSR uses parameter validation only.
 
 ```text
 MCP:  workflows → media_search → media_inspect → run_workflow → job → assemble
 ```
 
-There is no hidden creative planner, screenplay writer, prompt rewriter, reference planner, QA
-judge, recovery loop or autonomous Studio orchestration in the MCP surface. The web UI keeps its
-existing Studio/Productions features; they are not exposed as MCP orchestration.
+There is no hidden creative planner, screenplay writer, autonomous prompt planner, reference
+planner, QA judge, recovery loop or autonomous Studio orchestration in the MCP surface. The web UI
+keeps its existing Studio/Productions features; they are not exposed as MCP orchestration.
 
-See [`mcp/README.md`](mcp/README.md) for the exact six-tool contract.
+Every H3 generation receipt records the original creative brief, compiled prompt, hashes,
+compiler/source/guide/model/config, ordered reference hashes, timing, backend and settings. Jobs and
+assemblies record explicit duration contracts and timeline audits; Riverfield never silently loops,
+stretches or replaces media. An independent local-only RiverFlash Console (in the RiverFlash repo)
+provides live stage/progress/ETA, hardware metrics with explicit unavailable states, a generation
+inspector, structured logs/media and safe scheduler cancellation. See
+[`mcp/README.md`](mcp/README.md), [`docs/superprompt-compiler.md`](docs/superprompt-compiler.md),
+[`docs/audio-duration-contracts.md`](docs/audio-duration-contracts.md) and
+[`docs/riverflash-console.md`](docs/riverflash-console.md).
 
 ## RiverField apps
 
@@ -175,15 +185,22 @@ Five things are not an app:
 - **An MCP execution server** (`mcp/server.ts`) — six tools (`workflows`, `media_search`,
   `media_inspect`, `run_workflow`, `job`, `assemble`) over Riverfield's own execution API,
   streamable HTTP on `http://127.0.0.1:3010/mcp` started with the app, or stdio with
-  `./run-mcp.sh --stdio`. `workflows` returns each installed workflow's actual input schema and
-  compact native-prompting guidance without the ComfyUI graph. `run_workflow` submits the external
-  agent's exact prompt and ordered references; it does not rewrite, plan or QA them. `job` exposes
-  the real job state and outputs. `assemble` losslessly joins the selected clips and registers the
-  final film in the Library when production metadata is supplied. `run_workflow` and `assemble`
-  idempotently auto-initialize a requested production/episode after validation and preflight, without
-  overwriting existing titles (conflicts return HTTP 409), and MCP media URLs/media proxy retrieval
-  work through the public tunnel. See [`mcp/README.md`](mcp/README.md) and
-  [`docs/mcp-production-lifecycle.md`](docs/mcp-production-lifecycle.md).
+  `./run-mcp.sh --stdio`. `workflows` returns each installed workflow's actual input schema,
+  prompt contract and compiler readiness without the ComfyUI graph. H3 video workflows expose a
+  plain creative-brief contract and run the mandatory Riverfield SuperPrompt compiler (exact V7
+  v0.4 guides/envelope, canonical Qwen3.8 model, validation and receipt provenance); raw H3
+  conditioning syntax and bypasses are rejected. Other families keep declared direct inputs;
+  RelayVSR validates parameters only. `run_workflow` preserves ordered references and writes
+  compiled/raw prompt evidence, settings and `duration_contract` into `job` and receipts. `job`
+  exposes real state, compilation, duration contract, outputs and receipts. `assemble` losslessly
+  joins selected clips with an explicit audio-mix timeline audit and registers the final film when
+  production metadata is supplied. `run_workflow` and `assemble` atomically/idempotently
+  auto-initialize a requested production/season/episode/scene after validation and preflight,
+  without overwriting existing metadata (conflicts return HTTP 409), and MCP media URLs/media proxy
+  retrieval work through the public tunnel. See [`mcp/README.md`](mcp/README.md),
+  [`docs/superprompt-compiler.md`](docs/superprompt-compiler.md),
+  [`docs/audio-duration-contracts.md`](docs/audio-duration-contracts.md) and
+  [`docs/riverflash-console.md`](docs/riverflash-console.md).
 - **Riverfield Agent** (`server/agent.ts`, `web/js/agent.js`) — a native chat that uses that same MCP server
   as its only route into the studio. See [Riverfield Agent](#riverfield-agent).
 
@@ -819,14 +836,20 @@ own Civitai terms; it is the only app here marked 18+.
 
 Connect the local MCP execution server at `http://127.0.0.1:3010/mcp`. The external Work/Chat agent
 starts with `workflows`, searches references with `media_search`, inspects them with
-`media_inspect`, writes the complete native prompt itself, submits it with `run_workflow`, polls
-`job`, and finally calls `assemble` with the ordered clip asset IDs. It never asks Riverfield to
-invent the story, select a franchise, rewrite a prompt or judge the result.
+`media_inspect`, submits a plain creative brief (or model-specific declared prompt for non-H3
+families) with ordered references and parameters through `run_workflow`, polls `job`, and finally
+calls `assemble` with the ordered clip asset IDs. Riverfield's mandatory H3 SuperPrompt compiler
+writes the validated native conditioning prompt and records the brief, compiled prompt, compiler
+model/config and hashes; the external agent never asks Riverfield to invent the story, select a
+franchise, plan a screenplay or judge the result.
 
 `run_workflow` accepts the exact workflow input IDs returned by `workflows`, an ordered
 `reference_assets` array (production asset IDs or absolute local paths), and explicit
-`workflow_parameters`. Pass `prompt_enhancer: false` when the workflow must not enhance the prompt.
-Supply `production` metadata to archive the output and make it reusable by asset ID.
+`workflow_parameters`. H3 video workflows require a plain creative brief (`prompt` or structured
+`creative_brief` with ordered dialogue), reject raw H3 syntax/bypass fields, and record the
+compilation on `job`; non-H3 workflows take their declared prompt directly. Supply `production`
+metadata (including optional titles and scene title/number) to archive the output and make it
+reusable by asset ID.
 `production_id` and an optional `episode_id` are auto-initialized idempotently (with optional
 `production_title` / `episode_title` used only on creation; differing titles are 409 conflicts).
 A `start` or `resume` of the production run stops at the engine's decision point. A preparation stays

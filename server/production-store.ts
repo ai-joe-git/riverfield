@@ -43,15 +43,23 @@ export type EnsureProductionScopeInput = {
   episodeId?: string;
   /** Optional metadata used only when the episode is created; a different existing title is a conflict. */
   episodeTitle?: string;
+  /** Optional scene created idempotently inside the requested episode. */
+  sceneId?: string;
+  /** Optional metadata used only when the scene is created; a different existing title is a conflict. */
+  sceneTitle?: string;
+  /** Optional explicit positive scene number; a different existing number is a conflict. */
+  sceneNumber?: number;
 };
 export type EnsureProductionScopeResult = {
   snapshot: ProductionSnapshot;
   production: ProductionMeta;
   season?: Season;
   episode?: Episode;
+  scene?: Scene;
   createdProduction: boolean;
   createdSeason: boolean;
   createdEpisode: boolean;
+  createdScene: boolean;
 };
 export type CreateSceneInput = {
   id?: string;
@@ -730,6 +738,19 @@ export class ProductionStore {
       throw new ProductionError("INVALID_TITLE", "episode_title must be at most 200 characters");
     if (requestedEpisodeTitle !== undefined && episodeId === undefined)
       throw new ProductionError("INVALID_EPISODE", "episode_title requires episode_id");
+    const sceneId = input.sceneId === undefined ? undefined : String(input.sceneId).trim();
+    if (sceneId !== undefined) assertId(sceneId, "scene id");
+    if (sceneId !== undefined && episodeId === undefined)
+      throw new ProductionError("INVALID_SCENE", "scene_id requires episode_id");
+    if ((input.sceneTitle !== undefined || input.sceneNumber !== undefined) && sceneId === undefined)
+      throw new ProductionError("INVALID_SCENE", "scene metadata requires scene_id");
+    const requestedSceneTitle = input.sceneTitle === undefined ? undefined : String(input.sceneTitle).trim();
+    if (requestedSceneTitle !== undefined && !requestedSceneTitle)
+      throw new ProductionError("INVALID_TITLE", "scene_title must not be empty");
+    if (requestedSceneTitle !== undefined && requestedSceneTitle.length > 200)
+      throw new ProductionError("INVALID_TITLE", "scene_title must be at most 200 characters");
+    if (input.sceneNumber !== undefined && (!Number.isInteger(input.sceneNumber) || input.sceneNumber < 1))
+      throw new ProductionError("INVALID_SCENE", "scene_number must be a positive integer");
     return this.withLock(id, () => {
       const exists = existsSync(this.eventsDir(id)) &&
         readdirSync(this.eventsDir(id)).some((file) => file.endsWith(".json"));
@@ -750,10 +771,34 @@ export class ProductionStore {
         snapshot = this.appendLocked(id, "production.created", { production }, actor, `production:create:${id}`).snapshot;
         createdProduction = true;
       }
+      // Validate existing metadata conflicts from the read-only snapshot before any append, so a
+      // rejected request never leaves a partially initialized production/episode/scene behind.
+      const snapshotEpisode = episodeId ? snapshot.episodes.find((item) => item.id === episodeId) : undefined;
+      if (snapshotEpisode && requestedEpisodeTitle !== undefined && snapshotEpisode.title.trim() !== requestedEpisodeTitle)
+        throw new ProductionError("EPISODE_TITLE_CONFLICT",
+          `Episode ${episodeId} already exists with title "${snapshotEpisode.title}"; refusing to change it to "${requestedEpisodeTitle}"`);
+      const snapshotScene = sceneId ? snapshot.scenes.find((item) => item.id === sceneId) : undefined;
+      if (snapshotScene) {
+        if (snapshotScene.episodeId !== episodeId)
+          throw new ProductionError("SCENE_EPISODE_CONFLICT",
+            `Scene ${sceneId} belongs to episode ${snapshotScene.episodeId}, not ${episodeId}`);
+        if (requestedSceneTitle !== undefined && snapshotScene.title.trim() !== requestedSceneTitle)
+          throw new ProductionError("SCENE_TITLE_CONFLICT",
+            `Scene ${sceneId} already exists with title "${snapshotScene.title}"; refusing to change it to "${requestedSceneTitle}"`);
+        if (input.sceneNumber !== undefined && snapshotScene.number !== input.sceneNumber)
+          throw new ProductionError("SCENE_NUMBER_CONFLICT",
+            `Scene ${sceneId} already exists as scene ${snapshotScene.number}; refusing to change it to ${input.sceneNumber}`);
+      } else if (sceneId !== undefined && input.sceneNumber !== undefined &&
+          snapshot.scenes.some((item) => item.episodeId === episodeId && item.number === input.sceneNumber)) {
+        throw new ProductionError("SCENE_NUMBER_CONFLICT",
+          `Episode ${episodeId} already has a scene numbered ${input.sceneNumber}`);
+      }
       let season: Season | undefined;
       let episode: Episode | undefined;
+      let scene: Scene | undefined;
       let createdSeason = false;
       let createdEpisode = false;
+      let createdScene = false;
       if (episodeId !== undefined) {
         const existingEpisode = snapshot.episodes.find((item) => item.id === episodeId);
         if (existingEpisode) {
@@ -786,10 +831,41 @@ export class ProductionStore {
           createdEpisode = true;
         }
       }
+      if (sceneId !== undefined) {
+        const existingScene = snapshot.scenes.find((item) => item.id === sceneId);
+        if (existingScene) {
+          if (existingScene.episodeId !== episodeId)
+            throw new ProductionError("SCENE_EPISODE_CONFLICT",
+              `Scene ${sceneId} belongs to episode ${existingScene.episodeId}, not ${episodeId}`);
+          if (requestedSceneTitle !== undefined && existingScene.title.trim() !== requestedSceneTitle)
+            throw new ProductionError("SCENE_TITLE_CONFLICT",
+              `Scene ${sceneId} already exists with title "${existingScene.title}"; refusing to change it to "${requestedSceneTitle}"`);
+          if (input.sceneNumber !== undefined && existingScene.number !== input.sceneNumber)
+            throw new ProductionError("SCENE_NUMBER_CONFLICT",
+              `Scene ${sceneId} already exists as scene ${existingScene.number}; refusing to change it to ${input.sceneNumber}`);
+          scene = existingScene;
+        } else {
+          if (input.sceneNumber !== undefined &&
+              snapshot.scenes.some((item) => item.episodeId === episodeId && item.number === input.sceneNumber))
+            throw new ProductionError("SCENE_NUMBER_CONFLICT",
+              `Episode ${episodeId} already has a scene numbered ${input.sceneNumber}`);
+          const episodeNumbers = snapshot.scenes.filter((item) => item.episodeId === episodeId)
+            .map((item) => Number(item.number)).filter((value) => Number.isInteger(value) && value > 0);
+          const number = input.sceneNumber ?? (episodeNumbers.length ? Math.max(...episodeNumbers) + 1 : 1);
+          const record: Scene = {
+            id: sceneId, productionId: id, episodeId: episodeId!, number,
+            title: requestedSceneTitle ?? `Scene ${number}`, status: "draft",
+            characterIds: [], locationIds: [], summary: "", createdAt: nowIso(),
+          };
+          snapshot = this.appendLocked(id, "scene.created", { scene: record }, actor, `scene:create:${sceneId}`).snapshot;
+          scene = record;
+          createdScene = true;
+        }
+      }
       return {
         snapshot: this.loadFreshSnapshot(id), production: snapshot.production,
-        ...(season ? { season } : {}), ...(episode ? { episode } : {}),
-        createdProduction, createdSeason, createdEpisode,
+        ...(season ? { season } : {}), ...(episode ? { episode } : {}), ...(scene ? { scene } : {}),
+        createdProduction, createdSeason, createdEpisode, createdScene,
       };
     });
   }

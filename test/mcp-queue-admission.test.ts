@@ -16,8 +16,20 @@ async function listen(server: any) {
 
 test("five H3 submissions queue FIFO without a 409 and execute one at a time", { timeout: 30_000 }, async () => {
   const out = mkdtempSync("/tmp/riverfield-mcp-queue-");
-  const jobs = new Map<string, { id: string; status: string; created: string; started: string; finished: string | null }>();
+  const jobs = new Map<string, { id: string; status: string; created: string; started: string; finished: string | null; kind?: string }>();
   let nextJob = 0;
+  let nextCompilerJob = 0;
+  const COMPILED_ENVELOPE = [
+    "<<<PREPEND>>>",
+    "integrated_multimodal_description: A quiet animated scene in a rainy mountain station at night.",
+    "<<<PROMPTS>>>",
+    "<<<CLIP>>>",
+    "[Shot 1] [no dialogue] Rain falls as the camera slowly pushes in.",
+    "<<<APPEND>>>",
+    "overall_soundscape: Steady gentle rain continues throughout the shot.",
+    "non_diegetic_music: N/A",
+    "<<<END>>>",
+  ].join("\n");
   let active: string | null = null;
   let memoryBlockedUntil = 0;
   let maxConcurrent = 0;
@@ -38,14 +50,31 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
       return send(200, { admitted: true });
     }
     if (url.pathname === "/riverfield/prepare") return send(200, { freed: false });
+    if (/^\/api\/v2\/assets\/[^/]+\/content$/.test(url.pathname) && /-text\/content$/.test(url.pathname)) {
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      return res.end(COMPILED_ENVELOPE);
+    }
     if (url.pathname === "/fixture.png" || /^\/api\/v2\/assets\/[^/]+\/content$/.test(url.pathname)) {
       res.writeHead(200, { "content-type": "image/png", "content-length": PNG.length });
       return res.end(PNG);
     }
+    if (url.pathname === "/fixture.txt") {
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      return res.end(COMPILED_ENVELOPE);
+    }
     if (url.pathname.startsWith("/object_info/")) return send(200, { [url.pathname.split("/").at(-1)!]: {} });
     if (url.pathname === "/api/v2/jobs" && req.method === "POST") {
-      const id = `queue-job-${++nextJob}`;
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const payload = Buffer.concat(chunks).toString("utf8");
       const now = new Date().toISOString();
+      if (/TextGenerateV2|SaveText/.test(payload)) {
+        const id = `compiler-job-${++nextCompilerJob}`;
+        jobs.set(id, { id, status: "succeeded", created: now, started: now, finished: now, kind: "compiler" });
+        return send(201, { id, status: "queued", created_at: now, started_at: now, completed_at: null,
+          urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` }, outputs: [] });
+      }
+      const id = `queue-job-${++nextJob}`;
       jobs.set(id, { id, status: "running", created: now, started: now, finished: null });
       active = id; started.push(id); maxConcurrent = Math.max(maxConcurrent, active ? 1 : 0);
       return send(201, { id, status: "queued", created_at: now, started_at: now, completed_at: null,
@@ -58,8 +87,11 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
       if (req.method === "DELETE") { finish(id); return send(200, { canceled: true }); }
       return send(200, { id: job.id, status: job.status, created_at: job.created, started_at: job.started,
         completed_at: job.finished, urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` },
-        outputs: job.status === "succeeded" ? [{ id: `${id}-image`, node_id: "9", name: "image.png", file_path: "output/image.png",
-          type: "image", content_type: "image/png", url: `http://127.0.0.1:${backendPort}/fixture.png` }] : [] });
+        outputs: job.status === "succeeded" ? [job.kind === "compiler"
+          ? { id: `${id}-text`, node_id: "save", name: "out.txt", file_path: "output/out.txt",
+              type: "text", content_type: "text/plain", url: `http://127.0.0.1:${backendPort}/fixture.txt` }
+          : { id: `${id}-image`, node_id: "9", name: "image.png", file_path: "output/image.png",
+              type: "image", content_type: "image/png", url: `http://127.0.0.1:${backendPort}/fixture.png` }] : [] });
     }
     return send(404, {});
   });
@@ -93,12 +125,13 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
     for (let index = 1; index <= 5; index += 1) {
       const result = await client.call("run_workflow", {
         workflow_id: "h3-dwd-t2v",
-        prompt: `[Shot 1] Queue test ${index}: <d>[English] Line ${index}.</d>`,
+        prompt: `Queue test ${index}: a calm animated train platform at night as rain falls gently.`,
         request_id: `queue-request-${index}`,
       });
       assert.notEqual(result.isError, true, JSON.stringify(result));
       submitted.push(resultData(result));
     }
+    await wait(async () => started.length >= 1 ? true : undefined);
     assert.equal(started.length, 1, "only the first job reaches GPU admission while it runs");
     const first = await wait(async () => {
       const job = resultData(await client!.call("job", { job_id: submitted[0].job_id }));
@@ -116,7 +149,7 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
 
     // A queued job can be canceled before it ever reaches the backend.
     const sixth = resultData(await client.call("run_workflow", {
-      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Cancel me: <d>[English] No.</d>", request_id: "queue-request-6",
+      workflow_id: "h3-dwd-t2v", prompt: "Queue cancel test: an empty quiet station platform at night with rain.", request_id: "queue-request-6",
     }));
     const canceled = resultData(await client.call("job", { job_id: sixth.job_id, cancel: true }));
     assert.equal(canceled.cancel_requested, true);
@@ -131,19 +164,15 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
     // and retries instead of failing or loading another model.
     memoryBlockedUntil = Date.now() + 200;
     finish(started[0]);
+    await wait(async () => started.length >= 2 ? true : undefined, 5_000);
     const second = await wait(async () => {
       const job = resultData(await client!.call("job", { job_id: submitted[1].job_id }));
       return job.status === "running" ? job : undefined;
     }, 5_000);
     assert.equal(second.status, "running");
-    assert.ok(started.length >= 2);
-    while (active) {
-      for (const id of [...jobs.keys()]) if (jobs.get(id)?.status === "running") finish(id);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    // Finish any remaining queued jobs as they start.
+    // Finish each H3 job as it starts; compilation happens between GPU jobs.
     await wait(async () => {
-      if (active) { finish(active); return undefined; }
+      for (const id of [...jobs.keys()]) if (jobs.get(id)?.status === "running") finish(id);
       const statuses = [];
       for (const job of submitted) statuses.push(resultData(await client!.call("job", { job_id: job.job_id })).status);
       return statuses.every((status: string) => status === "succeeded") ? statuses : undefined;
@@ -155,7 +184,7 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
     // A job that reaches the head while memory is unavailable stays queued and cancellable.
     memoryBlockedUntil = Date.now() + 60_000;
     const waiting = resultData(await client.call("run_workflow", {
-      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Wait for memory: <d>[English] Hold.</d>", request_id: "queue-request-7",
+      workflow_id: "h3-dwd-t2v", prompt: "Queue memory test: a calm rainy station platform at night with no people.", request_id: "queue-request-7",
     }));
     const waitingState = await wait(async () => {
       const job = resultData(await client!.call("job", { job_id: waiting.job_id }));
@@ -175,7 +204,7 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
     memoryBlockedUntil = 0;
 
     const replay = resultData(await client.call("run_workflow", {
-      workflow_id: "h3-dwd-t2v", prompt: "[Shot 1] Queue test 1: <d>[English] Line 1.</d>", request_id: "queue-request-1",
+      workflow_id: "h3-dwd-t2v", prompt: "Queue test 1: a calm animated train platform at night as rain falls gently.", request_id: "queue-request-1",
     }));
     assert.equal(replay.job_id, submitted[0].job_id, "the same request key returns the original job");
     assert.equal(started.length, 5, "a duplicate request never reaches the backend again");

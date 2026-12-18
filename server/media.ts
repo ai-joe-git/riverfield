@@ -43,7 +43,7 @@ export const mediaSchema=z.object({operation:z.enum(["probe","frame","audio","co
 export type AssemblyAudioTrack={path:string;assetId?:string;productionId?:string;sourceStart?:number;
   timelineStart?:number;duration?:number;volume?:number;fadeIn?:number;fadeOut?:number;loop?:boolean};
 /** The caller's complete audio mix for one explicit video assembly. */
-export type AssemblyAudio={originalVolume?:number;tracks:AssemblyAudioTrack[]};
+export type AssemblyAudio={originalVolume?:number;tracks:AssemblyAudioTrack[];coverage?:"any"|"full";durationPolicy?:"max"|"strict"};
 export class MediaTools {
   out:string;root:string;
   constructor(out:string,root:string){this.out=out;this.root=root;}
@@ -133,9 +133,11 @@ export class MediaTools {
     if(!paths.length)throw new InputError("Provide at least one video segment to assemble.");
     const tracks=Array.isArray(audio.tracks)?audio.tracks:[];
     const originalVolume=audio.originalVolume===undefined?1:Number(audio.originalVolume);
+    const coveragePolicy=audio.coverage==="full"?"full":"any";
+    const durationPolicy=audio.durationPolicy==="strict"?"strict":"max";
     if(!Number.isFinite(originalVolume)||originalVolume<0||originalVolume>2)
       throw new InputError("AUDIO_ORIGINAL_VOLUME_INVALID: original_audio_volume must be a finite number between 0 and 2.");
-    const segments:Array<{path:string;duration:number;hasAudio:boolean}>=[];
+    const segments:Array<{path:string;duration:number;hasAudio:boolean;fps:number;frames:number}>=[];
     for(const [index,path] of paths.entries()){
       const info=await this.detail(path);
       const video=info.streams?.find(stream=>stream.codec_type==="video");
@@ -144,7 +146,8 @@ export class MediaTools {
       const fps=rate[1]?rate[0]/rate[1]:rate[0];
       const duration=Number(info.format?.duration)||Number(video.duration)||(Number(video.nb_frames)&&fps?Number(video.nb_frames)/fps:0);
       if(!(duration>0))throw new InputError(`ASSEMBLY_SEGMENT_INVALID: segment ${index+1} has no measurable duration.`);
-      segments.push({path,duration,hasAudio:Boolean(info.streams?.find(stream=>stream.codec_type==="audio"))});
+      const frames=Number(video.nb_frames)||Math.round(duration*(Number.isFinite(fps)?fps:0));
+      segments.push({path,duration,hasAudio:Boolean(info.streams?.find(stream=>stream.codec_type==="audio")),fps:Number.isFinite(fps)?Math.round(fps*1000)/1000:0,frames});
     }
     // The final ordered video timeline is established first. Audio is then placed against it.
     const base=await this.concatVideoCopy(paths);
@@ -154,7 +157,8 @@ export class MediaTools {
       const finalDuration=Number(baseInfo.format?.duration)||0;
       if(!video||!(finalDuration>0))throw new InputError("ASSEMBLY_VIDEO_INVALID: the assembled video timeline could not be measured.");
       const prepared:Array<{path:string;assetId?:string;productionId?:string;sourceStart:number;timelineStart:number;
-        playDuration:number;volume:number;fadeIn:number;fadeOut:number;loop:boolean;sourceDuration:number;sourceSha256:string}>=[];
+        playDuration:number;requestedDuration:number|null;sourceAvailable:number;sourceShortfallSeconds:number;timelineTrimmedSeconds:number;
+        volume:number;fadeIn:number;fadeOut:number;loop:boolean;sourceDuration:number;sourceSampleRate:number|null;sourceChannels:number|null;sourceSha256:string}>=[];
       for(const [index,track] of tracks.entries()){
         const label=track.assetId||track.path||`track ${index+1}`;
         const sourceStart=track.sourceStart===undefined?0:Number(track.sourceStart);
@@ -181,9 +185,48 @@ export class MediaTools {
         const remaining=finalDuration-timelineStart;
         const playDuration=Math.min(remaining,loop?Infinity:available,requested??Infinity);
         if(!(playDuration>0.0005))throw new InputError(`AUDIO_TRACK_INVALID: ${label}: the requested track has no audible duration on the final timeline.`);
+        const sourceShortfallSeconds=requested!==undefined&&!loop?Math.max(0,requested-available):0;
+        const timelineTrimmedSeconds=requested!==undefined?Math.max(0,requested-remaining):0;
+        if(durationPolicy==="strict"&&sourceShortfallSeconds>0.05)
+          throw new InputError(`AUDIO_DURATION_MISMATCH: ${label}: requested ${(requested ?? playDuration).toFixed(3)} s but only ${available.toFixed(3)} s are available from source_start ${sourceStart.toFixed(3)} s without looping. Strict duration_policy rejects silent truncation; set loop:true explicitly, shorten duration_seconds, or use duration_policy:'max' to record the shortfall as an explicit warning.`,
+            [{code:"AUDIO_DURATION_MISMATCH",field:`audio_tracks[${index}].duration_seconds`,message:`requested ${(requested ?? playDuration).toFixed(3)} s, available ${available.toFixed(3)} s`}]);
         prepared.push({path:track.path,assetId:track.assetId,productionId:track.productionId,sourceStart,timelineStart,
-          playDuration,volume,fadeIn:Math.min(fadeIn,playDuration),fadeOut:Math.min(fadeOut,playDuration),loop,sourceDuration,
+          playDuration,requestedDuration:requested??null,sourceAvailable:available,sourceShortfallSeconds,timelineTrimmedSeconds,
+          volume,fadeIn:Math.min(fadeIn,playDuration),fadeOut:Math.min(fadeOut,playDuration),loop,sourceDuration,
+          sourceSampleRate:Number(source.sample_rate)||null,sourceChannels:Number(source.channels)||null,
           sourceSha256:createHash("sha256").update(readFileSync(track.path)).digest("hex")});
+      }
+      // Timeline coverage audit before rendering: merge every audible interval (native audio where
+      // present plus explicitly placed tracks) and report uncovered gaps. Full coverage is an
+      // explicit caller policy and fails before ffmpeg when material gaps would remain.
+      const intervals:Array<[number,number]>=[];
+      let segmentCursor=0;
+      for(const segment of segments){
+        if(originalVolume>0&&segment.hasAudio) intervals.push([segmentCursor,Math.min(finalDuration,segmentCursor+segment.duration)]);
+        segmentCursor+=segment.duration;
+      }
+      for(const track of prepared) intervals.push([track.timelineStart,Math.min(finalDuration,track.timelineStart+track.playDuration)]);
+      intervals.sort((a,b)=>a[0]-b[0]);
+      const merged:Array<[number,number]>=[];
+      for(const [start,end] of intervals){
+        if(!(end-start>0.0005))continue;
+        const last=merged[merged.length-1];
+        if(last&&start<=last[1]+0.0005)last[1]=Math.max(last[1],end);
+        else merged.push([start,end]);
+      }
+      const gaps:Array<{start_seconds:number;end_seconds:number;duration_seconds:number}>=[];
+      let cursor=0;
+      for(const [start,end] of merged){
+        if(start>cursor+0.05)gaps.push({start_seconds:Math.round(cursor*1000)/1000,end_seconds:Math.round(start*1000)/1000,duration_seconds:Math.round((start-cursor)*1000)/1000});
+        cursor=Math.max(cursor,end);
+      }
+      if(cursor<finalDuration-0.05)gaps.push({start_seconds:Math.round(cursor*1000)/1000,end_seconds:Math.round(finalDuration*1000)/1000,duration_seconds:Math.round((finalDuration-cursor)*1000)/1000});
+      const coveredSeconds=Math.max(0,Math.min(finalDuration,merged.reduce((sum,[start,end])=>sum+Math.min(finalDuration,end)-Math.max(0,start),0)));
+      const coverageRatio=finalDuration>0?Math.min(1,coveredSeconds/finalDuration):0;
+      if(coveragePolicy==="full"&&gaps.length){
+        const totalGap=gaps.reduce((sum,gap)=>sum+gap.duration_seconds,0);
+        throw new InputError(`AUDIO_COVERAGE_INCOMPLETE: audio_coverage:'full' requested but ${totalGap.toFixed(3)} s of the ${finalDuration.toFixed(3)} s timeline would be silent (${Math.round(coverageRatio*100)}% coverage). Add explicit tracks, enable loop:true on a covering track, or use audio_coverage:'any' to accept partial coverage.`,
+          [{code:"AUDIO_COVERAGE_INCOMPLETE",field:"audio_coverage",message:`${gaps.length} uncovered gap(s), ${Math.round(coverageRatio*100)}% coverage`}]);
       }
       const args=["-hide_banner","-loglevel","error","-y","-i",base.file];
       const filter:string[]=[];
@@ -239,18 +282,96 @@ export class MediaTools {
         throw new Error(`ASSEMBLY_SYNC_INVALID: the assembled duration ${outputDuration.toFixed(3)} s differs from the ${finalDuration.toFixed(3)} s video timeline.`);
       const metadata=await probe(file);
       const output={file:"export.mp4",path:resolve(file),type:"video",metadata,url:`/api/media/${id}/files/export.mp4`};
+      const round3=(value:number)=>Math.round(value*1000)/1000;
+      const videoDrift=round3(outputDuration-finalDuration);
+      const outputAudioDuration=outputAudio?(Number(outputAudio.duration)||null):null;
+      const audioDrift=outputAudioDuration!==null?round3(outputAudioDuration-finalDuration):null;
+      const plannedFrames=segments.reduce((sum,segment)=>sum+segment.frames,0);
+      const outputFrames=Number(outputVideo.nb_frames)||Math.round(outputDuration*(metadata.fps||0));
+      const trackAudits=prepared.map(track=>({
+        assetId:track.assetId??null,productionId:track.productionId??null,sourceSha256:track.sourceSha256,
+        sourceStartSeconds:track.sourceStart,timelineStartSeconds:track.timelineStart,
+        requestedDurationSeconds:track.requestedDuration,actualPlaybackDurationSeconds:round3(track.playDuration),
+        sourceAvailableSeconds:round3(track.sourceAvailable),sourceShortfallSeconds:round3(track.sourceShortfallSeconds),
+        timelineTrimmedSeconds:round3(track.timelineTrimmedSeconds),loop:track.loop,
+        volume:track.volume,fadeInSeconds:round3(track.fadeIn),fadeOutSeconds:round3(track.fadeOut),
+        sourceSampleRate:track.sourceSampleRate,sourceChannels:track.sourceChannels,targetSampleRate:48000,targetChannels:2,
+        resampled:track.sourceSampleRate!==48000||track.sourceChannels!==2,
+      }));
+      const warnings:string[]=[];
+      for(const track of trackAudits){
+        if(track.sourceShortfallSeconds>0.05)warnings.push(`Track ${track.assetId??"audio"} requested ${track.requestedDurationSeconds?.toFixed(3)} s but source provides ${track.sourceAvailableSeconds.toFixed(3)} s; ${track.actualPlaybackDurationSeconds.toFixed(3)} s played and the rest is silence (no automatic loop/stretch).`);
+        if(track.timelineTrimmedSeconds>0.05)warnings.push(`Track ${track.assetId??"audio"} was trimmed to the video end (${track.timelineTrimmedSeconds.toFixed(3)} s beyond the timeline).`);
+        if(track.sourceShortfallSeconds>0.05&&durationPolicy!=="strict")warnings.push(`Duration policy 'max' recorded the shortfall explicitly; use duration_policy:'strict' to reject it.`);
+      }
+      for(const gap of gaps)warnings.push(`Uncovered audio gap ${gap.start_seconds.toFixed(3)}-${gap.end_seconds.toFixed(3)} s (${gap.duration_seconds.toFixed(3)} s).`);
+      const timelineAudit={
+        schema:"riverfield-assembly-timeline-audit-v1",
+        policies:{audio_coverage:coveragePolicy,duration_policy:durationPolicy},
+        video:{
+          fps:metadata.fps,duration_seconds:round3(outputDuration),expected_duration_seconds:round3(finalDuration),
+          drift_seconds:videoDrift,frames:outputFrames,planned_frames:plannedFrames,
+          frames_match_tolerance:Math.abs(outputFrames-plannedFrames)<=Math.max(1,segments.length),
+          within_tolerance:Math.abs(videoDrift)<=0.1,
+          segments:segments.map((segment,index)=>({index:index+1,duration_seconds:round3(segment.duration),
+            frames:segment.frames,fps:segment.fps,has_audio:segment.hasAudio})),
+        },
+        audio:{
+          mixed:mixLabels.length>0,codec:String(outputAudio?.codec_name||"")||null,
+          sample_rate:Number(outputAudio?.sample_rate)||null,channels:Number(outputAudio?.channels)||null,
+          target_sample_rate:48000,target_channels:2,
+          original_audio_volume:originalVolume,
+          output_duration_seconds:outputAudioDuration,drift_seconds:audioDrift,
+          sample_rate_converted:Boolean(outputAudio&&(Number(outputAudio.sample_rate)!==48000||Number(outputAudio.channels)!==2)),
+          tracks:trackAudits,coverage_seconds:round3(coveredSeconds),coverage_ratio:round3(coverageRatio),
+          gaps,full_coverage:gaps.length===0,
+        },
+        validations:{
+          audio_stream_present:Boolean(outputAudio)||!mixLabels.length,
+          video_frames_within_tolerance:Math.abs(outputFrames-plannedFrames)<=Math.max(1,segments.length),
+          video_duration_within_tolerance:Math.abs(videoDrift)<=0.1,
+          audio_duration_within_tolerance:audioDrift===null||Math.abs(audioDrift)<=0.1,
+          placement_within_timeline:prepared.every(track=>track.timelineStart>=0&&track.timelineStart<finalDuration),
+          fades_within_playback:prepared.every(track=>track.fadeIn<=track.playDuration+0.0005&&track.fadeOut<=track.playDuration+0.0005),
+          coverage_requirement_met:coveragePolicy==="full"?gaps.length===0:true,
+          duration_policy_met:durationPolicy==="strict"?trackAudits.every(track=>track.sourceShortfallSeconds<=0.05):true,
+        },
+        status:!outputAudio&&mixLabels.length?"invalid":warnings.length?"warning":"ok",
+        warnings,
+      };
+      const trackShortfalls=trackAudits.filter(track=>track.sourceShortfallSeconds>0.05).map(track=>({
+        asset_id:track.assetId,requested_duration_seconds:track.requestedDurationSeconds,
+        source_available_seconds:track.sourceAvailableSeconds,actual_playback_duration_seconds:track.actualPlaybackDurationSeconds,
+        source_shortfall_seconds:track.sourceShortfallSeconds,loop:track.loop,
+      }));
+      const durationContract={
+        schema:"riverfield-duration-contract-v1",scope:"assembly_timeline",
+        policy:durationPolicy,audio_coverage:coveragePolicy,
+        requested_video_seconds:round3(segments.reduce((sum,segment)=>sum+segment.duration,0)),
+        actual_video_seconds:round3(outputDuration),video_delta_seconds:videoDrift,
+        tolerance_seconds:0.1,video_within_tolerance:Math.abs(videoDrift)<=0.1,
+        audio_coverage_ratio:round3(coverageRatio),audio_full_coverage:gaps.length===0,
+        audio_gaps:gaps,track_shortfalls:trackShortfalls,
+        within_tolerance:trackShortfalls.length===0&&gaps.length===0,
+        status:trackShortfalls.length||gaps.length?"partial":"ok",
+        warning:warnings.length?warnings.join(" "):null,
+      };
       const assembly={
         originalAudioVolume:originalVolume,
         duration:outputDuration||metadata.duration,
         video:{codec:String(outputVideo.codec_name||""),width:Number(outputVideo.width)||metadata.width,
-          height:Number(outputVideo.height)||metadata.height,fps:metadata.fps},
+          height:Number(outputVideo.height)||metadata.height,fps:metadata.fps,frames:outputFrames},
         audio:outputAudio?{codec:String(outputAudio.codec_name||""),sampleRate:Number(outputAudio.sample_rate)||null,
-          channels:Number(outputAudio.channels)||null}:null,
+          channels:Number(outputAudio.channels)||null,durationSeconds:outputAudioDuration}:null,
         outputSha256:createHash("sha256").update(readFileSync(file)).digest("hex"),
-        tracks:prepared.map(track=>({assetId:track.assetId??null,productionId:track.productionId??null,
-          sha256:track.sourceSha256,sourceStartSeconds:track.sourceStart,timelineStartSeconds:track.timelineStart,
-          durationSeconds:track.playDuration,volume:track.volume,fadeInSeconds:track.fadeIn,
-          fadeOutSeconds:track.fadeOut,loop:track.loop})),
+        tracks:trackAudits.map(track=>({assetId:track.assetId,productionId:track.productionId,
+          sha256:track.sourceSha256,sourceStartSeconds:track.sourceStartSeconds,timelineStartSeconds:track.timelineStartSeconds,
+          requestedDurationSeconds:track.requestedDurationSeconds,durationSeconds:track.actualPlaybackDurationSeconds,
+          sourceAvailableSeconds:track.sourceAvailableSeconds,sourceShortfallSeconds:track.sourceShortfallSeconds,
+          timelineTrimmedSeconds:track.timelineTrimmedSeconds,volume:track.volume,fadeInSeconds:track.fadeInSeconds,
+          fadeOutSeconds:track.fadeOutSeconds,loop:track.loop,sourceSampleRate:track.sourceSampleRate,
+          sourceChannels:track.sourceChannels,resampled:track.resampled})),
+        timelineAudit,durationContract,
       };
       atomic(join(dir,"meta.json"),{id,operation:"assemble-audio",
         inputs:prepared.map(track=>({assetId:track.assetId,productionId:track.productionId,path:track.path,sha256:track.sourceSha256})),

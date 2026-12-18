@@ -63,8 +63,11 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
     assert.equal(rf.ready, true, JSON.stringify(rf));
     assert.equal(rf.runnable, true);
     assert.equal(rf.prompt_input, "prompt");
-    assert.match(rf.prompting, /six sections/);
-    assert.match(rf.prompting, /has no prompt_enhancer input/);
+    assert.equal(rf.prompt_input_role, "creative_brief");
+    assert.equal(rf.compiler_readiness, "ready");
+    assert.match(rf.prompting, /plain creative brief/);
+    assert.match(rf.prompting, /mandatory SuperPrompt compiler/);
+    assert.match(rf.prompting, /Compiler ready/);
     const h3Model = rf.models.find((row: any) => row.name === "minimax_h3_fl2va_pruned_int8_convrot.safetensors");
     assert.equal(h3Model.local, true);
     assert.equal(h3Model.available, true);
@@ -114,7 +117,7 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
     // A plan that needs the missing x2 weights fails preflight with an actionable 503, before any production scope exists.
     const missingX2Plan = await client.call("run_workflow", {
       workflow_id: "h3-ref2va-riverflash",
-      prompt: "subject_definitions:\n<Subject 1> is the empty room in <Picture 1>.\nsummary: The room is still.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] The empty room is still.\noverall_soundscape: Quiet room tone.\nnon_diegetic_music: N/A",
+      prompt: "A quiet empty room at night, camera slowly pushes in. No people appear and nobody speaks.",
       workflow_parameters: { backend: "riverflash", aspect: "16:9 (Widescreen)", megapixels: 0.4, duration: 1, seed: 42,
         upscale: "x2", upscale_detail: 0.75 },
       production: { production_id: "missing-model-production", episode_id: "missing-model-episode",
@@ -147,7 +150,7 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
 
     const missingPlatoPlan = await client.call("run_workflow", {
       workflow_id: "h3-ref2va-riverflash",
-      prompt: "subject_definitions:\n<Subject 1> is the empty room in <Picture 1>.\nsummary: The room is still.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] The empty room is still.\noverall_soundscape: Quiet room tone.\nnon_diegetic_music: N/A",
+      prompt: "A quiet empty room at night, camera slowly pushes in. No people appear and nobody speaks.",
       workflow_parameters: { backend: "riverflash", aspect: "16:9 (Widescreen)", megapixels: 0.4, duration: 1, seed: 42 },
       production: { production_id: "missing-plato-production", label: "Shot", category: "renders" },
       request_id: "missing-plato-request",

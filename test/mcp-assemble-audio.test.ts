@@ -410,3 +410,76 @@ test("the MCP assemble tool registers an audio-mixed film in the Library", { tim
     assert.equal(film.technicalValidation, "passed");
   });
 });
+
+test("assembly exposes a timeline audit and duration contract", { timeout: 120_000 }, async () => {
+  await withServer(async ({ out, store, client }) => {
+    const media = join(out, "media");
+    const one = join(media, "one.mp4"), two = join(media, "two.mp4"), song = join(media, "song.wav");
+    makeClip(one, 2, { freq: 220 }); makeClip(two, 2, { freq: 220 }); makeTone(song, 6, 880);
+    for (const [id, kind, path] of [["clip-one", "video", one], ["clip-two", "video", two], ["song", "audio", song]] as const)
+      index(store, id, kind, id, path);
+    const output = await assemble(client, {
+      asset_ids: ["clip-one", "clip-two"], original_audio_volume: 0,
+      audio_tracks: [{ asset_id: "song", timeline_start_seconds: 0, fade_out_seconds: 0.5 }],
+      audio_coverage: "full", duration_policy: "strict",
+    });
+    const audit = output.receipt.timeline_audit;
+    assert.equal(audit.schema, "riverfield-assembly-timeline-audit-v1");
+    assert.equal(audit.policies.audio_coverage, "full");
+    assert.equal(audit.policies.duration_policy, "strict");
+    assert.equal(audit.video.segments.length, 2);
+    assert.ok(audit.video.frames > 0);
+    assert.equal(audit.video.within_tolerance, true);
+    assert.equal(audit.audio.mixed, true);
+    assert.equal(audit.audio.sample_rate, 48000);
+    assert.equal(audit.audio.channels, 2);
+    assert.equal(audit.audio.coverage_ratio, 1);
+    assert.equal(audit.audio.full_coverage, true);
+    assert.deepEqual(audit.audio.gaps, []);
+    assert.equal(audit.audio.tracks[0].resampled, false);
+    assert.equal(audit.audio.tracks[0].fadeOutSeconds, 0.5);
+    assert.equal(audit.validations.coverage_requirement_met, true);
+    assert.equal(audit.validations.audio_duration_within_tolerance, true);
+    assert.equal(audit.status, "ok");
+    assert.equal(output.timeline_audit.schema, audit.schema);
+    assert.equal(output.duration_contract.scope, "assembly_timeline");
+    assert.equal(output.duration_contract.within_tolerance, true);
+    assert.equal(output.receipt.duration_contract.policy, "strict");
+  });
+});
+
+test("full audio coverage rejects silent gaps and strict duration rejects short tracks", { timeout: 120_000 }, async () => {
+  await withServer(async ({ out, store, client }) => {
+    const media = join(out, "media");
+    const one = join(media, "one.mp4"), two = join(media, "two.mp4"), short = join(media, "short.wav");
+    makeClip(one, 2, { freq: 220 }); makeClip(two, 2, { freq: 220 }); makeTone(short, 0.5, 660);
+    for (const [id, kind, path] of [["clip-one", "video", one], ["clip-two", "video", two], ["short", "audio", short]] as const)
+      index(store, id, kind, id, path);
+    const gap = await client.call("assemble", {
+      asset_ids: ["clip-one", "clip-two"], original_audio_volume: 0,
+      audio_tracks: [{ asset_id: "short" }], audio_coverage: "full",
+    });
+    assert.equal(gap.isError, true);
+    assert.match((gap.content as any[])[0].text, /AUDIO_COVERAGE_INCOMPLETE/);
+
+    const shortStrict = await client.call("assemble", {
+      asset_ids: ["clip-one", "clip-two"], original_audio_volume: 0,
+      audio_tracks: [{ asset_id: "short", duration_seconds: 4 }], duration_policy: "strict",
+    });
+    assert.equal(shortStrict.isError, true);
+    assert.match((shortStrict.content as any[])[0].text, /AUDIO_DURATION_MISMATCH/);
+
+    const partial = await assemble(client, {
+      asset_ids: ["clip-one", "clip-two"], original_audio_volume: 0,
+      audio_tracks: [{ asset_id: "short", duration_seconds: 4 }], duration_policy: "max",
+    });
+    const audit = partial.receipt.timeline_audit;
+    assert.equal(audit.policies.duration_policy, "max");
+    assert.equal(audit.audio.tracks[0].sourceShortfallSeconds, 3.5);
+    assert.equal(audit.audio.tracks[0].actualPlaybackDurationSeconds, 0.5);
+    assert.equal(audit.audio.full_coverage, false);
+    assert.ok(audit.audio.gaps.length >= 1);
+    assert.ok(audit.warnings.some((line: string) => /Duration policy 'max'/.test(line)));
+    assert.equal(partial.receipt.duration_contract.status, "partial");
+  });
+});

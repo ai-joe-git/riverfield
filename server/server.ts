@@ -63,11 +63,11 @@ import { applyH3OptimizedGraph, createH3OptimizedPlan, h3OptimizedProfile, h3Opt
 import { extractRequiredDialogue, validateDialogueContract } from "./dialogue-contract.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, normalize } from "node:path";
 import { loadRegistry, repoRoot, isFileInput, type App } from "./registry.ts";
-import { applyInputs, explainSubmitError, InputError, isFileValue, resolveValues, Runner, type Values } from "./runner.ts";
+import { applyInputs, explainSubmitError, InputError, isFileValue, resolveValues, Runner, type FileValue, type Values } from "./runner.ts";
 import { MAX_WRITER_CHUNK, DEFAULT_WRITER_CHUNK, verifyWriterAssembly, writerChunk, writerModes, writerSystemPrompt } from "./prompt-writer.ts";
 import { History, replayableRequest, type Entry } from "./history.ts";
 import { DirectorStore } from "./director-store.ts";
@@ -121,8 +121,20 @@ import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, build
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
 import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
+import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, validateCreativeBrief, type CompilationRequest, type CompilerReference, type DialogueInput } from "./superprompt-compiler.ts";
+import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery } from "./prompt-compilers.ts";
+import { contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
 
 const root = repoRoot();
+const INTERNAL_SECRET = process.env.RIVERFIELD_INTERNAL_SECRET || process.env.RIVERFIELD_TOKEN || "riverfield-local-internal";
+const INTERNAL_TRANSPORT_FIELDS = ["__riverfield_execution_only", "__riverfield_prompt_b64", "__riverfield_creative_brief", "__riverfield_reference_manifest", "__riverfield_audio_duration_policy"];
+const isTrustedInternal = (req: IncomingMessage) => String(req.headers["x-riverfield-internal"] || "") === INTERNAL_SECRET;
+const isTrustedMcp = (req: IncomingMessage) => isTrustedInternal(req) && String(req.headers["x-riverfield-mcp"] || "") === "1";
+type PendingCompilation = {
+  promptInputId: string;
+  request: CompilationRequest;
+  images: FileValue[];
+};
 const { apps, problems } = loadRegistry(root);
 for (const p of problems.filter((x) => x.severity === "error")) console.error(`[registry] ${p.app}: ${p.message}`);
 const byId = new Map(apps.map((a) => [a.id, a]));
@@ -416,7 +428,9 @@ const runnable = (a: App) => Boolean(a.workflowPath || a.riverflash) && (a.statu
 function publicApp(a: App) {
   const riverflashReadiness = a.riverflash ? riverFlashAppReadiness(a) : null;
   const riverflashModels = new Map((riverflashReadiness?.models ?? []).map((model) => [`${model.dir}/${model.file}`, model]));
-  const ready = runnable(a) && (!a.riverflash || riverflashReadiness?.ready === true);
+  const promptContract = promptCompilerContractForApp(a);
+  const ready = runnable(a) && (!a.riverflash || riverflashReadiness?.ready === true)
+    && (!promptContract.required || promptContract.compiler_ready !== false);
   return {
     requestExample:(()=>{const p=join(a.dir,"request-example.json");return existsSync(p)?JSON.parse(readFileSync(p,"utf8")):null})(),
     id: a.id, name: a.name, section: a.section, summary: a.summary ?? "", status: a.status, pack: a.pack,
@@ -452,6 +466,7 @@ function publicApp(a: App) {
     notes: a.notes ?? null,
     source: a.source ?? null,
     riverflash: a.riverflash ? { ...a.riverflash, pinned_revision: RIVERFLASH_PINNED_REVISION, availability: riverflashReadiness } : null,
+    prompt_contract: promptContract,
   };
 }
 
@@ -2229,7 +2244,7 @@ async function submitWithMemoryAdmission(input: {
     }
   }
 }
-function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
+function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean; compilation?: PendingCompilation; executionOnly?: boolean; durationPolicy?: DurationPolicy } = {}) {
   if(requestKey){
     const old=history.findRequest(requestKey, owner);
     if(old){
@@ -2246,9 +2261,48 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
   void (async () => {
     try {
       await inference.run(app.name, async () => {
+        let runValues = values;
+        if (options.compilation) {
+          const pending = options.compilation;
+          history.begin(entry);
+          history.setProgressStage(entry.id, "Compiling H3 conditioning prompt (SuperPrompt)", 0, 1);
+          const compileStartTime = performance.now();
+          let modelMs = 0;
+          try {
+            // The local Qwen3.8 compiler uses the shared gateway. Park Halogen first so the text
+            // model and the video engine never compete for unified memory.
+            await native.unload();
+            await halogen.parkForComfy(controller.signal);
+            const compiled = await compileH3Prompt({ ...pending.request, images: pending.images, runner: getRunner(), signal: controller.signal });
+
+            modelMs = compiled.record.timing.model_call_ms;
+            history.setCompilation(entry, compiled.record as unknown as Record<string, unknown>);
+            runValues = {
+              ...values,
+              [pending.promptInputId]: compiled.prompt,
+              ...(app.inputs.some((input) => input.id === "prompt_enhancer") ? { prompt_enhancer: false } : {}),
+            };
+            history.updateValues(entry, runValues);
+            history.setProgressStage(entry.id, "H3 conditioning prompt compiled", 1, 1);
+          } catch (error) {
+            const failure = error instanceof PromptCompilationError ? {
+              schema: "riverfield-prompt-compilation-v1", status: "failed", code: error.code, error: error.message,
+              issues: error.issues, details: error.details, brief: pending.request.brief,
+              compiler_implementation: COMPILER_IMPLEMENTATION, compiler_version: COMPILER_VERSION,
+              compiler_model: COMPILER_MODEL, mode: pending.request.mode,
+              timing: { compile_ms: Math.round((performance.now() - compileStartTime) * 10) / 10, model_call_ms: modelMs },
+            } : {
+              schema: "riverfield-prompt-compilation-v1", status: "failed", error: (error as Error).message || String(error),
+              brief: pending.request.brief, compiler_implementation: COMPILER_IMPLEMENTATION,
+              compiler_version: COMPILER_VERSION, compiler_model: COMPILER_MODEL, mode: pending.request.mode,
+            };
+            history.setCompilation(entry, failure);
+            throw error;
+          }
+        }
         // The standalone native Prompt Enhancer is text-only. A video reference or an
         // unavailable runtime keeps the existing ComfyUI graph.
-        if (localPromptEnhancerEligible(app.id, values as Record<string, unknown>)) {
+        if (!options.compilation && localPromptEnhancerEligible(app.id, runValues as Record<string, unknown>)) {
           const local = await runStandalonePromptEnhancer(app, values, controller.signal);
           if (!("fallbackReason" in local)) {
             history.completeText(entry, local.text, { writer: local.writer, node: "halogen" });
@@ -2259,24 +2313,23 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         }
         await native.unload();
         await halogen.parkForComfy(controller.signal);
-        let runValues = values;
         // New recurring identities declared by the plan become durable before the first compose,
         // so every later segment reuses the same bytes and hash.
-        const novelIdentities = persistNovelIdentities(runValues);
+        const novelIdentities = options.executionOnly ? undefined : persistNovelIdentities(runValues);
         if (novelIdentities) entry.render = { ...(entry.render ?? {}), novelIdentities };
         // Existing productions may predate the registry. A consistent T2V run must not proceed
         // with zero identity protection: analyze only the named assets, reuse cached blocks, and
         // fail clearly if the native observer cannot provide them.
-        const initialization = requestKey && studioRenderPreflight.has(requestKey)
+        const initialization = options.executionOnly ? undefined : (requestKey && studioRenderPreflight.has(requestKey)
           ? studioRenderPreflight.get(requestKey)
-          : await ensureLockedBlocksForRun(app, values, (done, total) =>
-              history.setProgressStage(entry.id, "Preparing locked identity blocks", done, total));
+          : await ensureLockedBlocksForRun(app, runValues, (done, total) =>
+              history.setProgressStage(entry.id, "Preparing locked identity blocks", done, total)));
         if (initialization) {
           entry.render = { ...(entry.render ?? {}), lockedBlocksInitialization: initialization };
           history.updateValues(entry, runValues);
         }
         const enhancer = byId.get(app.id.startsWith("ltx-") ? "ltx-prompt-generator" : "prompt-enhancer");
-        if (enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && values.prompt_enhancer === true) {
+        if (!options.compilation && enhancer && app.inputs.some((input) => input.id === "prompt_enhancer") && runValues.prompt_enhancer === true) {
           history.setPreparationProgress(entry.id, 0, 0);
           const mode = String(runValues.prompt_mode ?? (runValues.flex_mode === "ref2va" ? "ref2va" : "t2va"));
           let session: NativeWriterSession | null = null;
@@ -2320,12 +2373,14 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // Riverfield owns the canonical identity bytes: enforce pure T2V, strip any copy an LLM
         // produced, then inject the registry's exact text after every rewriting pass.
         if (options.pureT2V || isPureT2V(runValues as Record<string, unknown>)) runValues = enforcePureT2V(app, runValues as Record<string, unknown>) as Values;
-        const consistency = lockedRunConsistency(app, runValues);
-        runValues = consistency.values;
-        enforceLockedApproval(consistency.report, runValues);
-        if (consistency.report?.applied || consistency.report?.missing.length || consistency.report?.warnings.length) {
-          entry.render = { ...(entry.render ?? {}), lockedBlocks: consistency.report };
-          history.updateValues(entry, runValues);
+        if (!options.executionOnly) {
+          const consistency = lockedRunConsistency(app, runValues);
+          runValues = consistency.values;
+          enforceLockedApproval(consistency.report, runValues);
+          if (consistency.report?.applied || consistency.report?.missing.length || consistency.report?.warnings.length) {
+            entry.render = { ...(entry.render ?? {}), lockedBlocks: consistency.report };
+            history.updateValues(entry, runValues);
+          }
         }
         // Verify the node inputs after native binding and preset application, before submission.
         const prepared = entry.render?.workspacePreparation as {
@@ -2361,15 +2416,68 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         try {
           await following;
           let done = history.entry(entry.id);
+          // Requested-vs-actual duration contract (max_duration vs exact durations/frames). This
+          // records coverage/tolerance and applies the explicit policy; it never touches output bytes.
+          if (done?.status === "succeeded") {
+            const mediaOutput = done.outputs.find((output) => output.type === "video" || output.type === "audio");
+            if (mediaOutput) {
+              const outputPath = history.file(entry.id, mediaOutput.file, owner);
+              if (!outputPath) {
+                const message = `DURATION_CONTRACT_INVALID: output ${mediaOutput.file} is missing on disk.`;
+                history.fail(done, message, "failed", { code: "DURATION_CONTRACT_INVALID", issues: [message] });
+                done = history.entry(entry.id);
+              } else {
+                try {
+                  const contract = await contractForOutput({
+                    app, values: runValues as Record<string, unknown>, path: outputPath,
+                    file: mediaOutput.file, type: mediaOutput.type, policy: options.durationPolicy,
+                  });
+                  history.setDurationContract(done, contract as unknown as Record<string, unknown>);
+                  done = history.entry(entry.id);
+                  const failure = durationContractFailure(contract);
+                  if (failure && done) {
+                    history.fail(done, failure.message, "failed", failure);
+                    done = history.entry(entry.id);
+                  }
+                } catch (error) {
+                  const message = `DURATION_CONTRACT_INVALID: could not measure ${mediaOutput.file}: ${(error as Error).message}`;
+                  history.fail(done!, message, "failed", { code: "DURATION_CONTRACT_INVALID", issues: [message] });
+                  done = history.entry(entry.id);
+                }
+              }
+            }
+          }
           if (app.riverflash && execution) {
             try {
               const receipt = await finalizeRiverFlashReceipt({ app, execution, values: { ...runValues, prompt_enhancer: false },
                 entry: done ?? entry, outDir, job, nativeJob, jobId: job.id });
               if (receipt && done) {
-                history.setReceipt(done, receipt);
+                history.setReceipt(done, { ...receipt,
+                  compilation: done.compilation ?? entry.compilation ?? null,
+                  duration_contract: done.duration_contract ?? null });
                 done = history.entry(entry.id);
               }
             } catch (error) { console.warn(`[${app.id}] receipt: ${(error as Error).message}`); }
+          } else if (options.compilation && done?.status === "succeeded" && !done.receipt) {
+            const targetAppId = execution?.backend === "comfyui" ? execution.targetAppId : app.id;
+            const effective = execution?.backend === "comfyui" ? execution.values : runValues;
+            const scalar = Object.fromEntries(Object.entries(effective).filter(([, value]) =>
+              typeof value === "string" || typeof value === "number" || typeof value === "boolean"));
+            history.setReceipt(done, {
+              schema: "riverfield-generation-receipt-v1", engine: "comfyui", backend: "comfyui",
+              app: targetAppId, requested_app: app.id, workflow: targetAppId,
+              engine_revision: null, adapter_version: null,
+              parameters: { ...scalar, prompt_sha256: createHash("sha256").update(String(effective[options.compilation.promptInputId] ?? "")).digest("hex") },
+              requested_parameters: Object.fromEntries(Object.entries(runValues).filter(([, value]) =>
+                typeof value === "string" || typeof value === "number" || typeof value === "boolean")),
+              effective_parameters: scalar,
+              model_configuration: Object.fromEntries(Object.entries(scalar).filter(([key]) =>
+                /model|unet|clip|vae|adapter|lora|steps|sampler|schedule|shift|cfg|quant|profile/i.test(key))),
+              outputs: done.outputs, compilation: done.compilation ?? null,
+              duration_contract: done.duration_contract ?? null,
+              status: done.status, finished: done.finished,
+            });
+            done = history.entry(entry.id);
           }
           if (nativeJob) { nativeJob.dispose(); forgetRiverFlashJob(nativeJob.id); }
           done = history.entry(entry.id);
@@ -2383,7 +2491,8 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
       const explained = explainSubmitError(app, e);
       const message = explained ?? (e as Error).message ?? String(e);
       console.error(`[${app.id}] ${message}`);
-      if(history.get(entry.id)?.status!=="failed")history.fail(entry, message, controller.signal.aborted?"canceled":"failed");
+      const extra = e instanceof PromptCompilationError ? { code: e.code, issues: e.issues, details: e.details } : {};
+      if(history.get(entry.id)?.status!=="failed")history.fail(entry, message, controller.signal.aborted?"canceled":"failed", extra);
     } finally { runControllers.delete(entry.id); }
   })();
   return history.view(entry);
@@ -2510,7 +2619,7 @@ type AssemblyAudioRequest = {
   refs: Array<{ asset_id: string; production_id: string; sha256: string }>;
 };
 function assemblyAudioRequest(body: {
-  audioTracks?: unknown; originalAudioVolume?: unknown;
+  audioTracks?: unknown; originalAudioVolume?: unknown; audioCoverage?: unknown; durationPolicy?: unknown;
 } | null): AssemblyAudioRequest | undefined {
   const rawTracks = Array.isArray(body?.audioTracks) ? body!.audioTracks as Array<Record<string, unknown>> : [];
   const hasOriginal = body?.originalAudioVolume !== undefined && body?.originalAudioVolume !== null;
@@ -2551,13 +2660,15 @@ function assemblyAudioRequest(body: {
     });
     refs.push({ asset_id: assetId, production_id: found.productionId, sha256 });
   }
-  return { spec: { originalVolume, tracks }, refs };
+  const coverage = body?.audioCoverage === "full" ? "full" : "any";
+  const durationPolicy = body?.durationPolicy === "strict" ? "strict" : "max";
+  return { spec: { originalVolume, tracks, coverage, durationPolicy }, refs };
 }
 /** A deterministic identity for one assembly request, used to reject conflicting request ids.
  *  It is computed from the caller's raw arguments so a completed replay does not depend on the
  *  source assets still being present. */
 function assemblyFingerprint(input: {
-  body: { audioTracks?: unknown; originalAudioVolume?: unknown } | null;
+  body: { audioTracks?: unknown; originalAudioVolume?: unknown; audioCoverage?: unknown; durationPolicy?: unknown } | null;
   assetIds: string[]; segments: Array<{ id: string; file: string }>; productionId: string;
   episodeId?: string; title?: string; category?: string; productionTitle?: string; episodeTitle?: string;
 }) {
@@ -2569,6 +2680,8 @@ function assemblyFingerprint(input: {
     production_title: input.productionTitle ?? null, episode_title: input.episodeTitle ?? null,
     title: input.title ?? null, category: input.category ?? null,
     original_audio_volume: rawTracks.length || hasOriginal ? (hasOriginal ? Number(input.body!.originalAudioVolume) : 1) : null,
+    audio_coverage: input.body?.audioCoverage === "full" ? "full" : "any",
+    duration_policy: input.body?.durationPolicy === "strict" ? "strict" : "max",
     audio_tracks: rawTracks.map((track) => ({
       asset_id: track?.assetId ?? null, production_id: track?.productionId ?? null,
       source_start_seconds: track?.sourceStartSeconds ?? 0, timeline_start_seconds: track?.timelineStartSeconds ?? 0,
@@ -2581,7 +2694,8 @@ function assemblyFingerprint(input: {
 function assemblyReceipt(input: {
   requestId: string; videos: Array<Record<string, unknown>>; audio: AssemblyAudioRequest;
   assembly: { originalAudioVolume: number; duration: number; video: Record<string, unknown>;
-    audio: Record<string, unknown> | null; outputSha256: string; tracks: Array<Record<string, unknown>> };
+    audio: Record<string, unknown> | null; outputSha256: string; tracks: Array<Record<string, unknown>>;
+    timelineAudit?: Record<string, unknown>; durationContract?: Record<string, unknown> };
 }) {
   return {
     request_id: input.requestId || null,
@@ -2602,6 +2716,8 @@ function assemblyReceipt(input: {
       channels: (input.assembly.audio as Record<string, unknown>).channels,
     } : null,
     output_sha256: input.assembly.outputSha256,
+    ...(input.assembly.timelineAudit ? { timeline_audit: input.assembly.timelineAudit } : {}),
+    ...(input.assembly.durationContract ? { duration_contract: input.assembly.durationContract } : {}),
   };
 }
 
@@ -4578,7 +4694,7 @@ const server = createServer(async (req, res) => {
         }
       }
       if (req.method === "POST" && area === "apps" && sub === "run") {
-        const app = byId.get(id);
+        let app = byId.get(id);
         if (!app) return send(res, 404, { error: "unknown app" });
         if (!app.workflowPath && !isRiverFlashApp(app)) throw new InputError(`${app.id} has no workflow yet`);
         if (!runnable(app)) throw new InputError(`${app.id} is a draft; start the server with RIVERFIELD_DRAFTS=1 to run it anyway`);
@@ -4589,19 +4705,67 @@ const server = createServer(async (req, res) => {
         try {
           const request = await toRequest(req);
           const form = await request.formData();
+          const internalTrusted = isTrustedInternal(req);
+          const mcpCall = isTrustedMcp(req);
+          if (!internalTrusted && INTERNAL_TRANSPORT_FIELDS.some((field) => form.has(field)))
+            throw new InputError("Internal execution fields are not accepted from an untrusted client.");
+          const durationPolicyRaw = internalTrusted ? form.get("__riverfield_audio_duration_policy") : null;
+          if (durationPolicyRaw !== null && durationPolicyRaw !== "max" && durationPolicyRaw !== "strict")
+            throw new InputError("duration_policy must be 'max' or 'strict'.");
+          const durationPolicy = durationPolicyRaw === "max" || durationPolicyRaw === "strict" ? durationPolicyRaw as DurationPolicy : undefined;
+          let creativeBriefPayload: Record<string, unknown> | undefined;
+          if (internalTrusted) {
+            const rawPayload = form.get("__riverfield_creative_brief");
+            if (typeof rawPayload === "string" && rawPayload) {
+              try {
+                const parsed = JSON.parse(rawPayload) as unknown;
+                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+                  throw new Error("expected object");
+                creativeBriefPayload = parsed as Record<string, unknown>;
+              } catch { throw new InputError("Invalid internal creative brief payload."); }
+            }
+          }
+          let referenceManifest: Array<Record<string, unknown>> = [];
+          if (internalTrusted) {
+            const rawManifest = form.get("__riverfield_reference_manifest");
+            if (typeof rawManifest === "string" && rawManifest) {
+              try {
+                const parsed = JSON.parse(rawManifest) as unknown;
+                if (!Array.isArray(parsed)) throw new Error("expected array");
+                referenceManifest = parsed.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object" && !Array.isArray(row)));
+              } catch { throw new InputError("Invalid internal reference manifest."); }
+            }
+          }
           const requestValues = await readValues(app, request, form);
+          // H3 Director is a multi-window studio runner. For MCP it is a transparent single-clip
+          // alias to the matching single-window H3 workflow so the mandatory compiler runs once.
+          if (mcpCall && app.id === DWD_DIRECTOR_APP) {
+            const hasImages = Object.keys(requestValues.values).some((key) => /^image\d+$/.test(key) && requestValues.values[key] !== undefined);
+            const target = byId.get(hasImages ? "h3-dwd-ultraframe" : "h3-dwd-t2v");
+            if (!target) throw new InputError("The single-window H3 target workflow is not installed.");
+            const mapped: Values = { ...requestValues.values };
+            const brief = mapped.global_prompt ?? mapped.prompt ?? "";
+            delete mapped.global_prompt;
+            mapped.prompt = brief;
+            requestValues.values = mapped;
+            app = target;
+          }
           // Multipart text fields can normalize line endings. The execution contract accepts an
           // optional base64 transport for the prompt so the exact external bytes reach the graph.
-          const executionOnly = form.get("__riverfield_execution_only") === "1";
-          const exactPrompt = form.get("__riverfield_prompt_b64");
+          const executionOnly = internalTrusted && form.get("__riverfield_execution_only") === "1";
+          const exactPrompt = internalTrusted ? form.get("__riverfield_prompt_b64") : null;
           if (typeof exactPrompt === "string" && exactPrompt) {
             const promptInput = app.inputs.find((input) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
             if (!promptInput) throw new InputError("This workflow has no prompt input for exact prompt transport.");
             requestValues.values[promptInput.id] = Buffer.from(exactPrompt, "base64").toString("utf8");
           }
+          const mcpCompileRequired = mcpCall && isH3CompilerApp(app);
           // The DWD Director is a per-window runner, not one graph: its timeline renders through
           // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
           if (app.id === DWD_DIRECTOR_APP) {
+            if (mcpCompileRequired)
+              throw new InputError("H3_DIRECTOR_MCP_COMPILER_REQUIRED: h3-dwd-director is a multi-window batch runner; call h3-dwd-t2v, h3-dwd-ultraframe, h3-dwd-i2v or h3-dwd-flf2v with a creative brief so the mandatory SuperPrompt compiler can compile the requested clip.",
+                [{ code: "MANDATORY_COMPILER_BYPASS", field: "workflow_id", message: "Use a single-window H3 workflow through MCP" }]);
             const prior = requestValues.requestKey ? history.findRequest(requestValues.requestKey, me) : undefined;
             // A failed/canceled/lost batch is recovered by startDwdBatch: it reopens the parent,
             // reuses verified child windows and submits only the missing/failed ones. Returning
@@ -4783,7 +4947,7 @@ const server = createServer(async (req, res) => {
           // Hard H3 audio invariants, whatever wrote the prompt: an ambience is always present,
           // every <d> line ends with punctuation, a wordless window says [no dialogue] and
           // "silently", and a voice reference longer than 4 s is refused before the GPU.
-          if (!preparedAudit && isH3App(app.id, app.inputs) && !isRiverFlashApp(app)) {
+          if (!mcpCompileRequired && !preparedAudit && isH3App(app.id, app.inputs) && !isRiverFlashApp(app)) {
             // RiverFlash preserves the caller's prompt byte-for-byte; its native backend does not
             // apply the ComfyUI H3 prompt-rewriting guard (and neither does the explicit alternative).
             const changed = guardH3Values(resolved as Record<string, unknown>);
@@ -4823,31 +4987,110 @@ const server = createServer(async (req, res) => {
               return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
             }
           }
-          if (productionAsset && production) {
-            // Auto-initialize an explicitly named production and requested episode only after input,
-            // backend and replay validation. Existing metadata is never overwritten: a differing
-            // production_title/episode_title is a typed conflict error before any job is created.
-            if (productionAsset.sceneId) {
-              let existing: ProductionSnapshot | undefined;
-              try { existing = productions.snapshot(productionAsset.productionId); }
-              catch (error) {
-                if ((error as ProductionError).code === "UNKNOWN_PRODUCTION")
-                  throw new InputError("Unknown scene in this production.");
-                throw error;
-              }
-              const scene = existing.scenes.find((item) => item.id === productionAsset!.sceneId);
-              if (!scene) throw new InputError("Unknown scene in this production.");
-              if (productionAsset.episodeId && scene.episodeId !== productionAsset.episodeId)
-                throw new InputError("The scene belongs to a different episode.");
+          let pendingCompilation: PendingCompilation | undefined;
+          if (mcpCompileRequired) {
+            const forbidden = ["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "enhancer_model", "compiled_prompt", "prompt_b64", "enhance"];
+            for (const field of forbidden) {
+              if (!form.has(field)) continue;
+              throw new InputError(`MANDATORY_COMPILER_BYPASS: ${field} is not accepted for H3 video workflows through MCP. Riverfield's SuperPrompt compiler runs mandatorily.`,
+                [{ code: "MANDATORY_COMPILER_BYPASS", field, message: `${field} is forbidden on MCP H3 execution` }]);
             }
+            if (form.get("preset")) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
+              [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
+            const promptInput = h3CompilerInput(app);
+            if (!promptInput) throw new InputError("CREATIVE_BRIEF_REQUIRED: this H3 workflow has no prompt field for the creative brief.");
+            const rawBrief = typeof resolved[promptInput] === "string" ? String(resolved[promptInput]) : "";
+            const payloadBrief = typeof creativeBriefPayload?.brief === "string" ? creativeBriefPayload.brief.trim() : "";
+            if (payloadBrief && rawBrief.trim() && payloadBrief !== rawBrief.trim())
+              throw new InputError("Pass the creative brief in prompt or creative_brief.brief, not two different briefs.");
+            const briefText = payloadBrief || rawBrief;
+            if (!briefText.trim()) throw new InputError("CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
+              [{ code: "CREATIVE_BRIEF_REQUIRED", field: "prompt", message: "creative brief is required" }]);
+            validateCreativeBrief(briefText);
+            const dialogueRaw = creativeBriefPayload?.dialogue;
+            if (dialogueRaw !== undefined && !Array.isArray(dialogueRaw))
+              throw new InputError("creative_brief.dialogue must be an array.");
+            const dialogue: DialogueInput[] = (Array.isArray(dialogueRaw) ? dialogueRaw : []).map((line, index) => {
+              const row = (line ?? {}) as Record<string, unknown>;
+              const text = typeof row.text === "string" ? row.text.trim() : "";
+              if (!text) throw new InputError(`creative_brief.dialogue[${index}].text is required.`);
+              if (text.length > 2000) throw new InputError(`creative_brief.dialogue[${index}].text is too long.`);
+              return {
+                ...(typeof row.speaker === "string" && row.speaker.trim() ? { speaker: row.speaker.trim().slice(0, 120) } : {}),
+                ...(typeof row.language === "string" && row.language.trim() ? { language: row.language.trim().slice(0, 40) } : {}),
+                text,
+              };
+            });
+            const style = typeof creativeBriefPayload?.style === "string" ? creativeBriefPayload.style.trim().slice(0, 4000) : undefined;
+            const continuity = typeof creativeBriefPayload?.continuity === "string" ? creativeBriefPayload.continuity.trim().slice(0, 4000) : undefined;
+            const readiness = compilerReadiness();
+            if (!readiness.ready) return send(res, 503, {
+              error: `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
+              code: "PROMPT_COMPILER_UNAVAILABLE", retryable: false,
+              details: { compiler: "superprompt-h3", ...readiness },
+            });
+            try {
+              await getRunner().ping();
+            } catch (error) {
+              return send(res, 503, {
+                error: `PROMPT_COMPILER_UNAVAILABLE: ${(error as Error).message}`,
+                code: "PROMPT_COMPILER_UNAVAILABLE", retryable: true,
+                details: { compiler: "superprompt-h3", ...readiness },
+              });
+            }
+            const plan = h3CompilerFrames(app, resolved);
+            const files = h3CompilerReferences(app, resolved);
+            const manifestBySlot = new Map(referenceManifest.filter((row) => typeof row.slot === "string").map((row) => [String(row.slot), row]));
+            const references: CompilerReference[] = files.map((entry, index) => {
+              const meta = manifestBySlot.get(entry.slot);
+              const bytes = entry.file.bytes;
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              if (typeof meta?.sha256 === "string" && meta.sha256 && meta.sha256 !== sha256)
+                throw new InputError(`REFERENCE_MANIFEST_MISMATCH: ${entry.slot} bytes do not match the supplied reference hash.`,
+                  [{ code: "REFERENCE_MANIFEST_MISMATCH", field: entry.slot, message: "reference hash mismatch" }]);
+              return {
+                slot: entry.slot,
+                ...(typeof meta?.asset_id === "string" && meta.asset_id ? { asset_id: meta.asset_id } : {}),
+                ...(typeof meta?.production_id === "string" && meta.production_id ? { production_id: meta.production_id } : {}),
+                label: typeof meta?.label === "string" && meta.label ? meta.label : entry.file.name ?? entry.slot,
+                kind: typeof meta?.kind === "string" ? meta.kind : "image",
+                order: index + 1, sha256, bytes: bytes.byteLength,
+              };
+            });
+            pendingCompilation = {
+              promptInputId: promptInput,
+              images: files.map((entry) => entry.file as FileValue),
+              request: {
+                mode: h3CompilerMode(app, resolved),
+                brief: briefText.trim(),
+                ...(dialogue.length ? { dialogue } : {}),
+                ...(style ? { style } : {}),
+                ...(continuity ? { continuity } : {}),
+                seconds: plan.seconds,
+                frames: plan.frames,
+                references,
+              },
+            };
+          }
+          if (productionAsset && production) {
+            // Auto-initialize an explicitly named production, requested episode and requested scene
+            // only after input, backend and replay validation. Existing metadata is never overwritten:
+            // differing titles/numbers/ownership are typed conflict errors before any job is created.
             if (productionAsset.episodeTitle && !productionAsset.episodeId)
               throw new InputError("episode_title requires episode_id.");
+            if (productionAsset.sceneId && !productionAsset.episodeId)
+              throw new InputError("scene_id requires episode_id.");
+            if ((productionAsset.sceneTitle || productionAsset.sceneNumber !== undefined) && !productionAsset.sceneId)
+              throw new InputError("scene metadata requires scene_id.");
             const actor: Actor = { kind: "agent", id: executionOnly ? "riverfield-mcp" : String(req.headers["x-riverfield-actor"] || "api") };
             const ensured = productions.ensureProductionScope({
               id: productionAsset.productionId,
               ...(productionAsset.productionTitle ? { title: productionAsset.productionTitle } : {}),
               ...(productionAsset.episodeId ? { episodeId: productionAsset.episodeId } : {}),
               ...(productionAsset.episodeTitle ? { episodeTitle: productionAsset.episodeTitle } : {}),
+              ...(productionAsset.sceneId ? { sceneId: productionAsset.sceneId } : {}),
+              ...(productionAsset.sceneTitle ? { sceneTitle: productionAsset.sceneTitle } : {}),
+              ...(productionAsset.sceneNumber !== undefined ? { sceneNumber: productionAsset.sceneNumber } : {}),
             }, actor);
             production = checkedProductionScope(ensured.snapshot, production);
           }
@@ -4867,7 +5110,7 @@ const server = createServer(async (req, res) => {
           const render = renderMetadataFor(app, resolved) ?? undefined;
           const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };
           view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
-            ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V });
+            ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V, compilation: pendingCompilation, executionOnly, durationPolicy });
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
         } finally {
           admitting--;
@@ -4880,12 +5123,16 @@ const server = createServer(async (req, res) => {
           segments?: unknown; planId?: unknown; assetIds?: unknown; productionId?: unknown; episodeId?: unknown;
           productionTitle?: unknown; episodeTitle?: unknown;
           title?: unknown; category?: unknown; registerLibrary?: unknown; requestId?: unknown;
-          audioTracks?: unknown; originalAudioVolume?: unknown } | null;
+          audioTracks?: unknown; originalAudioVolume?: unknown; audioCoverage?: unknown; durationPolicy?: unknown } | null;
         for (const field of ["productionId", "episodeId", "productionTitle", "episodeTitle", "title", "category"] as const) {
           const value = body?.[field];
           if (value !== undefined && value !== null && typeof value !== "string")
             throw new InputError(`${field} must be a string.`);
         }
+        if (body?.audioCoverage !== undefined && body.audioCoverage !== "any" && body.audioCoverage !== "full")
+          throw new InputError("audio_coverage must be 'any' or 'full'.");
+        if (body?.durationPolicy !== undefined && body.durationPolicy !== "max" && body.durationPolicy !== "strict")
+          throw new InputError("duration_policy must be 'max' or 'strict'.");
         const requestId = typeof body?.requestId === "string" ? body.requestId.slice(0, 200) : "";
         const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
         const segments = Array.isArray(body?.segments) ? body.segments as Array<{ id?: unknown; file?: unknown }> : [];
@@ -5183,6 +5430,32 @@ const server = createServer(async (req, res) => {
           res.writeHead(200, { "content-type": p.type, "content-length": p.bytes.byteLength, "cache-control": "no-store" });
           return res.end(p.bytes);
         }
+        if (req.method === "GET" && id && sub === "log") {
+          // Local console diagnostics only: never added to the public MCP media proxy.
+          localAccess(req);
+          const entry = history.get(id, me);
+          if (!entry) return send(res, 404, { error: "unknown run" });
+          const directory = history.directory(id);
+          const file = directory ? join(directory, "riverflash.log") : null;
+          if (!file || !existsSync(file)) return send(res, 200, {
+            run_id: id, available: false, file: null, bytes: 0,
+            reason: "No RiverFlash engine log is recorded for this run (ComfyUI or non-native backend).", text: "", truncated: false,
+          });
+          const size = statSync(file).size;
+          const limit = 512 * 1024;
+          let text: string;
+          let truncated = false;
+          if (size > limit) {
+            const fd = openSync(file, "r");
+            try {
+              const buffer = Buffer.alloc(limit);
+              readSync(fd, buffer, 0, limit, size - limit);
+              text = buffer.toString("utf8");
+            } finally { closeSync(fd); }
+            truncated = true;
+          } else text = readFileSync(file, "utf8");
+          return send(res, 200, { run_id: id, available: true, file: "riverflash.log", bytes: size, reason: null, text, truncated });
+        }
         if (req.method === "POST" && sub === "cancel") {
           const submitted = runControllers.has(id);
           runControllers.get(id)?.abort();
@@ -5209,6 +5482,8 @@ const server = createServer(async (req, res) => {
           return file ? sendFile(req, res, file, "private, max-age=31536000, immutable") : send(res, 404, { error: "evidence not found" });
         }
       }
+      if (area === "prompt-compilers" && req.method === "GET" && !id)
+        return send(res, 200, promptCompilerDiscovery());
       if (area === "gpu") {
         if (req.method === "GET" && !id) return send(res, 200, await gpuStatus(url.searchParams.get("device") === "1"));
         if (id === "workspace" && sub === "release" && req.method === "POST") {
@@ -5313,8 +5588,9 @@ const server = createServer(async (req, res) => {
     if (["MEMORY_PRESSURE", "WORKER_CRASHED", "RENDER_ADMISSION_UNAVAILABLE"].includes(String((e as NodeJS.ErrnoException).code)))
       return send(res, 409, { error: (e as Error).message, code: (e as NodeJS.ErrnoException).code });
     if (e instanceof ProductionError) {
-      const status = e.code === "PRODUCTION_TITLE_CONFLICT" || e.code === "EPISODE_TITLE_CONFLICT" || e.code === "PRODUCTION_EXISTS" ? 409 : 400;
-      return send(res, status, { error: e.message, code: e.code });
+      const conflict = ["PRODUCTION_TITLE_CONFLICT", "EPISODE_TITLE_CONFLICT", "SCENE_TITLE_CONFLICT",
+        "SCENE_NUMBER_CONFLICT", "SCENE_EPISODE_CONFLICT", "PRODUCTION_EXISTS"].includes(e.code);
+      return send(res, conflict ? 409 : 400, { error: e.message, code: e.code });
     }
     if (e instanceof ObservationError) return send(res, 400, { error: e.message, code: e.code });
     if(e instanceof InputError){const body=inputErrorBody(e);if(req.url?.startsWith("/api/agent")){body.error=agent.providers.redact(e);body.issues=body.issues.map(i=>({...i,message:agent.providers.redactText(i.message)}));}return send(res,400,body);}

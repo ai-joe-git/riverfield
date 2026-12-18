@@ -94,7 +94,8 @@ Selecting `backend: "comfyui"` explicitly still uses the existing ComfyUI altern
 5. `TELA_PROGRESS=1` emits `[tela:progress] stage=... step=... steps=... block=... blocks=...
    frames=... width=... height=... stage_ms=...` lines on stderr. The adapter maps them to Riverfield
    progress events alongside log parsing (`stages`, `[tela:perf]`, `cuda_graph captured`, `dwd_adapter`,
-   `clip`).
+   `clip`). A local-only `GET /api/history/:id/log` returns the bounded `riverflash.log` text for the
+   RiverFlash Console; it is not part of the public MCP media proxy.
 6. Cancellation sends `SIGTERM`, escalates to `SIGKILL` after 5 s if needed, and removes the private work
    directory. Timeouts fail the job with `RIVERFLASH_TIMEOUT`; missing binaries/models/revision
    mismatches fail before launch. The temp work directory and staged inputs are always removed after
@@ -113,8 +114,10 @@ receipt contains:
   chars/SHA-256, `upscale`, `upscale_detail`, output dimensions for chained upscale, factor/detail/seed/
   input hash for RelayVSR, and the exact argv);
 - `inputs` (prompt SHA-256, reference slot/name/SHA-256/bytes, or RelayVSR input metadata and hash);
-- `timings` (created/started/finished, queue and wall ms, parsed engine stages and `[tela:perf]`: DiT,
-  VAE, encode, total, peak VRAM, graph status);
+- `timings` (created/started/finished, queue and wall ms, `profile`, `engine_kind`
+  `h3-dwd` or `relayvsr`, explicit `stage_labels`, parsed engine stages and `[tela:perf]`: DiT, VAE,
+  encode, total, peak VRAM, graph status). H3 DWD labels encode/DWD pi-Flow/DWD direct decode;
+  RelayVSR labels input-preprocess/RelayVSR DiT 1-step/RelayVSR Flash VAE decode;
 - `output` (durable History file, bytes, SHA-256, ffprobe metadata: width/height, fps, frame count,
   duration, codecs, audio stream/sample rate/channels/duration);
 - `logs` summary (parsed progress/stages/perf/graph/adapter/attention/clip lines and log byte size);
@@ -123,12 +126,17 @@ receipt contains:
 The output is validated before success: H3 requires the expected output dimensions (base dimensions
 multiplied by the upscale factor when chaining), the expected frame count when ffprobe reports it, and a
 native audio stream. RelayVSR requires preserved frame count, FPS, audio presence and exact expected
-output dimensions. When the request includes a production scope, the normal Riverfield production
-archive path registers the MP4 as a media-library asset (`sourceRunId`, label, category, tags) and the
-MCP `media_search` / `media_inspect` tools can retrieve it. Production asset metadata from
-`media_inspect` includes `sourceRunId` and `source_run` (status, generation receipt and lineage), so a
-chained RelayVSR upscale or later derivative remains traceable to its native receipt. The explicit ComfyUI alternative records a
-receipt with `engine: "comfyui"`, the target app and the same output hash/metadata so the selected
+output dimensions. A `duration_contract` is recorded for every job (requested vs actual duration,
+frames, tolerance, coverage and explicit policy) and included in the receipt; strict mismatches fail
+the job. Compiled H3 runs add the `compilation` record (brief, compiled prompt, compiler/model/
+config, references, hashes and timing) to the receipt. When the request includes a production scope,
+the normal Riverfield production archive path registers the MP4 as a media-library asset
+(`sourceRunId`, label, category, tags) and the MCP `media_search` / `media_inspect` tools can retrieve
+it. Production asset metadata from `media_inspect` includes `sourceRunId` and `source_run` (status,
+generation receipt and lineage), so a chained RelayVSR upscale or later derivative remains traceable
+to its native receipt. The explicit ComfyUI alternative records a receipt with
+`engine: "comfyui"`, the target app, prompt SHA-256, requested/effective parameters, model
+configuration, compilation/duration contract and the same output hash/metadata so the selected
 backend is unambiguous.
 
 ## Validation evidence
@@ -246,3 +254,17 @@ loaded during the native runs). Production scope: `riverflash-native-validation`
 
 The existing explicit ComfyUI alternative remains code-tested (`resolveRiverFlashExecution`
 `backend=comfyui` mapping and receipt path); no ComfyUI inference was run for this native validation.
+
+## SuperPrompt parity and console (2026-12-18)
+
+A later focused comparison ran one identical compiled SuperPrompt prompt, the same two references,
+seed 424242, 73 frames, 864×480 (identical `megapixels: 0.415`), native audio and explicit 2-step
+settings on native RiverFlash and the explicit ComfyUI backend. RiverFlash finished in 79.8 s
+(engine DWD 57.51 s, encode 7.54 s, decode 0.23 s) and ComfyUI in 126.8 s. ComfyUI ASR matched
+`I thought I'd never come back.` exactly; native RiverFlash produced intelligible speech with the
+same opening/closing words (`I thought CTAV would ever come back.`). Details, hashes and preserved
+artifacts are in
+[`validation/superprompt-compiler-parity-20261218.md`](validation/superprompt-compiler-parity-20261218.md).
+
+The independent local console lives in the RiverFlash repository (`console/`); see
+[`riverflash-console.md`](riverflash-console.md).

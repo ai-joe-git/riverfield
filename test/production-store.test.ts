@@ -355,3 +355,70 @@ test("SUITE 404 importer is idempotent, non-destructive and never canonizes", ()
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+test("ensureProductionScope initializes scenes atomically and rejects metadata conflicts without partial writes", () => {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-ensure-scene-"));
+  try {
+    const store = new ProductionStore(out);
+    const first = store.ensureProductionScope({
+      id: "train-film", title: "Train Film", episodeId: "ep-1", episodeTitle: "Episode One",
+      sceneId: "scene-return", sceneTitle: "The Return", sceneNumber: 3,
+    }, actor);
+    assert.equal(first.createdProduction, true);
+    assert.equal(first.createdEpisode, true);
+    assert.equal(first.createdScene, true);
+    assert.equal(first.scene?.id, "scene-return");
+    assert.equal(first.scene?.episodeId, "ep-1");
+    assert.equal(first.scene?.title, "The Return");
+    assert.equal(first.scene?.number, 3);
+    assert.equal(first.snapshot.scenes.length, 1);
+    const events = store.events("train-film").length;
+
+    const again = store.ensureProductionScope({
+      id: "train-film", title: "Train Film", episodeId: "ep-1", episodeTitle: "Episode One",
+      sceneId: "scene-return", sceneTitle: "The Return", sceneNumber: 3,
+    }, actor);
+    assert.equal(again.createdScene, false);
+    assert.equal(again.scene?.title, "The Return");
+    assert.equal(store.events("train-film").length, events, "idempotent scene ensure appends no events");
+
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-1", sceneId: "scene-return", sceneTitle: "Changed",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "SCENE_TITLE_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-1", sceneId: "scene-return", sceneNumber: 9,
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "SCENE_NUMBER_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-1", sceneId: "another-scene", sceneNumber: 3,
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "SCENE_NUMBER_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-2", sceneId: "scene-return",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "SCENE_EPISODE_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", sceneId: "scene-no-episode",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "INVALID_SCENE");
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-1", sceneTitle: "No Scene",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "INVALID_SCENE");
+
+    // A conflict against an existing scene must not leave a newly requested episode behind.
+    const before = store.snapshot("train-film");
+    assert.equal(before.episodes.some((episode) => episode.id === "ep-2"), false);
+    assert.throws(() => store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-2", episodeTitle: "Episode Two", sceneId: "scene-return",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "SCENE_EPISODE_CONFLICT");
+    const after = store.snapshot("train-film");
+    assert.deepEqual(after.episodes.map((episode) => episode.id), before.episodes.map((episode) => episode.id),
+      "rejected scene ownership does not leave a partial episode");
+
+    const second = store.ensureProductionScope({
+      id: "train-film", episodeId: "ep-1", sceneId: "scene-platform", sceneTitle: "Platform",
+    }, actor);
+    assert.equal(second.createdScene, true);
+    assert.equal(second.scene?.number, 4, "implicit scene numbers follow the highest existing number in the episode");
+    assert.equal(second.snapshot.scenes.length, 2);
+    assert.ok(second.snapshot.scenes.every((scene) => scene.episodeId === "ep-1"));
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});

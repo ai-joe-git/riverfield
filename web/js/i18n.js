@@ -5,7 +5,7 @@ import { store } from "./util.js";
 
 const en = {
   "nav.agent": "Agent", "nav.explore": "Explore", "nav.image": "Image", "nav.video": "Video", "nav.audio": "Audio", "nav.3d": "3D", "nav.productions": "Productions", "nav.apps": "Apps", "nav.characters": "Characters", "nav.voices": "Voices", "nav.library": "Library",
-  "nav.vram": "VRAM map", "nav.create": "Create", "nav.lang": "Language",
+  "nav.vram": "VRAM map", "nav.create": "Create", "nav.lang": "Language", "nav.console": "RiverFlash Console (local)",
   "menu.features": "Features", "menu.categories": "Categories", "menu.models": "Models", "menu.used": "{n} apps", "menu.used1": "1 app",
   "tag.featured": "Featured", "tag.new": "New", "tag.draft": "Draft", "tag.top": "Top",
   "gpu.none": "No backend", "gpu.asleep": "GPU asleep", "gpu.waking": "Waking GPU · {s}s", "gpu.ready": "GPU ready", "gpu.failed": "Wake failed",
@@ -114,7 +114,7 @@ const en = {
 
 const es = {
   "nav.agent": "Agente", "nav.explore": "Explorar", "nav.image": "Imagen", "nav.video": "Video", "nav.audio": "Audio", "nav.3d": "3D", "nav.productions": "Producciones", "nav.apps": "Apps", "nav.characters": "Personajes", "nav.voices": "Voces", "nav.library": "Biblioteca",
-  "nav.vram": "Mapa de VRAM", "nav.create": "Crear", "nav.lang": "Idioma",
+  "nav.vram": "Mapa de VRAM", "nav.create": "Crear", "nav.lang": "Idioma", "nav.console": "RiverFlash Console (local)",
   "menu.features": "Funciones", "menu.categories": "Categorías", "menu.models": "Modelos", "menu.used": "{n} apps", "menu.used1": "1 app",
   "tag.featured": "Destacado", "tag.new": "Nuevo", "tag.draft": "Borrador", "tag.top": "Top",
   "gpu.none": "Sin backend", "gpu.asleep": "GPU dormida", "gpu.waking": "Despertando GPU · {s}s", "gpu.ready": "GPU lista", "gpu.failed": "No despertó",

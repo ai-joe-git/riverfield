@@ -2,7 +2,7 @@
 // whether the backend is warm (and wakes it on request; looking never starts it).
 import { el, icon, logoMark, api, popover, closePopover, toast, live } from "./util.js";
 import { t, lang, LANGS, setLang } from "./i18n.js";
-import { byId, FEATURED, menuGroups } from "./catalog.js";
+import { byId, FEATURED, menuGroups, hosted } from "./catalog.js";
 import { attachMenus } from "./menu.js";
 
 export const gpuState = { data: null, listeners: new Set() };
@@ -98,6 +98,8 @@ export function topbar({ onLang }) {
   }
   const vram = el("a", { class: "icon-btn", href: "#/vram", title: t("nav.vram"), "aria-label": t("nav.vram") }, icon("chip"));
   links.set("vram", vram);
+  const consoleLink = hosted ? null : el("a", { class: "icon-btn", href: "http://127.0.0.1:8790", target: "_blank", rel: "noopener",
+    title: t("nav.console"), "aria-label": t("nav.console") }, icon("ext"));
   const langBtn = el("button", { class: "icon-btn", type: "button", title: t("nav.lang"), "aria-label": t("nav.lang") }, icon("globe"));
   langBtn.onclick = () => popover(langBtn, el("div", {}, ...LANGS.map(([code, name]) => el("button", { class: "opt", type: "button", "aria-selected": String(code === lang),
     onclick: () => { closePopover(); setLang(code); onLang(); } }, name, el("span", { class: "chk" }, icon("check"))))), { align: "end" });
@@ -121,7 +123,8 @@ export function topbar({ onLang }) {
       link(t("nav.characters"), "#/characters", "eye"),
       link(t("nav.voices"), "#/voices", "audio"),
       link(t("nav.library"), "#/library", "film"),
-      link(t("nav.vram"), "#/vram", "chip"));
+      link(t("nav.vram"), "#/vram", "chip"),
+      ...(!hosted ? [el("a", { class: "opt", href: "http://127.0.0.1:8790", target: "_blank", rel: "noopener", onclick: closePopover }, icon("ext"), t("nav.console"))] : []));
     const sub = (key) => host.replaceChildren(
       el("button", { class: "opt mmenu-back", type: "button", onclick: root }, icon("chevL"), t(`nav.${key}`)),
       ...menuGroups(key).map((group) => el("div", { class: "mmenu-group" },
@@ -134,7 +137,7 @@ export function topbar({ onLang }) {
     menuBtn,
     el("a", { class: "logo", href: "#/", "aria-label": "RiverField" }, logoMark(), el("span", { class: "word" }, "riverfield")),
     nav,
-    el("div", { class: "nav-right" }, vram, langBtn, gpuPill(), el("a", { class: "btn lime small cta", href: "#/image" }, icon("spark"), t("nav.create"))));
+    el("div", { class: "nav-right" }, consoleLink, vram, langBtn, gpuPill(), el("a", { class: "btn lime small cta", href: "#/image" }, icon("spark"), t("nav.create"))));
   attachMenus(bar, links);
   if (!pollTimer) pollGpu();
   return {

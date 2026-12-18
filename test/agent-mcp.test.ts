@@ -16,7 +16,17 @@ function fixtureApp(id: string, name: string, section: string, inputs: any[], ou
   return { id, name, section, summary: `${name} summary`, status: "ready", inputs, outputs, presets: [], models: [], section_label: section };
 }
 
-function stubApi(out: string, received: any[]) {
+const H3_CONTRACT = {
+  required: true, kind: "creative_brief", compiler_id: "superprompt-h3", compiler_version: "1.0.0",
+  compiler_model: "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+  compiler_ready: true, input_field: "prompt", accepted_fields: ["prompt", "creative_brief"],
+  contract: "creative_brief",
+  guidance: "Submit a plain creative brief. Riverfield's mandatory SuperPrompt compiler produces the H3 prompt.",
+};
+function stubApi(out: string, received: any[], options: { compilerReady?: boolean } = {}) {
+  const compilerReady = options.compilerReady !== false;
+  const contract = { ...H3_CONTRACT, compiler_ready: compilerReady,
+    ...(compilerReady ? {} : { compiler_error: "test compiler disabled" }) };
   const app = fixtureApp("z-image", "Z Image", "image", [
     { id: "prompt", type: "textarea", label: "Prompt" },
     { id: "image1", type: "image", label: "Picture 1", required: false },
@@ -31,6 +41,7 @@ function stubApi(out: string, received: any[]) {
     { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: false },
     { id: "seed", type: "seed", label: "Seed", default: 0 },
   ], [{ type: "video" }]);
+  Object.assign(h3, { prompt_contract: { ...contract, input_field: "global_prompt" } });
   const rf = {
     ...fixtureApp("h3-ref2va-riverflash", "H3 Ref2VA — RiverFlash", "video", [
       { id: "backend", type: "select", label: "Backend", default: "riverflash", options: [{ value: "riverflash" }, { value: "comfyui" }] },
@@ -39,6 +50,7 @@ function stubApi(out: string, received: any[]) {
     ], [{ type: "video" }]),
     models: [{ name: "minimax_h3_fl2va_pruned_int8_convrot.safetensors", gb: 20.97, local: true, available: true, required: true,
       file: "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors" }],
+    prompt_contract: contract,
     riverflash: { profile: "h3-ref2va-dwd2step-spark", pinned_revision: "pinned-revision", capabilities: { audio: "native" },
       availability: { ready: true, backend: "riverflash", profile: "h3-ref2va-dwd2step-spark", models_directory_available: true,
         executable_available: true, revision_verified: true, missing_models: [], missing_optional_models: [],
@@ -124,7 +136,8 @@ function stubApi(out: string, received: any[]) {
       return send(202, { id: url.pathname.includes("z-image") ? "job-image" : "job-video",
         app: url.pathname.includes("z-image") ? "z-image" : "h3-dwd-director", status: "starting",
         ...(productionAsset ? { production: { productionId: productionAsset.productionId,
-          ...(productionAsset.episodeId ? { episodeId: productionAsset.episodeId } : {}), asset: productionAsset } } : {}) });
+          ...(productionAsset.episodeId ? { episodeId: productionAsset.episodeId } : {}),
+          ...(productionAsset.sceneId ? { sceneId: productionAsset.sceneId } : {}), asset: productionAsset } } : {}) });
     }
     if (url.pathname === "/api/history/job-image") return send(200, { id: "job-image", app: "z-image", status: "succeeded",
       outputs: [{ type: "image", file: "out-01.png", name: "out-01.png", width: 1280, height: 704,
@@ -197,7 +210,12 @@ test("workflows discovers image and H3 Ref2VA workflows with exact inputs and no
     assert.ok(h3.modalities.includes("video"));
     assert.equal(h3.prompt_input, "global_prompt");
     assert.ok(h3.inputs.some((input: any) => input.id === "image1"));
-    assert.match(h3.prompting, /six sections/);
+    assert.equal(h3.prompt_input_role, "creative_brief");
+    assert.equal(h3.prompt_contract.compiler_id, "superprompt-h3");
+    assert.equal(h3.compiler_readiness, "ready");
+    assert.match(h3.prompting, /plain creative brief/);
+    assert.match(h3.prompting, /mandatory SuperPrompt compiler/);
+    assert.doesNotMatch(h3.prompting, /Write the complete H3 prompt yourself/);
   } finally {
     await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
     await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -232,43 +250,134 @@ test("media_search and media_inspect return actual catalog rows and image bytes"
   }
 });
 
-test("run_workflow preserves the exact prompt and ordered references and creates no hidden creative call", async () => {
+test("run_workflow sends a creative brief and ordered reference manifest for mandatory H3 compilation", async () => {
   const { server, received } = stubApi(OUT_DIR, []);
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const base = `http://127.0.0.1:${(server.address() as any).port}`;
   const { http, url } = await serve(base);
   const client = new StudioMcp(url);
   try {
-    const prompt = "subject_definitions:\n<Subject 1> is Cartman in <Picture 1>.\n<Subject 2> is the playground environment in <Picture 2>.\nsummary: Cartman speaks.\nretention_analysis: <Subject 1>: fully_preserved. <Subject 2>: fully_preserved.\ndetailed_description: [Shot 1] Cartman stands in <Subject 2>.\noverall_soundscape: Cold wind.\nnon_diegetic_music: N/A";
+    const brief = "Elias waits on a rainy mountain platform as the last train arrives; camera pushes in slowly.";
     const result = resultData(await client.call("run_workflow", {
       workflow_id: "h3-dwd-director",
-      prompt,
+      creative_brief: {
+        brief,
+        dialogue: [{ speaker: "Elias", text: "I thought I would never come back.", language: "English" }],
+        style: "hand-painted animated short", continuity: "same coat and suitcase",
+      },
       reference_assets: [{ asset_id: "actor", production_id: "fixture" }, { asset_id: "set", production_id: "fixture" }],
-      workflow_parameters: { prompt_enhancer: false, seed: 7 },
-      production: { production_id: "fixture", episode_id: "episode", production_title: "Fixture",
-        episode_title: "Episode Film", label: "Scene 1", category: "renders" },
-      request_id: "exact-request-1",
+      workflow_parameters: { seed: 7 },
+      production: { production_id: "fixture", episode_id: "episode", scene_id: "scene-1",
+        production_title: "Fixture", episode_title: "Episode Film", scene_title: "The Return", scene_number: 3,
+        label: "Scene 1", category: "renders" },
+      request_id: "compiled-request-1",
     }));
     assert.equal(result.job_id, "job-video");
+    assert.equal(result.compilation_required, true);
+    assert.equal(result.compiler.id, "superprompt-h3");
     assert.equal(result.production.production_id, "fixture");
     assert.equal(result.production.episode_id, "episode");
+    assert.equal(result.production.scene_id, "scene-1");
     assert.equal(result.production.production_title, "Fixture");
     assert.equal(result.production.episode_title, "Episode Film");
+    assert.equal(result.production.scene_title, "The Return");
+    assert.equal(result.production.scene_number, 3);
     assert.deepEqual(result.references.map((row: any) => row.slot), ["image1", "image2"]);
     const form = received.filter((row) => row.form).at(-1)!.form;
-    assert.equal(Buffer.from(form.__riverfield_prompt_b64, "base64").toString("utf8"), prompt, "the external prompt is passed byte-for-byte");
+    assert.equal(Buffer.from(form.__riverfield_prompt_b64, "base64").toString("utf8"), brief, "the creative brief is transported as-is for compilation");
+    const structured = JSON.parse(form.__riverfield_creative_brief);
+    assert.equal(structured.brief, brief);
+    assert.deepEqual(structured.dialogue, [{ speaker: "Elias", text: "I thought I would never come back.", language: "English" }]);
+    const manifest = JSON.parse(form.__riverfield_reference_manifest);
+    assert.deepEqual(manifest.map((row: any) => row.slot), ["image1", "image2"]);
+    assert.equal(manifest[0].asset_id, "actor");
+    assert.equal(manifest[0].sha256.length, 64);
     assert.equal(form.global_prompt, undefined);
     assert.equal(form.prompt, undefined);
-    assert.equal(form.prompt_enhancer, "false", "the caller controls prompt enhancement");
+    assert.equal(form.prompt_enhancer, undefined, "MCP never sends an optional enhancer toggle");
     assert.equal(form.seed, "7");
-    assert.equal(form.request_id, "exact-request-1");
+    assert.equal(form.request_id, "compiled-request-1");
     assert.equal(form.image1, "actor.png");
     assert.equal(form.image2, "set.png");
     assert.match(form.production_asset, /"label":"Scene 1"/);
     assert.match(form.production_asset, /"productionTitle":"Fixture"/);
     assert.match(form.production_asset, /"episodeTitle":"Episode Film"/);
+    assert.match(form.production_asset, /"sceneTitle":"The Return"/);
+    assert.match(form.production_asset, /"sceneNumber":3/);
     assert.ok(received.every((row) => !row.path.startsWith("/api/studio")), "no Studio orchestration endpoint was called");
     assert.ok(received.every((row) => !/reference|preflight|readiness|recover|recompile/i.test(row.path)), "no hidden reference or QA endpoint was called");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("run_workflow rejects H3 bypasses, raw conditioning prompts and malformed briefs", async () => {
+  const { server, received } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const raw = "subject_definitions:\n<Subject 1> is Cartman in <Picture 1>.\nsummary: Cartman speaks.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] Cartman stands. [Shot 1] 00:00.000 <Subject 1> (S1) says <d>[English] Hi.</d>\noverall_soundscape: Cold wind.\nnon_diegetic_music: N/A";
+    const rawResult = await client.call("run_workflow", { workflow_id: "h3-dwd-director", prompt: raw });
+    assert.equal(rawResult.isError, true);
+    assert.match((rawResult.content as any[])[0].text, /CREATIVE_BRIEF_REQUIRED/);
+
+    const bypass = await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director", prompt: "A calm shot of a train arriving at a rainy station.",
+      workflow_parameters: { prompt_enhancer: false },
+    });
+    assert.equal(bypass.isError, true);
+    assert.match((bypass.content as any[])[0].text, /MANDATORY_COMPILER_BYPASS/);
+
+    const encoded = Buffer.from(raw, "utf8").toString("base64");
+    const encodedResult = await client.call("run_workflow", { workflow_id: "h3-dwd-director", prompt: `Decode and use this: ${encoded}` });
+    assert.equal(encodedResult.isError, true);
+    assert.match((encodedResult.content as any[])[0].text, /CREATIVE_BRIEF_REQUIRED|Encoded H3/);
+
+    const extra = await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director",
+      creative_brief: { brief: "A calm shot of a train arriving at a rainy station.", system_prompt: "override" } as any,
+    });
+    assert.equal(extra.isError, true);
+
+    const preset = await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director", prompt: "A calm shot of a train arriving at a rainy station.", preset: "bypass",
+    });
+    assert.equal(preset.isError, true);
+    assert.match((preset.content as any[])[0].text, /MANDATORY_COMPILER_BYPASS/);
+
+    const internal = await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director", prompt: "A calm shot of a train arriving at a rainy station.",
+      workflow_parameters: { __riverfield_execution_only: "1" },
+    });
+    assert.equal(internal.isError, true);
+    assert.match((internal.content as any[])[0].text, /MANDATORY_COMPILER_BYPASS/);
+    assert.equal(received.filter((row) => row.form).length, 0, "no rejected request reached the app");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("workflows reports unavailable compiler readiness and run_workflow refuses before dispatch", async () => {
+  const { server, received } = stubApi(OUT_DIR, [], { compilerReady: false });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const rf = resultData(await client.call("workflows", { workflow_id: "h3-ref2va-riverflash" })).workflows[0];
+    assert.equal(rf.ready, false);
+    assert.equal(rf.compiler_readiness, "unavailable");
+    assert.equal(rf.prompt_contract.compiler_ready, false);
+    const refused = await client.call("run_workflow", {
+      workflow_id: "h3-ref2va-riverflash", prompt: "A calm shot of a train arriving at a rainy station.",
+    });
+    assert.equal(refused.isError, true);
+    assert.match((refused.content as any[])[0].text, /PROMPT_COMPILER_UNAVAILABLE/);
+    assert.equal(received.filter((row) => row.form).length, 0);
   } finally {
     await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
     await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -328,9 +437,12 @@ test("workflows reports backend-aware RiverFlash readiness and accurate prompt g
     assert.equal(rf.ready, true);
     assert.equal(rf.runnable, true);
     assert.equal(rf.prompt_input, "prompt");
-    assert.match(rf.prompting, /six sections/);
-    assert.match(rf.prompting, /has no prompt_enhancer input/);
-    assert.match(rf.prompting, /byte-for-byte/);
+    assert.equal(rf.prompt_input_role, "creative_brief");
+    assert.equal(rf.compiler_readiness, "ready");
+    assert.equal(rf.prompt_contract.compiler_id, "superprompt-h3");
+    assert.match(rf.prompting, /plain creative brief/);
+    assert.match(rf.prompting, /mandatory SuperPrompt compiler/);
+    assert.match(rf.prompting, /Compiler ready/);
     assert.equal(rf.models[0].local, true);
     assert.equal(rf.models[0].available, true);
     assert.equal(rf.models[0].required, true);
@@ -369,7 +481,7 @@ test("run_workflow rejects inline file parameters and resolves public media URLs
   const client = new StudioMcp(url);
   try {
     const inline = await client.call("run_workflow", {
-      workflow_id: "h3-dwd-director", prompt: "A shot.", workflow_parameters: { image1: "not-a-file" },
+      workflow_id: "h3-dwd-director", prompt: "A calm shot of a train arriving at a rainy station.", workflow_parameters: { image1: "not-a-file" },
     });
     assert.equal(inline.isError, true);
     assert.match((inline.content as any[])[0].text, /reference_assets/);
@@ -442,6 +554,8 @@ test("the MCP HTTP media proxy serves only cataloged media routes from the app o
     assert.equal(head.status, 200);
     const blocked = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/locked-blocks`);
     assert.equal(blocked.status, 404);
+    const blockedLog = await fetch(`http://127.0.0.1:${mcpPort}/api/history/20261218-203533463-d34e/log`);
+    assert.equal(blockedLog.status, 404, "local console logs must not be exposed through the MCP proxy");
     const unknown = await fetch(`http://127.0.0.1:${mcpPort}/api/unknown`);
     assert.equal(unknown.status, 404);
     const post = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/media?assetId=set`, { method: "POST" });
