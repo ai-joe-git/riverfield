@@ -12,7 +12,11 @@ MCP `job` response.
 - Inputs bound to `max_duration` (Music / Music Turbo / YuE2 apps) have **max semantics** and
   `intent: "up_to"`. The requested value is an upper bound, not an exact promise.
 - Duration/frame inputs on video and other media are **exact semantics** (`intent: "exact"`); H3
-  frame counts are converted at 24 fps.
+  frame counts are converted at 24 fps. For H3 `duration` inputs, the requested seconds are snapped
+  to the native `5+17n` frame grid; the contract records the original `requested_seconds`, the
+  snapped `expected_seconds`/`expected_frames`, and `snap_delta_seconds`, then compares actual
+  output against the snapped expected duration. For example, a 2 s request resolves to 56 frames =
+  2.333333 s on the H3 grid and is not falsely rejected as a 0.333 s overrun.
 - Every contract records `requested_seconds`, `actual_seconds`, actual frames when fps is known,
   `tolerance_seconds`, `delta_seconds`, `coverage_ratio`, `within_tolerance`, `policy`, `status`
   (`ok`, `short`, `long`, `unknown`), a warning when outside tolerance, the output file/type, and a

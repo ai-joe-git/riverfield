@@ -60,10 +60,27 @@ test("exact video duration/frame contracts tolerate container rounding and rejec
   });
   assert.equal(ok.status, "ok");
   assert.equal(ok.policy, "strict");
-  assert.equal(ok.delta_seconds, 0.05);
+  assert.equal(ok.requested_seconds, 12.2);
+  assert.equal(ok.expected_seconds, 12.25);
+  assert.equal(ok.expected_frames, 294);
+  assert.equal(ok.snap_delta_seconds, 0.05);
+  assert.equal(ok.delta_seconds, 0);
+  assert.equal(ok.requested_delta_seconds, 0.05);
   assert.equal(ok.tolerance_seconds, 0.15);
   assert.equal(ok.actual_frames, 294);
   assert.equal(durationContractFailure(ok), null);
+
+  const snapped = buildDurationContract({
+    app: rf, values: { duration: 2 }, actualSeconds: 2.333333,
+    output: { file: "out-01.mp4", type: "video" }, fpsHint: 24,
+  });
+  assert.equal(snapped.status, "ok");
+  assert.equal(snapped.requested_seconds, 2);
+  assert.equal(snapped.expected_seconds, 56 / 24);
+  assert.equal(snapped.expected_frames, 56);
+  assert.equal(snapped.actual_frames, 56);
+  assert.equal(snapped.snap_delta_seconds, 0.333333);
+  assert.equal(durationContractFailure(snapped), null);
 
   const long = buildDurationContract({
     app: rf, values: { duration: 12.2 }, actualSeconds: 15,

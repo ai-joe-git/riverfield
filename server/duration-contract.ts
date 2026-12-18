@@ -6,6 +6,7 @@
 // pads or replaces media: the output bytes are untouched.
 import type { App } from "./registry.ts";
 import { probe } from "./media.ts";
+import { nativeFramesForSeconds } from "./riverflash-backend.ts";
 
 export type DurationPolicy = "max" | "strict";
 
@@ -18,10 +19,14 @@ export type DurationContract = {
   intent: "up_to" | "exact" | "partial";
   requested_seconds: number | null;
   requested_frames: number | null;
+  expected_seconds: number | null;
+  expected_frames: number | null;
+  snap_delta_seconds: number;
   actual_seconds: number;
   actual_frames: number | null;
   tolerance_seconds: number;
   delta_seconds: number;
+  requested_delta_seconds: number;
   coverage_ratio: number | null;
   within_tolerance: boolean;
   policy: DurationPolicy;
@@ -44,7 +49,11 @@ type DurationInput = {
   semantics: "max" | "exact";
   requestedSeconds: number;
   requestedFrames: number | null;
+  expectedSeconds: number;
+  expectedFrames: number | null;
+  snapDeltaSeconds: number;
   fps: number;
+  grid?: string;
 };
 
 const finitePositive = (value: unknown): number | null => {
@@ -60,7 +69,8 @@ export function resolveDurationInput(app: Pick<App, "id" | "inputs">, values: Re
     if (requested === null) continue;
     return {
       inputId: input.id, boundField: "max_duration", semantics: "max",
-      requestedSeconds: requested, requestedFrames: null, fps: 0,
+      requestedSeconds: requested, requestedFrames: null,
+      expectedSeconds: requested, expectedFrames: null, snapDeltaSeconds: 0, fps: 0,
     };
   }
   // Frame-count video workflows: frames are the exact native unit; container fps is fixed by the
@@ -70,9 +80,11 @@ export function resolveDurationInput(app: Pick<App, "id" | "inputs">, values: Re
   if (framesInput && requestedFrames !== null) {
     const declaredFps = finitePositive(values.fps);
     const fps = declaredFps ?? (app.id.startsWith("h3-") ? 24 : 24);
+    const roundedFrames = Math.round(requestedFrames);
     return {
       inputId: "frames", boundField: "frames", semantics: "exact",
-      requestedSeconds: requestedFrames / fps, requestedFrames: Math.round(requestedFrames), fps,
+      requestedSeconds: roundedFrames / fps, requestedFrames: roundedFrames,
+      expectedSeconds: roundedFrames / fps, expectedFrames: roundedFrames, snapDeltaSeconds: 0, fps,
     };
   }
   // Plain duration or seconds inputs that are not max_duration bounds. Music apps bind seconds to
@@ -83,9 +95,21 @@ export function resolveDurationInput(app: Pick<App, "id" | "inputs">, values: Re
     const requested = finitePositive(values[id] ?? input.default);
     if (requested === null) continue;
     const fps = finitePositive(values.fps) ?? (app.id.startsWith("h3-") ? 24 : 0);
+    // H3 video duration inputs snap to the native 5+17n frame grid. The expected duration is the
+    // snapped frame count, while requested_seconds preserves what the caller originally asked for.
+    if (app.id.startsWith("h3-") && id === "duration" && fps === 24) {
+      const expectedFrames = nativeFramesForSeconds(requested);
+      const expectedSeconds = expectedFrames / fps;
+      return {
+        inputId: id, boundField: id, semantics: "exact",
+        requestedSeconds: requested, requestedFrames: null,
+        expectedSeconds, expectedFrames, snapDeltaSeconds: expectedSeconds - requested, fps, grid: "5+17n",
+      };
+    }
     return {
       inputId: id, boundField: id, semantics: "exact",
-      requestedSeconds: requested, requestedFrames: null, fps,
+      requestedSeconds: requested, requestedFrames: null,
+      expectedSeconds: requested, expectedFrames: null, snapDeltaSeconds: 0, fps,
     };
   }
   return null;
@@ -109,8 +133,9 @@ export function buildDurationContract(input: {
     return {
       schema: "riverfield-duration-contract-v1",
       app: input.app.id, input_id: null, bound_field: null, semantics: "unknown", intent: "partial",
-      requested_seconds: null, requested_frames: null, actual_seconds: actualSeconds,
-      actual_frames: actualFrames, tolerance_seconds: 0, delta_seconds: 0, coverage_ratio: null,
+      requested_seconds: null, requested_frames: null, expected_seconds: null, expected_frames: null,
+      snap_delta_seconds: 0, actual_seconds: actualSeconds,
+      actual_frames: actualFrames, tolerance_seconds: 0, delta_seconds: 0, requested_delta_seconds: 0, coverage_ratio: null,
       within_tolerance: true, policy: input.policy ?? "max", status: "unknown", warning: null,
       message: `No requested duration field is declared by ${input.app.id}; recorded actual duration ${actualSeconds.toFixed(3)} s.`,
       recommended_action: null,
@@ -121,8 +146,10 @@ export function buildDurationContract(input: {
     ? Math.max(0.5, resolved.requestedSeconds * 0.05)
     : Math.max(0.15, resolved.fps > 0 ? 1 / resolved.fps : 0.15);
   const round = (value: number) => Math.round(value * 1e6) / 1e6;
-  const delta = round(actualSeconds - resolved.requestedSeconds);
-  const coverage = resolved.requestedSeconds > 0 ? round(actualSeconds / resolved.requestedSeconds) : null;
+  const expectedSeconds = resolved.expectedSeconds;
+  const delta = round(actualSeconds - expectedSeconds);
+  const requestedDelta = round(actualSeconds - resolved.requestedSeconds);
+  const coverage = expectedSeconds > 0 ? round(actualSeconds / expectedSeconds) : null;
   let status: DurationContract["status"] = "ok";
   if (resolved.semantics === "max") {
     if (delta > tolerance) status = "long";
@@ -134,11 +161,17 @@ export function buildDurationContract(input: {
   const intent = resolved.semantics === "max" ? "up_to" : "exact";
   let message: string;
   if (within) {
+    const target = resolved.expectedSeconds !== resolved.requestedSeconds
+      ? ` (requested ${resolved.requestedSeconds.toFixed(3)} s snapped on the ${resolved.grid} H3 grid to ${resolved.expectedFrames} frames = ${expectedSeconds.toFixed(3)} s)`
+      : "";
     message = resolved.semantics === "max"
       ? `Requested maximum ${resolved.requestedSeconds.toFixed(3)} s; actual ${actualSeconds.toFixed(3)} s (${Math.round((coverage ?? 0) * 100)}% coverage) within tolerance ${tolerance.toFixed(3)} s.`
-      : `Requested ${resolved.requestedSeconds.toFixed(3)} s; actual ${actualSeconds.toFixed(3)} s within tolerance ${tolerance.toFixed(3)} s.`;
+      : `Requested ${resolved.requestedSeconds.toFixed(3)} s${target}; actual ${actualSeconds.toFixed(3)} s within tolerance ${tolerance.toFixed(3)} s.`;
   } else {
-    message = `${resolved.semantics === "max" ? "Maximum" : "Requested"} ${resolved.requestedSeconds.toFixed(3)} s, actual ${actualSeconds.toFixed(3)} s (${delta >= 0 ? "+" : ""}${delta.toFixed(3)} s, ${Math.round((coverage ?? 0) * 100)}% coverage) exceeds tolerance ${tolerance.toFixed(3)} s.`;
+    const target = resolved.expectedSeconds !== resolved.requestedSeconds
+      ? ` (requested ${resolved.requestedSeconds.toFixed(3)} s snapped on the ${resolved.grid} H3 grid to ${resolved.expectedFrames} frames = ${expectedSeconds.toFixed(3)} s)`
+      : "";
+    message = `${resolved.semantics === "max" ? "Maximum" : "Requested"} ${resolved.requestedSeconds.toFixed(3)} s${target}, actual ${actualSeconds.toFixed(3)} s (${delta >= 0 ? "+" : ""}${delta.toFixed(3)} s from expected, ${Math.round((coverage ?? 0) * 100)}% coverage) exceeds tolerance ${tolerance.toFixed(3)} s.`;
   }
   const warning = within
     ? null
@@ -152,8 +185,10 @@ export function buildDurationContract(input: {
     app: input.app.id, input_id: resolved.inputId, bound_field: resolved.boundField,
     semantics: resolved.semantics, intent,
     requested_seconds: resolved.requestedSeconds, requested_frames: resolved.requestedFrames,
+    expected_seconds: expectedSeconds, expected_frames: resolved.expectedFrames ?? actualFrames,
+    snap_delta_seconds: round(resolved.snapDeltaSeconds),
     actual_seconds: actualSeconds, actual_frames: actualFrames,
-    tolerance_seconds: tolerance, delta_seconds: delta, coverage_ratio: coverage,
+    tolerance_seconds: tolerance, delta_seconds: delta, requested_delta_seconds: requestedDelta, coverage_ratio: coverage,
     within_tolerance: within, policy, status, warning, message, recommended_action: recommended,
     output: { file: input.output.file, type: input.output.type, duration_seconds: actualSeconds, fps, frames: actualFrames },
   };
