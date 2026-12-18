@@ -77,6 +77,8 @@ export type Entry = {
   productionAssetIds?: string[];
   /** Native local-writer evidence: backend, model, prompt/reference hashes and actual parameters. */
   writer?: LocalWriterReceipt[];
+  /** Generation receipt: actual backend, pinned engine revision, parameters, timings, file hash and output metadata. */
+  receipt?: Record<string, unknown>;
   error: { message: string; class_type?: string | null; node?: string | null } | null;
   /** Per-node wall time observed from the backend's own progress stream. Cheap: it never asks
    *  the device to synchronize. `ms` is set only when an actual ComfyUI execution boundary
@@ -437,6 +439,12 @@ export class History {
     this.save(entry);
   }
 
+  /** Record the immutable generation receipt for native/alternative backend accounting. */
+  setReceipt(entry: Entry, receipt: Record<string, unknown>): void {
+    entry.receipt = receipt;
+    this.save(entry);
+  }
+
   /** Replace the recorded non-file values after a prompt preflight enhances a director timeline. */
   updateValues(entry: Entry, values: Values): void {
     const shown: Record<string, unknown> = { ...entry.values };
@@ -505,6 +513,8 @@ export class History {
     live.job = job;
     entry.job = job.id;
     entry.status = normStatus(job.status);
+    if (job.startedAt) entry.started = job.startedAt.toISOString();
+    else if (entry.status === "running") entry.started ??= new Date().toISOString();
     this.save(entry);
     if (live.cancelRequested) await job.cancel().catch(() => {});
 

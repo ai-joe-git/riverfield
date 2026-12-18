@@ -119,6 +119,14 @@ function compactWorkflow(app: Any) {
     prompting: promptingGuide(app),
     inputs: inputs.map(compactInput),
     ...(app.notes && String(app.notes).length <= 1200 ? { notes: app.notes } : {}),
+    ...(app.riverflash ? { backend: {
+      adapter: "riverflash",
+      default: "riverflash",
+      profile: app.riverflash.profile,
+      explicit_alternative: app.riverflash.comfyui_app ?? null,
+      pinned_revision: app.riverflash.pinned_revision ?? null,
+      capabilities: app.riverflash.capabilities ?? null,
+    } } : {}),
   };
 }
 
@@ -435,6 +443,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
           ...(output.fps ? { fps: output.fps } : {}), ...(output.audio !== undefined ? { audio: output.audio } : {}),
           ...(output.hash ? { sha256: output.hash } : {}) })),
         ...(entry.production_assets ? { production_assets: entry.production_assets } : {}),
+        ...(entry.receipt ? { receipt: entry.receipt } : {}),
       }, true);
     } catch (error) { return fail(error); }
   });

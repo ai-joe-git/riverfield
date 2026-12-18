@@ -94,6 +94,31 @@
         }
       }
     },
+    "riverflash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile"
+      ],
+      "description": "Dedicated native RiverFlash backend profile. Apps with this block may run without a ComfyUI workflow; ComfyUI remains available only through an explicit backend choice.",
+      "properties": {
+        "profile": {
+          "enum": [
+            "h3-ref2va-dwd2step-spark",
+            "relayvsr-upscale"
+          ]
+        },
+        "comfyui_app": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Existing ComfyUI app used only when the caller explicitly selects backend=comfyui."
+        },
+        "capabilities": {
+          "type": "object",
+          "description": "Honest supported/unsupported capability declarations exposed by workflows."
+        }
+      }
+    },
     "modes": {
       "type": "array",
       "minItems": 2,

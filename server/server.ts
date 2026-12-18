@@ -120,6 +120,7 @@ import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
+import {checkRiverFlashAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
 
 const root = repoRoot();
 const { apps, problems } = loadRegistry(root);
@@ -259,8 +260,11 @@ const history = new History(join(outDir, "history"), {
     const graph = app.graph ?? {};
     return { outputs: app.outputs.map((o) => o.node), nodes: Object.keys(graph).length, classOf: (n) => graph[n]?.class_type ?? null };
   },
-  frames: (jobId, signal) => getRunner().frames(jobId, signal),
-  recheck: (jobId) => getRunner().jobs().get(jobId),
+  frames: (jobId, signal) => {
+    const native = nativeRiverFlashJob(jobId);
+    return native ? native.frames(signal) : getRunner().frames(jobId, signal);
+  },
+  recheck: async (jobId) => nativeRiverFlashJob(jobId) ?? await getRunner().jobs().get(jobId),
 });
 const flags = new Flags(join(root, "lab", "flags.json"), apps);
 const directors = new DirectorStore(outDir, byId);
@@ -407,7 +411,7 @@ function loadExamples(): Record<string, unknown> {
   }
 }
 
-const runnable = (a: App) => Boolean(a.workflowPath) && (a.status === "ready" || draftsAllowed);
+const runnable = (a: App) => Boolean(a.workflowPath || a.riverflash) && (a.status === "ready" || draftsAllowed);
 
 function publicApp(a: App) {
   return {
@@ -438,6 +442,7 @@ function publicApp(a: App) {
     credits: a.credits ?? [],
     notes: a.notes ?? null,
     source: a.source ?? null,
+    riverflash: a.riverflash ? { ...a.riverflash, pinned_revision: RIVERFLASH_PINNED_REVISION } : null,
   };
 }
 
@@ -2159,19 +2164,28 @@ async function waitForMemoryAdmission(signal: AbortSignal, attempt: number) {
   });
   signal.throwIfAborted();
 }
+type SubmittedJob = {
+  job: import("./history.ts").JobLike;
+  execution: RiverFlashExecutionPlan | null;
+  nativeJob: import("./riverflash-backend.ts").RiverFlashJob | null;
+};
 async function submitWithMemoryAdmission(input: {
   app: App; values: Values; preset?: string;
   verifyGraph?: (graph: App["graph"]) => void; verifyRuntime?: () => Promise<void>;
   entry: Entry; signal: AbortSignal; admit?: boolean;
-}) {
+}): Promise<SubmittedJob> {
   // A Studio-preflight render already admitted with its own profile just before startRun.
   const h3Video = input.admit !== false && !guard.hosted && input.app.section === "video" && input.app.id.includes("h3");
+  const riverExecution = resolveRiverFlashExecution(input.app, input.values, (id) => byId.get(id));
+  const native = riverExecution?.backend === "riverflash";
+  const needsAdmission = native ? (input.admit !== false && !guard.hosted) : h3Video;
   let attempt = 0;
   for (;;) {
     input.signal.throwIfAborted();
-    if (h3Video) {
-      try { await getRunner().admitRender(input.app.id); }
-      catch (error) {
+    if (needsAdmission) {
+      try {
+        await getRunner().admitRender(riverExecution?.backend === "comfyui" ? riverExecution.targetAppId : input.app.id);
+      } catch (error) {
         if (!isMemoryAdmission(error)) throw error;
         history.setQueue(input.entry.id, 0);
         history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
@@ -2180,18 +2194,32 @@ async function submitWithMemoryAdmission(input: {
       }
     }
     try {
-      const job = await getRunner().submit(input.app, input.values, input.preset, input.verifyGraph, input.verifyRuntime);
+      if (riverExecution?.backend === "riverflash") {
+        // The existing gateway admission has confirmed RAM/GTT headroom and no text lease.
+        // Release any cached ComfyUI models before launching the native HIP process; the
+        // one-at-a-time InferenceQueue prevents overlap with ComfyUI or text inference.
+        await getRunner().release(input.signal);
+        const nativeJob = await startRiverFlashJob({
+          app: input.app, plan: riverExecution, values: input.values, entry: input.entry,
+          outDir, signal: input.signal,
+        });
+        history.setQueue(input.entry.id, null);
+        return { job: nativeJob, execution: riverExecution, nativeJob };
+      }
+      const target = riverExecution?.backend === "comfyui" ? byId.get(riverExecution.targetAppId) : input.app;
+      if (!target) throw new InputError(`RIVERFLASH_COMFYUI_UNAVAILABLE: target app ${riverExecution?.backend === "comfyui" ? riverExecution.targetAppId : input.app.id} is not installed.`);
+      const job = await getRunner().submit(target, riverExecution?.backend === "comfyui" ? riverExecution.values : input.values,
+        input.preset, input.verifyGraph, input.verifyRuntime);
       history.setQueue(input.entry.id, null);
-      return job;
+      return { job, execution: riverExecution, nativeJob: null };
     } catch (error) {
-      if (!h3Video || !isMemoryAdmission(error)) throw error;
+      if (!needsAdmission || !isMemoryAdmission(error)) throw error;
       history.setQueue(input.entry.id, 0);
       history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
       await waitForMemoryAdmission(input.signal, attempt++);
     }
   }
 }
-
 function startRun(app: App, values: Values, preset?: string, requestKey?: string, owner?: string, meta?: {render?:Record<string,unknown>;lineage?:Record<string,unknown>;production?:RenderProductionScope}, options: { pureT2V?: boolean } = {}) {
   if(requestKey){
     const old=history.findRequest(requestKey, owner);
@@ -2298,7 +2326,7 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         // park. The render must start only after Halogen is verified gone and its GTT is released.
         await halogen.parkForComfy(controller.signal);
         controller.signal.throwIfAborted();
-        const job = await submitWithMemoryAdmission({
+        const submitted = await submitWithMemoryAdmission({
           app, values: { ...runValues, prompt_enhancer: false }, preset, entry, signal: controller.signal,
           admit: !(requestKey && studioRenderPreflight.has(requestKey)),
           verifyGraph: prepared || imageText || h3Profile ? graph => {
@@ -2312,6 +2340,7 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
           } : undefined,
           verifyRuntime: h3Profile ? () => verifyH3OptimizedRuntime(getRunner(), h3Profile) : undefined,
         });
+        const { job, execution, nativeJob } = submitted;
         if (h3Profile?.applied)
           history.setRender(entry, { ...(entry.render ?? {}), h3Profile: { id: h3Profile.id, templateSha256: h3Profile.templateSha256,
             nonce: h3Profile.nonce, guard: h3Profile.guardId, release: h3Profile.releaseId,
@@ -2320,10 +2349,26 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
         if (prepared) workspaceProduction.linkRender(entry.id, prepared.preparationId, prepared.prompts, job.id);
         if(controller.signal.aborted) await history.cancel(entry.id);
         contact();
-        await following;
-        const done=history.get(entry.id);
-        if(done?.status==="succeeded") indexProductionRun(done, owner);
-        if(done?.status==="failed")throw new Error(done.error?.message||"Workflow failed");
+        try {
+          await following;
+          let done = history.entry(entry.id);
+          if (app.riverflash && execution) {
+            try {
+              const receipt = await finalizeRiverFlashReceipt({ app, execution, values: { ...runValues, prompt_enhancer: false },
+                entry: done ?? entry, outDir, job, nativeJob, jobId: job.id });
+              if (receipt && done) {
+                history.setReceipt(done, receipt);
+                done = history.entry(entry.id);
+              }
+            } catch (error) { console.warn(`[${app.id}] receipt: ${(error as Error).message}`); }
+          }
+          if (nativeJob) { nativeJob.dispose(); forgetRiverFlashJob(nativeJob.id); }
+          done = history.entry(entry.id);
+          if(done?.status==="succeeded") indexProductionRun(done, owner);
+          if(done?.status==="failed")throw new Error(done.error?.message||"Workflow failed");
+        } finally {
+          if (nativeJob) { nativeJob.dispose(); forgetRiverFlashJob(nativeJob.id); }
+        }
       },controller.signal,position=>history.setQueue(entry.id,position));
     } catch (e) {
       const explained = explainSubmitError(app, e);
@@ -4509,7 +4554,7 @@ const server = createServer(async (req, res) => {
       if (req.method === "POST" && area === "apps" && sub === "run") {
         const app = byId.get(id);
         if (!app) return send(res, 404, { error: "unknown app" });
-        if (!app.workflowPath) throw new InputError(`${app.id} has no workflow yet`);
+        if (!app.workflowPath && !isRiverFlashApp(app)) throw new InputError(`${app.id} has no workflow yet`);
         if (!runnable(app)) throw new InputError(`${app.id} is a draft; start the server with RIVERFIELD_DRAFTS=1 to run it anyway`);
         const refused = guard.refuse(activeRuns());
         if (refused) return send(res, 429, { error: refused });
@@ -4698,10 +4743,13 @@ const server = createServer(async (req, res) => {
           } else if (workspaceManaged && (resolved.prompt_enhancer === true || batchAudit)) {
             throw new InputError("This managed render requires native prompt preparation before GPU dispatch.");
           }
+          const riverExecution = resolveRiverFlashExecution(app, resolved, (targetId) => byId.get(targetId));
           // Hard H3 audio invariants, whatever wrote the prompt: an ambience is always present,
           // every <d> line ends with punctuation, a wordless window says [no dialogue] and
           // "silently", and a voice reference longer than 4 s is refused before the GPU.
-          if (!preparedAudit && isH3App(app.id, app.inputs)) {
+          if (!preparedAudit && isH3App(app.id, app.inputs) && !isRiverFlashApp(app)) {
+            // RiverFlash preserves the caller's prompt byte-for-byte; its native backend does not
+            // apply the ComfyUI H3 prompt-rewriting guard (and neither does the explicit alternative).
             const changed = guardH3Values(resolved as Record<string, unknown>);
             if (changed.length) console.log(`[h3 prompt guard] ${app.id}: ${changed.join("; ")}`);
             if (String(resolved.audio_mode ?? "reference") !== "locked") {
@@ -4721,7 +4769,11 @@ const server = createServer(async (req, res) => {
           }
           const localPromptOnly = localWriterEnabled()
             && localPromptEnhancerEligible(app.id, resolved as Record<string, unknown>) && halogen.configured();
-          if (!localPromptOnly) {
+          if (riverExecution?.backend === "riverflash") {
+            const availability = checkRiverFlashAvailability();
+            if (!availability.available)
+              return send(res, 503, { error: `RIVERFLASH_UNAVAILABLE: ${availability.configError}`, code: "BACKEND_UNAVAILABLE" });
+          } else if (!localPromptOnly) {
             try {
               await getRunner().ping();
             } catch (error) {
@@ -4897,7 +4949,8 @@ const server = createServer(async (req, res) => {
           const measured = await probe(path).catch(() => null);
           if (sub === "media-metadata") return send(res, 200, { runId: id, app: e.app, status: e.status,
             file: output!.file, path, bytes: statSync(path).size, ...(measured ?? {}),
-            lineage: e.lineage ?? null, timings: e.timings ?? null, render: e.render ?? null, error: e.error ?? null });
+            lineage: e.lineage ?? null, timings: e.timings ?? null, render: e.render ?? null,
+            receipt: e.receipt ?? null, error: e.error ?? null });
           if (!measured?.width) return send(res, 415, { error: "This output has no visual track to inspect." });
           const cacheDir = join(outDir, "media", ".inspect");
           mkdirSync(cacheDir, { recursive: true });
@@ -5217,5 +5270,5 @@ server.listen(port, host, () => console.log(`riverfield on http://${host}:${port
   + (guard.passcode ? " · passcode required" : "") + (guard.maxRunsPerDay ? ` · ${guard.maxRunsPerDay} runs a day` : "")));
 
 let closing=false;
-async function shutdown(){if(closing)return;closing=true;server.close();for(const controller of nativeLoads)controller.abort();native.cancelLoading();try{await agent.close();}finally{await native.close();process.exit(0);}}
+async function shutdown(){if(closing)return;closing=true;server.close();for(const controller of nativeLoads)controller.abort();native.cancelLoading();try{await closeAllRiverFlashJobs();await agent.close();}finally{await native.close();process.exit(0);}}
 process.once("SIGTERM",()=>void shutdown());process.once("SIGINT",()=>void shutdown());

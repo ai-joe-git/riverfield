@@ -1,0 +1,296 @@
+{
+  "$schema": "../../schema/app.schema.json",
+  "id": "h3-ref2va-riverflash",
+  "name": "H3 Ref2VA — RiverFlash",
+  "section": "video",
+  "pack": "riverflash",
+  "status": "ready",
+  "higgsfield_feature": "Reference to Video",
+  "summary": "Native RiverFlash HIP video: FL2VA INT8 + pi-H3 1.5 DWD 2-step + true multi-reference Ref2VA, Spark, HIP Graph, synchronized audio; no video VAE decode.",
+  "source": {
+    "template": "RiverFlash native HIP production profile",
+    "notes": "Independent RiverFlash rf_cli backend. Default profile: FL2VA INT8 ConvRot, true multi-reference Ref2VA conditioning (independent images passed directly, never composited), pi-H3 1.5 2-step DWD, pi-Flow 2 steps, shift 12/3, CFG 1.0, Spark top-k 20%, HIP Graph, native video + synchronized audio, no video VAE decoding, ~0.4 MP default, H3 5+17n temporal grid, and optional native RelayVSR x2/x4 pixel upscale (original FPS, frame count and audio preserved). The backend select is explicit: RiverFlash is validated; comfyui delegates to the existing pi-H3 1.5 Ref2VA ComfyUI workflow and never substitutes silently. H3 latent-upscaler HD refinement, first/last-frame conditioning, audio/video references and other modes are not claimed by the RiverFlash profile."
+  },
+  "riverflash": {
+    "profile": "h3-ref2va-dwd2step-spark",
+    "comfyui_app": "h3-piflow-r2v",
+    "capabilities": {
+      "verified": [
+        "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step DWD adapter",
+        "true multi-reference Ref2VA conditioning with independent reference images",
+        "pi-Flow 2 steps, shift 12/3, CFG 1.0",
+        "Spark top-k 20%, HIP Graph, native synchronized audio",
+        "no video VAE decoder; SolH3DWDHead direct pixel decode",
+        "approximately 0.4 MP by default; native H3 5+17n frame grid",
+        "optional native RelayVSR x2/x4 post-upscale chained after DWD decode, preserving FPS, frame count and audio"
+      ],
+      "reference_images_max": 4,
+      "reference_mode": "each image is passed separately to RiverFlash as its own --ref; no automatic image composition",
+      "default_megapixels": 0.4,
+      "native_frames": "5 + 17*n",
+      "audio": "native synchronized 32 kHz stereo AAC",
+      "backs": {
+        "riverflash": "native RiverFlash HIP executable (default)",
+        "comfyui": "explicit legacy ComfyUI pi-H3 Ref2VA workflow (h3-piflow-r2v)"
+      },
+      "not_supported_by_riverflash": [
+        "H3 latent-upscaler HD refinement (only verified RelayVSR pixel upscale x2/x4 is exposed)",
+        "FL2VA first/last-frame conditioning",
+        "audio references",
+        "video references",
+        "listed/chunked Spark paths",
+        "other model families"
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "backend",
+      "type": "select",
+      "label": "Video backend",
+      "default": "riverflash",
+      "control": true,
+      "options": [
+        {
+          "value": "riverflash",
+          "label": "RiverFlash native HIP (default)"
+        },
+        {
+          "value": "comfyui",
+          "label": "ComfyUI pi-H3 Ref2VA (explicit legacy alternative)"
+        }
+      ],
+      "help": "riverflash runs the independent native rf_cli executable directly. comfyui explicitly submits the existing pi-H3 1.5 Ref2VA ComfyUI workflow. Neither choice silently replaces the other."
+    },
+    {
+      "id": "prompt",
+      "type": "textarea",
+      "label": "Prompt",
+      "required": true,
+      "help": "The exact prompt is passed byte-for-byte. Use six H3 Ref2VA sections when conditioning multiple subjects; define each <Subject N> against its own <Picture N>."
+    },
+    {
+      "id": "image1",
+      "type": "image",
+      "label": "Picture 1",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Independent reference image passed as its own --ref (never combined automatically). Up to four references are exposed and validated."
+    },
+    {
+      "id": "image2",
+      "type": "image",
+      "label": "Picture 2",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Second independent reference image; order is preserved as --ref image2 after image1."
+    },
+    {
+      "id": "image3",
+      "type": "image",
+      "label": "Picture 3",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Third independent reference image; order is preserved."
+    },
+    {
+      "id": "image4",
+      "type": "image",
+      "label": "Picture 4",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Fourth independent reference image; order is preserved."
+    },
+    {
+      "id": "aspect",
+      "type": "select",
+      "label": "Format",
+      "default": "16:9 (Widescreen)",
+      "options": [
+        {
+          "value": "16:9 (Widescreen)",
+          "label": "16:9"
+        },
+        {
+          "value": "9:16 (Portrait Widescreen)",
+          "label": "9:16"
+        },
+        {
+          "value": "1:1 (Square)",
+          "label": "1:1"
+        },
+        {
+          "value": "4:3 (Standard)",
+          "label": "4:3"
+        },
+        {
+          "value": "3:4 (Portrait Standard)",
+          "label": "3:4"
+        },
+        {
+          "value": "3:2 (Photo)",
+          "label": "3:2"
+        },
+        {
+          "value": "2:3 (Portrait Photo)",
+          "label": "2:3"
+        },
+        {
+          "value": "21:9 (Ultrawide)",
+          "label": "21:9"
+        }
+      ],
+      "help": "Native dimensions are snapped to multiples of 32. 0.4 MP at 16:9 resolves to the validated 832x480."
+    },
+    {
+      "id": "megapixels",
+      "type": "slider",
+      "label": "Resolution (MP)",
+      "default": 0.4,
+      "min": 0.1,
+      "max": 0.6,
+      "step": 0.05,
+      "help": "Approximately 0.4 MP by default (832x480 at 16:9). This is the validated native profile; no HD refinement is claimed."
+    },
+    {
+      "id": "duration",
+      "type": "slider",
+      "label": "Duration (s)",
+      "default": 5,
+      "min": 1,
+      "max": 15,
+      "step": 0.1,
+      "help": "24 fps, snapped to the H3 native 5+17n grid: 3s=73 frames, 13s=311 frames. Validated production length is 13 s."
+    },
+    {
+      "id": "upscale",
+      "type": "select",
+      "label": "Upscale",
+      "default": "",
+      "options": [
+        {
+          "value": "",
+          "label": "None — native model resolution"
+        },
+        {
+          "value": "x2",
+          "label": "2× — native RelayVSR x2 (lightx2v DIT + Flash VAE)"
+        },
+        {
+          "value": "x4",
+          "label": "4× — native RelayVSR x4"
+        }
+      ],
+      "help": "Optional native RelayVSR pass chained after the DWD pixel decode. None keeps the native resolution; x2/x4 run the matching RelayVSR checkpoints and preserve FPS, frame count and native audio. x4 multiplies pixel count by 16 and is slow."
+    },
+    {
+      "id": "upscale_detail",
+      "type": "slider",
+      "label": "Upscale detail",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 1,
+      "help": "RelayVSR: how much of the Flash decoder detail on top of a bicubic upscale is kept. 1 is the full model output."
+    },
+    {
+      "id": "seed",
+      "type": "seed",
+      "label": "Seed",
+      "default": 42
+    }
+  ],
+  "outputs": [
+    {
+      "node": "riverflash",
+      "type": "video",
+      "label": "Video"
+    }
+  ],
+  "models": [
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+      "file": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "dir": "text_encoders",
+      "gb": 9.35,
+      "phase": "encode",
+      "license": "Apache-2.0"
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+      "dir": "vae",
+      "gb": 2.81,
+      "phase": "encode",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.61,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Lakonik/pi-H3",
+      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+      "dir": "loras",
+      "gb": 2.19,
+      "phase": "denoise"
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 5.16,
+      "phase": "denoise",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.13,
+      "phase": "decode",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 5.16,
+      "phase": "denoise",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.13,
+      "phase": "decode",
+      "license": "Apache-2.0",
+      "optional": true
+    }
+  ],
+  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), pinned validated revision, configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. Generation receipts record engine revision, actual backend, parameters, timings, file hash and output metadata."
+}

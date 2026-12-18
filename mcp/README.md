@@ -24,7 +24,9 @@ Discover installed workflows. Returns compact metadata and the actual input sche
 - modalities and outputs;
 - input IDs, types, defaults, ranges, options, file inputs and presets;
 - compact native-prompting guidance;
-- no ComfyUI graph.
+- no ComfyUI graph;
+- for apps with a dedicated native backend (RiverFlash), a `backend` block with the default backend,
+  profile, explicit ComfyUI alternative, pinned engine revision and verified capabilities.
 
 Use `workflow_id`, `query`, `section` or `modality` to narrow the list.
 
@@ -85,9 +87,11 @@ Execute an installed workflow with exactly the caller's inputs:
 
 ### `job`
 
-Return one execution job's real state, progress, errors, output files, media metadata and
-production asset IDs. Set `cancel: true` to ask the backend to stop it when possible. A failed job
-is reported as failed; Riverfield does not rewrite prompts or retry automatically.
+Return one execution job's real state, progress, errors, output files, media metadata,
+production asset IDs and the stored `receipt` when the app records one (for example the native
+RiverFlash generation receipt with engine revision, backend, parameters, timings, output hash and
+metadata). Set `cancel: true` to ask the backend to stop it when possible. A failed job is reported
+as failed; Riverfield does not rewrite prompts or retry automatically.
 
 ### `assemble`
 

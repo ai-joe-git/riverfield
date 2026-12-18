@@ -9,9 +9,14 @@ test("every manifest passes the schema and its bindings resolve", () => {
   assert.deepEqual(errors, []);
 });
 
-test("ready apps all have a workflow on disk", () => {
+test("ready apps have a workflow or a native RiverFlash backend", () => {
   for (const app of apps.filter((a) => a.status === "ready")) {
-    assert.ok(app.graph, `${app.id} has no workflow loaded`);
+    if (app.riverflash?.profile) {
+      assert.equal(typeof app.riverflash.profile, "string", `${app.id} has an invalid riverflash profile`);
+      assert.ok(app.graph || app.riverflash.profile, `${app.id} has neither a workflow nor a native backend`);
+    } else {
+      assert.ok(app.graph, `${app.id} has no workflow loaded`);
+    }
   }
 });
 

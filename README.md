@@ -50,6 +50,8 @@ engines stay on disk as `[Parked]` and hidden, so only the curated catalog appea
 | `lipsync` | LTX-2.5 image-and-audio to video: a photo speaks a voice track | LTX-2.5 22B | 162 s for 3 s, 0.4 MP |
 | `ltx-director` | LTX-2.5 **Director** timeline: several shots with their own prompts in one pass, native audio, optional **reference sheet** (Ingredients IC-LoRA held on every frame), 8-step quality or 3-step draft, latent x2, RelayVSR x2/x4, Build & Test / Production, and an optional **Qwen3.8 prompt writer** adapted to the LTX prompting guide | LTX 2.5 22B distilled int8 | 495 s for 5.16 s (2 shots) at 0.9 MP; 192 s for 2.28 s with a sheet |
 | `ltx-sequential-director` | **Sequential Director**: separate LTX 2.5 I2V / first-and-last-frame runs chained by each segment's extracted last frame, optional final keyframes, hard cuts with a new start image, approve and regenerate per segment, bounded concat, RelayVSR and the **Qwen3.8 LTX prompt writer** with previous-segment context (the old Gemma enhancer is removed) | LTX 2.5 22B distilled int8 | — |
+| `h3-ref2va-riverflash` | **Native RiverFlash HIP H3 Ref2VA** (default backend): FL2VA INT8 ConvRot + pi-H3 1.5 DWD 2-step + true multi-reference conditioning with up to 4 independent reference images (each passed separately), pi-Flow 2 steps shift 12/3 CFG 1.0, Spark top-k 20%, HIP Graph, native 32 kHz stereo audio, no video VAE decode, 0.4 MP / 832×480 default, H3 5+17n frames, optional native **RelayVSR x2/x4** chain; explicit **ComfyUI** alternative delegates to `h3-piflow-r2v` | RiverFlash native HIP | 311 frames / 13 s in 5:09 GPU wall (4-ref; DiT 287 s, peak 21.88 GiB) |
+
 | `h3-r2v` | The complete H3 reference pipeline: 9 pictures, 3 clips with their sound, 3 audios, all optional, plus optional **RelayVSR x2/x4** | MiniMax H3 | 264 s for 2 s, 4 steps |
 | `h3-r2v-flex` | The official Pika H3 Flex template: reference image(s) to video, **lcm + its 6-step sigma ladder**, 9 pictures / 3 clips / 3 audios | MiniMax H3 int8 | 22 min for a 7.29 s segment at 0.7 MP |
 | `ltx-prompt-generator` | Standalone **LTX 2.5 Prompt Generator**: choose T2V, I2V, first-frame, last-frame or first+last anchors, then write with Qwen3.8-27B W4A8 or Heretic; optional pictures and clips are passed to the writer. The result is a text prompt following the official LTX flowing-paragraph guide | Qwen3.8-27B | — |
@@ -62,7 +64,7 @@ engines stay on disk as `[Parked]` and hidden, so only the curated catalog appea
 | `character-angles` | One portrait into **eight separate images**, one per camera angle; Qwen 2.1 edit with two recipes: **base + Turbo+** (30 steps) or **Turbo** (4–8 steps) | Qwen Image 2.1 int8 | — |
 | `upscale-fast` | A photo through a local ESRGAN model: model picker, native factor or scaled back down, before/after card | ESRGAN (OpenModelDB) | ~5.5 s per 512² tile in fp32 on the iGPU |
 | `upscale-fast-video` | The same upscaler on a clip: **4 frames per batch**, chunks joined by stream copy, **audio kept** | ESRGAN + `RiverFieldUpscaleVideo` | very slow on the iGPU; chunked to keep memory flat |
-| `relayvsr-upscale` | Wan **RelayVSR** video upscale in one step: **x2 or x4**, the DIT and the Flash VAE are picked together (the factor is baked in the pair), only every 15th frame goes through the DIT and the Flash decoder restores the rest, detail slider | RelayVSR int8 (Wan) | 137 s for 7.29 s, 608×352 → 2432×1408 |
+| `relayvsr-upscale` | **RelayVSR** video upscale in one step: **x2 or x4**, matching DIT and Flash VAE pair, detail slider. Default backend is **native RiverFlash HIP** (standalone or chained, original FPS/frame count/audio preserved); explicit **ComfyUI** backend runs the existing workflow | RiverFlash native HIP / ComfyUI RelayVSR int8 | 86.7 s for 12.96 s, 311 frames 832×480 → 1664×960 (native x2); 137 s for 7.29 s, 608×352 → 2432×1408 (ComfyUI x4) |
 
 The pi-H3, Flash, Pika and old Studio families remain on disk as `[Parked]` and hidden. The DWD
 node pack is upstream AGPL-3.0 with a pinned ROCm fix (bf16 DiT, fp16 `norm_out` head): install,
@@ -84,6 +86,10 @@ queue and an agent. On top of upstream Freefield it adds:
 - **Faster H3** — the **H3 SLA attention** node now runs on comfy-kitchen's Sol-Attn (and is bypassed on
   CUDA/XPU), plus optional **RelayVSR x2/x4** in every H3 video app (Pika Video, Pika Text to Video, H3
   Video/Photo/Reference/Long Shot and the H3 Flash family).
+- **Native RiverFlash backend** — `h3-ref2va-riverflash` and the default RelayVSR backend run the
+  independent native C++20/HIP `rf_cli` directly (no Python/PyTorch/ComfyUI import), through the same
+  queue, gateway admission/release, History and media library, with pinned-revision receipts and an
+  explicit ComfyUI alternative. See [`docs/riverflash-backend.md`](docs/riverflash-backend.md).
 - **Agent and queue** — an **MCP server** and **Riverfield Agent**, a native chat that drives the studio
   through the same MCP tools, with a **shared inference queue** for web, MCP and agent calls.
 - **Upstream** — inherited apps stay on upstream Freefield; [upstream synchronization](docs/upstream-sync.md)
@@ -136,7 +142,7 @@ local or remote provider you choose; conversations live under `out/agent/`.
 
 | Area | Status |
 |---|---|
-| Apps | **25 ready visible, plus one draft** — this fork's curated catalog. **177 app folders** are on disk; the inherited apps and the parked H3/Pika/Studio families stay hidden. Visible: the five **DWD UltraFrame** apps, the two **H3 Image** apps, Music 3 / YuE2 / TTS, MOSS Turbo, Image to 3D, Gaussian Splat, the LTX directors and prompt tools, the fast upscalers and RelayVSR — see [RiverField apps](#riverfield-apps) |
+| Apps | **26 ready visible, plus one draft** — this fork's curated catalog. **178 app folders** are on disk; the inherited apps and the parked H3/Pika/Studio families stay hidden. Visible: the five **DWD UltraFrame** apps, **H3 Ref2VA — RiverFlash**, the two **H3 Image** apps, Music 3 / YuE2 / TTS, MOSS Turbo, Image to 3D, Gaussian Splat, the LTX directors and prompt tools, the fast upscalers and RelayVSR — see [RiverField apps](#riverfield-apps) |
 | Agent | **Riverfield Agent**: native chat with local (llama.cpp, Ollama, vLLM, LM Studio, Halogen) and remote (OpenAI, OpenRouter, Anthropic) providers, real MCP tool execution, streaming, approvals, media previews and persistence |
 | Open weights | No API or partner nodes. Every model is a file you download, listed in its app's `app.json` with its Hugging Face repo, size and license; the cloud text-encoder branch of Lightricks' examples is removed |
 | Workflows | Built from official sources by `tools/build_apps.py` (ComfyUI's templates, Lightricks' ComfyUI-LTXVideo examples, Comfy's `comfy-reshoot`); the H3 Image pair comes from ComfyUI's `image_minimax_h3_image_t2i.json` and `image_minimax_h3_image_edit.json`, flattened with `tools/ui2api.py`; the template apps reuse those bases and the two smoke apps are hand-written. `tools/import_workflow.py` drafts a new app from any other ComfyUI workflow. All accepted by ComfyUI's validator: ComfyUI `63e5bf5` (0.44.0), ComfyUI-LTXVideo `44c8a36`, ComfyUI-CrossViewWarp `fbb1e93` |
@@ -548,6 +554,43 @@ Models go to `<dir>/models`; `--models` points at a model folder you already hav
 the *On a 24 GB card* column of [the app table](#apps) and the [VRAM map](docs/vram-map.md). Checked on 27 Oct on a
 CPU-only machine, setup to a finished run of the model-free `smoke` app through the gateway; the GPU apps send the
 same workflows as on Modal.
+
+### Native RiverFlash backend
+
+Two apps use the independent [RiverFlash](https://github.com/BlackRiver-AI/RiverFlash) native HIP binary
+(`rf_cli`) through `server/riverflash-backend.ts` instead of a ComfyUI graph:
+
+- **`h3-ref2va-riverflash`** — FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step DWD + true multi-reference
+  Ref2VA conditioning (up to 4 independent images passed separately as `--ref`, never composited),
+  pi-Flow 2 steps shift 12/3 CFG 1.0, Spark top-k 20%, HIP Graph, native synchronized audio, no video
+  VAE decode, 0.4 MP / 832×480 default, H3 `5+17n` frames, optional native RelayVSR x2/x4 chain.
+- **`relayvsr-upscale`** — RelayVSR x2/x4 with matching DiT + Flash VAE, default native RiverFlash
+  backend (standalone or chained), original FPS/frame count/audio preserved.
+
+Both keep `backend: "comfyui"` as an **explicit** alternative for the existing ComfyUI workflow; there
+is no silent fallback. The adapter runs `rf_cli` with structured argv (`shell: false`), exact staged
+prompt bytes, each reference separately, the existing shared inference queue and gateway
+`/riverfield/admission` + `/riverfield/release` before launch, streams `TELA_PROGRESS=1` progress,
+supports cancellation/timeouts/cleanup, registers the resulting MP4 in History/Library when a production
+scope is supplied, and records a `riverfield-generation-receipt-v1` receipt (pinned engine revision,
+verified checkout, actual backend, parameters/argv, input hashes, timings, output hash and metadata).
+
+Configure it with environment variables in `.env` (see `.env.example`):
+
+```sh
+RIVERFLASH_BIN=/path/to/riverflash/hip/build/engine/rf_cli
+RIVERFLASH_MODELS=/path/to/riverflash-models
+RIVERFLASH_SOURCE_DIR=/path/to/riverflash   # optional: verifies HEAD equals the pinned validated revision
+# RIVERFLASH_ENV={"TELA_..."}               # optional JSON object of extra child environment variables
+# RIVERFLASH_TIMEOUT_MS=7200000             # default 2 h
+```
+
+The `h3-ref2va-riverflash` manifest exposes only the verified RiverFlash profile: H3 latent-upscaler HD
+refinement, FL2VA first/last-frame conditioning, audio/video references and unvalidated modes are not
+claimed or exposed. The explicit `comfyui` backend delegates to `h3-piflow-r2v`. Details, receipts,
+validation results and limitations: [`docs/riverflash-backend.md`](docs/riverflash-backend.md).
+A separate investigation of TaoMate-RefVSR (reference-guided 2K latent refinement, not integrated) is
+in [`docs/taomate-refvsr-investigation.md`](docs/taomate-refvsr-investigation.md).
 
 ### The web app
 

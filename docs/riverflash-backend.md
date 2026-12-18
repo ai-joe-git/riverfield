@@ -1,0 +1,205 @@
+# Native RiverFlash backend
+
+Riverfield integrates [RiverFlash](https://github.com/BlackRiver-AI/RiverFlash) as an optional,
+dedicated native video backend while RiverFlash remains an independent project (same BUSL-1.1 license
+and upstream Tela provenance; no model weights hosted). The backend lives in
+`server/riverflash-backend.ts` and never imports Python, PyTorch or ComfyUI.
+
+## Apps and profiles
+
+| App | Profile | Default backend | Explicit alternative |
+|---|---|---|---|
+| `h3-ref2va-riverflash` | `h3-ref2va-dwd2step-spark` | native RiverFlash HIP | `backend: "comfyui"` delegates to `h3-piflow-r2v` |
+| `relayvsr-upscale` | `relayvsr-upscale` | native RiverFlash HIP | `backend: "comfyui"` runs its existing RelayVSR workflow |
+
+The H3 app exposes only the validated native profile:
+
+- FL2VA INT8 ConvRot DiT (`minimax_h3_fl2va_pruned_int8_convrot.safetensors`)
+- pi-H3 1.5 2-step DWD adapter (`pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors`)
+- pi-Flow 2 steps, shift `12/3`, CFG `1.0`
+- true multi-reference Ref2VA conditioning with up to 4 independent reference images; each image is
+  staged and passed as its own `--ref`, preserving order and bytes, and is never composited
+- 0.4 MP / 832×480 default at 16:9, H3 native `5+17n` frame grid (3 s = 73 frames, 13 s = 311 frames)
+- Spark top-k 20% (`--spark on --spark-min-rows 4096 --spark-warmup 0`), HIP Graph (`--cuda-graph auto`,
+  captured as `ON` on the validated runs), native synchronized 32 kHz stereo audio, no video VAE decode
+- optional native RelayVSR x2/x4 post-upscale (`--upscaler relayvsr-x2:detail=...`) chained after the
+  DWD decode, preserving FPS, frame count and audio
+
+HD refinement via H3 latent upscaler, FL2VA first/last-frame conditioning, audio/video references,
+listed/chunked Spark paths and other unvalidated modes are **not** exposed by the RiverFlash profile and
+fail clearly if requested. The ComfyUI backend is always an explicit caller choice; a missing or broken
+RiverFlash executable returns `BACKEND_UNAVAILABLE` and never silently runs ComfyUI.
+
+The RelayVSR app accepts the existing x2/x4 DiT + Flash VAE checkpoint pair (mismatched factors are
+rejected before dispatch), a `detail` value in `[0, 1]` and a seed. Native output dimensions are
+`input_width * factor` by `input_height * factor`; frame count, FPS and audio presence are validated
+against the input.
+
+## Configuration
+
+| Environment variable | Meaning |
+|---|---|
+| `RIVERFLASH_BIN` (or `RIVERFLASH_EXECUTABLE`) | Path to `rf_cli` (default `rf_cli` on `PATH`). |
+| `RIVERFLASH_MODELS` (or `TELA_MODELS`) | Model root containing the H3 and RelayVSR checkpoints. |
+| `RIVERFLASH_SOURCE_DIR` | Optional RiverFlash checkout to verify `git rev-parse HEAD` equals the pinned validated revision before launching. |
+| `RIVERFLASH_ENV` | Optional JSON object of extra string/number/boolean environment variables for the child process. |
+| `RIVERFLASH_TIMEOUT_MS` | Per-job timeout in milliseconds (default 2 hours). |
+
+The pinned validated revision is `RIVERFLASH_PINNED_REVISION` in `server/riverflash-backend.ts`
+(`c827ff97905e2bd7b22d1dd7cd318e45d62cd7cb`, the native RelayVSR port commit on
+`BlackRiver-AI/RiverFlash`). The child environment only inherits a small allow-list of base variables
+(`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `LD_LIBRARY_PATH`, `ROCM_PATH`, `HIP_PATH`, `LC_*`) plus
+`TELA_MODELS`, `TELA_OFFLINE=1`, `TELA_OVERWRITE=1`, `TELA_PROGRESS=1`, `HSA_USE_SVM=0` and
+`HSA_ENABLE_SDMA=0`, then `RIVERFLASH_ENV`.
+
+## Execution, scheduling and lifecycle
+
+1. The HTTP route validates the app inputs and resolves the native or explicit ComfyUI plan before
+   creating a run.
+2. `startRun` uses the existing one-at-a-time `InferenceQueue`, so RiverFlash never overlaps ComfyUI,
+   text inference, native agent model loading or another RiverFlash job.
+3. For a native job, Riverfield calls the existing gateway `GET /riverfield/admission?app=...` (RAM/GTT
+   headroom, no diagnostic or text lease) and `POST /riverfield/release` (confirm ComfyUI models are
+   unloaded) before launching the child process. Queued jobs wait for memory admission and retry with the
+   existing backoff policy.
+4. `rf_cli` runs with `shell: false` and a structured argv. The prompt is staged verbatim into a
+   private temporary `prompt.txt` and passed as `--prompt @file`; references are staged separately as
+   `image1..image4` and passed as repeated `--ref` arguments. The RelayVSR input video is staged in its
+   temp work directory.
+5. `TELA_PROGRESS=1` emits `[tela:progress] stage=... step=... steps=... block=... blocks=...
+   frames=... width=... height=... stage_ms=...` lines on stderr. The adapter maps them to Riverfield
+   progress events alongside log parsing (`stages`, `[tela:perf]`, `cuda_graph captured`, `dwd_adapter`,
+   `clip`).
+6. Cancellation sends `SIGTERM`, escalates to `SIGKILL` after 5 s if needed, and removes the private work
+   directory. Timeouts fail the job with `RIVERFLASH_TIMEOUT`; missing binaries/models/revision
+   mismatches fail before launch. The temp work directory and staged inputs are always removed after
+   the job finishes or fails.
+
+## Receipts, History and Library
+
+Every RiverFlash job stores a `riverfield-generation-receipt-v1` receipt on the History entry
+(`Entry.receipt`) exposed by `GET /api/history/:id/media-metadata` and the MCP `job` tool. A native
+receipt contains:
+
+- `engine: "riverflash"`, `engine_revision` (pinned), `engine_revision_verified`, optional
+  `engine_revision_details`, `backend: "riverflash-native"`, `adapter_version`, `profile`, executable path
+  and SHA-256, model directory;
+- `parameters` (including dimensions, frames, seed, duration, aspect, megapixels, reference count, prompt
+  chars/SHA-256, `upscale`, `upscale_detail`, output dimensions for chained upscale, factor/detail/seed/
+  input hash for RelayVSR, and the exact argv);
+- `inputs` (prompt SHA-256, reference slot/name/SHA-256/bytes, or RelayVSR input metadata and hash);
+- `timings` (created/started/finished, queue and wall ms, parsed engine stages and `[tela:perf]`: DiT,
+  VAE, encode, total, peak VRAM, graph status);
+- `output` (durable History file, bytes, SHA-256, ffprobe metadata: width/height, fps, frame count,
+  duration, codecs, audio stream/sample rate/channels/duration);
+- `logs` summary (parsed progress/stages/perf/graph/adapter/attention/clip lines and log byte size);
+- `status` and error text for failed/canceled jobs.
+
+The output is validated before success: H3 requires the expected output dimensions (base dimensions
+multiplied by the upscale factor when chaining), the expected frame count when ffprobe reports it, and a
+native audio stream. RelayVSR requires preserved frame count, FPS, audio presence and exact expected
+output dimensions. When the request includes a production scope, the normal Riverfield production
+archive path registers the MP4 as a media-library asset (`sourceRunId`, label, category, tags) and the
+MCP `media_search` / `media_inspect` tools can retrieve it. The explicit ComfyUI alternative records a
+receipt with `engine: "comfyui"`, the target app and the same output hash/metadata so the selected
+backend is unambiguous.
+
+## Validation evidence
+
+The following was executed on the validated `gfx1151` host with the pinned RiverFlash revision:
+
+- RiverFlash native smokes (`rf_smoke`, `rf_ops_smoke`, `rf_convrot_smoke`, `rf_core_smoke`,
+  `rf_linear_smoke`, `rf_flash_smoke`, `rf_conv_smoke`, `rf_attn_smoke`, `rf_dwd_smoke`,
+  `rf_spark_smoke`, `rf_relayvsr_smoke`) all pass; `rf_relayvsr_smoke` checks D64/D128 window attention
+  against CPU oracles (`max_abs` ≤ 0.00390625).
+- Native RelayVSR x2 on the 311-frame production artifact: 832×480 → 1664×960, 311 frames, 24 fps,
+  AAC 32 kHz stereo, 86.7 s wall (DiT 28.35 s, Flash VAE 55.68 s, peak 7.11 GiB).
+- Native RelayVSR x4 smoke: 128×128 → 512×512, 4 frames, 24 fps, audio preserved.
+- Chained H3 DWD + RelayVSR x2: 73 frames, 832×480 → 1664×960, 24 fps, audio preserved, 106.8 s wall
+  (base H3 `cuda_graph=ON`, base generator deloaded before RelayVSR).
+- Riverfield MCP standalone RelayVSR x2 job: succeeded with verified revision receipt, library asset
+  registration via production scope, `media_search` and `media_inspect` retrieval.
+- Riverfield MCP real cancellation: RelayVSR job canceled while running, child process terminated, work
+  directory cleaned, canceled receipt stored.
+- Riverfield MCP H3 production job (4 independent references, exact prompt bytes, 13 s / 311 frames,
+  832×480, seed 42, production archive): succeeded and is recorded below.
+
+`npm run typecheck`, `npm run validate` and the targeted Riverfield tests (History, inference queue,
+MCP queue admission, agent MCP, runner, pi-H3, render profile, Pika/Relay contract, RiverFlash backend)
+pass. The RiverFlash backend tests cover structured argv, exact prompt staging, separate reference
+files, cancellation, timeout, missing executable/failure cleanup, explicit ComfyUI mapping, H3 chained
+upscale validation and standalone RelayVSR default/explicit backend behavior.
+
+## Limitations
+
+- Only the RiverFlash H3 Ref2VA DWD/Spark profile and RelayVSR x2/x4 are exposed. Other RiverFlash
+  families (SeedVR2, Ideogram 4.6, H3 latent upscaler `kt=3`) remain unported and fail explicitly.
+- Native RelayVSR requires matching x2/x4 checkpoints under the same model root as H3.
+- The native backend still relies on the configured Riverfield gateway for admission/release, matching
+  the existing scheduler contract.
+
+## Final validation record (2026-12-18)
+
+Environment: RiverFlash revision `c827ff97905e2bd7b22d1dd7cd318e45d62cd7cb` built at
+`hip/build/engine/rf_cli`, model root with H3 and RelayVSR checkpoints, Riverfield server on
+`127.0.0.1:3100`, MCP HTTP on `127.0.0.1:3010`, and the Riverfield gateway on `127.0.0.1:8000`
+(admission/release exercised with an idle ComfyUI-compatible release bridge; no ComfyUI model was
+loaded during the native runs). Production scope: `riverflash-native-validation`.
+
+1. **Real 13 s multi-character production job through MCP** —
+   `run_workflow` `h3-ref2va-riverflash`, job `20261218-171914465-f751`:
+   - 4 independent references (`refs_pair_1..4.png`), each passed as its own `--ref` in order;
+     archived inputs are byte-identical (`cmp`) with SHA-256 `92bd5ad8…`, `9e0fb4ef…`, `09cbe400…`,
+     `b1448302…` recorded in the receipt.
+   - exact prompt `prompt_prod_refs_pair.txt` (2,590 chars, SHA-256
+     `ec3a2832e7176c0c894a5eb256610d8885837cb69f3e8cbe83919bb748c4ffd7`) transported through MCP
+     and staged to `prompt.txt` (`--prompt @...`); receipt prompt hash matches the source file.
+   - 13 s → 311 frames, 832×480, 24 fps, seed 42; `backend=riverflash`. Admission `GET
+     /riverfield/admission?app=h3-ref2va-riverflash` → 200, `POST /riverfield/release` → 200, then
+     `rf_cli` launched with structured argv.
+   - Output: H.264 High/yuv420p `832×480`, `311` frames, `12.958333 s`, AAC-LC `32 kHz` stereo
+     `12.950 s`; 1,894,039 bytes, SHA-256
+     `6a14c3377b340eedbc5178a75495580f811eb70ad39badeb7c7b2f8aeee0486f` (matches History file and
+     production asset `asset-20261218-171914465-f751-1`).
+   - Engine: `cuda_graph=ON(nodes=5950,replays=1)`, `dwd_adapter conditioning=ref2va refs=4
+     dit=checkpoint video_vae_encoder=used video_vae_decoder=bypass`,
+     `decode dwd_head: SolH3DWDHead`, Spark top-k 20% / 0 dense steps; pipeline `307.92 s`
+     (DiT `287.23 s`, encode `1.39 s`, DWD decode `1.05 s`, peak VRAM `21.88 GiB`); History wall
+     `309,107 ms` after `2,079 ms` admission queue.
+   - Visual/audio check: all 311 decoded video frames are bit-identical (`mean abs diff 0.0`) to the
+     previously validated production artifact; contact sheet shows the orange fox and lavender-grey
+     raccoon with alternating speech/waving motion; no black/corrupt frames (max 8 black pixels =
+     eyes), brightness `82.97–86.02`, mean adjacent-frame diff `1.426`; decoded audio 829,440 samples,
+     RMS `0.11788`, peak `0.9992`, 0 clipped samples, every second non-silent.
+   - Receipt `engine=riverflash`, `engine_revision=c827ff9…`, `engine_revision_verified=true`,
+     `backend=riverflash-native`, `profile=h3-ref2va-dwd2step-spark`, full parameters/argv, input
+     hashes, timings, output hash/metadata and parsed logs. Media library `media_search` returned
+     `asset-20261218-171914465-f751-1`; `media_inspect` returned metadata and the receipt.
+2. **Scheduler serialization** — while the 311-frame job was running, a second MCP workflow
+   (`relayvsr-upscale`, job `20261218-171921358-769c`) was accepted with `queue: 1`,
+   `queue_position: 1`, remained `queued` for the whole H3 run, started at
+   `17:24:27.795Z` after the H3 job finished at `17:24:25.651Z`, and succeeded at `17:24:28.892Z`.
+3. **Chained H3 DWD + RelayVSR x2 through MCP** — job `20261218-172516232-0879` (73 frames,
+   4 refs, `upscale=x2`): argv contains `--upscaler relayvsr-x2:detail=1`; output `1664×960`,
+   73 frames, 24 fps, `3.041667 s`, AAC 32 kHz stereo `3.042 s`, 2,080,414 bytes, SHA-256
+   `2a5eab2364913e89d242f1a46a7b51bc653e320a5a26b305e81112fc32639bf9`; `106.8 s` wall after
+   `2.1 s` admission; base H3 reported `cuda_graph=ON(nodes=2550,replays=1)` and deloaded its
+   generator before RelayVSR; production asset registered. A second 22-frame chained run
+   (`20261218-172758919-63ce`, `detail=0.9`) succeeded with receipt `engine_perf_runs` containing both
+   stages: base H3 (`dit_s=33.12`, `vae_s=0.08`, `total_s=41.36`, `21.25 GiB`, graph ON) and
+   RelayVSR (`dit_s=3.55`, `vae_s=4.27`, `total_s=8.33`, `6.45 GiB`), output `1664×960`, 22 frames,
+   audio preserved.
+4. **Standalone RelayVSR x2 through MCP** — job `20261218-171829971-86c6`: 64×64 input → 128×128,
+   4 frames, 24 fps, audio preserved; receipt verified revision and input/output hashes; registered
+   as `asset-20261218-171829971-86c6-1` and retrievable via `media_search`/`media_inspect`.
+5. **Real cancellation** — RelayVSR on the 311-frame production artifact, job
+   `20261218-171853628-9cc2`: canceled while running; `rf_cli` child terminated, temp work directory
+   removed, status `canceled`, canceled receipt stored. Timeout/failure/missing-binary paths are
+   covered by `test/riverflash-backend.test.ts`.
+6. **Six-tool MCP surface** — `workflows` (both RiverFlash apps with backend metadata/pinned
+   revision), `run_workflow`, `job`, `media_search`, `media_inspect`, and `assemble`
+   (`asset-20261218-172758919-63ce-1` → assembly `c30b6a4e-5b5f-46c6-8af1-59dde1bdcdfa`, 1664×960
+   audio clip, registered as episode asset `asset-c30b6a4e-5b5f-46c6-8af1-59dde1bdcdfa-1`).
+
+The existing explicit ComfyUI alternative remains code-tested (`resolveRiverFlashExecution`
+`backend=comfyui` mapping and receipt path); no ComfyUI inference was run for this native validation.

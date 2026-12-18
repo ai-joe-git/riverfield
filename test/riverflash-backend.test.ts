@@ -1,0 +1,379 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { History } from "../server/history.ts";
+import { loadRegistry } from "../server/registry.ts";
+import { resolveValues } from "../server/runner.ts";
+import {
+  checkRiverFlashAvailability, finalizeRiverFlashReceipt, nativeFramesForSeconds,
+  resolveRiverFlashExecution, riverFlashDimensions, RIVERFLASH_PINNED_REVISION,
+  startRiverFlashJob,
+} from "../server/riverflash-backend.ts";
+
+const { apps } = loadRegistry(process.cwd());
+const app = apps.find((row) => row.id === "h3-ref2va-riverflash")!;
+const PNG = new Uint8Array(readFileSync(join(process.cwd(), "web/examples/z-image/card.jpg")).subarray(0, 128));
+
+function withEnv(changes: Record<string, string | undefined>, fn: () => Promise<void> | void) {
+  const old: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(changes)) {
+    old[key] = process.env[key];
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  return Promise.resolve().then(fn).finally(() => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+}
+
+function writeFakeModels(root: string) {
+  const files = [
+    "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+    "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors",
+    "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+    "vae/minimax_h3_audio_vae_fp32.safetensors",
+    "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+    "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+    "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+    "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+    "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+  ];
+  for (const rel of files) {
+    const path = join(root, rel);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "fixture");
+  }
+}
+
+function writeFakeBin(path: string, body: string) {
+  writeFileSync(path, `#!/usr/bin/env node\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
+function makeFixture(path: string, frames = 22, width = 832, height = 480) {
+  execFileSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `color=c=blue:s=${width}x${height}:r=24:d=2`,
+    "-f", "lavfi", "-i", "sine=f=440:sample_rate=32000:d=2", "-frames:v", String(frames),
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-c:a", "aac", "-shortest", path], { timeout: 30_000 });
+}
+
+test("H3 RiverFlash geometry and frames match the validated native grid", () => {
+  assert.deepEqual({ width: 832, height: 480 }, (() => { const d = riverFlashDimensions("16:9 (Widescreen)", 0.4); return { width: d.width, height: d.height }; })());
+  assert.equal(nativeFramesForSeconds(3), 73);
+  assert.equal(nativeFramesForSeconds(13), 311);
+  assert.equal(nativeFramesForSeconds(5), 124);
+  const rf = app.inputs.find((row) => row.id === "backend");
+  assert.equal(rf?.default, "riverflash");
+  assert.deepEqual(rf?.options?.map((row) => row.value), ["riverflash", "comfyui"]);
+  assert.equal(app.inputs.some((row) => /\b(audio|video)[0-9]\b/.test(row.id)), false);
+  assert.equal(app.riverflash?.profile, "h3-ref2va-dwd2step-spark");
+});
+
+test("native RiverFlash execution preserves exact prompt and each reference separately with a structured argv and receipt", async () => {
+  const root = mkdtempSync(join(tmpdir(), "riverfield-riverflash-"));
+  const outDir = join(root, "out");
+  const models = join(root, "models");
+  const fixture = join(root, "fixture.mp4");
+  const argvPath = join(root, "argv.json");
+  const promptCopy = join(root, "received-prompt.txt");
+  try {
+    writeFakeModels(models);
+    makeFixture(fixture);
+    const bin = join(root, "fake-rf-cli");
+    writeFakeBin(bin, `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.writeFileSync(process.env.FAKE_ARGV_OUT, JSON.stringify(args));
+const p = args[args.indexOf("--prompt") + 1];
+if (p.startsWith("@")) fs.copyFileSync(p.slice(1), process.env.FAKE_PROMPT_OUT);
+console.log("model checkpoint=fixture");
+console.log("gpu fixture | int8.base.mma_int8.mma_int8");
+console.log("cuda_graph captured nodes=100 rows=1000");
+console.log("dwd_head loaded fixture");
+console.log("stages prompt_ms=1.0 sheet_ms=2.0 sample_ms=3.0 decode_ms=4.0");
+console.log("[tela:perf] cuda_graph=ON(nodes=100,replays=1) enc=1.00s dit=3.00s vae=4.00s total=8.00s peak_vram=1.00GiB");
+console.log("decode dwd_head: SolH3DWDHead");
+console.log("clip i=1/1 out=out.mp4 s=8.0");
+fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
+`);
+    const prompt = "subject_definitions:\n<Subject 1> is the fox in <Picture 1>; $(touch /tmp/never) 'quoted'\n<Subject 2> is the raccoon in <Picture 2>.\nsummary: They speak.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] <Subject 1> and <Subject 2> talk.\noverall_soundscape: Room tone continues steadily through the whole shot.\nnon_diegetic_music: N/A\n";
+    const raw = {
+      backend: "riverflash", prompt,
+      image1: { bytes: PNG, name: "fox.png", type: "image/png" },
+      image2: { bytes: new Uint8Array([...PNG, 7]), name: "raccoon.png", type: "image/png" },
+      aspect: "16:9 (Widescreen)", megapixels: 0.4, duration: 1, seed: 42, last_frame_export: false,
+    };
+    const values = resolveValues(app, raw as any);
+    const plan = resolveRiverFlashExecution(app, values, (id) => apps.find((row) => row.id === id));
+    assert.equal(plan?.backend, "riverflash");
+    assert.equal(plan?.profile, "h3-ref2va-dwd2step-spark");
+    await withEnv({
+      RIVERFLASH_BIN: bin, RIVERFLASH_MODELS: models, RIVERFLASH_SOURCE_DIR: undefined,
+      RIVERFLASH_ENV: JSON.stringify({ FAKE_ARGV_OUT: argvPath, FAKE_PROMPT_OUT: promptCopy, FAKE_OUTPUT_FIXTURE: fixture }),
+      RIVERFLASH_TIMEOUT_MS: "30000",
+    }, async () => {
+      assert.equal(checkRiverFlashAvailability().available, true);
+      const history = new History(join(outDir, "history"), { appInfo: () => ({ outputs: ["riverflash"], nodes: 0, classOf: () => null }) });
+      const entry = history.start(app, values);
+      const job = await startRiverFlashJob({ app, plan: plan!, values, entry, outDir });
+      const followed = await history.follow(entry, job);
+      assert.equal(followed.status, "succeeded", JSON.stringify(followed.error));
+      assert.equal(followed.outputs[0].file, "out-01.mp4");
+      assert.deepEqual([...readFileSync(join(outDir, "history", followed.id, "out-01.mp4"))], [...readFileSync(fixture)]);
+      const receipt = await finalizeRiverFlashReceipt({ app, execution: plan!, values, entry: followed, outDir, nativeJob: job, jobId: job.id });
+      assert.ok(receipt);
+      history.setReceipt(history.entry(followed.id)!, receipt!);
+      const saved = history.entry(followed.id) as any;
+      assert.equal(saved.receipt.engine, "riverflash");
+      assert.equal(saved.receipt.engine_revision, RIVERFLASH_PINNED_REVISION);
+      assert.equal(saved.receipt.backend, "riverflash-native");
+      assert.equal(saved.receipt.profile, "h3-ref2va-dwd2step-spark");
+      assert.equal(saved.receipt.parameters.width, 832);
+      assert.equal(saved.receipt.parameters.height, 480);
+      assert.equal(saved.receipt.parameters.frames, 22);
+      assert.equal(saved.receipt.parameters.references, 2);
+      assert.equal(saved.receipt.inputs.reference_mode, "multi-reference-ref2va");
+      assert.equal(saved.receipt.inputs.references.length, 2);
+      assert.equal(saved.receipt.inputs.references[0].slot, "image1");
+      assert.equal(saved.receipt.inputs.references[1].slot, "image2");
+      assert.equal(saved.receipt.output.file, "out-01.mp4");
+      assert.equal(saved.receipt.output.sha256.length, 64);
+      assert.equal(saved.receipt.output.metadata.width, 832);
+      assert.equal(saved.receipt.output.metadata.height, 480);
+      assert.equal(saved.receipt.output.metadata.frameCount, 22);
+      assert.equal(saved.receipt.output.metadata.audio, true);
+      assert.equal(saved.receipt.timings.stages.sample_ms, 3);
+      assert.equal(saved.receipt.logs.cuda_graph.captured, true);
+      assert.equal(readFileSync(promptCopy, "utf8"), prompt, "the exact prompt bytes reach rf_cli");
+      const argv = JSON.parse(readFileSync(argvPath, "utf8")) as string[];
+      assert.equal(argv[0], "render");
+      const flag = (name: string) => argv[argv.indexOf(name) + 1];
+      assert.equal(flag("--checkpoint"), "minimax_h3_fl2va_pruned_int8_convrot.safetensors");
+      assert.equal(flag("--steps"), "2");
+      assert.equal(flag("--sampler"), "piflow");
+      assert.equal(flag("--shift"), "12/3");
+      assert.equal(flag("--cfg"), "1.0");
+      assert.equal(flag("--size"), "832x480");
+      assert.equal(flag("--frames"), "22");
+      assert.equal(flag("--spark"), "on");
+      assert.equal(flag("--spark-min-rows"), "4096");
+      assert.equal(flag("--spark-warmup"), "0");
+      assert.equal(flag("--qkv-chunk"), "off");
+      assert.equal(flag("--cuda-graph"), "auto");
+      assert.equal(argv.filter((item) => item === "--ref").length, 2, "two independent refs are passed, never composited");
+      const refs = argv.flatMap((item, index) => item === "--ref" ? [argv[index + 1]] : []);
+      assert.match(refs[0], /image1\.png$/);
+      assert.match(refs[1], /image2\.png$/);
+      const promptArg = flag("--prompt");
+      assert.ok(promptArg.startsWith("@"));
+      assert.equal(argv.some((item) => item.includes("; touch") || item.includes("$(touch")), false, "prompt stays in the staged file, not in argv");
+      job.dispose();
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("RiverFlash cancellation, timeout, failures and missing executable fail closed and clean up", async () => {
+  const root = mkdtempSync(join(tmpdir(), "riverfield-riverflash-ctl-"));
+  const outDir = join(root, "out");
+  const models = join(root, "models");
+  try {
+    writeFakeModels(models);
+    const sleeper = join(root, "sleeper");
+    writeFakeBin(sleeper, `
+const fs = require("node:fs");
+if (process.env.FAKE_PID_OUT) fs.writeFileSync(process.env.FAKE_PID_OUT, String(process.pid));
+console.log("model checkpoint=fixture");
+setInterval(() => {}, 1000);
+`);
+    const failing = join(root, "failing");
+    writeFakeBin(failing, `console.error("fatal fixture error"); process.exit(3);`);
+    const raw = { backend: "riverflash", prompt: "A shot.", aspect: "16:9 (Widescreen)", megapixels: 0.4, duration: 1, seed: 42, last_frame_export: false };
+    const values = resolveValues(app, raw as any);
+    const plan = resolveRiverFlashExecution(app, values, (id) => apps.find((row) => row.id === id))!;
+    assert.equal(plan.backend, "riverflash");
+
+    await withEnv({ RIVERFLASH_BIN: missing(), RIVERFLASH_MODELS: models, RIVERFLASH_ENV: undefined, RIVERFLASH_SOURCE_DIR: undefined }, async () => {
+      assert.equal(checkRiverFlashAvailability().available, false);
+      await assert.rejects(() => startRiverFlashJob({ app, plan, values, outDir }), /RIVERFLASH_UNAVAILABLE/);
+    });
+
+    const pidFile = join(root, "child.pid");
+    await withEnv({ RIVERFLASH_BIN: sleeper, RIVERFLASH_MODELS: models, RIVERFLASH_ENV: JSON.stringify({ FAKE_PID_OUT: pidFile }), RIVERFLASH_TIMEOUT_MS: "30000" }, async () => {
+      const job = await startRiverFlashJob({ app, plan, values, outDir });
+      const deadline = Date.now() + 5000;
+      while (!existsSync(pidFile) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      assert.ok(pid > 1);
+      await job.cancel();
+      await job.wait();
+      assert.equal(job.status, "canceled");
+      await new Promise((r) => setTimeout(r, 100));
+      assert.throws(() => process.kill(pid, 0), "canceled child process must not remain");
+      job.dispose();
+    });
+
+    await withEnv({ RIVERFLASH_BIN: sleeper, RIVERFLASH_MODELS: models, RIVERFLASH_ENV: JSON.stringify({ FAKE_PID_OUT: pidFile }), RIVERFLASH_TIMEOUT_MS: "120" }, async () => {
+      const job = await startRiverFlashJob({ app, plan, values, outDir });
+      await job.wait();
+      assert.equal(job.status, "failed");
+      assert.match(job.error?.message ?? "", /RIVERFLASH_TIMEOUT/);
+      job.dispose();
+    });
+
+    await withEnv({ RIVERFLASH_BIN: failing, RIVERFLASH_MODELS: models, RIVERFLASH_ENV: undefined, RIVERFLASH_TIMEOUT_MS: "5000" }, async () => {
+      const job = await startRiverFlashJob({ app, plan, values, outDir });
+      await job.wait();
+      assert.equal(job.status, "failed");
+      assert.match(job.error?.message ?? "", /RIVERFLASH_FAILED.*fatal fixture error/);
+      job.dispose();
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("ComfyUI alternative is explicit and serializes file inputs without byte payloads", () => {
+  const values = resolveValues(app, {
+    backend: "comfyui", prompt: "exact prompt", image1: { bytes: PNG, name: "ref.png", type: "image/png" },
+    aspect: "16:9 (Widescreen)", megapixels: 0.4, duration: 3, seed: 7, last_frame_export: false,
+  } as any);
+  const plan = resolveRiverFlashExecution(app, values, (id) => apps.find((row) => row.id === id));
+  assert.equal(plan?.backend, "comfyui");
+  assert.equal(plan?.targetAppId, "h3-piflow-r2v");
+  assert.equal((plan as any).values.steps, 2);
+  assert.equal((plan as any).values.prompt, "exact prompt");
+  assert.equal((plan as any).values.unet_name, "minimax_h3_fl2va_pruned_int8_convrot.safetensors");
+  const serialized = JSON.stringify((plan as any).parameters);
+  assert.ok(serialized.length < 5000, "receipt parameters must not embed image bytes");
+  assert.match(serialized, /"sha256"/);
+  assert.match(serialized, /"selected_backend":"comfyui"/);
+});
+
+test("H3 can chain native RelayVSR x2 after DWD decode with an upscaled output contract", async () => {
+  const root = mkdtempSync(join(tmpdir(), "riverfield-riverflash-upscale-"));
+  const outDir = join(root, "out");
+  const models = join(root, "models");
+  const base = riverFlashDimensions("16:9 (Widescreen)", 0.1);
+  const outputWidth = base.width * 2, outputHeight = base.height * 2;
+  const fixture = join(root, "upscaled.mp4");
+  const argvPath = join(root, "argv.json");
+  try {
+    writeFakeModels(models);
+    makeFixture(fixture, 22, outputWidth, outputHeight);
+    const bin = join(root, "fake-rf-cli");
+    writeFakeBin(bin, `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.writeFileSync(process.env.FAKE_ARGV_OUT, JSON.stringify(args));
+console.log("[tela:progress] stage=block step=0 steps=2 block=50 blocks=50 frames=22 width=${base.width} height=${base.height} stage_ms=0.000");
+console.log("[tela:perf] cuda_graph=ON(nodes=10,replays=1) enc=1.00s dit=20.00s vae=0.10s total=21.10s peak_vram=21.00GiB");
+console.log("[tela:perf] cuda_graph=OFF(single_step) enc=0.00s dit=2.00s vae=3.00s total=5.00s peak_vram=6.00GiB");
+console.log("clip i=1/1 out=out.mp4 s=1.0");
+fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
+`);
+    const values = resolveValues(app, {
+      backend: "riverflash", prompt: "A short upscaled shot.", aspect: "16:9 (Widescreen)", megapixels: 0.1,
+      duration: 1, seed: 42, upscale: "x2", upscale_detail: 0.75, last_frame_export: false,
+    } as any);
+    const plan = resolveRiverFlashExecution(app, { ...values, prompt_enhancer: false } as any, (id) => apps.find((row) => row.id === id));
+    assert.equal(plan?.backend, "riverflash");
+    assert.equal((plan as any).parameters.upscale, "x2");
+    assert.equal((plan as any).parameters.upscale_detail, 0.75);
+    assert.equal((plan as any).parameters.output_width, outputWidth);
+    assert.equal((plan as any).parameters.output_height, outputHeight);
+    await withEnv({
+      RIVERFLASH_BIN: bin, RIVERFLASH_MODELS: models, RIVERFLASH_SOURCE_DIR: undefined,
+      RIVERFLASH_ENV: JSON.stringify({ FAKE_ARGV_OUT: argvPath, FAKE_OUTPUT_FIXTURE: fixture }),
+      RIVERFLASH_TIMEOUT_MS: "30000",
+    }, async () => {
+      const history = new History(join(outDir, "history"));
+      const entry = history.start(app, values);
+      const job = await startRiverFlashJob({ app, plan: plan!, values, entry, outDir });
+      const followed = await history.follow(entry, job);
+      assert.equal(followed.status, "succeeded", JSON.stringify(followed.error));
+      const receipt = await finalizeRiverFlashReceipt({ app, execution: plan!, values, entry: followed, outDir, nativeJob: job, jobId: job.id });
+      assert.equal((receipt?.parameters as any).upscale, "x2");
+      assert.equal((receipt?.parameters as any).upscale_detail, 0.75);
+      assert.equal((receipt?.timings as any).engine_perf.dit_s, 2);
+      assert.equal((receipt?.timings as any).engine_perf_runs.length, 2);
+      assert.equal((receipt?.timings as any).engine_perf_runs[0].dit_s, 20);
+      assert.equal((receipt?.output as any).metadata.width, outputWidth);
+      assert.equal((receipt?.output as any).metadata.height, outputHeight);
+      const argv = JSON.parse(readFileSync(argvPath, "utf8")) as string[];
+      const flag = (name: string) => argv[argv.indexOf(name) + 1];
+      assert.equal(flag("--upscaler"), "relayvsr-x2:detail=0.75");
+      assert.equal(flag("--size"), `${base.width}x${base.height}`);
+      job.dispose();
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("standalone RelayVSR uses the RiverFlash native backend by default and keeps explicit ComfyUI", async () => {
+  const relay = apps.find((row) => row.id === "relayvsr-upscale")!;
+  assert.ok(relay.riverflash);
+  assert.equal(relay.inputs.find((row) => row.id === "backend")?.default, "riverflash");
+  assert.deepEqual(relay.inputs.find((row) => row.id === "backend")?.options?.map((row) => row.value), ["riverflash", "comfyui"]);
+  const root = mkdtempSync(join(tmpdir(), "riverfield-relayvsr-native-"));
+  const outDir = join(root, "out");
+  const models = join(root, "models");
+  const inputFixture = join(root, "input.mp4");
+  const outputFixture = join(root, "output.mp4");
+  const argvPath = join(root, "argv.json");
+  try {
+    writeFakeModels(models);
+    makeFixture(inputFixture, 4, 128, 128);
+    makeFixture(outputFixture, 4, 256, 256);
+    const bin = join(root, "fake-rf-cli");
+    writeFakeBin(bin, `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.writeFileSync(process.env.FAKE_ARGV_OUT, JSON.stringify(args));
+console.log("[tela:progress] stage=block step=0 steps=1 block=30 blocks=30 frames=4 width=256 height=256 stage_ms=0.000");
+console.log("[tela:perf] cuda_graph=OFF(single_step) enc=0.00s dit=0.20s vae=0.10s total=0.78s peak_vram=5.05GiB");
+console.log("clip i=1/1 guide=input.mp4 out=out.mp4 s=0.816158");
+fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
+`);
+    const inputBytes = new Uint8Array(readFileSync(inputFixture));
+    const raw = { video: { bytes: inputBytes, name: "input.mp4", type: "video/mp4" }, unet_name: "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      vae_name: "relayvsr_flash_vae_x2_fp32.safetensors", detail: 0.6, seed: 42, last_frame_export: false };
+    const values = resolveValues(relay, raw as any);
+    const plan = resolveRiverFlashExecution(relay, values, (id) => apps.find((row) => row.id === id));
+    assert.equal(plan?.backend, "riverflash");
+    assert.equal(plan?.profile, "relayvsr-upscale");
+    assert.equal((plan as any).parameters.factor, "x2");
+    const comfy = resolveRiverFlashExecution(relay, resolveValues(relay, { ...raw, backend: "comfyui" } as any), (id) => apps.find((row) => row.id === id));
+    assert.equal(comfy?.backend, "comfyui");
+    assert.equal((comfy as any).targetAppId, "relayvsr-upscale");
+    assert.throws(() => resolveRiverFlashExecution(relay, resolveValues(relay, { ...raw, unet_name: "relayvsr_x4_int8_convrot.safetensors" } as any), (id) => apps.find((row) => row.id === id)), /RELAY_MODEL_PAIR|same upscale factor/);
+    await withEnv({
+      RIVERFLASH_BIN: bin, RIVERFLASH_MODELS: models, RIVERFLASH_SOURCE_DIR: undefined,
+      RIVERFLASH_ENV: JSON.stringify({ FAKE_ARGV_OUT: argvPath, FAKE_OUTPUT_FIXTURE: outputFixture }),
+      RIVERFLASH_TIMEOUT_MS: "30000",
+    }, async () => {
+      const history = new History(join(outDir, "history"));
+      const entry = history.start(relay, values);
+      const job = await startRiverFlashJob({ app: relay, plan: plan!, values, entry, outDir });
+      const followed = await history.follow(entry, job);
+      assert.equal(followed.status, "succeeded", JSON.stringify(followed.error));
+      const receipt = await finalizeRiverFlashReceipt({ app: relay, execution: plan!, values, entry: followed, outDir, nativeJob: job, jobId: job.id });
+      assert.equal(receipt?.profile, "relayvsr-upscale");
+      assert.equal((receipt?.parameters as any).factor, "x2");
+      assert.equal((receipt?.parameters as any).detail, 0.6);
+      assert.equal((receipt?.inputs as any).input.metadata.width, 128);
+      assert.equal((receipt?.output as any).metadata.width, 256);
+      assert.equal((receipt?.output as any).metadata.height, 256);
+      assert.equal((receipt?.output as any).metadata.frameCount, 4);
+      assert.equal((receipt?.output as any).metadata.audio, true);
+      const argv = JSON.parse(readFileSync(argvPath, "utf8")) as string[];
+      assert.deepEqual(argv.slice(0, 2), ["render", "-i"]);
+      assert.equal(argv[argv.indexOf("--upscaler") + 1], "relayvsr-x2:detail=0.6");
+      assert.equal(argv[argv.indexOf("--seed") + 1], "42");
+      assert.equal(argv[argv.indexOf("-o") + 1].endsWith("out.mp4"), true);
+      job.dispose();
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+function missing() { return join(tmpdir(), `missing-rf-cli-${process.pid}-${Math.random().toString(16).slice(2)}`); }

@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { h3EncoderOptions } from "./h3-text-encoder.ts";
+import type { RiverFlashManifest } from "./riverflash-backend.ts";
 
 export type Bind = { node: string; field: string; template?: string };
 export type SetField = { node: string; field: string; value: unknown };
@@ -89,6 +90,8 @@ export type AppManifest = {
   test?: Record<string, unknown>;
   notes?: string;
   source?: {notes?:string;[key:string]:unknown};
+  /** Dedicated native RiverFlash backend profile (no ComfyUI graph required). */
+  riverflash?: RiverFlashManifest;
 };
 
 export type App = AppManifest & { dir: string; workflowPath?: string; graph?: ApiWorkflow };
@@ -247,8 +250,8 @@ export function loadRegistry(root = repoRoot()): { apps: App[]; problems: Proble
       } else {
         problems.push({ app: folder, severity, message: `workflow ${manifest.workflow} not found` });
       }
-    } else if (manifest.status === "ready") {
-      problems.push({ app: folder, severity: "error", message: "ready apps need a workflow" });
+    } else if (manifest.status === "ready" && !manifest.riverflash) {
+      problems.push({ app: folder, severity: "error", message: "ready apps need a workflow or a riverflash backend" });
     }
     if (app.graph) {
       checkGraph(app, problems, severity);

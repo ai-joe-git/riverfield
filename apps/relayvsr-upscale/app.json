@@ -5,14 +5,60 @@
   "section": "video",
   "pack": "relayvsr",
   "status": "ready",
-  "summary": "One-step Wan RelayVSR video upscale, x2 or x4: pick the DIT and the Flash VAE of the same factor, the clip goes in at its native size.",
+  "summary": "Native RiverFlash HIP RelayVSR x2/x4 upscale (default) or explicit ComfyUI; matching DiT + Flash VAE, FPS/frame count/audio preserved.",
   "workflow": "workflow.api.json",
+  "riverflash": {
+    "profile": "relayvsr-upscale",
+    "comfyui_app": "relayvsr-upscale",
+    "capabilities": {
+      "verified": [
+        "native RelayVSR x2 and x4 DiT (INT8 ConvRot) + Flash VAE (FP32) on gfx1151",
+        "standalone video upscale preserving source FPS, frame count and audio stream",
+        "x2 validated on a 311-frame 832x480 production clip to 1664x960 at 24 fps",
+        "chained after H3 DWD + RelayVSR x2 on a 73-frame clip preserving audio"
+      ],
+      "factors": [
+        "x2",
+        "x4"
+      ],
+      "output_dimensions": "width and height multiplied by the factor; pixel count by factor squared",
+      "audio": "original audio stream preserved",
+      "detail": "RelayVSR Flash decoder detail 0..1",
+      "backs": {
+        "riverflash": "native RiverFlash HIP executable (default)",
+        "comfyui": "explicit legacy ComfyUI RelayVSR workflow"
+      },
+      "not_supported_by_riverflash": [
+        "frame interpolation or FPS changes",
+        "audio generation or replacement",
+        "factors other than x2 and x4"
+      ]
+    }
+  },
   "source": {
     "template": "relayvsr_x2_x4video.json",
     "comfyui": "0.44.0",
-    "notes": "RelayVSR (kopperx/RelayVSR, Apache-2.0) is a one-step Wan video restorer: RelayVSRConditioning takes the clip at its native size and sends only every 15th frame through the DIT, the KSampler runs 1 step at cfg 1 with euler/simple, and VSRDecode (the Flash decoder, which also reads the low-quality frames) restores all of them. The upscale factor is not a setting: it is baked into the checkpoint pair, so the DIT and the Flash VAE must be the same factor — x2 with x2, x4 with x4. The two selects sync each other in the form; a mismatch fails at decode with a clear ComfyUI error. Both nodes are core ComfyUI since 0.44.0, no custom node. The sampler recipe is not exposed: more than one step at cfg 1 is outside what the model was distilled for."
+    "notes": "RelayVSR (kopperx/RelayVSR, Apache-2.0) is a one-step Wan video restorer: RelayVSRConditioning takes the clip at its native size and sends only every 15th frame through the DIT, the KSampler runs 1 step at cfg 1 with euler/simple, and VSRDecode (the Flash decoder, which also reads the low-quality frames) restores all of them. The upscale factor is not a setting: it is baked into the checkpoint pair, so the DIT and the Flash VAE must be the same factor — x2 with x2, x4 with x4. The two selects sync each other in the form; a mismatch fails at decode with a clear ComfyUI error. Both nodes are core ComfyUI since 0.44.0, no custom node. The sampler recipe is not exposed: more than one step at cfg 1 is outside what the model was distilled for. Native RiverFlash HIP backend is the default (profile relayvsr-upscale); selecting backend=comfyui explicitly runs this existing ComfyUI workflow."
   },
   "inputs": [
+    {
+      "id": "backend",
+      "type": "select",
+      "label": "Upscale backend",
+      "default": "riverflash",
+      "control": true,
+      "options": [
+        {
+          "value": "riverflash",
+          "label": "RiverFlash native HIP (default)"
+        },
+        {
+          "value": "comfyui",
+          "label": "ComfyUI RelayVSR (explicit legacy alternative)"
+        }
+      ],
+      "help": "riverflash runs the independent native rf_cli executable directly. comfyui explicitly submits this app's existing ComfyUI RelayVSR workflow. Neither choice silently replaces the other."
+    },
     {
       "id": "video",
       "type": "video",
