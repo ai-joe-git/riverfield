@@ -99,6 +99,28 @@ intelligible speech with the exact opening and ending words but Whisper misrecog
 this short clip. This is recorded as an observed quality limitation of the 73-frame parity clip, not
 hidden or averaged away; the failed-film gibberish was fixed on both paths.
 
+### Deployed external MCP verification
+
+After deployment, an external MCP client connected through
+`https://operation-meet-lightweight-dirt.trycloudflare.com/mcp` submitted an H3 T2VA creative brief
+(`h3-ref2va-riverflash`, 2 s request snapped to 56 frames, seed 1234, no references). Job
+`20261218-205344938-2815` succeeded in 37.9 s of backend wall after a 70.6 s SuperPrompt
+compilation:
+
+- compiled prompt SHA-256 `06619d3bb9de430b4c4df3a8043d6bb05b45fb65d3e16827ace3c09b930529f0`;
+- validation `{valid:true, dialogue_required:0, dialogue_found:0, picture_count:0}`;
+- duration contract `ok`: requested 2 s, snapped expected 56 frames = 2.333333 s, snap delta
+  0.333333 s, actual 2.333333 s / 56 frames, strict policy;
+- receipt `engine=riverflash`, `engine_revision=f5ca975fcb7caee70e59aea99842b52564b20373`,
+  `timings.engine_kind=h3-dwd`, `engine_perf {enc_s:0, dit_s:28.85, vae_s:0.18, total_s:37.32,
+  peak_vram:"23.21GiB", cuda_graph:"ON(nodes=1750,replays=1)" }`, with embedded `compilation` and
+  `duration_contract`.
+
+The earlier attempt on the same endpoint exposed a duration-contract bug: a 2 s H3 request snapped
+to 56 frames (2.333 s) was falsely rejected by the exact policy. The contract now records both the
+original requested seconds and the snapped native-grid expectation; the rerun above succeeded
+strictly. The failed job's valid compilation record remains in production History.
+
 ### Preserved artifacts
 
 Local artifacts are preserved under
@@ -110,7 +132,8 @@ Local artifacts are preserved under
 - `history/20261218-203533463-d34e/` — matched RiverFlash artifact + `meta.json` receipt + log;
 - `history/20261218-203657722-9fb0/` — matched ComfyUI artifact + `meta.json` receipt;
 - `asr/` — extracted audio transcripts and Whisper History records;
-- `riverflash-v2-job.json`, `comfyui-v2-job.json`, media metadata JSONs.
+- `riverflash-v2-job.json`, `comfyui-v2-job.json`, media metadata JSONs;
+- `deployed-e2e-job/` and `deployed-e2e-job.json` — deployed external-MCP compiled H3 job evidence.
 
 The production film and all existing production artifacts under
 `out/productions/the-last-train-home/` were not modified.
