@@ -22,7 +22,7 @@ const execFileAsync = promisify(execFile);
 
 /** The RiverFlash revision validated for this Riverfield integration. Updated only with a
  *  newly executed production validation; receipts record it and optionally verify the checkout. */
-export const RIVERFLASH_PINNED_REVISION = "c827ff97905e2bd7b22d1dd7cd318e45d62cd7cb";
+export const RIVERFLASH_PINNED_REVISION = "08ec29e1ff1b25370679a4fd45b337b24137de3c";
 
 export const RIVERFLASH_ADAPTER_VERSION = "riverfield-riverflash-adapter-v1";
 export const RIVERFLASH_DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
