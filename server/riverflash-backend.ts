@@ -22,7 +22,7 @@ const execFileAsync = promisify(execFile);
 
 /** The RiverFlash revision validated for this Riverfield integration. Updated only with a
  *  newly executed production validation; receipts record it and optionally verify the checkout. */
-export const RIVERFLASH_PINNED_REVISION = "08ec29e1ff1b25370679a4fd45b337b24137de3c";
+export const RIVERFLASH_PINNED_REVISION = "f5ca975fcb7caee70e59aea99842b52564b20373";
 
 export const RIVERFLASH_ADAPTER_VERSION = "riverfield-riverflash-adapter-v1";
 export const RIVERFLASH_DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
@@ -1032,9 +1032,9 @@ async function buildReceipt(input: {
   const parsedStages = (input.parsed.stages as Record<string, number> | undefined) ?? undefined;
   const isRelayVsr = input.plan.profile === "relayvsr-upscale";
   const engineKind = isRelayVsr ? "relayvsr" : "h3-dwd";
-  const stageLabels = isRelayVsr
-    ? { dit_s: "RelayVSR DiT 1-step sampling", vae_s: "RelayVSR Flash VAE decode", enc_s: "Input/preprocess", total_s: "RelayVSR total engine time" }
-    : { dit_s: "H3 DWD pi-Flow sampling", vae_s: "SolH3DWDHead direct decode", enc_s: "H3 text + reference encode", total_s: "H3 DWD total engine time" };
+  const stageLabelsRelayVsr = { dit_s: "RelayVSR DiT 1-step sampling", vae_s: "RelayVSR Flash VAE decode", enc_s: "Input/preprocess", total_s: "RelayVSR total engine time" };
+  const stageLabelsH3Dwd = { dit_s: "H3 DWD pi-Flow sampling", vae_s: "SolH3DWDHead direct decode", enc_s: "H3 text + reference encode", total_s: "H3 DWD total engine time" };
+  const stageLabels = isRelayVsr ? stageLabelsRelayVsr : stageLabelsH3Dwd;
   return {
     schema: "riverfield-generation-receipt-v1",
     engine: "riverflash",
@@ -1069,7 +1069,11 @@ async function buildReceipt(input: {
       wall_ms: wallMs,
       ...(parsedStages ? { stages: parsedStages } : {}),
       ...(perf ? { engine_perf: parsePerf(perf) } : {}),
-      ...(perfRuns.length > 1 ? { engine_perf_runs: perfRuns.map(parsePerf) } : {}),
+      ...(perfRuns.length > 1 ? { engine_perf_runs: perfRuns.map((row, index) => {
+        const runKind = isRelayVsr ? "relayvsr" : (index === 0 ? "h3-dwd" : "relayvsr");
+        const runLabels = runKind === "relayvsr" ? stageLabelsRelayVsr : stageLabelsH3Dwd;
+        return { engine_kind: runKind, stage_labels: runLabels, ...parsePerf(row) };
+      }) } : {}),
     },
     output: input.outputPath && input.outputSha ? {
       file: basename(input.outputPath),

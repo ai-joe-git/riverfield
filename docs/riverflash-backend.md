@@ -48,7 +48,7 @@ against the input.
 | `RIVERFLASH_TIMEOUT_MS` | Per-job timeout in milliseconds (default 2 hours). |
 
 The pinned validated revision is `RIVERFLASH_PINNED_REVISION` in `server/riverflash-backend.ts`
-(`08ec29e1ff1b25370679a4fd45b337b24137de3c`, the RelayVSR native-engine commit plus local console
+(`f5ca975fcb7caee70e59aea99842b52564b20373`, the RelayVSR native-engine commit plus local console
 and documentation; the `hip/` engine sources are unchanged from the validated
 `c827ff97905e2bd7b22d1dd7cd318e45d62cd7cb` build). The child environment only inherits a small allow-list of base variables
 (`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `LD_LIBRARY_PATH`, `ROCM_PATH`, `HIP_PATH`, `LC_*`) plus
