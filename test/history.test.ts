@@ -418,3 +418,50 @@ test("a restart does not mark a DWD batch parent lost when it has a durable mani
     assert.equal(restarted.get(entry.id)!.status, "queued");
   } finally { done(); }
 });
+
+
+test("a succeeded job fails when its output download fails or it produced no media", async () => {
+  const { history, done } = tempHistory();
+  try {
+    const app = byId("z-image");
+    const broken: JobLike = {
+      id: "job-broken", status: "succeeded", error: null,
+      get startedAt() { return new Date(); }, get completedAt() { return new Date(); },
+      get outputs() { return [{ name: "result.png", type: "image", nodeId: "9", contentType: "image/png",
+        toBytes: async () => { throw new Error("object storage unavailable"); } }]; },
+      async *events() {}, async wait() {}, async cancel() {},
+    };
+    const failed = await history.follow(history.start(app, resolveValues(app, { prompt: "x" })), broken);
+    assert.equal(failed.status, "failed");
+    assert.match(failed.error?.message ?? "", /could not download result\.png.*object storage unavailable/);
+
+    const empty: JobLike = {
+      id: "job-empty", status: "succeeded", error: null,
+      get startedAt() { return new Date(); }, get completedAt() { return new Date(); },
+      outputs: [], async *events() {}, async wait() {}, async cancel() {},
+    };
+    const missing = await history.follow(history.start(app, resolveValues(app, { prompt: "x" })), empty);
+    assert.equal(missing.status, "failed");
+    assert.match(missing.error?.message ?? "", /finished without a text, image, video, audio or 3D output/);
+  } finally { done(); }
+});
+
+test("a native RiverFlash job cannot be reattached after restart and reports that reason", async () => {
+  const { dir, history, done } = tempHistory();
+  try {
+    const app = byId("z-image");
+    const entry = history.start(app, resolveValues(app, { prompt: "native" }));
+    const { writeFileSync } = await import("node:fs");
+    const file = JSON.parse(readFileSync(join(dir, entry.id, "meta.json"), "utf-8"));
+    file.job = "rf-fixture"; file.status = "running";
+    writeFileSync(join(dir, entry.id, "meta.json"), JSON.stringify(file));
+    const restarted = new History(dir);
+    await restarted.resume(async (id) => {
+      if (id.startsWith("rf-")) throw new Error("RIVERFLASH_JOB_INTERRUPTED: native RiverFlash jobs cannot be reattached after a server restart");
+      return fakeJob("succeeded");
+    }, 3600_000);
+    const lost = restarted.get(entry.id)!;
+    assert.equal(lost.status, "lost");
+    assert.match(lost.error?.message ?? "", /RIVERFLASH_JOB_INTERRUPTED.*native RiverFlash/);
+  } finally { done(); }
+});

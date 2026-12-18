@@ -8,9 +8,9 @@ import { History } from "../server/history.ts";
 import { loadRegistry } from "../server/registry.ts";
 import { resolveValues } from "../server/runner.ts";
 import {
-  checkRiverFlashAvailability, finalizeRiverFlashReceipt, nativeFramesForSeconds,
-  resolveRiverFlashExecution, riverFlashDimensions, RIVERFLASH_PINNED_REVISION,
-  startRiverFlashJob,
+  checkRiverFlashAvailability, checkRiverFlashExecutionAvailability, finalizeRiverFlashReceipt, nativeFramesForSeconds,
+  resolveRiverFlashExecution, riverFlashAppReadiness, riverFlashDimensions, RIVERFLASH_PINNED_REVISION,
+  startRiverFlashJob, verifyRiverFlashRevision,
 } from "../server/riverflash-backend.ts";
 
 const { apps } = loadRegistry(process.cwd());
@@ -372,6 +372,147 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
       assert.equal(argv[argv.indexOf("--seed") + 1], "42");
       assert.equal(argv[argv.indexOf("-o") + 1].endsWith("out.mp4"), true);
       job.dispose();
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("RiverFlash readiness reports actual installed weights including the Plato key and optional RelayVSR pairs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "riverfield-riverflash-readiness-"));
+  const models = join(root, "models");
+  const bin = join(root, "rf-cli");
+  try {
+    writeFakeModels(models);
+    writeFakeBin(bin, "console.log('fixture');");
+    const relay = apps.find((row) => row.id === "relayvsr-upscale")!;
+    await withEnv({ RIVERFLASH_BIN: bin, RIVERFLASH_MODELS: models, RIVERFLASH_SOURCE_DIR: undefined }, async () => {
+      const ready = riverFlashAppReadiness(app);
+      assert.equal(ready.ready, true, JSON.stringify(ready));
+      assert.equal(ready.backend, "riverflash");
+      assert.equal(ready.profile, "h3-ref2va-dwd2step-spark");
+      assert.equal(ready.models_directory_configured, true);
+      assert.equal(ready.models_directory_available, true);
+      assert.equal(ready.executable_available, true);
+      assert.deepEqual(ready.missing_models, []);
+      assert.deepEqual(ready.missing_optional_models, []);
+      const plato = ready.models.find((row) => row.relative === "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors");
+      assert.ok(plato, JSON.stringify(ready.models));
+      assert.equal(plato.optional, false);
+      assert.equal(plato.available, true);
+      assert.equal(plato.bytes, "fixture".length);
+      for (const relative of [
+        "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+        "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+        "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+        "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+      ]) {
+        const status = ready.models.find((row) => row.relative === relative);
+        assert.ok(status?.available && status.optional, relative);
+      }
+
+      const relayReady = riverFlashAppReadiness(relay);
+      assert.equal(relayReady.ready, true, JSON.stringify(relayReady));
+      assert.equal(relayReady.profile, "relayvsr-upscale");
+      assert.ok(relayReady.models.some((row) => row.relative === "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors"
+        && !row.optional && row.available));
+
+      // Missing required Plato key blocks readiness with an actionable list.
+      const platoPath = join(models, "plato_keys", "qwen3vl_8b_to_h3_32b_ridge.safetensors");
+      rmSync(platoPath);
+      const missingPlato = riverFlashAppReadiness(app);
+      assert.equal(missingPlato.ready, false);
+      assert.deepEqual(missingPlato.missing_models, ["plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors"]);
+      assert.match(missingPlato.error ?? "", /RIVERFLASH_MODEL_MISSING.*plato_keys/);
+      assert.equal(missingPlato.models.find((row) => row.relative === "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors")?.available, false);
+      writeFileSync(platoPath, "fixture");
+
+      // Missing optional RelayVSR x4 weights do not block H3 readiness but are reported.
+      for (const relative of [
+        "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+        "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+      ]) rmSync(join(models, relative));
+      const noX4 = riverFlashAppReadiness(app);
+      assert.equal(noX4.ready, true, JSON.stringify(noX4));
+      assert.deepEqual(noX4.missing_optional_models, [
+        "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+        "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+      ]);
+
+      // Plan-specific preflight includes RelayVSR files only when the plan actually chains them.
+      const baseRaw = { backend: "riverflash", prompt: "A short shot.", aspect: "16:9 (Widescreen)",
+        megapixels: 0.4, duration: 1, seed: 42, upscale: "x2", upscale_detail: 0.75, last_frame_export: false };
+      const planX2 = resolveRiverFlashExecution(app, resolveValues(app, baseRaw as any), (id) => apps.find((row) => row.id === id))!;
+      assert.equal(planX2.backend, "riverflash");
+      const x2Path = join(models, "diffusion_models", "relayvsr_x2_lightx2v_int8_convrot.safetensors");
+      const x2Bytes = readFileSync(x2Path);
+      rmSync(x2Path);
+      const x2Availability = checkRiverFlashExecutionAvailability(planX2);
+      assert.equal(x2Availability.available, false);
+      assert.deepEqual(x2Availability.missingModels, ["diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors"]);
+      assert.match(x2Availability.configError ?? "", /RIVERFLASH_MODEL_MISSING.*relayvsr_x2_lightx2v/);
+      writeFileSync(x2Path, x2Bytes);
+
+      // RelayVSR readiness requires the x2 pair and reports x4 as optional.
+      const relayX2Vae = join(models, "vae", "relayvsr_flash_vae_x2_fp32.safetensors");
+      const relayX2Bytes = readFileSync(relayX2Vae);
+      rmSync(relayX2Vae);
+      const relayMissing = riverFlashAppReadiness(relay);
+      assert.equal(relayMissing.ready, false);
+      assert.deepEqual(relayMissing.missing_models, ["vae/relayvsr_flash_vae_x2_fp32.safetensors"]);
+      writeFileSync(relayX2Vae, relayX2Bytes);
+    });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("RiverFlash revision verification is part of availability and detects mismatches or dirty checkouts", async () => {
+  const root = mkdtempSync(join(tmpdir(), "riverfield-riverflash-revision-"));
+  const models = join(root, "models");
+  const bin = join(root, "rf-cli");
+  const source = join(root, "source");
+  const fakeBin = join(root, "fakebin");
+  try {
+    writeFakeModels(models);
+    writeFakeBin(bin, "console.log('fixture');");
+    mkdirSync(source, { recursive: true });
+    mkdirSync(fakeBin, { recursive: true });
+    writeFakeBin(join(fakeBin, "git"), `
+const args = process.argv.slice(2);
+if (args.includes("rev-parse")) {
+  console.log(process.env.FAKE_GIT_HEAD || "");
+} else if (args.includes("status")) {
+  console.log(process.env.FAKE_GIT_STATUS || "");
+} else {
+  process.exit(2);
+}
+`);
+    await withEnv({
+      RIVERFLASH_BIN: bin, RIVERFLASH_MODELS: models, RIVERFLASH_SOURCE_DIR: source,
+      PATH: `${fakeBin}:${process.env.PATH}`, FAKE_GIT_HEAD: RIVERFLASH_PINNED_REVISION, FAKE_GIT_STATUS: "",
+    }, async () => {
+      const ok = checkRiverFlashAvailability();
+      assert.equal(ok.available, true, ok.configError ?? "");
+      assert.equal(ok.revisionVerified, true);
+      assert.equal(ok.revision, RIVERFLASH_PINNED_REVISION);
+      assert.deepEqual(ok.missingModels, []);
+      const ready = riverFlashAppReadiness(app);
+      assert.equal(ready.ready, true, JSON.stringify(ready));
+      assert.equal(ready.revision_verified, true);
+      assert.equal(ready.revision, RIVERFLASH_PINNED_REVISION);
+
+      process.env.FAKE_GIT_STATUS = " M src/engine.cpp";
+      const dirty = checkRiverFlashAvailability();
+      assert.equal(dirty.available, false);
+      assert.equal(dirty.revisionVerified, false);
+      assert.match(dirty.configError ?? "", /RIVERFLASH_REVISION_UNVERIFIED.*uncommitted tracked changes/);
+      assert.equal(riverFlashAppReadiness(app).ready, false);
+
+      process.env.FAKE_GIT_STATUS = "";
+      process.env.FAKE_GIT_HEAD = "0000000000000000000000000000000000000000";
+      const mismatch = checkRiverFlashAvailability();
+      assert.equal(mismatch.available, false);
+      assert.equal(mismatch.revisionVerified, false);
+      assert.match(mismatch.configError ?? "", /RIVERFLASH_REVISION_MISMATCH/);
+      assert.throws(() => verifyRiverFlashRevision({ executable: bin, modelsDir: models, sourceDir: source, timeoutMs: 1000, env: {} }),
+        /RIVERFLASH_REVISION_MISMATCH/);
     });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

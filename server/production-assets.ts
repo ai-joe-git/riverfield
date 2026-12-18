@@ -2,10 +2,14 @@ import { z } from "zod";
 import { InputError } from "./input-error.ts";
 import type { ProductionSnapshot } from "./production-types.ts";
 
+export const productionSlug = z.string().max(128)
+  .regex(/^[a-z0-9][a-z0-9-]*$/, "must be a lowercase slug (a-z, 0-9, hyphen)");
 export const productionAssetInput = z.object({
-  productionId: z.string().min(1).max(160),
-  episodeId: z.string().min(1).max(160).optional(),
-  sceneId: z.string().min(1).max(160).optional(),
+  productionId: productionSlug,
+  episodeId: productionSlug.optional(),
+  sceneId: productionSlug.optional(),
+  productionTitle: z.string().trim().min(1).max(200).optional(),
+  episodeTitle: z.string().trim().min(1).max(200).optional(),
   label: z.string().trim().min(1).max(160),
   category: z.enum(["characters", "environments", "props", "scene-frames", "renders", "episodes", "references"]),
   frameRole: z.enum(["first", "last"]).optional(),

@@ -15,6 +15,8 @@ and upstream Tela provenance; no model weights hosted). The backend lives in
 The H3 app exposes only the validated native profile:
 
 - FL2VA INT8 ConvRot DiT (`minimax_h3_fl2va_pruned_int8_convrot.safetensors`)
+- Qwen3-VL 8B text/vision encoder (`qwen3vl_8b_int8_convrot.safetensors`) + calibrated Plato key
+  (`plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors`), video VAE encoder and audio VAE
 - pi-H3 1.5 2-step DWD adapter (`pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors`)
 - pi-Flow 2 steps, shift `12/3`, CFG `1.0`
 - true multi-reference Ref2VA conditioning with up to 4 independent reference images; each image is
@@ -41,7 +43,7 @@ against the input.
 |---|---|
 | `RIVERFLASH_BIN` (or `RIVERFLASH_EXECUTABLE`) | Path to `rf_cli` (default `rf_cli` on `PATH`). |
 | `RIVERFLASH_MODELS` (or `TELA_MODELS`) | Model root containing the H3 and RelayVSR checkpoints. |
-| `RIVERFLASH_SOURCE_DIR` | Optional RiverFlash checkout to verify `git rev-parse HEAD` equals the pinned validated revision before launching. |
+| `RIVERFLASH_SOURCE_DIR` | Optional RiverFlash checkout to verify `git rev-parse HEAD` equals the pinned validated revision and that tracked files are clean before launching/reporting readiness. |
 | `RIVERFLASH_ENV` | Optional JSON object of extra string/number/boolean environment variables for the child process. |
 | `RIVERFLASH_TIMEOUT_MS` | Per-job timeout in milliseconds (default 2 hours). |
 
@@ -51,6 +53,29 @@ The pinned validated revision is `RIVERFLASH_PINNED_REVISION` in `server/riverfl
 (`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `LD_LIBRARY_PATH`, `ROCM_PATH`, `HIP_PATH`, `LC_*`) plus
 `TELA_MODELS`, `TELA_OFFLINE=1`, `TELA_OVERWRITE=1`, `TELA_PROGRESS=1`, `HSA_USE_SVM=0` and
 `HSA_ENABLE_SDMA=0`, then `RIVERFLASH_ENV`.
+
+## Model readiness and missing-model errors
+
+`workflows` and `GET /api/apps` compute RiverFlash availability and readiness from the configured
+executable, the pinned revision check and the actual files under `RIVERFLASH_MODELS` — never from
+ComfyUI model discovery. Each RiverFlash app reports `ready` and a `backend.availability` object with:
+
+- `executable_available`, `models_directory_configured`, `models_directory_available`;
+- `revision_verified`, `revision` and `revision_details`;
+- `missing_models` (required files for the profile) and `missing_optional_models` (for example RelayVSR
+  x2/x4 weights on the H3 app);
+- per-file `models` statuses (`relative`, `optional`, `available`, `bytes`, plus declared `repo`,
+  `gb`, `phase`, `license`) covering checkpoints, the DWD adapter, text encoder, video/audio VAEs, the
+  Plato key and optional RelayVSR weights;
+- an actionable `error` summarizing configuration or `RIVERFLASH_MODEL_MISSING` problems.
+
+Before a native run is created, the server resolves the execution plan and checks the files required
+by that exact plan (including RelayVSR weights when `upscale=x2/x4` is selected). A missing file
+returns HTTP 503 with `code: "RIVERFLASH_MODEL_MISSING"`, `backend: "riverflash"`,
+`missing_models: ["dir/file", ...]` and revision status. This preflight happens before production
+auto-initialization, so a failed model check never creates a production or episode. Missing optional
+RelayVSR weights do not block a base H3 run; selecting `upscale=x2/x4` reports them as required.
+Selecting `backend: "comfyui"` explicitly still uses the existing ComfyUI alternative.
 
 ## Execution, scheduling and lifecycle
 
@@ -100,7 +125,9 @@ multiplied by the upscale factor when chaining), the expected frame count when f
 native audio stream. RelayVSR requires preserved frame count, FPS, audio presence and exact expected
 output dimensions. When the request includes a production scope, the normal Riverfield production
 archive path registers the MP4 as a media-library asset (`sourceRunId`, label, category, tags) and the
-MCP `media_search` / `media_inspect` tools can retrieve it. The explicit ComfyUI alternative records a
+MCP `media_search` / `media_inspect` tools can retrieve it. Production asset metadata from
+`media_inspect` includes `sourceRunId` and `source_run` (status, generation receipt and lineage), so a
+chained RelayVSR upscale or later derivative remains traceable to its native receipt. The explicit ComfyUI alternative records a
 receipt with `engine: "comfyui"`, the target app and the same output hash/metadata so the selected
 backend is unambiguous.
 
@@ -128,7 +155,9 @@ The following was executed on the validated `gfx1151` host with the pinned River
 MCP queue admission, agent MCP, runner, pi-H3, render profile, Pika/Relay contract, RiverFlash backend)
 pass. The RiverFlash backend tests cover structured argv, exact prompt staging, separate reference
 files, cancellation, timeout, missing executable/failure cleanup, explicit ComfyUI mapping, H3 chained
-upscale validation and standalone RelayVSR default/explicit backend behavior.
+upscale validation and standalone RelayVSR default/explicit backend behavior, plus readiness reporting
+for the Plato key/optional RelayVSR weights and revision mismatch/dirty-checkout detection. API-level
+tests cover live readiness metadata and 503 missing-model preflight without production auto-creation.
 
 ## Limitations
 
@@ -200,6 +229,20 @@ loaded during the native runs). Production scope: `riverflash-native-validation`
    revision), `run_workflow`, `job`, `media_search`, `media_inspect`, and `assemble`
    (`asset-20261218-172758919-63ce-1` → assembly `c30b6a4e-5b5f-46c6-8af1-59dde1bdcdfa`, 1664×960
    audio clip, registered as episode asset `asset-c30b6a4e-5b5f-46c6-8af1-59dde1bdcdfa-1`).
+
+7. **External MCP production lifecycle audit (post-fix)** — through
+   `https://operation-meet-lightweight-dirt.trycloudflare.com/mcp`, a previously nonexistent production
+   `mcp-external-e2e-20261218` (`MCP External E2E 2026-12-18`, episode `main-film` /
+   `External E2E Film`) was auto-created by `run_workflow` from one ordered reference image. Native H3
+   with chained RelayVSR x2 job `20261218-182353237-6886` succeeded: 22 frames, 832×480 → 1664×960,
+   24 fps, H.264 + AAC 32 kHz stereo, receipt `engine=riverflash`,
+   `engine_revision_verified=true`, `parameters.upscale=x2`,
+   `output.sha256=f467aa52eae10abf14cf1f097269199e47bc4f37cb7e00b63e3427b24ac7814d`.
+   Public media URLs/proxy (GET/HEAD/Range), enriched metadata and `source_run` receipt/lineage were
+   verified; `assemble` produced Library film `External E2E Film` and `media_search type=film` returned
+   it with `mediaType: "film"`/`downloadUrl`; title conflicts returned 409. The external run caught a
+   missing `HEAD` handler on `/api/media/:id/files/...` (fixed and re-verified). Details:
+   [`mcp-production-lifecycle.md`](mcp-production-lifecycle.md).
 
 The existing explicit ComfyUI alternative remains code-tested (`resolveRiverFlashExecution`
 `backend=comfyui` mapping and receipt path); no ComfyUI inference was run for this native validation.

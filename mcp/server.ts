@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
 import { InputError, inputErrorBody } from "../server/input-error.ts";
@@ -23,6 +24,7 @@ const PORT = Number(process.env.RIVERFIELD_MCP_PORT || 3010);
 const HOST = process.env.RIVERFIELD_MCP_HOST || "127.0.0.1";
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = process.env.RIVERFIELD_OUT || resolve(ROOT, "out");
+const PUBLIC_BASE = (process.env.RIVERFIELD_PUBLIC_URL || "").replace(/\/$/, "") || undefined;
 const DONE = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
 
 type Any = Record<string, any>;
@@ -81,18 +83,47 @@ function compactInput(input: Any) {
 
 function promptingGuide(app: Any): string {
   const id = String(app.id);
+  const inputs: Any[] = Array.isArray(app.inputs) ? app.inputs : [];
+  const hasInput = (inputId: string) => inputs.some((input) => input.id === inputId);
+  const hasPromptEnhancer = hasInput("prompt_enhancer");
+  const enhancerNote = hasPromptEnhancer
+    ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
+    : " The workflow submits the prompt as provided and has no prompt_enhancer input.";
+  if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark" || id === "h3-ref2va-riverflash") {
+    return "Write the complete H3 Ref2VA prompt yourself in six sections in order: subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. "
+      + "Pass ordered independent reference images through reference_assets (up to 4, each passed separately as its own --ref; never composite or reorder them). "
+      + "Define each ordered reference as its own <Subject N> citing the matching <Picture N>; an environment is a Subject, not a speaking character. "
+      + "Keep dialogue, actions, timing and camera direction explicit. The prompt is passed byte-for-byte; this workflow has no prompt_enhancer input and does not rewrite prompts. "
+      + "backend=riverflash is the default validated native profile; backend=comfyui is an explicit alternative. upscale=off/x2/x4 optionally chains native RelayVSR.";
+  }
+  if (app.riverflash?.profile === "relayvsr-upscale" || id === "relayvsr-upscale") {
+    return "This workflow has no prompt input: it upscales the supplied video only and does not rewrite prompts. Pass the video through reference_assets (slot video); choose matching unet_name and vae_name x2 or x4, detail 0..1 and seed via workflow_parameters. backend=riverflash is the default native backend; backend=comfyui is an explicit alternative.";
+  }
   if (/^h3-|dwd|ultraframe/i.test(id) && !/image/i.test(id)) {
     return "Write the complete H3 prompt yourself. Ref2VA uses six sections in order: subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. "
       + "Define each ordered reference as its own <Subject N> citing the matching <Picture N>; an environment is a Subject, not a speaking character. "
-      + "Keep dialogue, actions, timing and camera direction explicit. The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement.";
+      + "Keep dialogue, actions, timing and camera direction explicit." + enhancerNote;
   }
   if (/image/i.test(id)) {
-    return "Write the complete image prompt yourself. Submit the exact ordered image inputs for image-to-image or editing. The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement.";
+    const controlNote = hasPromptEnhancer
+      ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
+      : hasInput("expand")
+        ? " The workflow submits the prompt as provided; expand defaults to false unless explicitly supplied in workflow_parameters."
+        : " The workflow submits the prompt as provided and has no prompt_expander input.";
+    return "Write the complete image prompt yourself. Submit the exact ordered image inputs for image-to-image or editing." + controlNote;
   }
   if (/music|audio|ace|stable-audio/i.test(`${id} ${app.section} ${app.name}`)) {
-    return "Write the complete music or audio description yourself: genre, instrumentation, tempo, mood, structure and duration. The workflow submits the prompt as provided.";
+    const textFields = inputs.filter((input) => input.type === "text" || input.type === "textarea").map((input) => input.id);
+    const mapping = hasInput("prompt") || hasInput("global_prompt")
+      ? "The workflow submits the prompt as provided."
+      : `This workflow has no generic prompt input; supply its text fields through workflow_parameters: ${textFields.length ? textFields.join(", ") : "(see inputs)"}.`;
+    return `Write the complete music or audio description yourself: genre, instrumentation, tempo, mood, structure and duration. ${mapping} It does not rewrite the text or invoke a hidden creative model.`;
   }
-  return "Write the complete prompt yourself. The workflow submits it as provided and does not silently invoke a second creative model.";
+  if (!hasInput("prompt") && !hasInput("global_prompt") && !hasInput("window_prompt")) {
+    const textFields = inputs.filter((input) => input.type === "text" || input.type === "textarea").map((input) => input.id);
+    return `This workflow has no generic prompt input; supply its text fields through workflow_parameters: ${textFields.length ? textFields.join(", ") : "(see inputs)"}. Write the complete prompt yourself; the workflow submits values as provided and does not invoke a hidden creative model.`;
+  }
+  return "Write the complete prompt yourself. The workflow submits it as provided and does not silently invoke a second creative model." + (hasPromptEnhancer ? " Enable prompt_enhancer only if you explicitly want its native enhancement." : "");
 }
 
 function compactWorkflow(app: Any) {
@@ -101,21 +132,31 @@ function compactWorkflow(app: Any) {
     ...inputs.map((input: Any) => input.type === "image" ? "image" : input.type === "video" ? "video" : input.type === "audio" ? "audio" : ""),
     ...(Array.isArray(app.outputs) ? app.outputs.map((output: Any) => output.type === "image" ? "image" : output.type === "video" ? "video" : output.type === "audio" ? "audio" : "") : []),
   ].filter(Boolean))];
+  const ready = app.riverflash ? app.riverflash.availability?.ready === true : app.runnable !== false && app.status !== "draft";
   return {
     workflow_id: app.id,
     name: app.name,
     section: app.section,
     summary: app.summary || app.description || null,
+    status: app.status ?? null,
+    runnable: app.runnable !== false,
+    ready,
     modalities: modalities.length ? modalities : ["text"],
     modes: app.modes ?? null,
     mode_label: app.mode_label ?? null,
-    models: Array.isArray(app.models) ? app.models.map((model: Any) => ({ name: model.name, gb: model.gb,
-      ...(model.phase ? { phase: model.phase } : {}), ...(model.local !== undefined ? { local: model.local } : {}) })) : [],
+    models: Array.isArray(app.models) ? app.models.map((model: Any) => ({ name: model.name, repo: model.repo ?? null, gb: model.gb,
+      ...(model.license ? { license: model.license } : {}),
+      ...(model.phase ? { phase: model.phase } : {}),
+      ...(model.optional !== undefined ? { optional: Boolean(model.optional) } : {}),
+      ...(model.local !== undefined ? { local: model.local } : {}),
+      ...(model.available !== undefined ? { available: model.available } : {}),
+      ...(model.required !== undefined ? { required: model.required } : {}),
+      ...(model.file ? { file: model.file } : {}) })) : [],
     vram: app.vram ? { whole_gb: app.vram.whole_gb, largest_phase_gb: app.vram.largest_phase_gb, verdict: app.vram.verdict } : null,
     presets: app.presets ?? [],
     outputs: Array.isArray(app.outputs) ? app.outputs.map((output: Any) => ({ type: output.type,
       ...(output.label ? { label: output.label } : {}), ...(output.node ? { node: output.node } : {}) })) : [],
-    prompt_input: inputs.some((input: Any) => input.id === "prompt") ? "prompt" : inputs.some((input: Any) => input.id === "global_prompt") ? "global_prompt" : null,
+    prompt_input: inputs.some((input: Any) => input.id === "prompt") ? "prompt" : inputs.some((input: Any) => input.id === "global_prompt") ? "global_prompt" : inputs.some((input: Any) => input.id === "window_prompt") ? "window_prompt" : null,
     prompting: promptingGuide(app),
     inputs: inputs.map(compactInput),
     ...(app.notes && String(app.notes).length <= 1200 ? { notes: app.notes } : {}),
@@ -126,6 +167,7 @@ function compactWorkflow(app: Any) {
       explicit_alternative: app.riverflash.comfyui_app ?? null,
       pinned_revision: app.riverflash.pinned_revision ?? null,
       capabilities: app.riverflash.capabilities ?? null,
+      availability: app.riverflash.availability ?? null,
     } } : {}),
   };
 }
@@ -207,7 +249,56 @@ function referenceForm(app: Any, references: MediaRef[], resolved: Array<Awaited
   return { fileInputs, assigned };
 }
 
-export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpServer {
+function publicMediaUrls(value: unknown, publicBase?: string): unknown {
+  if (!publicBase) return value;
+  if (typeof value === "string") return value.startsWith("/api/") ? `${publicBase}${value}` : value;
+  if (Array.isArray(value)) return value.map((item) => publicMediaUrls(item, publicBase));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = publicMediaUrls(item, publicBase);
+    return out;
+  }
+  return value;
+}
+
+export function requestPublicBase(req: { headers: Record<string, string | string[] | undefined> }): string | undefined {
+  if (PUBLIC_BASE) return PUBLIC_BASE;
+  const header = (name: string) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const host = String(header("x-forwarded-host") || header("host") || "").split(",")[0].trim();
+  if (!host) return undefined;
+  let proto = String(header("x-forwarded-proto") || "").split(",")[0].trim();
+  if (!proto) {
+    try { proto = String(JSON.parse(String(header("cf-visitor") || "{}")).scheme || ""); } catch { /* not cloudflared */ }
+  }
+  if (proto !== "http" && proto !== "https") {
+    const hostname = host.replace(/:\d+$/, "");
+    proto = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1" ? "http" : "https";
+  }
+  return `${proto}://${host}`;
+}
+
+function publicProductionScope(scope: Any): Any {
+  const asset = scope.asset ?? {};
+  return {
+    production_id: scope.productionId,
+    ...(scope.episodeId ? { episode_id: scope.episodeId } : {}),
+    ...(scope.sceneId ? { scene_id: scope.sceneId } : {}),
+    ...(asset.productionTitle ? { production_title: asset.productionTitle } : {}),
+    ...(asset.episodeTitle ? { episode_title: asset.episodeTitle } : {}),
+  };
+}
+
+function isPublicMediaPath(pathname: string): boolean {
+  return /^\/api\/productions\/[a-z0-9][a-z0-9-]{0,127}\/(media|frame|contact-sheet)$/.test(pathname)
+    || /^\/api\/history\/[0-9]{8}-[0-9]{9}-[a-f0-9]{4}\/(files\/[^/]+|frame|contact-sheet)$/.test(pathname)
+    || /^\/api\/media\/[0-9a-f-]{36}\/files\/[^/]+$/.test(pathname)
+    || /^\/api\/library\/media\/[^/]+$/.test(pathname);
+}
+
+export function build(base = BASE, _surface: "studio" | "full" = "studio", publicBase = PUBLIC_BASE): McpServer {
   void _surface;
   const server = new McpServer({ name: "riverfield", version: "2.0.0" });
   const call = (path: string, init?: RequestInit) => api(path, init, base);
@@ -268,7 +359,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
     try {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(args)) if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
-      return text(await call(`/api/media/search?${params}`), true);
+      return text(publicMediaUrls(await call(`/api/media/search?${params}`), publicBase), true);
     } catch (error) { return fail(error); }
   });
 
@@ -290,7 +381,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
     try {
       if (history_id) {
         const route = `/api/history/${encodeURIComponent(history_id)}`;
-        if (kind === "metadata") return text({ historyId: history_id, ...await call(`${route}/media-metadata`) }, true);
+        if (kind === "metadata") return text(publicMediaUrls({ historyId: history_id, ...await call(`${route}/media-metadata`) }, publicBase), true);
         if (kind === "image") {
           const entry = await call(route);
           const output = (entry.outputs ?? []).find((item: Any) => item.type === "image");
@@ -309,7 +400,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       const assetQuery = asset_id ? `&assetId=${encodeURIComponent(asset_id)}` : "";
       if (kind === "metadata") {
         if (!asset_id && !candidate_id) throw new InputError("Pass asset_id or candidate_id for metadata.");
-        return text({ productionId: production_id, ...await call(`/api/productions/${encodeURIComponent(production_id)}/media-metadata?${selector}${assetQuery}`) }, true);
+        return text(publicMediaUrls({ productionId: production_id, ...await call(`/api/productions/${encodeURIComponent(production_id)}/media-metadata?${selector}${assetQuery}`) }, publicBase), true);
       }
       if (kind === "image") {
         if (!asset_id) throw new InputError("kind=image needs asset_id.");
@@ -342,13 +433,15 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       ])).max(32).optional().describe("Ordered references. A production asset ID or an absolute local media path; object form can pin the input slot."),
       workflow_parameters: z.record(z.string(), z.any()).optional().describe("Exact workflow input values from workflows. Unknown or file inputs are rejected."),
       production: z.object({
-        production_id: z.string().max(160),
-        episode_id: z.string().max(160).optional(),
-        scene_id: z.string().max(160).optional(),
+        production_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "production_id must be a lowercase slug (a-z, 0-9, hyphen)"),
+        episode_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "episode_id must be a lowercase slug (a-z, 0-9, hyphen)").optional(),
+        scene_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "scene_id must be a lowercase slug (a-z, 0-9, hyphen)").optional(),
+        production_title: z.string().trim().min(1).max(200).optional().describe("Optional production title used only when creating a new production; conflicting existing titles are rejected."),
+        episode_title: z.string().trim().min(1).max(200).optional().describe("Optional episode title used only when creating a new episode; conflicting existing titles are rejected."),
         label: z.string().max(160).optional(),
         category: z.enum(["characters", "environments", "props", "scene-frames", "renders", "episodes", "references"]).optional(),
         frame_role: z.enum(["first", "last"]).optional().describe("Required for category=scene-frames."),
-      }).optional().describe("Archive the generated output as a production asset. Required when the external agent wants to reuse the result by asset ID or assemble it later."),
+      }).optional().describe("Archive the generated output as a production asset. A new production_id and requested episode_id are initialized automatically and idempotently; existing metadata is never overwritten. Required when the external agent wants to reuse the result by asset ID or assemble it later."),
       request_id: z.string().min(1).max(200).optional().describe("Durable idempotency key. A retry returns the original job."),
       preset: z.string().max(160).optional(),
     },
@@ -368,10 +461,13 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       if (app.inputs.some((input: Any) => input.id === "expand") && values.expand === undefined)
         values.expand = false;
       const fileInputs = app.inputs.filter((input: Any) => ["image", "video", "audio"].includes(input.type));
+      const inlineFileKeys = Object.keys(values).filter((key) => fileInputs.some((input: Any) => input.id === key));
+      if (inlineFileKeys.length) throw new InputError(`File input(s) must be supplied through reference_assets, not workflow_parameters: ${inlineFileKeys.join(", ")}.`);
       for (const input of fileInputs) delete values[input.id];
       const resolved = [];
       for (const reference of reference_assets) resolved.push(await resolveReference(reference, base));
       const { assigned } = referenceForm(app, reference_assets, resolved);
+      const assignedSlot = new Map([...assigned.entries()].map(([slot, reference]) => [reference, slot]));
       const known = new Set(app.inputs.map((input: Any) => input.id));
       const unknown = Object.keys(values).filter((key) => !known.has(key));
       if (unknown.length) throw new InputError(`Unknown workflow input(s): ${unknown.join(", ")}. Read workflows for the exact schema.`);
@@ -396,25 +492,29 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
           productionId: production.production_id,
           ...(production.episode_id ? { episodeId: production.episode_id } : {}),
           ...(production.scene_id ? { sceneId: production.scene_id } : {}),
+          ...(production.production_title ? { productionTitle: production.production_title } : {}),
+          ...(production.episode_title ? { episodeTitle: production.episode_title } : {}),
           label: production.label,
           category: production.category ?? (app.section === "video" ? "renders" : "references"),
           ...(production.frame_role ? { frameRole: production.frame_role } : {}),
         }));
       }
       const entry = await call(`/api/apps/${encodeURIComponent(app.id)}/run`, { method: "POST", body: fd });
-      return text({
+      return text(publicMediaUrls({
         job_id: entry.id, workflow_id: app.id, status: entry.status ?? "starting",
         queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         request_id: request_id ?? null,
+        ...(entry.production ? { production: publicProductionScope(entry.production) } : {}),
         outputs: (entry.outputs ?? []).map((output: Any) => ({ type: output.type, file: output.file, name: output.name,
           ...(output.url ? { url: output.url } : {}), ...(output.duration ? { duration: output.duration } : {}),
           ...(output.width ? { width: output.width } : {}), ...(output.height ? { height: output.height } : {}),
           ...(output.fps ? { fps: output.fps } : {}), ...(output.audio !== undefined ? { audio: output.audio } : {}),
           ...(output.hash ? { sha256: output.hash } : {}) })),
         ...(entry.production_assets ? { production_assets: entry.production_assets } : {}),
-        references: resolved.map((reference) => ({ asset_id: reference.assetId ?? null, production_id: reference.productionId ?? null,
+        references: resolved.map((reference) => ({ slot: assignedSlot.get(reference) ?? reference.slot ?? null,
+          asset_id: reference.assetId ?? null, production_id: reference.productionId ?? null,
           label: reference.label, kind: reference.kind, sha256: reference.sha256 })),
-      }, true);
+      }, publicBase), true);
     } catch (error) { return fail(error); }
   });
 
@@ -433,7 +533,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
         return text({ job_id, cancel_requested: true, ...canceled }, true);
       }
       const entry = await call(`/api/history/${encodeURIComponent(job_id)}`);
-      return text({
+      return text(publicMediaUrls({
         job_id: entry.id, workflow_id: entry.app, status: entry.status, created: entry.created, started: entry.started, finished: entry.finished,
         queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         ...(entry.progress ? { progress: entry.progress } : {}), ...(entry.error ? { error: entry.error } : {}),
@@ -442,9 +542,10 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
           ...(output.width ? { width: output.width } : {}), ...(output.height ? { height: output.height } : {}),
           ...(output.fps ? { fps: output.fps } : {}), ...(output.audio !== undefined ? { audio: output.audio } : {}),
           ...(output.hash ? { sha256: output.hash } : {}) })),
+        ...(entry.production ? { production: publicProductionScope(entry.production) } : {}),
         ...(entry.production_assets ? { production_assets: entry.production_assets } : {}),
         ...(entry.receipt ? { receipt: entry.receipt } : {}),
-      }, true);
+      }, publicBase), true);
     } catch (error) { return fail(error); }
   });
 
@@ -454,8 +555,10 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
     inputSchema: {
       asset_ids: z.array(z.string().max(200)).max(512).optional().describe("Ordered production video asset IDs."),
       segments: z.array(z.object({ history_id: z.string().max(200), file: z.string().max(240) })).max(512).optional().describe("Ordered History video outputs; use when the clips were not archived as production assets."),
-      production_id: z.string().max(160).optional().describe("Production that will own and display the final deliverable."),
-      episode_id: z.string().max(160).optional(),
+      production_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "production_id must be a lowercase slug (a-z, 0-9, hyphen)").optional().describe("Production that will own and display the final deliverable; a new production is initialized automatically."),
+      episode_id: z.string().max(128).regex(/^[a-z0-9][a-z0-9-]*$/, "episode_id must be a lowercase slug (a-z, 0-9, hyphen)").optional().describe("Episode within the production; a new episode is initialized automatically when production_id is supplied."),
+      production_title: z.string().trim().min(1).max(200).optional().describe("Optional production title used only when initializing a new production; conflicts with existing metadata are rejected."),
+      episode_title: z.string().trim().min(1).max(200).optional().describe("Optional episode title used only when initializing a new episode; conflicts with existing metadata are rejected."),
       title: z.string().max(200).optional().describe("Final film title shown in the Library."),
       category: z.enum(["episodes", "renders"]).optional().describe("Default episodes when a title is supplied."),
       original_audio_volume: z.number().min(0).max(2).optional().describe("Volume of the clips' native audio in the final mix. 0 removes it (replace with a soundtrack); 1 preserves dialogue and ambience. Default 1 when any audio argument is present."),
@@ -472,13 +575,14 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       })).max(64).optional().describe("Explicitly placed audio tracks mixed against the final video timeline. Tracks may overlap. Nothing is selected or reordered for you."),
       request_id: z.string().max(200).optional().describe("Durable idempotency key. The same key with identical inputs returns the original assembly; different inputs are rejected."),
     },
-  }, async ({ asset_ids, segments, production_id, episode_id, title, category, original_audio_volume, audio_tracks, request_id }) => {
+  }, async ({ asset_ids, segments, production_id, episode_id, production_title, episode_title, title, category, original_audio_volume, audio_tracks, request_id }) => {
     try {
       if (!asset_ids?.length && !segments?.length) throw new InputError("Pass ordered asset_ids or segments.");
       if (asset_ids?.length && segments?.length) throw new InputError("Pass asset_ids or segments, not both.");
       const body = {
         ...(asset_ids?.length ? { assetIds: asset_ids } : { segments: segments!.map((row) => ({ id: row.history_id, file: row.file })) }),
         ...(production_id ? { productionId: production_id } : {}), ...(episode_id ? { episodeId: episode_id } : {}),
+        ...(production_title ? { productionTitle: production_title } : {}), ...(episode_title ? { episodeTitle: episode_title } : {}),
         ...(title ? { title } : {}), ...(category ? { category } : {}), ...(request_id ? { requestId: request_id } : {}),
         ...(original_audio_volume !== undefined ? { originalAudioVolume: original_audio_volume } : {}),
         ...(audio_tracks?.length ? { audioTracks: audio_tracks.map((track) => ({
@@ -494,13 +598,14 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio"): McpS
       };
       const output = await call("/api/sequences/assemble", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(body) });
-      return text({
+      return text(publicMediaUrls({
         job_id: output.id, status: "succeeded",
+        ...(output.production ? { production: output.production } : {}),
         outputs: (output.outputs ?? []).map((item: Any) => ({ type: item.type, file: item.file, name: item.name,
           ...(item.url ? { url: item.url } : {}), ...(item.hash ? { sha256: item.hash } : {}), ...(item.metadata ? { metadata: item.metadata } : {}) })),
         ...(output.production_assets ? { production_assets: output.production_assets } : {}),
         ...(output.receipt ? { receipt: output.receipt } : {}),
-      }, true);
+      }, publicBase), true);
     } catch (error) { return fail(error); }
   });
 
@@ -547,12 +652,31 @@ async function main() {
         return res.end(JSON.stringify({ error: "Riverfield could not verify the Workspace worker" }));
       }
     }
+    const parsedUrl = new URL(url, "http://local");
+    if ((req.method === "GET" || req.method === "HEAD") && isPublicMediaPath(parsedUrl.pathname)) {
+      try {
+        const headers: Record<string, string> = {};
+        if (req.headers.range) headers.range = String(req.headers.range);
+        const upstream = await fetch(BASE + parsedUrl.pathname + parsedUrl.search, { method: req.method, headers, redirect: "error" });
+        for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "cache-control", "last-modified", "etag"]) {
+          const value = upstream.headers.get(name);
+          if (value) res.setHeader(name, value);
+        }
+        res.writeHead(upstream.status);
+        if (req.method === "HEAD" || !upstream.body) { res.end(); return; }
+        Readable.fromWeb(upstream.body as any).pipe(res);
+      } catch (error) {
+        if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: `media proxy failed: ${(error as Error).message}` }));
+      }
+      return;
+    }
     if (!url.startsWith("/mcp")) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "the MCP endpoint is /mcp" }));
       return;
     }
-    const server = build();
+    const server = build(BASE, "studio", requestPublicBase(req));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { void transport.close(); void server.close(); });
     await server.connect(transport);

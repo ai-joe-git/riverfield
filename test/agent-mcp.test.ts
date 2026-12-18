@@ -31,8 +31,43 @@ function stubApi(out: string, received: any[]) {
     { id: "prompt_enhancer", type: "toggle", label: "Prompt enhancer", default: false },
     { id: "seed", type: "seed", label: "Seed", default: 0 },
   ], [{ type: "video" }]);
+  const rf = {
+    ...fixtureApp("h3-ref2va-riverflash", "H3 Ref2VA — RiverFlash", "video", [
+      { id: "backend", type: "select", label: "Backend", default: "riverflash", options: [{ value: "riverflash" }, { value: "comfyui" }] },
+      { id: "prompt", type: "textarea", label: "Prompt", required: true },
+      { id: "image1", type: "image", label: "Picture 1", required: false },
+    ], [{ type: "video" }]),
+    models: [{ name: "minimax_h3_fl2va_pruned_int8_convrot.safetensors", gb: 20.97, local: true, available: true, required: true,
+      file: "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors" }],
+    riverflash: { profile: "h3-ref2va-dwd2step-spark", pinned_revision: "pinned-revision", capabilities: { audio: "native" },
+      availability: { ready: true, backend: "riverflash", profile: "h3-ref2va-dwd2step-spark", models_directory_available: true,
+        executable_available: true, revision_verified: true, missing_models: [], missing_optional_models: [],
+        models: [{ dir: "plato_keys", file: "qwen3vl_8b_to_h3_32b_ridge.safetensors",
+          relative: "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors", optional: false, available: true, bytes: 83981564 }] } },
+  };
+  const relay = {
+    ...fixtureApp("relayvsr-upscale", "RelayVSR Upscale", "video", [
+      { id: "backend", type: "select", label: "Backend", default: "riverflash", options: [{ value: "riverflash" }, { value: "comfyui" }] },
+      { id: "video", type: "video", label: "Video", required: true },
+      { id: "detail", type: "slider", label: "Detail", min: 0, max: 1, default: 1 },
+    ], [{ type: "video" }]),
+    models: [{ name: "relayvsr_x2_lightx2v_int8_convrot.safetensors", gb: 5.16, local: true, available: true, required: true,
+      file: "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors" }],
+    riverflash: { profile: "relayvsr-upscale", availability: { ready: true, backend: "riverflash", profile: "relayvsr-upscale",
+      missing_models: [], missing_optional_models: [], models: [] } },
+  };
+  const music = fixtureApp("music", "Music", "audio", [
+    { id: "style", type: "textarea", label: "Style" },
+    { id: "lyrics", type: "textarea", label: "Lyrics" },
+    { id: "seconds", type: "slider", label: "Seconds", min: 1, max: 240, default: 60 },
+  ], [{ type: "audio" }]);
+  const imageEdit = fixtureApp("h3-image-edit-minimax", "H3 Image Edit", "image", [
+    { id: "image", type: "image", label: "Picture", required: true },
+    { id: "prompt", type: "textarea", label: "Prompt" },
+    { id: "expand", type: "toggle", label: "Expand prompt", default: false },
+  ], [{ type: "image" }]);
   const filler = Array.from({ length: 24 }, (_, index) => fixtureApp(`filler-${index}`, `Filler ${index}`, "image", []));
-  const catalog = [app, h3, ...filler];
+  const catalog = [app, h3, rf, relay, music, imageEdit, ...filler];
   const mediaDir = join(out, "media"); mkdirSync(mediaDir, { recursive: true });
   const actorPath = join(mediaDir, "actor.png"); writeFileSync(actorPath, PNG);
   const setPath = join(mediaDir, "set.png"); writeFileSync(setPath, PNG);
@@ -75,15 +110,21 @@ function stubApi(out: string, received: any[]) {
       ] });
     }
     if (url.pathname === "/api/productions/fixture/media") return send(200, PNG, "image/png");
-    if (url.pathname === "/api/productions/fixture/media-metadata") return send(200, { duration: 10, width: 1280, height: 704, fps: 24, audio: true, videoCodec: "h264" });
+    if (url.pathname === "/api/productions/fixture/media-metadata") return send(200, { duration: 10, width: 1280, height: 704, fps: 24,
+      audio: true, videoCodec: "h264", audioCodec: "aac", audioSampleRate: 32000, audioChannels: 2, frameCount: 240,
+      url: "/api/productions/fixture/media?assetId=set", downloadUrl: "/api/productions/fixture/media?assetId=set" });
     if (url.pathname === "/api/productions/fixture/frame" || url.pathname === "/api/productions/fixture/contact-sheet") return send(200, PNG, "image/png");
     if (url.pathname === "/api/history/job-image/files/out-01.png") return send(200, PNG, "image/png");
     if (url.pathname === "/api/apps/z-image/run" || url.pathname === "/api/apps/h3-dwd-director/run") {
       const form = await request.formData();
       received.push({ path: url.pathname, form: Object.fromEntries([...form.entries()].map(([key, value]) =>
         [key, typeof value === "string" ? value : (value as File).name])) });
+      const productionRaw = form.get("production_asset");
+      const productionAsset = typeof productionRaw === "string" ? JSON.parse(productionRaw) : null;
       return send(202, { id: url.pathname.includes("z-image") ? "job-image" : "job-video",
-        app: url.pathname.includes("z-image") ? "z-image" : "h3-dwd-director", status: "starting" });
+        app: url.pathname.includes("z-image") ? "z-image" : "h3-dwd-director", status: "starting",
+        ...(productionAsset ? { production: { productionId: productionAsset.productionId,
+          ...(productionAsset.episodeId ? { episodeId: productionAsset.episodeId } : {}), asset: productionAsset } } : {}) });
     }
     if (url.pathname === "/api/history/job-image") return send(200, { id: "job-image", app: "z-image", status: "succeeded",
       outputs: [{ type: "image", file: "out-01.png", name: "out-01.png", width: 1280, height: 704,
@@ -102,10 +143,10 @@ function stubApi(out: string, received: any[]) {
   return { server, received };
 }
 
-async function serve(base: string) {
+async function serve(base: string, publicBase?: string) {
   const { build } = await import("../mcp/server.ts");
   const http = createServer(async (req, res) => {
-    const mcp = build(base, "studio");
+    const mcp = build(base, "studio", publicBase);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => { void transport.close(); void mcp.close(); });
     await mcp.connect(transport);
@@ -204,10 +245,16 @@ test("run_workflow preserves the exact prompt and ordered references and creates
       prompt,
       reference_assets: [{ asset_id: "actor", production_id: "fixture" }, { asset_id: "set", production_id: "fixture" }],
       workflow_parameters: { prompt_enhancer: false, seed: 7 },
-      production: { production_id: "fixture", label: "Scene 1", category: "renders" },
+      production: { production_id: "fixture", episode_id: "episode", production_title: "Fixture",
+        episode_title: "Episode Film", label: "Scene 1", category: "renders" },
       request_id: "exact-request-1",
     }));
     assert.equal(result.job_id, "job-video");
+    assert.equal(result.production.production_id, "fixture");
+    assert.equal(result.production.episode_id, "episode");
+    assert.equal(result.production.production_title, "Fixture");
+    assert.equal(result.production.episode_title, "Episode Film");
+    assert.deepEqual(result.references.map((row: any) => row.slot), ["image1", "image2"]);
     const form = received.filter((row) => row.form).at(-1)!.form;
     assert.equal(Buffer.from(form.__riverfield_prompt_b64, "base64").toString("utf8"), prompt, "the external prompt is passed byte-for-byte");
     assert.equal(form.global_prompt, undefined);
@@ -218,6 +265,8 @@ test("run_workflow preserves the exact prompt and ordered references and creates
     assert.equal(form.image1, "actor.png");
     assert.equal(form.image2, "set.png");
     assert.match(form.production_asset, /"label":"Scene 1"/);
+    assert.match(form.production_asset, /"productionTitle":"Fixture"/);
+    assert.match(form.production_asset, /"episodeTitle":"Episode Film"/);
     assert.ok(received.every((row) => !row.path.startsWith("/api/studio")), "no Studio orchestration endpoint was called");
     assert.ok(received.every((row) => !/reference|preflight|readiness|recover|recompile/i.test(row.path)), "no hidden reference or QA endpoint was called");
   } finally {
@@ -264,5 +313,144 @@ test("assemble accepts ordered production asset IDs and returns the Library deli
   } finally {
     await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
     await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+
+test("workflows reports backend-aware RiverFlash readiness and accurate prompt guidance", async () => {
+  const { server } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base);
+  const client = new StudioMcp(url);
+  try {
+    const rf = resultData(await client.call("workflows", { workflow_id: "h3-ref2va-riverflash" })).workflows[0];
+    assert.equal(rf.ready, true);
+    assert.equal(rf.runnable, true);
+    assert.equal(rf.prompt_input, "prompt");
+    assert.match(rf.prompting, /six sections/);
+    assert.match(rf.prompting, /has no prompt_enhancer input/);
+    assert.match(rf.prompting, /byte-for-byte/);
+    assert.equal(rf.models[0].local, true);
+    assert.equal(rf.models[0].available, true);
+    assert.equal(rf.models[0].required, true);
+    assert.equal(rf.backend.profile, "h3-ref2va-dwd2step-spark");
+    assert.equal(rf.backend.availability.ready, true);
+    assert.ok(rf.backend.availability.models.some((row: any) =>
+      row.relative === "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors" && row.available && !row.optional));
+
+    const relay = resultData(await client.call("workflows", { workflow_id: "relayvsr-upscale" })).workflows[0];
+    assert.equal(relay.prompt_input, null);
+    assert.match(relay.prompting, /no prompt input/);
+    assert.match(relay.prompting, /reference_assets/);
+    assert.equal(relay.ready, true);
+
+    const music = resultData(await client.call("workflows", { workflow_id: "music" })).workflows[0];
+    assert.equal(music.prompt_input, null);
+    assert.match(music.prompting, /no generic prompt input/);
+    assert.match(music.prompting, /style, lyrics/);
+    assert.match(music.prompting, /workflow_parameters/);
+
+    const edit = resultData(await client.call("workflows", { workflow_id: "h3-image-edit-minimax" })).workflows[0];
+    assert.equal(edit.prompt_input, "prompt");
+    assert.match(edit.prompting, /expand defaults to false/);
+    assert.doesNotMatch(edit.prompting, /prompt_enhancer/);
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("run_workflow rejects inline file parameters and resolves public media URLs", async () => {
+  const { server, received } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { http, url } = await serve(base, "https://public.example");
+  const client = new StudioMcp(url);
+  try {
+    const inline = await client.call("run_workflow", {
+      workflow_id: "h3-dwd-director", prompt: "A shot.", workflow_parameters: { image1: "not-a-file" },
+    });
+    assert.equal(inline.isError, true);
+    assert.match((inline.content as any[])[0].text, /reference_assets/);
+
+    const search = resultData(await client.call("media_search", { query: "Cartman" }));
+    assert.equal(search.items[0].url, "https://public.example/api/productions/fixture/media?assetId=actor");
+    const metadata = resultData(await client.call("media_inspect", { production_id: "fixture", asset_id: "set", kind: "metadata" }));
+    assert.equal(metadata.url, "https://public.example/api/productions/fixture/media?assetId=set");
+    assert.equal(metadata.audioSampleRate, 32000);
+    assert.equal(metadata.audioChannels, 2);
+    assert.equal(metadata.frameCount, 240);
+    const job = resultData(await client.call("job", { job_id: "job-image" }));
+    assert.equal(job.outputs[0].url, "https://public.example/api/history/job-image/files/out-01.png");
+    const assembled = resultData(await client.call("assemble", {
+      asset_ids: ["actor", "set"], production_id: "fixture", title: "Final Fixture Film", request_id: "public-urls-1",
+    }));
+    assert.equal(assembled.outputs[0].url, "https://public.example/api/media/assembly-1/files/final.mp4");
+  } finally {
+    await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
+    await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("requestPublicBase derives the public origin from proxy headers", async () => {
+  const { requestPublicBase } = await import("../mcp/server.ts");
+  assert.equal(requestPublicBase({ headers: { host: "operation-example.trycloudflare.com" } }), "https://operation-example.trycloudflare.com");
+  assert.equal(requestPublicBase({ headers: { host: "127.0.0.1:3010" } }), "http://127.0.0.1:3010");
+  assert.equal(requestPublicBase({ headers: { host: "127.0.0.1:3010", "x-forwarded-host": "public.example",
+    "x-forwarded-proto": "https" } }), "https://public.example");
+  assert.equal(requestPublicBase({ headers: { host: "public.example", "cf-visitor": JSON.stringify({ scheme: "https" }) } }),
+    "https://public.example");
+});
+
+test("the MCP HTTP media proxy serves only cataloged media routes from the app origin", async () => {
+  const { server } = stubApi(OUT_DIR, []);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const base = `http://127.0.0.1:${(server.address() as any).port}`;
+  const { spawn } = await import("node:child_process");
+  const reservation = createServer(); reservation.listen(0, "127.0.0.1"); await once(reservation, "listening");
+  const mcpPort = (reservation.address() as any).port;
+  await new Promise<void>((resolve) => reservation.close(() => resolve()));
+  let child: ReturnType<typeof spawn> | undefined;
+  let client: StudioMcp | undefined;
+  let log = "";
+  try {
+    child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "mcp/server.ts"], {
+      env: { ...process.env, RIVERFIELD_URL: base, RIVERFIELD_MCP_PORT: String(mcpPort), RIVERFIELD_MCP_HOST: "127.0.0.1",
+        RIVERFIELD_OUT: OUT_DIR, RIVERFIELD_PUBLIC_URL: "https://public.example" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stdout!.on("data", (data) => log += data);
+    child.stderr!.on("data", (data) => log += data);
+    let healthy = false;
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      try {
+        const response = await fetch(`http://127.0.0.1:${mcpPort}/health`);
+        if (response.ok) { healthy = true; break; }
+      } catch { /* starting */ }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(healthy, true, log);
+    client = new StudioMcp(`http://127.0.0.1:${mcpPort}/mcp`);
+    const search = resultData(await client.call("media_search", { query: "Cartman" }));
+    assert.equal(search.items[0].url, "https://public.example/api/productions/fixture/media?assetId=actor");
+    const proxied = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/media?assetId=set`);
+    assert.equal(proxied.status, 200);
+    assert.equal(proxied.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await proxied.arrayBuffer()), PNG);
+    const head = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/media?assetId=set`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    const blocked = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/locked-blocks`);
+    assert.equal(blocked.status, 404);
+    const unknown = await fetch(`http://127.0.0.1:${mcpPort}/api/unknown`);
+    assert.equal(unknown.status, 404);
+    const post = await fetch(`http://127.0.0.1:${mcpPort}/api/productions/fixture/media?assetId=set`, { method: "POST" });
+    assert.equal(post.status, 404);
+  } finally {
+    await client?.close();
+    child?.kill("SIGTERM");
+    if (child && child.exitCode === null) await once(child, "exit");
+    server.closeAllConnections?.();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

@@ -56,9 +56,28 @@ export type RiverFlashConfig = {
 export type RiverFlashAvailability = {
   available: boolean;
   executable: string;
+  executableAvailable: boolean;
   modelsDir: string;
+  modelsDirAvailable: boolean;
   pinnedRevision: string;
+  revisionVerified: boolean;
+  revision?: string;
+  revisionDetails?: string;
+  missingModels: string[];
   configError?: string;
+};
+
+export type RiverFlashModelStatus = {
+  file: string;
+  dir: string;
+  relative: string;
+  optional: boolean;
+  available: boolean;
+  bytes: number | null;
+  repo?: string;
+  gb?: number;
+  phase?: string;
+  license?: string;
 };
 
 export function isRiverFlashApp(app: Pick<App, "riverflash"> | undefined | null): boolean {
@@ -113,26 +132,65 @@ export function riverFlashConfig(env: NodeJS.ProcessEnv = process.env): RiverFla
   return parseRiverFlashEnv(env);
 }
 
-export function checkRiverFlashAvailability(env: NodeJS.ProcessEnv = process.env): RiverFlashAvailability {
-  try {
-    const config = parseRiverFlashEnv(env);
-    if (!existsSync(config.executable)) throw new Error(`RiverFlash executable not found: ${config.executable}`);
-    try { accessSync(config.executable, fsConstants.X_OK); }
-    catch { throw new Error(`RiverFlash executable is not executable: ${config.executable}`); }
-    if (!config.modelsDir) throw new Error("RIVERFLASH_MODELS (or TELA_MODELS) is not configured.");
-    if (!existsSync(config.modelsDir) || !statSync(config.modelsDir).isDirectory())
-      throw new Error(`RiverFlash model directory not found: ${config.modelsDir}`);
-    return { available: true, executable: config.executable, modelsDir: config.modelsDir, pinnedRevision: RIVERFLASH_PINNED_REVISION };
-  } catch (error) {
-    let executable = "";
-    let modelsDir = "";
-    try {
-      const config = parseRiverFlashEnv(env);
-      executable = config.executable;
-      modelsDir = config.modelsDir;
-    } catch { /* the configuration error is reported below */ }
-    return { available: false, executable, modelsDir, pinnedRevision: RIVERFLASH_PINNED_REVISION, configError: (error as Error).message };
+export function checkRiverFlashAvailability(env: NodeJS.ProcessEnv = process.env,
+  requiredFiles: ReadonlyArray<readonly [string, string]> = []): RiverFlashAvailability {
+  let config: RiverFlashConfig | null = null;
+  let parseError: string | null = null;
+  try { config = parseRiverFlashEnv(env); }
+  catch (error) { parseError = (error as Error).message; }
+  const executable = config?.executable ?? "";
+  const modelsDir = config?.modelsDir ?? "";
+  const executableAvailable = Boolean(config && existsSync(config.executable));
+  let executableExecutable = false;
+  if (executableAvailable) {
+    try { accessSync(config!.executable, fsConstants.X_OK); executableExecutable = true; }
+    catch { /* reported below */ }
   }
+  const modelsDirAvailable = Boolean(config?.modelsDir && existsSync(config.modelsDir) && statSync(config.modelsDir).isDirectory());
+  const errors: string[] = [];
+  if (parseError) errors.push(parseError);
+  if (config) {
+    if (!executableAvailable) errors.push(`RiverFlash executable not found: ${config.executable}`);
+    else if (!executableExecutable) errors.push(`RiverFlash executable is not executable: ${config.executable}`);
+    if (!config.modelsDir) errors.push("RIVERFLASH_MODELS (or TELA_MODELS) is not configured.");
+    else if (!modelsDirAvailable) errors.push(`RiverFlash model directory not found: ${config.modelsDir}`);
+  }
+  let revisionVerified = false;
+  let revision: string | undefined;
+  let revisionDetails: string | undefined;
+  if (config) {
+    try {
+      const check = verifyRiverFlashRevision(config);
+      revisionVerified = check.verified;
+      revision = check.revision;
+      revisionDetails = check.details;
+      if (!check.verified) revisionDetails = check.details;
+    } catch (error) {
+      revisionDetails = (error as Error).message;
+      errors.push(revisionDetails);
+    }
+  }
+  const missingModels: string[] = [];
+  if (config && modelsDirAvailable) {
+    for (const [dir, file] of requiredFiles) {
+      const path = join(config.modelsDir, dir, file);
+      let present = false;
+      try { const st = statSync(path); present = st.isFile() && st.size > 0; } catch { /* missing */ }
+      if (!present) missingModels.push(`${dir}/${file}`);
+    }
+    if (missingModels.length) errors.push(`RIVERFLASH_MODEL_MISSING: RIVERFLASH_MODELS is missing ${missingModels.join(", ")}.`);
+  }
+  return {
+    available: errors.length === 0,
+    executable, executableAvailable,
+    modelsDir, modelsDirAvailable,
+    pinnedRevision: RIVERFLASH_PINNED_REVISION,
+    revisionVerified,
+    ...(revision ? { revision } : {}),
+    ...(revisionDetails ? { revisionDetails } : {}),
+    missingModels,
+    ...(errors.length ? { configError: errors.join(" | ") } : {}),
+  };
 }
 
 /** Verify an explicitly configured RiverFlash checkout is exactly the pinned validated revision. */
@@ -143,9 +201,11 @@ export function verifyRiverFlashRevision(config: RiverFlashConfig): { verified: 
     const revision = stdout.trim();
     if (revision !== RIVERFLASH_PINNED_REVISION)
       throw new Error(`RIVERFLASH_REVISION_MISMATCH: source checkout is ${revision}, pinned validated revision is ${RIVERFLASH_PINNED_REVISION}.`);
+    const dirty = execFileSyncCompat("git", ["-C", config.sourceDir, "status", "--porcelain", "--untracked-files=no"]).stdout.trim();
+    if (dirty) throw new Error("RIVERFLASH_REVISION_UNVERIFIED: source checkout has uncommitted tracked changes.");
     return { verified: true, revision };
   } catch (error) {
-    if (String((error as Error).message).startsWith("RIVERFLASH_REVISION_MISMATCH:")) throw error;
+    if (String((error as Error).message).startsWith("RIVERFLASH_REVISION")) throw error;
     throw new Error(`RIVERFLASH_REVISION_UNVERIFIED: cannot verify ${config.sourceDir}: ${(error as Error).message}`);
   }
 }
@@ -173,7 +233,98 @@ function relayvsrModelFiles(factor: "x2" | "x4"): ReadonlyArray<readonly [string
 
 function requireModelFiles(modelsDir: string, files: ReadonlyArray<readonly [string, string]>) {
   const missing = files.filter(([dir, file]) => !existsSync(join(modelsDir, dir, file))).map(([dir, file]) => `${dir}/${file}`);
-  if (missing.length) throw new InputError(`RIVERFLASH_MODEL_MISSING: ${modelsDir} is missing ${missing.join(", ")}.`);
+  if (missing.length) throw new InputError(`RIVERFLASH_MODEL_MISSING: RIVERFLASH_MODELS is missing ${missing.join(", ")}.`);
+}
+
+/** Required checkpoint files for a resolved native execution plan (including optional RelayVSR chaining). */
+export function riverFlashPlanModelFiles(plan: RiverFlashExecutionPlan): ReadonlyArray<readonly [string, string]> {
+  if (plan.backend !== "riverflash") return [];
+  if (plan.profile === "h3-ref2va-dwd2step-spark") {
+    const files: Array<readonly [string, string]> = [...H3_MODEL_FILES];
+    if (plan.parameters.upscale !== "off") files.push(...relayvsrModelFiles(plan.parameters.upscale));
+    return files;
+  }
+  return relayvsrModelFiles(plan.parameters.factor);
+}
+
+export function checkRiverFlashExecutionAvailability(plan: RiverFlashExecutionPlan, env: NodeJS.ProcessEnv = process.env): RiverFlashAvailability {
+  if (plan.backend !== "riverflash") throw new Error("checkRiverFlashExecutionAvailability requires a native RiverFlash plan");
+  return checkRiverFlashAvailability(env, riverFlashPlanModelFiles(plan));
+}
+
+/** Per-file availability from the configured native model directory (never ComfyUI discovery). */
+export function riverFlashModelStatuses(
+  models: ReadonlyArray<{ dir: string; file: string; optional?: boolean; repo?: string; gb?: number; phase?: string; license?: string }>,
+  env: NodeJS.ProcessEnv = process.env,
+): RiverFlashModelStatus[] {
+  let modelsDir = "";
+  try { modelsDir = parseRiverFlashEnv(env).modelsDir; } catch { /* unconfigured */ }
+  return models.map((model) => {
+    const file = basename(model.file);
+    const relative = `${model.dir}/${file}`;
+    let bytes: number | null = null;
+    if (modelsDir) {
+      try { const st = statSync(join(modelsDir, model.dir, file)); if (st.isFile() && st.size > 0) bytes = st.size; } catch { /* missing */ }
+    }
+    return {
+      file, dir: model.dir, relative, optional: Boolean(model.optional), available: bytes !== null, bytes,
+      ...(model.repo ? { repo: model.repo } : {}), ...(model.gb !== undefined ? { gb: model.gb } : {}),
+      ...(model.phase ? { phase: model.phase } : {}), ...(model.license ? { license: model.license } : {}),
+    };
+  });
+}
+
+export type RiverFlashAppReadiness = {
+  ready: boolean;
+  backend: "riverflash";
+  profile?: string;
+  executable_available: boolean;
+  models_directory_configured: boolean;
+  models_directory_available: boolean;
+  revision_verified: boolean;
+  revision?: string;
+  revision_details?: string;
+  missing_models: string[];
+  missing_optional_models: string[];
+  models: RiverFlashModelStatus[];
+  error?: string;
+};
+
+export function riverFlashAppReadiness(
+  app: { models: ReadonlyArray<{ dir: string; file: string; optional?: boolean; repo?: string; gb?: number; phase?: string; license?: string }>;
+    riverflash?: { profile?: string } },
+  env: NodeJS.ProcessEnv = process.env,
+): RiverFlashAppReadiness {
+  const availability = checkRiverFlashAvailability(env);
+  const declared = [...app.models];
+  if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark") {
+    for (const [dir, file] of H3_MODEL_FILES) {
+      if (!declared.some((model) => model.dir === dir && basename(model.file) === file))
+        declared.push({ dir, file, ...(dir === "plato_keys" ? { phase: "encode", gb: 0.08 } : {}) });
+    }
+  }
+  const models = riverFlashModelStatuses(declared, env);
+  const missingRequired = models.filter((model) => !model.optional && !model.available).map((model) => model.relative);
+  const missingOptional = models.filter((model) => model.optional && !model.available).map((model) => model.relative);
+  const errors: string[] = [];
+  if (availability.configError) errors.push(availability.configError);
+  if (missingRequired.length && !availability.missingModels.length)
+    errors.push(`RIVERFLASH_MODEL_MISSING: RIVERFLASH_MODELS is missing ${missingRequired.join(", ")}.`);
+  return {
+    ready: availability.available && missingRequired.length === 0,
+    backend: "riverflash",
+    ...(app.riverflash?.profile ? { profile: app.riverflash.profile } : {}),
+    executable_available: availability.executableAvailable,
+    models_directory_configured: Boolean(availability.modelsDir),
+    models_directory_available: availability.modelsDirAvailable,
+    revision_verified: availability.revisionVerified,
+    ...(availability.revision ? { revision: availability.revision } : {}),
+    ...(availability.revisionDetails ? { revision_details: availability.revisionDetails } : {}),
+    missing_models: missingRequired,
+    missing_optional_models: missingOptional,
+    models,
+    ...(errors.length ? { error: errors.join(" | ") } : {}),
+  };
 }
 
 function assertNoUnsupportedValues(values: Values, allowed: Set<string>, appId: string) {

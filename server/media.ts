@@ -77,7 +77,14 @@ export class MediaTools {
     const file=join(dir,"export.mp4"),list=join(dir,"concat.txt");
     const quote=(p:string)=>`file '${p.replace(/'/g,"'\\''")}'`;
     writeFileSync(list,paths.map((path, i) => plannedFrames ? `${quote(path)}\nduration ${(plannedFrames[i] / 24).toFixed(9)}` : quote(path)).join("\n")+"\n");
-    await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",file]);
+    try {
+      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",file]);
+    } catch (error) {
+      rmSync(dir,{recursive:true,force:true});
+      if (error instanceof InputError) throw error;
+      const message = `ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`;
+      throw new InputError(message, [{ code: "ASSEMBLY_VIDEO_INCOMPATIBLE", field: "paths", message }]);
+    }
     const metadata = await probe(file);
     if (plannedFrames) {
       const count = Number(await command("ffprobe", ["-v","error", ...input(file), "-select_streams","v:0", "-show_entries","stream=nb_frames", "-of","csv=p=0"]));
@@ -112,7 +119,8 @@ export class MediaTools {
       return {file,dir};
     }catch(error){
       rmSync(dir,{recursive:true,force:true});
-      throw new InputError(`ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`);
+      const message = `ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`;
+      throw new InputError(message, [{ code: "ASSEMBLY_VIDEO_INCOMPATIBLE", field: "paths", message }]);
     }
   }
 

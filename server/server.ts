@@ -1,4 +1,4 @@
-import { checkedProductionScope, productionAssetInput, productionImageValues, type RenderProductionScope } from "./production-assets.ts";
+import { checkedProductionScope, productionAssetInput, productionImageValues, productionSlug, type ProductionAssetScope, type RenderProductionScope } from "./production-assets.ts";
 import { archiveProductionOutputs } from "./production-output.ts";
 import { studioTextTasks, taskFile } from "./studio-text-tasks.ts";
 import { REFERENCE_PROMPT_VERSION, referenceEligibility, referencePlan, referenceStyleText, styleProfile, type ReferenceJob } from "./studio-reference-plan.ts";
@@ -120,7 +120,7 @@ import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
-import {checkRiverFlashAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
+import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
 
 const root = repoRoot();
 const { apps, problems } = loadRegistry(root);
@@ -414,11 +414,14 @@ function loadExamples(): Record<string, unknown> {
 const runnable = (a: App) => Boolean(a.workflowPath || a.riverflash) && (a.status === "ready" || draftsAllowed);
 
 function publicApp(a: App) {
+  const riverflashReadiness = a.riverflash ? riverFlashAppReadiness(a) : null;
+  const riverflashModels = new Map((riverflashReadiness?.models ?? []).map((model) => [`${model.dir}/${model.file}`, model]));
+  const ready = runnable(a) && (!a.riverflash || riverflashReadiness?.ready === true);
   return {
     requestExample:(()=>{const p=join(a.dir,"request-example.json");return existsSync(p)?JSON.parse(readFileSync(p,"utf8")):null})(),
     id: a.id, name: a.name, section: a.section, summary: a.summary ?? "", status: a.status, pack: a.pack,
     rating: a.rating ?? null, rating_note: a.rating_note ?? null,
-    runnable: runnable(a),
+    runnable: runnable(a), ready,
     layout: a.layout ?? null,
     panel_title: a.panel_title ?? null,
     /** explicit Build & Test / Production contract, derived from this app's own inputs */
@@ -431,10 +434,16 @@ function publicApp(a: App) {
     })),
     presets: (a.presets ?? []).map((p) => ({ id: p.id, label: p.label })),
     outputs: a.outputs.map((o) => ({ type: o.type, label: o.label ?? null })),
-    models: a.models.map((m) => ({
-      name: m.file.split("/").pop(), repo: m.repo, gb: m.gb, license: m.license ?? null,
-      gated: Boolean(m.gated), optional: Boolean(m.optional), local: Boolean(m.local), phase: m.phase,
-    })),
+    models: a.models.map((m) => {
+      const name = m.file.split("/").pop();
+      const native = riverflashModels.get(`${m.dir}/${name}`);
+      return {
+        name, repo: m.repo, gb: m.gb, license: m.license ?? null,
+        gated: Boolean(m.gated), optional: Boolean(m.optional),
+        local: native ? native.available : Boolean(m.local), phase: m.phase,
+        ...(native ? { available: native.available, required: !native.optional, bytes: native.bytes, file: native.relative } : {}),
+      };
+    }),
     vram: vram.has(a.id) ? {
       whole_gb: vram.get(a.id)!.whole_gb, largest_phase_gb: vram.get(a.id)!.largest_phase_gb,
       verdict: vram.get(a.id)!.verdict_24gb, measured_gb: vram.get(a.id)!.measured_peak_gb,
@@ -442,7 +451,7 @@ function publicApp(a: App) {
     credits: a.credits ?? [],
     notes: a.notes ?? null,
     source: a.source ?? null,
-    riverflash: a.riverflash ? { ...a.riverflash, pinned_revision: RIVERFLASH_PINNED_REVISION } : null,
+    riverflash: a.riverflash ? { ...a.riverflash, pinned_revision: RIVERFLASH_PINNED_REVISION, availability: riverflashReadiness } : null,
   };
 }
 
@@ -2550,13 +2559,14 @@ function assemblyAudioRequest(body: {
 function assemblyFingerprint(input: {
   body: { audioTracks?: unknown; originalAudioVolume?: unknown } | null;
   assetIds: string[]; segments: Array<{ id: string; file: string }>; productionId: string;
-  episodeId?: string; title?: string; category?: string;
+  episodeId?: string; title?: string; category?: string; productionTitle?: string; episodeTitle?: string;
 }) {
   const rawTracks = Array.isArray(input.body?.audioTracks) ? input.body!.audioTracks as Array<Record<string, unknown>> : [];
   const hasOriginal = input.body?.originalAudioVolume !== undefined && input.body?.originalAudioVolume !== null;
   return createHash("sha256").update(JSON.stringify({
     asset_ids: input.assetIds, segments: input.segments,
     production_id: input.productionId, episode_id: input.episodeId ?? null,
+    production_title: input.productionTitle ?? null, episode_title: input.episodeTitle ?? null,
     title: input.title ?? null, category: input.category ?? null,
     original_audio_volume: rawTracks.length || hasOriginal ? (hasOriginal ? Number(input.body!.originalAudioVolume) : 1) : null,
     audio_tracks: rawTracks.map((track) => ({
@@ -3086,7 +3096,9 @@ const server = createServer(async (req, res) => {
         };
         const matches = (asset: any, production: any) => {
           if (assetId && asset.id !== assetId) return false;
-          if (type && type !== "film" && asset.kind !== type) return false;
+          if (type === "film") {
+            if (asset.kind !== "video" || !(asset.tags ?? []).some((tag: string) => tag === "film" || tag === "library-deliverable" || tag === "delivery")) return false;
+          } else if (type && asset.kind !== type) return false;
           if (productionFilter && production.id.toLowerCase() !== productionFilter && production.title.toLowerCase() !== productionFilter) return false;
           if (category && !String(asset.category ?? "").toLowerCase().includes(category)) return false;
           if (tag && !(asset.tags ?? []).some((value: string) => value.toLowerCase() === tag || value.toLowerCase().includes(tag))) return false;
@@ -3107,12 +3119,15 @@ const server = createServer(async (req, res) => {
             const key = `${production.id}:${asset.id}`;
             if (seen.has(key)) continue;
             seen.add(key);
+            const assetUrl = `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}`;
+            const isFilm = asset.kind === "video" && (asset.tags ?? []).some((tag: string) => tag === "film" || tag === "library-deliverable");
             rows.push({
               assetId: asset.id, productionId: production.id, productionTitle: production.title,
               label: asset.label, kind: asset.kind, category: asset.category, tags: asset.tags,
               ...(asset.hash ? { sha256: asset.hash } : {}), ...(asset.sourceRunId ? { sourceRunId: asset.sourceRunId } : {}),
               createdAt: asset.createdAt,
-              url: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}`,
+              url: assetUrl,
+              ...(isFilm ? { mediaType: "film", downloadUrl: assetUrl } : {}),
               ...(asset.kind === "video" ? { posterUrl: `/api/productions/${encodeURIComponent(production.id)}/media?assetId=${encodeURIComponent(asset.id)}&w=640` } : {}),
               ...(asset.lineage ? { lineage: { canonicalKey: asset.lineage.canonicalKey, canonicalBlockId: asset.lineage.canonicalBlockId,
                 parentAssetIds: asset.lineage.parentAssetIds, qa: asset.lineage.qa?.status, ...(asset.lineage.qa?.observedAppearance ? { observedAppearance: asset.lineage.qa.observedAppearance } : {}) } } : {}),
@@ -3246,13 +3261,24 @@ const server = createServer(async (req, res) => {
           let resolved: string;
           try { resolved = resolveMediaPath(path, productionMediaRoots(outDir)); }
           catch { return send(res, 404, { error: "media unavailable" }); }
-          const measured = await probe(resolved).catch(() => null);
+          const measured = probeMedia(resolved);
           const assetRow = assetId ? snap.assets[assetId] : undefined;
+          const candidateRow = candidateId ? snap.candidates[candidateId] : undefined;
+          const sourceRunId = assetRow?.sourceRunId ?? candidateRow?.sourceRunId;
+          const sourceRun = sourceRunId ? history.get(sourceRunId) : null;
+          const mediaUrl = assetId
+            ? `/api/productions/${encodeURIComponent(id)}/media?assetId=${encodeURIComponent(assetId)}`
+            : candidateId ? `/api/productions/${encodeURIComponent(id)}/media?candidateId=${encodeURIComponent(candidateId)}&index=${encodeURIComponent(String(url.searchParams.get("index") || 0))}` : undefined;
           return send(res, 200, { productionId: id, ...(assetId ? { assetId } : {}), ...(candidateId ? { candidateId } : {}),
-            ...(assetRow ? { label: assetRow.label, category: assetRow.category, hash: assetRow.hash, lineage: assetRow.lineage ?? null } : {}),
-            path: resolved, bytes: statSync(resolved).size, ...(measured ?? {}) });
+            ...(mediaUrl ? { url: mediaUrl, downloadUrl: mediaUrl } : {}),
+            ...(assetRow ? { label: assetRow.label, kind: assetRow.kind, category: assetRow.category, tags: assetRow.tags,
+              hash: assetRow.hash, lineage: assetRow.lineage ?? null } : {}),
+            ...(sourceRunId ? { sourceRunId, source_run: sourceRun
+              ? { id: sourceRun.id, app: sourceRun.app, status: sourceRun.status, receipt: sourceRun.receipt ?? null, lineage: sourceRun.lineage ?? null }
+              : null } : {}),
+            path: resolved, bytes: statSync(resolved).size, ...measured });
         }
-        if (id && req.method === "GET" && (sub === "frame" || sub === "contact-sheet")) {
+        if (id && (req.method === "GET" || req.method === "HEAD") && (sub === "frame" || sub === "contact-sheet")) {
           // Production-scoped visual evidence for external agents: resolve an asset (or a
           // candidate output) inside this production only, then extract bounded stills.
           const assetId = url.searchParams.get("assetId");
@@ -3292,7 +3318,7 @@ const server = createServer(async (req, res) => {
           }
           return sendFile(req, res, file, "private, max-age=86400");
         }
-        if (id && req.method === "GET" && sub === "media") {
+        if (id && (req.method === "GET" || req.method === "HEAD") && sub === "media") {
           const candidateId = url.searchParams.get("candidateId");
           const assetId = url.searchParams.get("assetId");
           const snap = productions.snapshot(id);
@@ -4255,7 +4281,7 @@ const server = createServer(async (req, res) => {
       if(area==="media"){
         localAccess(req);if(guard.hosted)throw new InputError("Local media tools are disabled on hosted demos");
         if(req.method==="POST"&&!id)return send(res,200,await media.run(await (await toRequest(req,1)).json()));
-        if(req.method==="GET"&&sub==="files"&&arg)return sendFile(req,res,media.file(id,arg));
+        if((req.method==="GET"||req.method==="HEAD")&&sub==="files"&&arg)return sendFile(req,res,media.file(id,arg));
       }
       if (req.method === "GET" && area === "prompt-writer") {
         // The built-in writer's own instructions, per mode, for a client that writes the prompts
@@ -4655,7 +4681,8 @@ const server = createServer(async (req, res) => {
             return send(res, 202, view);
           }
           let { values } = requestValues;
-          const { preset, requestKey } = requestValues;
+          const { preset } = requestValues;
+          let { requestKey } = requestValues;
           const planId = form.get("plan_id");
           let planAudit: { id: string; hash: string; revision: number } | undefined;
           if (planId !== null) {
@@ -4674,6 +4701,7 @@ const server = createServer(async (req, res) => {
             planAudit = { id: plan.id, hash: plan.hash, revision: plan.revision };
           }
           const scopedAsset = form.get("production_asset");
+          let productionAsset: ProductionAssetScope | undefined;
           let production: RenderProductionScope | undefined;
           if (scopedAsset !== null) {
             localAccess(req);
@@ -4681,13 +4709,19 @@ const server = createServer(async (req, res) => {
             let raw: unknown;
             try { raw = JSON.parse(scopedAsset); } catch { throw new InputError("Invalid production_asset object."); }
             const parsed = productionAssetInput.safeParse(raw);
-            if (!parsed.success) throw new InputError("Invalid production_asset scope.");
+            if (!parsed.success) throw new InputError(`Invalid production_asset scope: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "production_asset"}: ${issue.message}`).join("; ")}`);
             const asset = parsed.data;
             if (values.production_id && values.production_id !== asset.productionId)
               throw new InputError("Production scope must agree with values.production_id.");
-            production = checkedProductionScope(productions.snapshot(asset.productionId), { productionId: asset.productionId, episodeId: asset.episodeId, sceneId: asset.sceneId, asset });
             if (asset.category === "scene-frames" && !values.image)
               throw new InputError("Supply the image input (Picture 1) as the scene composition or identity reference.");
+            productionAsset = asset;
+            production = {
+              productionId: asset.productionId,
+              ...(asset.episodeId ? { episodeId: asset.episodeId } : {}),
+              ...(asset.sceneId ? { sceneId: asset.sceneId } : {}),
+              asset,
+            };
             values = productionImageValues(app.id, values, asset, { preserveValues: executionOnly });
           }
           const pureT2V = form.get("pure_t2v") === "1" || form.get("pure_t2v") === "true" || isPureT2V(values as Record<string, unknown>);
@@ -4706,7 +4740,9 @@ const server = createServer(async (req, res) => {
                 prior.production?.productionId !== production.productionId ||
                 JSON.stringify(prior.production.asset) !== JSON.stringify(production.asset)))
               throw new InputError("Idempotency key belongs to another app or production asset.");
-            return send(res, 202, history.view(prior));
+            if (replayableRequest(prior)) return send(res, 202, history.view(prior));
+            // A failed/canceled/lost attempt stays inspectable and gets a fresh attempt key.
+            requestKey = history.retryKey(requestKey!, me);
           }
           let batchAudit: { planId: string; index: number } | undefined;
           if (typeof batchHandle === "string") {
@@ -4770,15 +4806,50 @@ const server = createServer(async (req, res) => {
           const localPromptOnly = localWriterEnabled()
             && localPromptEnhancerEligible(app.id, resolved as Record<string, unknown>) && halogen.configured();
           if (riverExecution?.backend === "riverflash") {
-            const availability = checkRiverFlashAvailability();
+            const availability = checkRiverFlashExecutionAvailability(riverExecution);
             if (!availability.available)
-              return send(res, 503, { error: `RIVERFLASH_UNAVAILABLE: ${availability.configError}`, code: "BACKEND_UNAVAILABLE" });
+              return send(res, 503, {
+                error: `RIVERFLASH_UNAVAILABLE: ${availability.configError}`,
+                code: availability.missingModels.length ? "RIVERFLASH_MODEL_MISSING" : "BACKEND_UNAVAILABLE",
+                backend: "riverflash",
+                missing_models: availability.missingModels,
+                revision_verified: availability.revisionVerified,
+                ...(availability.revision ? { revision: availability.revision } : {}),
+              });
           } else if (!localPromptOnly) {
             try {
               await getRunner().ping();
             } catch (error) {
               return send(res, 503, { error: (error as Error).message, code: "BACKEND_UNAVAILABLE" });
             }
+          }
+          if (productionAsset && production) {
+            // Auto-initialize an explicitly named production and requested episode only after input,
+            // backend and replay validation. Existing metadata is never overwritten: a differing
+            // production_title/episode_title is a typed conflict error before any job is created.
+            if (productionAsset.sceneId) {
+              let existing: ProductionSnapshot | undefined;
+              try { existing = productions.snapshot(productionAsset.productionId); }
+              catch (error) {
+                if ((error as ProductionError).code === "UNKNOWN_PRODUCTION")
+                  throw new InputError("Unknown scene in this production.");
+                throw error;
+              }
+              const scene = existing.scenes.find((item) => item.id === productionAsset!.sceneId);
+              if (!scene) throw new InputError("Unknown scene in this production.");
+              if (productionAsset.episodeId && scene.episodeId !== productionAsset.episodeId)
+                throw new InputError("The scene belongs to a different episode.");
+            }
+            if (productionAsset.episodeTitle && !productionAsset.episodeId)
+              throw new InputError("episode_title requires episode_id.");
+            const actor: Actor = { kind: "agent", id: executionOnly ? "riverfield-mcp" : String(req.headers["x-riverfield-actor"] || "api") };
+            const ensured = productions.ensureProductionScope({
+              id: productionAsset.productionId,
+              ...(productionAsset.productionTitle ? { title: productionAsset.productionTitle } : {}),
+              ...(productionAsset.episodeId ? { episodeId: productionAsset.episodeId } : {}),
+              ...(productionAsset.episodeTitle ? { episodeTitle: productionAsset.episodeTitle } : {}),
+            }, actor);
+            production = checkedProductionScope(ensured.snapshot, production);
           }
           let lockedReport: LockedBlockReport | undefined;
           // Declared recurring identities exist before this request composes its prompts.
@@ -4807,18 +4878,36 @@ const server = createServer(async (req, res) => {
       if (area === "sequences" && req.method === "POST" && id === "assemble") {
         const body = await (await toRequest(req)).json().catch(() => null) as {
           segments?: unknown; planId?: unknown; assetIds?: unknown; productionId?: unknown; episodeId?: unknown;
+          productionTitle?: unknown; episodeTitle?: unknown;
           title?: unknown; category?: unknown; registerLibrary?: unknown; requestId?: unknown;
           audioTracks?: unknown; originalAudioVolume?: unknown } | null;
+        for (const field of ["productionId", "episodeId", "productionTitle", "episodeTitle", "title", "category"] as const) {
+          const value = body?.[field];
+          if (value !== undefined && value !== null && typeof value !== "string")
+            throw new InputError(`${field} must be a string.`);
+        }
         const requestId = typeof body?.requestId === "string" ? body.requestId.slice(0, 200) : "";
         const assetIds = Array.isArray(body?.assetIds) ? [...new Set(body.assetIds.map(String))] : [];
         const segments = Array.isArray(body?.segments) ? body.segments as Array<{ id?: unknown; file?: unknown }> : [];
         const productionId = typeof body?.productionId === "string" ? body.productionId : "";
         const episodeId = typeof body?.episodeId === "string" && body.episodeId ? body.episodeId : undefined;
+        const productionTitle = typeof body?.productionTitle === "string" && body.productionTitle.trim() ? body.productionTitle.trim() : undefined;
+        const episodeTitle = typeof body?.episodeTitle === "string" && body.episodeTitle.trim() ? body.episodeTitle.trim() : undefined;
+        if (productionId) {
+          const parsedProduction = productionSlug.safeParse(productionId);
+          if (!parsedProduction.success) throw new InputError(`production_id: ${parsedProduction.error.issues[0]?.message || "invalid"}`);
+        }
+        if (episodeId) {
+          const parsedEpisode = productionSlug.safeParse(episodeId);
+          if (!parsedEpisode.success) throw new InputError(`episode_id: ${parsedEpisode.error.issues[0]?.message || "invalid"}`);
+        }
+        if (episodeId && !productionId) throw new InputError("episode_id requires production_id.");
+        if (episodeTitle && !episodeId) throw new InputError("episode_title requires episode_id.");
         const title = cleanText(body?.title) || "Assembly";
         const category = body?.category === "renders" ? "renders" : "episodes";
         const fingerprint = assemblyFingerprint({
           body, assetIds, segments: segments.map((seg) => ({ id: String(seg?.id ?? ""), file: String(seg?.file ?? "") })),
-          productionId, episodeId, title: cleanText(body?.title ?? ""), category,
+          productionId, episodeId, title: cleanText(body?.title ?? ""), category, productionTitle, episodeTitle,
         });
         const requestFile = requestId ? join(outDir, "assembly-requests", `${createHash("sha256").update(requestId).digest("hex")}.json`) : undefined;
         if (requestFile && existsSync(requestFile)) {
@@ -4834,6 +4923,18 @@ const server = createServer(async (req, res) => {
         }
         // Resolve audio assets only after a replay has been ruled out.
         const audio = assemblyAudioRequest(body);
+        let ensuredProductionSnapshot: ProductionSnapshot | undefined;
+        const ensureAssemblyProduction = () => {
+          if (!productionId || ensuredProductionSnapshot) return;
+          const actor: Actor = { kind: "agent", id: String(req.headers["x-riverfield-actor"] || "riverfield-mcp") };
+          const ensured = productions.ensureProductionScope({
+            id: productionId,
+            ...(productionTitle ? { title: productionTitle } : {}),
+            ...(episodeId ? { episodeId } : {}),
+            ...(episodeTitle ? { episodeTitle } : {}),
+          }, actor);
+          ensuredProductionSnapshot = ensured.snapshot;
+        };
         const finishAssembly = (payload: any) => {
           if (requestFile) {
             try { mkdirSync(dirname(requestFile), { recursive: true }); writeFileSync(requestFile, JSON.stringify({ fingerprint, payload })); }
@@ -4844,16 +4945,23 @@ const server = createServer(async (req, res) => {
         /** Archive one completed assembly under the requested production and title. */
         const archiveAssembly = (output: any) => {
           if (!productionId) return output;
-          const snapshot = productions.snapshot(productionId);
+          ensureAssemblyProduction();
+          const snapshot = ensuredProductionSnapshot ?? productions.snapshot(productionId);
           const scope = checkedProductionScope(snapshot, { productionId, ...(episodeId ? { episodeId } : {}),
-            asset: { productionId, ...(episodeId ? { episodeId } : {}), label: title, category } });
+            asset: { productionId, ...(episodeId ? { episodeId } : {}),
+              ...(productionTitle ? { productionTitle } : {}), ...(episodeTitle ? { episodeTitle } : {}), label: title, category } });
           const actor = { kind: "agent" as const, id: "mcp-assembly" };
           const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Assembly", output.outputs);
           for (const asset of assets)
-            productions.updateAsset(productionId, asset.id, { label: title, category: "episodes",
+            productions.updateAsset(productionId, asset.id, { label: title, category,
               tags: [...new Set([...asset.tags, "library-deliverable", "film", "assembly"])] }, actor, `assembly:library:${output.id}:${asset.id}`);
-          return { ...output, production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
-            ({ id, kind: assetKind, label, category: assetCategory })) };
+          const ensuredProduction = snapshot.production;
+          const ensuredEpisode = episodeId ? snapshot.episodes.find((episode) => episode.id === episodeId) : undefined;
+          return { ...output,
+            production: { production_id: productionId, production_title: ensuredProduction.title,
+              ...(episodeId ? { episode_id: episodeId, ...(ensuredEpisode ? { episode_title: ensuredEpisode.title } : {}) } : {}) },
+            production_assets: assets.map(({ id, kind: assetKind, label, category: assetCategory }) =>
+              ({ id, kind: assetKind, label, category: assetCategory })) };
         };
         if (assetIds.length) {
           if (assetIds.length > 512) throw new InputError("assemble accepts at most 512 video assets");
@@ -4880,6 +4988,7 @@ const server = createServer(async (req, res) => {
             paths.push(found.path);
             videoRefs.push({ asset_id: assetId, sha256 });
           }
+          ensureAssemblyProduction();
           const output: any = audio
             ? await media.assembleWithAudio(paths, audio.spec)
             : await media.concatMany(paths);
@@ -4918,6 +5027,7 @@ const server = createServer(async (req, res) => {
           const assets = archiveProductionOutputs(productions, outDir, scope, output.id, "Director assembly", output.outputs);
           return finishAssembly({ ...output, production_assets: assets.map(({id, kind, label, category}) => ({id, kind, label, category})) });
         }
+        ensureAssemblyProduction();
         if (audio) {
           const output = await media.assembleWithAudio(paths, audio.spec);
           return finishAssembly({ ...archiveAssembly(output),
@@ -4938,7 +5048,7 @@ const server = createServer(async (req, res) => {
           const e = history.get(id, me);
           return e ? send(res, 200, { ...e, ...indexProductionRun(e, me) }) : send(res, 404, { error: "unknown run" });
         }
-        if (req.method === "GET" && id && (sub === "media-metadata" || sub === "frame" || sub === "contact-sheet")) {
+        if ((req.method === "GET" || req.method === "HEAD") && id && (sub === "media-metadata" || sub === "frame" || sub === "contact-sheet")) {
           // Direct inspection of one run, including a DWD window/part child of a failed parent.
           const e = history.get(id, me);
           if (!e) return send(res, 404, { error: "unknown run" });
@@ -4946,17 +5056,22 @@ const server = createServer(async (req, res) => {
             ?? e.outputs.find((row: { type: string }) => row.type !== "image");
           const path = output ? history.file(id, output.file, me) : null;
           if (!path) return send(res, 404, { error: "this run has no media output" });
-          const measured = await probe(path).catch(() => null);
+          const legacyProbe = await probe(path).catch(() => null);
+          const detailedProbe = probeMedia(path);
+          const measured = { ...(legacyProbe ?? {}), ...(detailedProbe.source === "ffprobe" ? detailedProbe : {}) };
           if (sub === "media-metadata") return send(res, 200, { runId: id, app: e.app, status: e.status,
-            file: output!.file, path, bytes: statSync(path).size, ...(measured ?? {}),
+            file: output!.file, path, bytes: statSync(path).size,
+            url: `/api/history/${encodeURIComponent(id)}/files/${encodeURIComponent(output!.file)}`,
+            downloadUrl: `/api/history/${encodeURIComponent(id)}/files/${encodeURIComponent(output!.file)}`, ...measured,
             lineage: e.lineage ?? null, timings: e.timings ?? null, render: e.render ?? null,
             receipt: e.receipt ?? null, error: e.error ?? null });
           if (!measured?.width) return send(res, 415, { error: "This output has no visual track to inspect." });
+          const mediaDuration = Number(measured.duration) || 0;
           const cacheDir = join(outDir, "media", ".inspect");
           mkdirSync(cacheDir, { recursive: true });
-          const key = createHash("sha256").update(`${path}:${measured.duration}`).digest("hex").slice(0, 16);
+          const key = createHash("sha256").update(`${path}:${mediaDuration}`).digest("hex").slice(0, 16);
           if (sub === "frame") {
-            const seconds = Math.max(0, Math.min(Math.max(0, measured.duration - 0.001), Number(url.searchParams.get("t")) || 0));
+            const seconds = Math.max(0, Math.min(Math.max(0, mediaDuration - 0.001), Number(url.searchParams.get("t")) || 0));
             const file = join(cacheDir, `${key}-${seconds.toFixed(3)}.jpg`);
             if (!existsSync(file)) await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-ss", seconds.toFixed(3), "-i", path,
               "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", file]);
@@ -4967,7 +5082,7 @@ const server = createServer(async (req, res) => {
           const rows = Math.ceil(count / columns);
           const file = join(cacheDir, `${key}-sheet-${count}.jpg`);
           if (!existsSync(file)) {
-            const duration = measured.duration > 0 ? measured.duration : count;
+            const duration = mediaDuration > 0 ? mediaDuration : count;
             await command("ffmpeg", ["-nostdin", "-v", "error", "-y", "-i", path,
               "-vf", `fps=${(count / duration).toFixed(6)},scale=480:-2,tile=${columns}x${rows}`, "-frames:v", "1", "-q:v", "3", file]);
           }
@@ -5197,7 +5312,10 @@ const server = createServer(async (req, res) => {
   } catch (e) {
     if (["MEMORY_PRESSURE", "WORKER_CRASHED", "RENDER_ADMISSION_UNAVAILABLE"].includes(String((e as NodeJS.ErrnoException).code)))
       return send(res, 409, { error: (e as Error).message, code: (e as NodeJS.ErrnoException).code });
-    if (e instanceof ProductionError) return send(res, 400, { error: e.message, code: e.code });
+    if (e instanceof ProductionError) {
+      const status = e.code === "PRODUCTION_TITLE_CONFLICT" || e.code === "EPISODE_TITLE_CONFLICT" || e.code === "PRODUCTION_EXISTS" ? 409 : 400;
+      return send(res, status, { error: e.message, code: e.code });
+    }
     if (e instanceof ObservationError) return send(res, 400, { error: e.message, code: e.code });
     if(e instanceof InputError){const body=inputErrorBody(e);if(req.url?.startsWith("/api/agent")){body.error=agent.providers.redact(e);body.issues=body.issues.map(i=>({...i,message:agent.providers.redactText(i.message)}));}return send(res,400,body);}
     const status = (e as NodeJS.ErrnoException).code === "ENOENT" ? 404 : e instanceof InputError || req.url?.startsWith("/api/agent") ? 400 : 500;
@@ -5239,7 +5357,9 @@ async function migrateDwdBatches() {
 
 // runs that were still going when the server stopped are followed again
 void inference.run("Recover existing backend jobs", () => history.resume(
-  (jobId) => getRunner().jobs().get(jobId),
+  (jobId) => jobId.startsWith("rf-")
+    ? Promise.reject(new Error("RIVERFLASH_JOB_INTERRUPTED: native RiverFlash jobs cannot be reattached after a server restart"))
+    : getRunner().jobs().get(jobId),
   (entry) => entry.production ? productionJobTimeoutMs() : 60 * 60 * 1000,
 )).catch(error => console.error("[recovery]", error)).finally(() => {
   // Autonomous drafts resume after their History jobs are reattached, never before.

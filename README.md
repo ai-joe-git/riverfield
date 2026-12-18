@@ -179,8 +179,11 @@ Five things are not an app:
   compact native-prompting guidance without the ComfyUI graph. `run_workflow` submits the external
   agent's exact prompt and ordered references; it does not rewrite, plan or QA them. `job` exposes
   the real job state and outputs. `assemble` losslessly joins the selected clips and registers the
-  final film in the Library when production metadata is supplied. See
-  [`mcp/README.md`](mcp/README.md).
+  final film in the Library when production metadata is supplied. `run_workflow` and `assemble`
+  idempotently auto-initialize a requested production/episode after validation and preflight, without
+  overwriting existing titles (conflicts return HTTP 409), and MCP media URLs/media proxy retrieval
+  work through the public tunnel. See [`mcp/README.md`](mcp/README.md) and
+  [`docs/mcp-production-lifecycle.md`](docs/mcp-production-lifecycle.md).
 - **Riverfield Agent** (`server/agent.ts`, `web/js/agent.js`) — a native chat that uses that same MCP server
   as its only route into the studio. See [Riverfield Agent](#riverfield-agent).
 
@@ -574,6 +577,10 @@ prompt bytes, each reference separately, the existing shared inference queue and
 supports cancellation/timeouts/cleanup, registers the resulting MP4 in History/Library when a production
 scope is supplied, and records a `riverfield-generation-receipt-v1` receipt (pinned engine revision,
 verified checkout, actual backend, parameters/argv, input hashes, timings, output hash and metadata).
+`workflows` / `GET /api/apps` report live backend readiness from `RIVERFLASH_MODELS` (checkpoints,
+DWD adapter, text encoder, VAEs, Plato key, optional RelayVSR weights, revision state and
+`missing_models`); native preflight returns a structured 503 `RIVERFLASH_MODEL_MISSING` before any
+production auto-initialization.
 
 Configure it with environment variables in `.env` (see `.env.example`):
 
@@ -820,6 +827,8 @@ invent the story, select a franchise, rewrite a prompt or judge the result.
 `reference_assets` array (production asset IDs or absolute local paths), and explicit
 `workflow_parameters`. Pass `prompt_enhancer: false` when the workflow must not enhance the prompt.
 Supply `production` metadata to archive the output and make it reusable by asset ID.
+`production_id` and an optional `episode_id` are auto-initialized idempotently (with optional
+`production_title` / `episode_title` used only on creation; differing titles are 409 conflicts).
 A `start` or `resume` of the production run stops at the engine's decision point. A preparation stays
 usable for 24 hours for the recorded revision and scene, including after a restart.
 `prepare_production_render` returns the final prompts, the model, the revision and `preparationId`.

@@ -6,6 +6,8 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { StudioMcp, resultData } from "../server/agent-mcp.ts";
 
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO/aKX0AAAAASUVORK5CYII=", "base64");
+
 async function listen(server: any) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -19,6 +21,7 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
   let active: string | null = null;
   let memoryBlockedUntil = 0;
   let maxConcurrent = 0;
+  let backendPort = 0;
   const started: string[] = [];
   const finish = (id: string) => {
     const job = jobs.get(id); if (!job) return;
@@ -35,6 +38,10 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
       return send(200, { admitted: true });
     }
     if (url.pathname === "/riverfield/prepare") return send(200, { freed: false });
+    if (url.pathname === "/fixture.png" || /^\/api\/v2\/assets\/[^/]+\/content$/.test(url.pathname)) {
+      res.writeHead(200, { "content-type": "image/png", "content-length": PNG.length });
+      return res.end(PNG);
+    }
     if (url.pathname.startsWith("/object_info/")) return send(200, { [url.pathname.split("/").at(-1)!]: {} });
     if (url.pathname === "/api/v2/jobs" && req.method === "POST") {
       const id = `queue-job-${++nextJob}`;
@@ -50,11 +57,13 @@ test("five H3 submissions queue FIFO without a 409 and execute one at a time", {
       if (!job) return send(404, {});
       if (req.method === "DELETE") { finish(id); return send(200, { canceled: true }); }
       return send(200, { id: job.id, status: job.status, created_at: job.created, started_at: job.started,
-        completed_at: job.finished, urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` }, outputs: [] });
+        completed_at: job.finished, urls: { self: `http://127.0.0.1:${backendPort}/api/v2/jobs/${id}` },
+        outputs: job.status === "succeeded" ? [{ id: `${id}-image`, node_id: "9", name: "image.png", file_path: "output/image.png",
+          type: "image", content_type: "image/png", url: `http://127.0.0.1:${backendPort}/fixture.png` }] : [] });
     }
     return send(404, {});
   });
-  const backendPort = await listen(backend);
+  backendPort = await listen(backend);
   const reservation = createServer(), port = await listen(reservation);
   await new Promise<void>((done) => reservation.close(() => done()));
   const base = `http://127.0.0.1:${port}`;

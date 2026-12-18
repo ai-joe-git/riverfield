@@ -707,6 +707,7 @@ export class History {
           }
         }
         if (!entry.outputs.length && !entry.error) entry.error = { message: "the job finished without a text, image, video, audio or 3D output" };
+        if (entry.error) entry.status = "failed";
       } else {
         const err = job.error;
         entry.error = {

@@ -90,6 +90,11 @@ export type MediaProbe = {
   audio?: boolean;
   videoCodec?: string;
   audioCodec?: string;
+  audioSampleRate?: number;
+  audioChannels?: number;
+  audioDuration?: number;
+  bitRate?: number;
+  format?: string;
   source: "ffprobe" | "unverified";
 };
 
@@ -97,24 +102,33 @@ export type MediaProbe = {
 export function probeMedia(path: string): MediaProbe {
   try {
     const out = execFileSync("ffprobe", [
-      "-v", "error", "-show_entries", "stream=codec_type,codec_name,avg_frame_rate,r_frame_rate,nb_frames,duration,width,height",
+      "-v", "error",
+      "-show_entries", "stream=codec_type,codec_name,avg_frame_rate,r_frame_rate,nb_frames,duration,width,height,sample_rate,channels,bit_rate:format=duration,format_name,bit_rate",
       "-of", "json", path,
     ], { encoding: "utf8", timeout: 20_000 });
-    const streams = (JSON.parse(out) as { streams?: Record<string, string>[] }).streams ?? [];
+    const parsed = JSON.parse(out) as { streams?: Record<string, string>[]; format?: Record<string, string> };
+    const streams = parsed.streams ?? [];
     const stream = streams.find((row) => row.codec_type === "video") ?? {};
     const audio = streams.find((row) => row.codec_type === "audio");
     const rate = String(stream.avg_frame_rate || stream.r_frame_rate || "");
     const [num, den] = rate.split("/").map(Number);
     const fps = Number.isFinite(num) && Number.isFinite(den) && den ? num / den : Number(rate) || undefined;
     const frameCount = Number(stream.nb_frames) || undefined;
-    const duration = Number(stream.duration) || (fps && frameCount ? frameCount / fps : undefined);
+    const duration = Number(stream.duration) || Number(parsed.format?.duration) || (fps && frameCount ? frameCount / fps : undefined);
+    const audioDuration = Number(audio?.duration) || undefined;
+    const bitRate = Number(stream.bit_rate) || Number(parsed.format?.bit_rate) || undefined;
     return {
-      verified: Boolean(fps && (frameCount || duration)),
+      verified: Boolean((fps && (frameCount || duration)) || (audio && (audioDuration || Number(parsed.format?.duration) || duration))),
       ...(fps ? { fps } : {}), ...(frameCount ? { frameCount } : {}), ...(duration ? { duration } : {}),
       ...(Number(stream.width) ? { width: Number(stream.width) } : {}),
       ...(Number(stream.height) ? { height: Number(stream.height) } : {}),
       audio: Boolean(audio),
       ...(stream.codec_name ? { videoCodec: stream.codec_name } : {}), ...(audio?.codec_name ? { audioCodec: audio.codec_name } : {}),
+      ...(audio && Number(audio.sample_rate) ? { audioSampleRate: Number(audio.sample_rate) } : {}),
+      ...(audio && Number(audio.channels) ? { audioChannels: Number(audio.channels) } : {}),
+      ...(audioDuration ? { audioDuration } : {}),
+      ...(bitRate ? { bitRate } : {}),
+      ...(parsed.format?.format_name ? { format: parsed.format.format_name } : {}),
       source: "ffprobe",
     };
   } catch {

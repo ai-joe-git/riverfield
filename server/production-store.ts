@@ -34,6 +34,25 @@ export type CreateProductionInput = {
 };
 export type CreateSeasonInput = { id?: string; number: number; title: string };
 export type CreateEpisodeInput = { id?: string; seasonId: string; number: number; title: string; status?: Episode["status"] };
+export type EnsureProductionScopeInput = {
+  id: string;
+  /** Optional metadata used only when the production is created; a different existing title is a conflict. */
+  title?: string;
+  status?: ProductionMeta["status"];
+  /** Optional episode created idempotently under the production's first season (or a new Season 1). */
+  episodeId?: string;
+  /** Optional metadata used only when the episode is created; a different existing title is a conflict. */
+  episodeTitle?: string;
+};
+export type EnsureProductionScopeResult = {
+  snapshot: ProductionSnapshot;
+  production: ProductionMeta;
+  season?: Season;
+  episode?: Episode;
+  createdProduction: boolean;
+  createdSeason: boolean;
+  createdEpisode: boolean;
+};
 export type CreateSceneInput = {
   id?: string;
   episodeId: string;
@@ -659,6 +678,9 @@ export class ProductionStore {
 
   snapshot(id: string): ProductionSnapshot {
     assertId(id);
+    // Read-only lookups must never create directories or lock files for an unknown production.
+    if (!existsSync(this.eventsDir(id)) || !readdirSync(this.eventsDir(id)).some((file) => file.endsWith(".json")))
+      throw new ProductionError("UNKNOWN_PRODUCTION", `Unknown production ${id}`);
     return this.withLock(id, () => this.loadFreshSnapshot(id));
   }
 
@@ -683,6 +705,92 @@ export class ProductionStore {
         createdBy: actor.id ?? actor.kind,
       };
       return this.appendLocked(id, "production.created", { production }, actor, commandKey ?? `production:create:${id}`).snapshot;
+    });
+  }
+
+  /**
+   * Idempotently initialize a production and an optional episode/episode title for execution-only
+   * callers. Existing metadata is never rewritten: passing a different title is a conflict.
+   * All writes happen under the production lock so concurrent requests cannot duplicate records.
+   */
+  ensureProductionScope(input: EnsureProductionScopeInput, actor: Actor): EnsureProductionScopeResult {
+    const id = String(input.id ?? "").trim();
+    assertId(id, "production id");
+    const episodeId = input.episodeId === undefined ? undefined : String(input.episodeId).trim();
+    if (episodeId !== undefined) assertId(episodeId, "episode id");
+    const requestedTitle = input.title === undefined ? undefined : String(input.title).trim();
+    if (requestedTitle !== undefined && !requestedTitle)
+      throw new ProductionError("INVALID_TITLE", "production_title must not be empty");
+    if (requestedTitle !== undefined && requestedTitle.length > 200)
+      throw new ProductionError("INVALID_TITLE", "production_title must be at most 200 characters");
+    const requestedEpisodeTitle = input.episodeTitle === undefined ? undefined : String(input.episodeTitle).trim();
+    if (requestedEpisodeTitle !== undefined && !requestedEpisodeTitle)
+      throw new ProductionError("INVALID_TITLE", "episode_title must not be empty");
+    if (requestedEpisodeTitle !== undefined && requestedEpisodeTitle.length > 200)
+      throw new ProductionError("INVALID_TITLE", "episode_title must be at most 200 characters");
+    if (requestedEpisodeTitle !== undefined && episodeId === undefined)
+      throw new ProductionError("INVALID_EPISODE", "episode_title requires episode_id");
+    return this.withLock(id, () => {
+      const exists = existsSync(this.eventsDir(id)) &&
+        readdirSync(this.eventsDir(id)).some((file) => file.endsWith(".json"));
+      let snapshot: ProductionSnapshot;
+      let createdProduction = false;
+      if (exists) {
+        snapshot = this.loadFreshSnapshot(id);
+        if (requestedTitle !== undefined && snapshot.production.title.trim() !== requestedTitle) {
+          throw new ProductionError("PRODUCTION_TITLE_CONFLICT",
+            `Production ${id} already exists with title "${snapshot.production.title}"; refusing to change it to "${requestedTitle}"`);
+        }
+      } else {
+        const at = nowIso();
+        const production: ProductionMeta = {
+          id, title: requestedTitle ?? id, logline: "", status: input.status ?? "active", createdAt: at,
+          createdBy: actor.id ?? actor.kind,
+        };
+        snapshot = this.appendLocked(id, "production.created", { production }, actor, `production:create:${id}`).snapshot;
+        createdProduction = true;
+      }
+      let season: Season | undefined;
+      let episode: Episode | undefined;
+      let createdSeason = false;
+      let createdEpisode = false;
+      if (episodeId !== undefined) {
+        const existingEpisode = snapshot.episodes.find((item) => item.id === episodeId);
+        if (existingEpisode) {
+          if (requestedEpisodeTitle !== undefined && existingEpisode.title.trim() !== requestedEpisodeTitle) {
+            throw new ProductionError("EPISODE_TITLE_CONFLICT",
+              `Episode ${episodeId} already exists with title "${existingEpisode.title}"; refusing to change it to "${requestedEpisodeTitle}"`);
+          }
+          episode = existingEpisode;
+          season = snapshot.seasons.find((item) => item.id === existingEpisode.seasonId);
+        } else {
+          season = [...snapshot.seasons].sort((a, b) => a.number - b.number || a.id.localeCompare(b.id))[0];
+          if (!season) {
+            const base = `${id}-s01`;
+            const seasonId = base.length <= 128 ? base : `${id.slice(0, 124)}-s01`;
+            const record: Season = { id: seasonId, productionId: id, number: 1, title: "Season 1", createdAt: nowIso() };
+            assertId(record.id, "season id");
+            snapshot = this.appendLocked(id, "season.created", { season: record }, actor, `season:create:${record.id}`).snapshot;
+            season = record;
+            createdSeason = true;
+          }
+          const numbers = snapshot.episodes.filter((item) => item.seasonId === season!.id)
+            .map((item) => Number(item.number)).filter((number) => Number.isInteger(number) && number > 0);
+          const number = (numbers.length ? Math.max(...numbers) : 0) + 1;
+          const record: Episode = {
+            id: episodeId, productionId: id, seasonId: season.id, number,
+            title: requestedEpisodeTitle ?? episodeId, status: "draft", createdAt: nowIso(),
+          };
+          snapshot = this.appendLocked(id, "episode.created", { episode: record }, actor, `episode:create:${episodeId}`).snapshot;
+          episode = record;
+          createdEpisode = true;
+        }
+      }
+      return {
+        snapshot: this.loadFreshSnapshot(id), production: snapshot.production,
+        ...(season ? { season } : {}), ...(episode ? { episode } : {}),
+        createdProduction, createdSeason, createdEpisode,
+      };
     });
   }
 

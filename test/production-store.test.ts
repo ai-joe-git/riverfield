@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProductionError, ProductionStore } from "../server/production-store.ts";
@@ -27,6 +27,80 @@ function fixture() {
   scene(store, "suite-404", "suite-404-s01e01-sc02", "suite-404-s01e01", 2);
   return { out, store };
 }
+
+test("ensureProductionScope initializes productions and episodes idempotently without overwriting metadata", () => {
+  const out = mkdtempSync(join(tmpdir(), "riverfield-ensure-production-"));
+  try {
+    const store = new ProductionStore(out);
+    const missing = join(out, "productions", "never-created");
+    assert.throws(() => store.snapshot("never-created"), (error: unknown) =>
+      error instanceof ProductionError && error.code === "UNKNOWN_PRODUCTION");
+    assert.equal(existsSync(missing), false, "read-only snapshot must not create a production directory");
+
+    const first = store.ensureProductionScope({
+      id: "the-last-train-home", title: "The Last Train Home",
+      episodeId: "the-last-train-home-film", episodeTitle: "The Last Train Home — Film",
+    }, actor);
+    assert.equal(first.createdProduction, true);
+    assert.equal(first.createdEpisode, true);
+    assert.equal(first.createdSeason, true);
+    assert.equal(first.production.title, "The Last Train Home");
+    assert.equal(first.episode?.id, "the-last-train-home-film");
+    assert.equal(first.episode?.title, "The Last Train Home — Film");
+    assert.equal(first.snapshot.episodes.length, 1);
+    assert.equal(first.snapshot.seasons.length, 1);
+    const events = store.events("the-last-train-home").length;
+
+    const again = store.ensureProductionScope({
+      id: "the-last-train-home", title: "The Last Train Home",
+      episodeId: "the-last-train-home-film", episodeTitle: "The Last Train Home — Film",
+    }, actor);
+    assert.equal(again.createdProduction, false);
+    assert.equal(again.createdEpisode, false);
+    assert.equal(again.createdSeason, false);
+    assert.equal(store.events("the-last-train-home").length, events, "idempotent ensure appends no events");
+    assert.equal(again.production.title, "The Last Train Home");
+
+    assert.throws(() => store.ensureProductionScope({ id: "the-last-train-home", title: "Different Title" }, actor),
+      (error: unknown) => error instanceof ProductionError && error.code === "PRODUCTION_TITLE_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({
+      id: "the-last-train-home", episodeId: "the-last-train-home-film", episodeTitle: "Different Episode",
+    }, actor), (error: unknown) => error instanceof ProductionError && error.code === "EPISODE_TITLE_CONFLICT");
+    assert.throws(() => store.ensureProductionScope({ id: "the-last-train-home", episodeTitle: "No Episode" }, actor),
+      (error: unknown) => error instanceof ProductionError && error.code === "INVALID_EPISODE");
+    assert.throws(() => store.ensureProductionScope({ id: "../escape" }, actor),
+      (error: unknown) => error instanceof ProductionError && error.code === "INVALID_ID");
+    assert.throws(() => store.ensureProductionScope({ id: "the-last-train-home", episodeId: "../escape" }, actor),
+      (error: unknown) => error instanceof ProductionError && error.code === "INVALID_ID");
+
+    const next = store.ensureProductionScope({ id: "the-last-train-home", episodeId: "episode-two", episodeTitle: "Second" }, actor);
+    assert.equal(next.createdProduction, false);
+    assert.equal(next.createdEpisode, true);
+    assert.equal(next.createdSeason, false, "adds to the existing season");
+    assert.equal(next.production.title, "The Last Train Home", "existing metadata is unchanged");
+    assert.deepEqual(next.snapshot.episodes.map((episode) => episode.id), ["the-last-train-home-film", "episode-two"]);
+    assert.equal(store.events("the-last-train-home").at(-1)?.actor.kind, "agent");
+
+    const longId = "a".repeat(128);
+    const longScope = store.ensureProductionScope({ id: longId, title: "Long ID Film", episodeId: "long-id-episode" }, actor);
+    assert.equal(longScope.createdProduction, true);
+    assert.equal(longScope.season?.id.length, 128);
+    assert.match(longScope.season?.id ?? "", /^[a-z0-9][a-z0-9-]*$/);
+    assert.equal(longScope.episode?.id, "long-id-episode");
+
+    // Two independent store instances racing on the same new production remain idempotent.
+    const a = new ProductionStore(out);
+    const b = new ProductionStore(out);
+    const r1 = a.ensureProductionScope({ id: "concurrent-film", episodeId: "concurrent-episode" }, actor);
+    const r2 = b.ensureProductionScope({ id: "concurrent-film", episodeId: "concurrent-episode" }, actor);
+    assert.equal(r1.createdProduction, true);
+    assert.equal(r2.createdProduction, false);
+    assert.equal(r2.snapshot.episodes.filter((episode) => episode.id === "concurrent-episode").length, 1);
+    assert.equal(new ProductionStore(out).snapshot("concurrent-film").episodes.length, 1);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
 
 test("ProductionStore persists hierarchy and immutable multi-scene candidates", () => {
   const { out, store } = fixture();
