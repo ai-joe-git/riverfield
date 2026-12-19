@@ -120,7 +120,7 @@ import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
-import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
+import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, riverFlashDetailedProbe, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
 import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference } from "./superprompt-compiler.ts";
 import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, h3ProductionPlan, h3SuperpromptRequested, h3SuperpromptToggleAvailable, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery, type H3ProductionPlan } from "./prompt-compilers.ts";
 import { buildDurationContract, contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
@@ -2180,6 +2180,17 @@ const isMemoryAdmission = (error: unknown) => {
   return e?.code === "MEMORY_PRESSURE" || e?.code === "RENDER_ADMISSION_UNAVAILABLE"
     || /MEMORY_PRESSURE|RENDER_ADMISSION_UNAVAILABLE|render needs \d+ MiB/i.test(String(e?.message ?? error));
 };
+/** Compact, honest reason for a refused admission (gateway code + its measurement detail), so
+ *  "Waiting for GPU memory" tells the operator exactly what holds the memory — an external model
+ *  server, resident ComfyUI models, low headroom — instead of stalling silently. */
+const memoryAdmissionStage = (error: unknown): string => {
+  const e = error as { code?: string; message?: string };
+  const code = typeof e?.code === "string" && e.code ? e.code : "MEMORY_PRESSURE";
+  let detail = String(e?.message ?? "").trim();
+  if (detail.startsWith(`${code}:`)) detail = detail.slice(code.length + 1).trim();
+  if (!detail) detail = "the gateway refused render admission";
+  return `Waiting for GPU memory (${code}: ${detail.slice(0, 240)})`;
+};
 async function waitForMemoryAdmission(signal: AbortSignal, attempt: number) {
   const delay = MEMORY_RETRY_DELAYS[Math.min(attempt, MEMORY_RETRY_DELAYS.length - 1)];
   await new Promise<void>((resolve) => {
@@ -2215,7 +2226,7 @@ async function submitWithMemoryAdmission(input: {
       } catch (error) {
         if (!isMemoryAdmission(error)) throw error;
         history.setQueue(input.entry.id, 0);
-        history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
+        history.setProgressStage(input.entry.id, memoryAdmissionStage(error), attempt, 0);
         await waitForMemoryAdmission(input.signal, attempt++);
         continue;
       }
@@ -2242,7 +2253,7 @@ async function submitWithMemoryAdmission(input: {
     } catch (error) {
       if (!needsAdmission || !isMemoryAdmission(error)) throw error;
       history.setQueue(input.entry.id, 0);
-      history.setProgressStage(input.entry.id, "Waiting for GPU memory", attempt, 0);
+      history.setProgressStage(input.entry.id, memoryAdmissionStage(error), attempt, 0);
       await waitForMemoryAdmission(input.signal, attempt++);
     }
   }
@@ -2581,6 +2592,15 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
           };
           history.setCompilation(entry, failure);
           throw error;
+        } finally {
+          // SuperPrompt just loaded the compiler model into ComfyUI. Hand the GPU back through
+          // the existing gateway release before any native segment asks for admission, and
+          // re-park Halogen. Best-effort: admission still guards the handoff and now reports
+          // exactly what holds the memory instead of stalling silently.
+          try { await getRunner().release(controller.signal); }
+          catch (error) { console.warn(`[${app.id}] production: ComfyUI release after SuperPrompt: ${(error as Error).message}`); }
+          try { await halogen.parkForComfy(controller.signal); }
+          catch (error) { console.warn(`[${app.id}] production: Halogen park after SuperPrompt: ${(error as Error).message}`); }
         }
       }, controller.signal, (position) => history.setQueue(entry.id, position));
       if (prompts.length !== plan.segmentCount)
@@ -2622,11 +2642,17 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
           lineage: { parentEntry: entry.id, ...(requestKey ? { requestKey } : {}), segment: index + 1, of: plan.segmentCount },
           render: { riverFlashSegment: { index: index + 1, of: plan.segmentCount, parent: entry.id, requestedTotalSeconds: plan.requestedTotalSeconds } },
         }, { executionOnly: true, ...(options.durationPolicy ? { durationPolicy: options.durationPolicy } : {}) });
-        history.setProgressStage(entry.id, `RiverFlash segment ${index + 1}/${plan.segmentCount}`, index, plan.segmentCount);
         for (;;) {
           if (history.canceled(entry.id)) { runControllers.get(child.id)?.abort(); throw productionCanceled(); }
           const done = history.get(child.id, owner);
-          history.mirrorProgress(entry.id, child.id);
+          // Fold the segment's live progress into the parent's overall production progress:
+          // the bar shows the production fraction and the stage names the current segment, so
+          // a segment's internal percentage is never presented as a whole-production figure.
+          // While the segment waits for admission the parent shows that phase instead.
+          const waiting = Boolean(done && (done.status === "queued" || done.queue !== null));
+          history.setProductionSegmentProgress(entry.id, index + 1, plan.segmentCount, done?.progress ?? null,
+            waiting ? `Waiting for GPU memory — segment ${index + 1}/${plan.segmentCount}`
+              : `Segment ${index + 1}/${plan.segmentCount} — RiverFlash native HIP`);
           if (!done) throw new Error(`segment ${index + 1}/${plan.segmentCount}: the render record disappeared`);
           if (RIVERFLASH_PRODUCTION_TERMINAL.has(done.status)) {
             if (done.status !== "succeeded") throw new Error(`segment ${index + 1}/${plan.segmentCount}: ${done.error?.message ?? done.status}`);
@@ -2640,7 +2666,9 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
         if (!childEntry || !video) throw new Error(`segment ${index + 1}/${plan.segmentCount}: the render produced no video`);
         const segmentPath = history.file(child.id, video.file, owner ?? childEntry.owner);
         if (!segmentPath) throw new Error(`segment ${index + 1}/${plan.segmentCount}: output ${video.file} is missing on disk`);
-        const measured = await probe(segmentPath).catch(() => null);
+        // Per-stream measurement (video frame count and the video track's own duration), never
+        // a duration-derived frame estimate.
+        const measured = await riverFlashDetailedProbe(segmentPath).catch(() => null);
         const childReceipt = (childEntry.receipt ?? null) as Record<string, unknown> | null;
         segments.push({
           index: index + 1, history_id: child.id, file: video.file,
@@ -2650,7 +2678,7 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
           planned_frames: plan.segmentFrames,
           planned_seconds: plan.segmentDurationSeconds,
           actual_seconds: measured?.duration ?? null,
-          actual_frames: measured && measured.fps > 0 ? Math.round(measured.duration * measured.fps) : null,
+          actual_frames: measured?.frameCount ?? null,
           engine_revision: typeof childReceipt?.engine_revision === "string" ? childReceipt.engine_revision : null,
           status: "succeeded",
         });
@@ -2658,7 +2686,7 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
         contact();
       }
       // Phase 3 — the existing Riverfield assembly: ordered lossless concat of the segment clips.
-      history.setProgressStage(entry.id, plan.segmentCount > 1 ? "Assembling rendered segments" : "Finalizing production", 0, 1);
+      history.setProgressStage(entry.id, plan.segmentCount > 1 ? "Assembling rendered segments" : "Finalizing production", 1, 1);
       const paths: string[] = [];
       for (const record of segments) {
         const path = history.file(record.history_id, record.file, owner);
@@ -2675,6 +2703,9 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
         if (!finalPath) throw new Error("The assembled production produced no video");
       }
       const measured = await probe(finalPath);
+      // Honest per-stream record: the video track's own frame count and duration (never a
+      // duration-derived frame estimate), plus the container and audio measurements.
+      const detailed = await riverFlashDetailedProbe(finalPath).catch(() => null);
       const contract = buildDurationContract({
         app, values: { ...values, duration: plan.requestedTotalSeconds },
         actualSeconds: measured.duration,
@@ -2692,8 +2723,11 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
       });
       history.setRender(entry, productionRender(segments.length, {
         mode: paths.length > 1 ? "concat-copy" : "single-segment",
-        frames: measured.fps > 0 ? Math.round(measured.duration * measured.fps) : null,
-        seconds: measured.duration, width: measured.width, height: measured.height,
+        frames: detailed?.frameCount ?? null,
+        seconds: detailed?.duration ?? measured.duration,
+        container_seconds: measured.duration,
+        audio_seconds: detailed?.audioDuration ?? null,
+        width: measured.width, height: measured.height,
         fps: measured.fps, audio: measured.audio, format: measured.format ?? null,
       }));
       history.finishWith(entry, [finalPath]);

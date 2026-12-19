@@ -381,6 +381,28 @@ export class History {
     live.queue = from.queue;
   }
 
+  /** Fold one segment's live progress into a parent production's overall progress. The parent
+   *  bar shows the production fraction — (completedSegments + segmentFraction) / segments — and
+   *  the stage names the current segment, so a segment's internal percentage is never shown as
+   *  a whole-production figure. `progress` is the segment job's live snapshot (or null while it
+   *  waits for admission, where the fraction stays at the segment boundary). */
+  setProductionSegmentProgress(id: string, segment: number, segments: number,
+    progress: { value?: number | null; step?: number | null; steps?: number | null; node?: string | null } | null,
+    stage: string): void {
+    const live = this.live.get(id);
+    if (!live) return;
+    const total = Math.max(1, Math.trunc(segments) || 1);
+    const index = Math.max(1, Math.min(total, Math.trunc(segment) || 1));
+    const fraction = progress && typeof progress.value === "number" && Number.isFinite(progress.value)
+      ? Math.max(0, Math.min(1, progress.value)) : 0;
+    live.progress = {
+      value: (index - 1 + fraction) / total,
+      step: progress && typeof progress.step === "number" && Number.isFinite(progress.step) ? progress.step : null,
+      steps: progress && typeof progress.steps === "number" && Number.isFinite(progress.steps) ? progress.steps : null,
+      node: stage,
+    };
+  }
+
   /** True when the user asked to stop this run; a batch checks it between windows. */
   canceled(id: string): boolean {
     return this.removed.has(id) || (this.live.get(id)?.cancelRequested ?? false);

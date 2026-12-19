@@ -465,3 +465,33 @@ test("a native RiverFlash job cannot be reattached after restart and reports tha
     assert.match(lost.error?.message ?? "", /RIVERFLASH_JOB_INTERRUPTED.*native RiverFlash/);
   } finally { done(); }
 });
+
+test("production segment progress folds into the overall production fraction, never the segment's own percentage", () => {
+  const { history, done } = tempHistory();
+  try {
+    const app = byId("h3-fl2va-riverflash");
+    const values = resolveValues(app, { prompt: "A 60-second brief.", duration: 60, segment_duration: 15, superprompt: true });
+    const entry = history.start(app, values);
+    history.begin(entry);
+    // Segment 3 of 4 renders at 83% of the SEGMENT: the parent bar shows the production
+    // fraction (2 + 0.83) / 4 = 45.75% and the stage names the current segment.
+    history.setProductionSegmentProgress(entry.id, 3, 4, { value: 0.83, step: 41, steps: 50, node: "RiverFlash" },
+      "Segment 3/4 — RiverFlash native HIP");
+    const parent = history.get(entry.id)!;
+    assert.ok(parent.progress, "the parent carries live progress");
+    assert.ok(Math.abs(parent.progress!.value - (2 + 0.83) / 4) < 1e-9);
+    assert.equal(parent.progress!.node, "Segment 3/4 — RiverFlash native HIP");
+    assert.equal(parent.progress!.step, 41, "the segment's internal step stays visible next to its stage");
+    // While the segment waits for GPU memory (no child progress yet) the bar sits at the
+    // segment boundary and the stage says so.
+    history.setProductionSegmentProgress(entry.id, 2, 4, null, "Waiting for GPU memory — segment 2/4");
+    const waiting = history.get(entry.id)!;
+    assert.ok(Math.abs(waiting.progress!.value - 1 / 4) < 1e-9);
+    assert.equal(waiting.progress!.node, "Waiting for GPU memory — segment 2/4");
+    // The last segment completing fills the production slice.
+    history.setProductionSegmentProgress(entry.id, 4, 4, { value: 1, step: 50, steps: 50, node: "RiverFlash" },
+      "Segment 4/4 — RiverFlash native HIP");
+    const complete = history.get(entry.id)!;
+    assert.ok(Math.abs(complete.progress!.value - 1) < 1e-9);
+  } finally { done(); }
+});

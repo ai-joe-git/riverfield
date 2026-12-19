@@ -206,10 +206,16 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
   const port = 38000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const compilerSubmissions: Array<{ system_prompt: string | null; user_prompt: string | null; max_length: unknown }> = [];
+  // Ordered gateway events, to prove the compiler model is released before the first native
+  // segment asks for admission (the GPU-handoff regression fix).
+  const backendEvents: string[] = [];
   const jobs = new Map<string, Record<string, unknown>>();
   const backend = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://mock");
     try { appendFileSync(join(root, "backend-requests.log"), `${req.method} ${req.url}\n`); } catch { /* diagnostic */ }
+    if (req.method === "POST" && url.pathname === "/api/v2/jobs") backendEvents.push("compile-submit");
+    if (req.method === "POST" && url.pathname === "/riverfield/release") backendEvents.push("release");
+    if (req.method === "GET" && url.pathname === "/riverfield/admission") backendEvents.push("admission");
     const send = (status: number, body: unknown, type = "application/json") => {
       res.writeHead(status, { "content-type": type });
       res.end(type === "application/json" ? JSON.stringify(body) : (body as string));
@@ -356,14 +362,31 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     assert.ok(contract.actual_seconds > 60.3 && contract.actual_seconds < 60.4, "assembled duration recorded");
     assert.equal(contract.status, "ok");
 
-    // ONE final assembled film: 4 x 362 = 1448 frames at 24 fps, lossless concat.
+    // ONE final assembled film: 4 x 362 = 1448 frames at 24 fps, lossless concat, and the
+    // video track starts at zero — the concat demuxer's audio-triggered presentation offset
+    // (the 1449-frame/60.364 s discrepancy) must not come back.
     const finalPath = join(out, "history", entry.id, "out-01.mp4");
     assert.ok(existsSync(finalPath), "the assembled film is the run's output");
     const probed = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0",
-      "-show_entries", "stream=nb_frames,r_frame_rate", "-of", "json", finalPath]).toString());
+      "-show_entries", "stream=nb_frames,r_frame_rate,start_time", "-of", "json", finalPath]).toString());
     assert.equal(Number(probed.streams[0].nb_frames), 1448);
     assert.equal(probed.streams[0].r_frame_rate, "24/1");
+    const videoStart = Number(probed.streams[0].start_time ?? 0);
+    assert.ok(Number.isFinite(videoStart) && Math.abs(videoStart) < 0.001,
+      `the assembled video track starts at zero (start_time=${probed.streams[0].start_time})`);
     assert.ok((entry.outputs as any[]).some((output) => output.file === "out-01.mp4" && output.type === "video"));
+    const containerDuration = JSON.parse(execFileSync("ffprobe", ["-v", "error",
+      "-show_entries", "format=duration", "-of", "json", finalPath]).toString()).format.duration;
+    assert.ok(Math.abs(Number(containerDuration) - 1448 / 24) < 0.01,
+      `the container duration is the planned 60.333333 s (got ${containerDuration})`);
+    // The compiler model left ComfyUI through the existing gateway release BEFORE the first
+    // native segment asked for admission — no manual restart needed.
+    const compileIdx = backendEvents.indexOf("compile-submit");
+    const firstRelease = backendEvents.indexOf("release");
+    const firstAdmission = backendEvents.indexOf("admission");
+    assert.ok(compileIdx >= 0, "the SuperPrompt compilation was submitted");
+    assert.ok(firstRelease > compileIdx, `the compiler model was released after compilation: ${backendEvents.join(", ")}`);
+    assert.ok(firstAdmission > firstRelease, `the first native admission followed the release: ${backendEvents.join(", ")}`);
 
     // An explicit superprompt=false through the trusted MCP transport is a direct single clip:
     // no compilation, the typed native prompt byte-for-byte.

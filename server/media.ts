@@ -76,14 +76,30 @@ export class MediaTools {
     const id=randomUUID(),dir=join(this.out,"media",id);mkdirSync(dir,{recursive:true});
     const file=join(dir,"export.mp4"),list=join(dir,"concat.txt");
     const quote=(p:string)=>`file '${p.replace(/'/g,"'\\''")}'`;
-    writeFileSync(list,paths.map((path, i) => plannedFrames ? `${quote(path)}\nduration ${(plannedFrames[i] / 24).toFixed(9)}` : quote(path)).join("\n")+"\n");
-    try {
-      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",file]);
-    } catch (error) {
-      rmSync(dir,{recursive:true,force:true});
-      if (error instanceof InputError) throw error;
-      const message = `ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`;
-      throw new InputError(message, [{ code: "ASSEMBLY_VIDEO_INCOMPATIBLE", field: "paths", message }]);
+    // Lossless separated-streams assembly. The concat demuxer shifts the video track by one
+    // AAC frame (31 ms at 32 kHz) whenever audio is present — a presentation offset measured
+    // on native 24 fps / 32 kHz segments, independent of the input files. Concatenating the
+    // video and audio streams separately and multiplexing them losslessly keeps both tracks
+    // starting at zero and the container duration exactly at the planned frame count, with
+    // every video frame and audio packet preserved bit-for-bit. Used when every input is a
+    // single-video + single-audio file; the proven direct concat demuxer remains the fallback.
+    let assembled = false;
+    if (await this.everyInputIsSingleAv(paths)) {
+      try {
+        await this.concatSeparated(paths, dir, plannedFrames, file, quote);
+        assembled = true;
+      } catch { assembled = false; }
+    }
+    if (!assembled) {
+      writeFileSync(list,paths.map((path, i) => plannedFrames ? `${quote(path)}\nduration ${(plannedFrames[i] / 24).toFixed(9)}` : quote(path)).join("\n")+"\n");
+      try {
+        await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",file]);
+      } catch (error) {
+        rmSync(dir,{recursive:true,force:true});
+        if (error instanceof InputError) throw error;
+        const message = `ASSEMBLY_VIDEO_INCOMPATIBLE: the selected clips do not share a lossless video timeline (${(error as Error).message}). Use clips with the same codec, size and frame rate.`;
+        throw new InputError(message, [{ code: "ASSEMBLY_VIDEO_INCOMPATIBLE", field: "paths", message }]);
+      }
     }
     const metadata = await probe(file);
     if (plannedFrames) {
@@ -94,6 +110,45 @@ export class MediaTools {
     const output={file:"export.mp4",path:resolve(file),type:"video",metadata,url:`/api/media/${id}/files/export.mp4`};
     atomic(join(dir,"meta.json"),{id,operation:"concat",inputs:[],outputs:[output]});
     return {id,outputs:[output]};
+  }
+
+  /** True only when every input is exactly one video + one audio stream — the shape the
+   *  separated concat assembly requires. A failed probe means "not separable", never an error. */
+  private async everyInputIsSingleAv(paths:string[]):Promise<boolean>{
+    for (const path of paths) {
+      try {
+        const streams = JSON.parse(await command("ffprobe", ["-v","error", ...input(path), "-show_streams", "-of","json"])).streams as Record<string, unknown>[];
+        const videos = streams.filter(stream => stream.codec_type === "video").length;
+        const audios = streams.filter(stream => stream.codec_type === "audio").length;
+        if (videos !== 1 || audios !== 1 || streams.length !== 2) return false;
+      } catch { return false; }
+    }
+    return true;
+  }
+
+  /** Lossless separated-streams assembly: per-segment copy extraction, frame-accurate video
+   *  concat, packet-exact audio concat, lossless multiplex. Throws on any failure so the
+   *  caller can fall back to the direct concat demuxer. */
+  private async concatSeparated(paths:string[], dir:string, plannedFrames:number[]|undefined, file:string,
+      quote:(p:string)=>string):Promise<void>{
+    const work=join(dir,"parts");mkdirSync(work,{recursive:true});
+    try {
+      for (const [i, path] of paths.entries()) {
+        await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-i",path,"-an","-c","copy", join(work,`video-${i}.mp4`)]);
+        await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-i",path,"-vn","-c","copy", join(work,`audio-${i}.m4a`)]);
+      }
+      const vlist=join(work,"video.txt"), alist=join(work,"audio.txt");
+      writeFileSync(vlist, paths.map((_, i) => plannedFrames
+        ? `${quote(join(work,`video-${i}.mp4`))}\nduration ${(plannedFrames[i] / 24).toFixed(9)}`
+        : quote(join(work,`video-${i}.mp4`))).join("\n")+"\n");
+      writeFileSync(alist, paths.map((_, i) => quote(join(work,`audio-${i}.m4a`))).join("\n")+"\n");
+      const vout=join(work,"video.mp4"), aout=join(work,"audio.m4a");
+      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",vlist,"-c","copy", vout]);
+      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",alist,"-c","copy", aout]);
+      await command("ffmpeg",["-hide_banner","-loglevel","error","-y","-i",vout,"-i",aout,"-map","0:v:0","-map","1:a:0","-c","copy","-movflags","+faststart", file]);
+    } finally {
+      try { rmSync(work,{recursive:true,force:true}); } catch { /* cleanup is best effort */ }
+    }
   }
 
   /** Detailed ffprobe view (streams + container) used only by the explicit audio assembly. */

@@ -89,6 +89,31 @@ path as a single-clip run. Multi-segment production is native-only; `backend: "c
 multi-segment plan is rejected (`SUPERPROMPT_PRODUCTION_NATIVE_ONLY`). See
 [`docs/superprompt-compiler.md`](superprompt-compiler.md) for the compilation contract.
 
+**GPU handoff after SuperPrompt.** The compiler model is loaded into ComfyUI by the one SuperPrompt
+compilation. As soon as the compilation finishes (success or failure), Riverfield releases ComfyUI's
+cached models through the existing gateway `/riverfield/release` and re-parks Halogen, before the
+first native segment asks for admission — the native HIP process must not wait behind the compiler
+weights on unified memory, and no manual service restart is needed. Admission safeguards are never
+weakened: while a segment waits, the run reports the exact refusal reason from the gateway (for
+example an external model server holding RSS), so an operator can see precisely what holds the
+memory.
+
+**Assembly.** Ordered segments are assembled by the existing Riverfield assembly
+(`MediaTools.concatMany`), which concatenates the video and audio streams separately and multiplexes
+them losslessly: the classic concat-demuxer path shifts the video track by one AAC frame (31 ms)
+whenever audio is present, inflating the container duration (the 1449-frame/60.364 s discrepancy on
+a 1448-frame/60.333 s plan). The separated path preserves every video frame and audio packet
+bit-for-bit (`-c copy` only, no re-encode), keeps both tracks starting at zero and the container
+duration exactly at the planned frame count. Receipts and run metadata record the video track's own
+frame count and duration (per-stream), never a duration-derived frame estimate, plus the container
+and audio measurements.
+
+**Progress semantics.** The parent run's progress is the overall production fraction:
+(completed segments + current segment fraction) / segment count, with stages that distinguish
+SuperPrompt compilation, waiting for GPU memory, `Segment k/N` rendering, and final assembly. A
+segment's internal percentage is never presented as a whole-production figure; each segment run
+keeps its own internal progress.
+
 ## Configuration
 
 | Environment variable | Meaning |
