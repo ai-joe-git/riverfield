@@ -86,7 +86,7 @@ import {complete,type Provider} from "./agent-providers.ts";
 import {projectTool} from "./agent-project.ts";
 import {askTool} from "./production.ts";
 import {inputErrorBody} from "./input-error.ts";
-import { enforceH3Prompt, guardH3Values, isH3App, MAX_VOICE_REFERENCE_SECONDS } from "./h3-prompt-guard.ts";
+import { guardH3Values, isH3App, MAX_VOICE_REFERENCE_SECONDS } from "./h3-prompt-guard.ts";
 import {defaultDirectorForm} from "./director-form.ts";
 import {directorBatchInput,planDirectorBatches,directorDurations,planDirectorSegments,directorPromptMode,validatePromptPlan} from "./h3-plan.ts";
 import { segmentRewriteBrief } from "./director-brief.ts";
@@ -121,7 +121,7 @@ import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, build
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
 import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
-import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, validateCreativeBrief, type CompilationRequest, type CompilerReference, type DialogueInput } from "./superprompt-compiler.ts";
+import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference } from "./superprompt-compiler.ts";
 import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery } from "./prompt-compilers.ts";
 import { contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
 
@@ -4759,6 +4759,8 @@ const server = createServer(async (req, res) => {
             if (!promptInput) throw new InputError("This workflow has no prompt input for exact prompt transport.");
             requestValues.values[promptInput.id] = Buffer.from(exactPrompt, "base64").toString("utf8");
           }
+          // Only trusted MCP (execution-only) H3 calls run the SuperPrompt compiler. A normal
+          // browser/app run (manual GUI) submits its typed prompt byte-for-byte without compilation.
           const mcpCompileRequired = mcpCall && isH3CompilerApp(app);
           // The DWD Director is a per-window runner, not one graph: its timeline renders through
           // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
@@ -5000,29 +5002,12 @@ const server = createServer(async (req, res) => {
             const promptInput = h3CompilerInput(app);
             if (!promptInput) throw new InputError("CREATIVE_BRIEF_REQUIRED: this H3 workflow has no prompt field for the creative brief.");
             const rawBrief = typeof resolved[promptInput] === "string" ? String(resolved[promptInput]) : "";
-            const payloadBrief = typeof creativeBriefPayload?.brief === "string" ? creativeBriefPayload.brief.trim() : "";
-            if (payloadBrief && rawBrief.trim() && payloadBrief !== rawBrief.trim())
+            const payloadBrief = typeof creativeBriefPayload?.brief === "string" ? creativeBriefPayload.brief : "";
+            if (payloadBrief.trim() && rawBrief.trim() && payloadBrief.trim() !== rawBrief.trim())
               throw new InputError("Pass the creative brief in prompt or creative_brief.brief, not two different briefs.");
-            const briefText = payloadBrief || rawBrief;
+            const briefText = payloadBrief.trim() ? payloadBrief : rawBrief;
             if (!briefText.trim()) throw new InputError("CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
               [{ code: "CREATIVE_BRIEF_REQUIRED", field: "prompt", message: "creative brief is required" }]);
-            validateCreativeBrief(briefText);
-            const dialogueRaw = creativeBriefPayload?.dialogue;
-            if (dialogueRaw !== undefined && !Array.isArray(dialogueRaw))
-              throw new InputError("creative_brief.dialogue must be an array.");
-            const dialogue: DialogueInput[] = (Array.isArray(dialogueRaw) ? dialogueRaw : []).map((line, index) => {
-              const row = (line ?? {}) as Record<string, unknown>;
-              const text = typeof row.text === "string" ? row.text.trim() : "";
-              if (!text) throw new InputError(`creative_brief.dialogue[${index}].text is required.`);
-              if (text.length > 2000) throw new InputError(`creative_brief.dialogue[${index}].text is too long.`);
-              return {
-                ...(typeof row.speaker === "string" && row.speaker.trim() ? { speaker: row.speaker.trim().slice(0, 120) } : {}),
-                ...(typeof row.language === "string" && row.language.trim() ? { language: row.language.trim().slice(0, 40) } : {}),
-                text,
-              };
-            });
-            const style = typeof creativeBriefPayload?.style === "string" ? creativeBriefPayload.style.trim().slice(0, 4000) : undefined;
-            const continuity = typeof creativeBriefPayload?.continuity === "string" ? creativeBriefPayload.continuity.trim().slice(0, 4000) : undefined;
             const readiness = compilerReadiness();
             if (!readiness.ready) return send(res, 503, {
               error: `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
@@ -5063,9 +5048,6 @@ const server = createServer(async (req, res) => {
               request: {
                 mode: h3CompilerMode(app, resolved),
                 brief: briefText.trim(),
-                ...(dialogue.length ? { dialogue } : {}),
-                ...(style ? { style } : {}),
-                ...(continuity ? { continuity } : {}),
                 seconds: plan.seconds,
                 frames: plan.frames,
                 references,

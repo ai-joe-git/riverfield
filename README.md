@@ -60,7 +60,7 @@ engines stay on disk as `[Parked]` and hidden, so only the curated catalog appea
 | `lipsync` | LTX-2.5 image-and-audio to video: a photo speaks a voice track | LTX-2.5 22B | 162 s for 3 s, 0.4 MP |
 | `ltx-director` | LTX-2.5 **Director** timeline: several shots with their own prompts in one pass, native audio, optional **reference sheet** (Ingredients IC-LoRA held on every frame), 8-step quality or 3-step draft, latent x2, RelayVSR x2/x4, Build & Test / Production, and an optional **Qwen3.8 prompt writer** adapted to the LTX prompting guide | LTX 2.5 22B distilled int8 | 495 s for 5.16 s (2 shots) at 0.9 MP; 192 s for 2.28 s with a sheet |
 | `ltx-sequential-director` | **Sequential Director**: separate LTX 2.5 I2V / first-and-last-frame runs chained by each segment's extracted last frame, optional final keyframes, hard cuts with a new start image, approve and regenerate per segment, bounded concat, RelayVSR and the **Qwen3.8 LTX prompt writer** with previous-segment context (the old Gemma enhancer is removed) | LTX 2.5 22B distilled int8 | — |
-| `h3-ref2va-riverflash` | **Native RiverFlash HIP H3 Ref2VA** (default backend): FL2VA INT8 ConvRot + pi-H3 1.5 DWD 2-step + true multi-reference conditioning with up to 4 independent reference images (each passed separately), pi-Flow 2 steps shift 12/3 CFG 1.0, Spark top-k 20%, HIP Graph, native 32 kHz stereo audio, no video VAE decode, 0.4 MP / 832×480 default, H3 5+17n frames, optional native **RelayVSR x2/x4** chain; explicit **ComfyUI** alternative delegates to `h3-piflow-r2v` | RiverFlash native HIP | 311 frames / 13 s in 5:09 GPU wall (4-ref; DiT 287 s, peak 21.88 GiB) |
+| `h3-ref2va-riverflash` | **Native RiverFlash HIP H3 Ref2VA** (default backend): V8 stack — FL2VA INT8 ConvRot DiT + pi-H3 1.5 2/4-step DWD adapter selected by `steps` + Qwen3.8-27B W4A8 + Plato key/token0 sink + LynnReal Light VAE, true multi-reference conditioning with up to 4 independent reference images (each passed separately), pi-Flow shift 12/3 CFG 1.0, V8 SLA + BlockSparse attention profile, native 32 kHz stereo audio, no video VAE decode, 0.5 MP / 928×544 default at 16:9, exact H3 5+17n frames, optional native **RelayVSR x2/x4** chain; explicit **ComfyUI** alternative delegates to `h3-piflow-r2v` | RiverFlash native HIP | 5-frame fixture and 56-frame dialogue parity verified; ASR transcript identical to ComfyUI |
 
 | `h3-r2v` | The complete H3 reference pipeline: 9 pictures, 3 clips with their sound, 3 audios, all optional, plus optional **RelayVSR x2/x4** | MiniMax H3 | 264 s for 2 s, 4 steps |
 | `h3-r2v-flex` | The official Pika H3 Flex template: reference image(s) to video, **lcm + its 6-step sigma ladder**, 9 pictures / 3 clips / 3 audios | MiniMax H3 int8 | 22 min for a 7.29 s segment at 0.7 MP |
@@ -577,25 +577,31 @@ same workflows as on Modal.
 
 ### Native RiverFlash backend
 
-Two apps use the independent [RiverFlash](https://github.com/BlackRiver-AI/RiverFlash) native HIP binary
+Apps use the independent [RiverFlash](https://github.com/BlackRiver-AI/RiverFlash) native HIP binary
 (`rf_cli`) through `server/riverflash-backend.ts` instead of a ComfyUI graph:
 
-- **`h3-ref2va-riverflash`** — FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step DWD + true multi-reference
-  Ref2VA conditioning (up to 4 independent images passed separately as `--ref`, never composited),
-  pi-Flow 2 steps shift 12/3 CFG 1.0, Spark top-k 20%, HIP Graph, native synchronized audio, no video
-  VAE decode, 0.4 MP / 832×480 default, H3 `5+17n` frames, optional native RelayVSR x2/x4 chain.
+- **`h3-ref2va-riverflash`** — V8 Ref2VA (mirrors MiniMaxH3ReferenceToVideo): FL2VA INT8 ConvRot DiT +
+  pi-H3 1.5 2/4-step DWD adapter selected by `steps` + Qwen3.8-27B W4A8 + Plato key + Lynnreal light
+  VAE + audio VAE, `--attention-profile v8`, up to 4 independent reference images passed separately as
+  `--ref` (never composited), native synchronized audio, no video VAE decode, ~0.5 MP default at 16:9
+  snapped to 32 px, exact V8 frame formula, optional native RelayVSR x2/x4 chain.
+- **`h3-fl2va-riverflash`** — V8 FL2VA (mirrors MiniMaxH3ImageToVideo): prompt + optional `first_frame`
+  and `last_frame` (T2VA/I2VA/L2VA/FL2VA via `--first-frame`/`--last-frame`), same V8 model/attention/
+  steps/RelayVSR controls, no Ref2VA reference images.
 - **`relayvsr-upscale`** — RelayVSR x2/x4 with matching DiT + Flash VAE, default native RiverFlash
   backend (standalone or chained), original FPS/frame count/audio preserved.
 
-Both keep `backend: "comfyui"` as an **explicit** alternative for the existing ComfyUI workflow; there
-is no silent fallback. The adapter runs `rf_cli` with structured argv (`shell: false`), exact staged
-prompt bytes, each reference separately, the existing shared inference queue and gateway
-`/riverfield/admission` + `/riverfield/release` before launch, streams `TELA_PROGRESS=1` progress,
-supports cancellation/timeouts/cleanup, registers the resulting MP4 in History/Library when a production
-scope is supplied, and records a `riverfield-generation-receipt-v1` receipt (pinned engine revision,
-verified checkout, actual backend, parameters/argv, input hashes, timings, output hash and metadata).
-`workflows` / `GET /api/apps` report live backend readiness from `RIVERFLASH_MODELS` (checkpoints,
-DWD adapter, text encoder, VAEs, Plato key, optional RelayVSR weights, revision state and
+Both H3 apps keep `backend: "comfyui"` as an **explicit** alternative for the existing ComfyUI
+workflows (`h3-piflow-r2v` / `h3-piflow-flf2v`); there is no silent fallback. The adapter runs `rf_cli`
+with structured argv (`shell: false`), exact staged prompt bytes, each reference or endpoint frame
+separately, the existing shared inference queue and gateway `/riverfield/admission` +
+`/riverfield/release` before launch, streams `TELA_PROGRESS=1` progress, supports
+cancellation/timeouts/cleanup, registers the resulting MP4 in History/Library when a production scope
+is supplied, and records a `riverfield-generation-receipt-v1` receipt (actual engine revision when
+readable from `RIVERFLASH_SOURCE_DIR`, pinned revision, verification flag/details, actual backend,
+requested vs snapped duration/frames, parameters/argv, input hashes, timings, output hash and metadata).
+`workflows` / `GET /api/apps` report live backend readiness from `RIVERFLASH_MODELS` (checkpoints, both
+DWD adapters, text encoder, VAEs, Plato key, optional RelayVSR weights, revision state and
 `missing_models`); native preflight returns a structured 503 `RIVERFLASH_MODEL_MISSING` before any
 production auto-initialization.
 
@@ -604,15 +610,14 @@ Configure it with environment variables in `.env` (see `.env.example`):
 ```sh
 RIVERFLASH_BIN=/path/to/riverflash/hip/build/engine/rf_cli
 RIVERFLASH_MODELS=/path/to/riverflash-models
-RIVERFLASH_SOURCE_DIR=/path/to/riverflash   # optional: verifies HEAD equals the pinned validated revision
+RIVERFLASH_SOURCE_DIR=/path/to/riverflash   # optional: reads actual HEAD for receipt metadata (mismatch/dirty never blocks execution)
 # RIVERFLASH_ENV={"TELA_..."}               # optional JSON object of extra child environment variables
 # RIVERFLASH_TIMEOUT_MS=7200000             # default 2 h
 ```
 
-The `h3-ref2va-riverflash` manifest exposes only the verified RiverFlash profile: H3 latent-upscaler HD
-refinement, FL2VA first/last-frame conditioning, audio/video references and unvalidated modes are not
-claimed or exposed. The explicit `comfyui` backend delegates to `h3-piflow-r2v`. Details, receipts,
-validation results and limitations: [`docs/riverflash-backend.md`](docs/riverflash-backend.md).
+The RiverFlash H3 manifests expose only the verified V8 profiles: H3 latent-upscaler HD refinement,
+audio/video references and unvalidated modes are not claimed or exposed. Details, receipts, validation
+results and limitations: [`docs/riverflash-backend.md`](docs/riverflash-backend.md).
 A separate investigation of TaoMate-RefVSR (reference-guided 2K latent refinement, not integrated) is
 in [`docs/taomate-refvsr-investigation.md`](docs/taomate-refvsr-investigation.md).
 

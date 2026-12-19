@@ -9,6 +9,7 @@ import { compilerReadiness, COMPILER_GUIDE_VERSION, COMPILER_MODEL, COMPILER_VER
 
 export const H3_SUPERPROMPT_APP_IDS = new Set([
   "h3-ref2va-riverflash",
+  "h3-fl2va-riverflash",
   "h3-dwd-director", "h3-dwd-ultraframe", "h3-dwd-t2v", "h3-dwd-i2v", "h3-dwd-flf2v",
   // Hidden legacy ComfyUI H3 video apps are compiled too if invoked internally/directly.
   "h3-piflow-r2v", "h3-piflow-t2v", "h3-piflow-i2v", "h3-piflow-flf2v", "h3-piflow-director",
@@ -28,6 +29,8 @@ export type PromptCompilerContract = {
   input_field: string | null;
   accepted_fields: string[];
   contract: string;
+  manual_input_role?: "direct_prompt" | null;
+  manual_contract?: string;
   guidance: string;
 };
 
@@ -45,14 +48,20 @@ export function h3CompilerInput(app: App): string | null {
 
 export function h3CompilerMode(app: Pick<App, "id"> | string, values: Record<string, unknown> = {}): H3CompileMode {
   const id = typeof app === "string" ? app : app.id;
+  if (id === "h3-fl2va-riverflash") {
+    const first = values.first_frame !== undefined && values.first_frame !== null;
+    const last = values.last_frame !== undefined && values.last_frame !== null;
+    return first && last ? "fl2va" : first ? "i2va" : last ? "l2va" : "t2va";
+  }
+  if (id === "h3-ref2va-riverflash" || id === "h3-piflow-r2v") return "ref2va";
   if (id === "h3-dwd-t2v" || id === "h3-piflow-t2v") return "t2va";
   if (id === "h3-dwd-i2v" || id === "h3-piflow-i2v") return "i2va";
   if (id === "h3-dwd-flf2v" || id === "h3-piflow-flf2v") return "fl2va";
   if (id === "h3-dwd-director" || id === "h3-piflow-director") {
     return String(values.flex_mode ?? "ref2va") === "fl2va" ? "fl2va" : "ref2va";
   }
-  // Ref2VA-capable apps use the full-reference grammar when pictures are supplied; with no
-  // reference images the native T2VA grammar is the correct H3 conditioning mode.
+  // Any other Ref2VA-capable app with supplied reference pictures uses the Ref2VA grammar;
+  // otherwise the shared V8 node 226 guide/T2VA mode is used with no images.
   const images = Object.entries(values).some(([key, value]) => /^image\d+$/.test(key) && value !== undefined && value !== null);
   return images ? "ref2va" : "t2va";
 }
@@ -62,8 +71,9 @@ export function h3CompilerFrames(app: App, values: Record<string, unknown>): { s
     const n = Number(value);
     return Number.isFinite(n) && n > 0 ? n : fallback;
   };
-  if (app.id === "h3-ref2va-riverflash" || app.id === "h3-piflow-r2v") {
-    const seconds = numberValue(values.duration, 5);
+  const durationDefault = Number(app.inputs.find((input) => input.id === "duration")?.default ?? 5) || 5;
+  if (app.id === "h3-ref2va-riverflash" || app.id === "h3-fl2va-riverflash" || app.id === "h3-piflow-r2v") {
+    const seconds = numberValue(values.duration, durationDefault);
     return { seconds, frames: nativeFramesForSeconds(seconds) };
   }
   if (app.id.startsWith("h3-dwd-")) {
@@ -71,15 +81,15 @@ export function h3CompilerFrames(app: App, values: Record<string, unknown>): { s
       const frames = Math.max(5, Math.round(numberValue(values.frames, 124)));
       return { seconds: numberValue(values.duration, frames / 24), frames };
     }
-    const seconds = numberValue(values.duration, 5);
+    const seconds = numberValue(values.duration, durationDefault);
     return { seconds, frames: nativeFramesForSeconds(seconds) };
   }
   if (app.id === "h3-piflow-t2v" || app.id === "h3-piflow-i2v" || app.id === "h3-piflow-flf2v") {
-    const seconds = numberValue(values.duration, 5);
+    const seconds = numberValue(values.duration, durationDefault);
     return { seconds, frames: nativeFramesForSeconds(seconds) };
   }
   if (app.id === "h3-piflow-director") {
-    const seconds = numberValue(values.duration, 5);
+    const seconds = numberValue(values.duration, durationDefault);
     return { seconds, frames: nativeFramesForSeconds(seconds) };
   }
   const frames = Math.max(5, Math.round(numberValue(values.frames, 124)));
@@ -89,7 +99,8 @@ export function h3CompilerFrames(app: App, values: Record<string, unknown>): { s
 export function h3CompilerReferences(app: App, values: Record<string, unknown>): Array<{ slot: string; file: { bytes: Uint8Array; name?: string; type?: string } }> {
   const out: Array<{ slot: string; file: { bytes: Uint8Array; name?: string; type?: string } }> = [];
   for (const input of app.inputs) {
-    if (input.type !== "image") continue;
+    // First/last frames are endpoint conditioning, never Ref2VA reference pictures.
+    if (input.type !== "image" || !/^image\d+$/.test(input.id)) continue;
     const value = values[input.id] as { bytes?: Uint8Array; name?: string; type?: string } | undefined;
     if (value?.bytes instanceof Uint8Array) out.push({ slot: input.id, file: value as { bytes: Uint8Array; name?: string; type?: string } });
   }
@@ -111,13 +122,20 @@ export function promptCompilerContractForApp(app: Pick<App, "id" | "section" | "
       modes: app.id === "h3-dwd-t2v" || app.id === "h3-piflow-t2v" ? ["t2va"]
         : app.id === "h3-dwd-i2v" || app.id === "h3-piflow-i2v" ? ["i2va"]
         : app.id === "h3-dwd-flf2v" || app.id === "h3-piflow-flf2v" ? ["fl2va"]
+        : app.id === "h3-fl2va-riverflash" ? ["t2va", "i2va", "l2va", "fl2va"]
         : ["ref2va", "t2va"],
       input_field: inputField,
       accepted_fields: ["prompt", "creative_brief"],
       contract: "creative_brief",
-      guidance: "Submit a plain creative brief (story beat, characters, references, action, camera intent and exact dialogue lines). "
-        + "Do not write H3 syntax, six-section prompts, <d> tags or [Shot] timelines. Riverfield's mandatory SuperPrompt compiler "
-        + "produces the model conditioning prompt with the exact Qwen3.8 guide, then validates dialogue and references before inference.",
+      manual_input_role: "direct_prompt",
+      manual_contract: "direct_prompt",
+      guidance: "MCP / execution-only submissions: pass a plain creative brief in prompt or creative_brief.brief. "
+        + "Riverfield runs the exact V8 SuperPrompt flow with the raw Qwen3.8-27B TextGenerateV2 generator and V8 model settings, "
+        + "selects guide node 47 (Ref2VA) when reference images are supplied or guide node 226 (FL2VA/I2VA/T2VA) with no images, "
+        + "builds the exact RiverfieldEpisodeInstructions prompt, parses the V8 production envelope, stitches it with SimplePromptBatcher "
+        + "and the generated prompt is passed through unchanged. No semantic validation, normalization, guard, repair or retry is applied; "
+        + "the receipt records brief, raw output, compiled prompt, guide/envelope hashes, settings and timings. "
+        + "The app prompt field for manual GUI / /api/apps/:id/run is the direct generated H3 prompt, submitted byte-for-byte without the compiler or rewriting.",
     };
   }
   if (app.id === "relayvsr-upscale") {
@@ -158,7 +176,7 @@ export function promptCompilerDiscovery(): {
   return {
     h3_superprompt: compilerReadiness(),
     contracts: {
-      "h3-video": "mandatory SuperPrompt production contract (v0.4.0 / V7 port) via Qwen3.8-27B local prompt-enhancer graph",
+      "h3-video": "mandatory V8 SuperPrompt flow (guide nodes 47/226 + production envelope) via raw Qwen3.8-27B TextGenerateV2; generated prompt stitched and passed through unchanged; manual GUI prompt is direct H3 input",
       "relayvsr-upscale": "parameter validation only; no generative prompt",
       "image/audio/ltx/utility": "direct declared inputs; family-specific compiler slots reserved, not applied cross-family",
     },

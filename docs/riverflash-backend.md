@@ -9,28 +9,56 @@ and upstream Tela provenance; no model weights hosted). The backend lives in
 
 | App | Profile | Default backend | Explicit alternative |
 |---|---|---|---|
-| `h3-ref2va-riverflash` | `h3-ref2va-dwd2step-spark` | native RiverFlash HIP | `backend: "comfyui"` delegates to `h3-piflow-r2v` |
+| `h3-ref2va-riverflash` ("H3 Ref2VA — RiverFlash") | `h3-ref2va-dwd2step-spark` | native RiverFlash HIP | `backend: "comfyui"` delegates to `h3-piflow-r2v` |
+| `h3-fl2va-riverflash` ("H3 FL2VA — RiverFlash") | `h3-fl2va-dwd2step-v8` | native RiverFlash HIP | `backend: "comfyui"` delegates to `h3-piflow-flf2v` |
 | `relayvsr-upscale` | `relayvsr-upscale` | native RiverFlash HIP | `backend: "comfyui"` runs its existing RelayVSR workflow |
 
-The H3 app exposes only the validated native profile:
+Both H3 apps run the V8 native profile with the same model set and structured argv:
 
-- FL2VA INT8 ConvRot DiT (`minimax_h3_fl2va_pruned_int8_convrot.safetensors`)
-- Qwen3-VL 8B text/vision encoder (`qwen3vl_8b_int8_convrot.safetensors`) + calibrated Plato key
-  (`plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors`), video VAE encoder and audio VAE
-- pi-H3 1.5 2-step DWD adapter (`pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors`)
-- pi-Flow 2 steps, shift `12/3`, CFG `1.0`
-- true multi-reference Ref2VA conditioning with up to 4 independent reference images; each image is
-  staged and passed as its own `--ref`, preserving order and bytes, and is never composited
-- 0.4 MP / 832×480 default at 16:9, H3 native `5+17n` frame grid (3 s = 73 frames, 13 s = 311 frames)
-- Spark top-k 20% (`--spark on --spark-min-rows 4096 --spark-warmup 0`), HIP Graph (`--cuda-graph auto`,
-  captured as `ON` on the validated runs), native synchronized 32 kHz stereo audio, no video VAE decode
-- optional native RelayVSR x2/x4 post-upscale (`--upscaler relayvsr-x2:detail=...`) chained after the
-  DWD decode, preserving FPS, frame count and audio
+- FL2VA INT8 ConvRot DiT (`diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors`)
+- Qwen3.8-27B W4A8 text encoder
+  (`text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors`) + Plato vision key
+  (`plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors`) and its token-zero sink
+  (`plato_keys/h3_qwen32b_token0_sink.safetensors`, from the ComfyUI H3 text encoder node's `keys/` directory)
+- video VAE (`vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors`, keyframes/encode only)
+  and audio VAE (`vae/minimax_h3_audio_vae_fp32.safetensors`)
+- pi-H3 1.5 2-step and 4-step DWD adapters
+  (`loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors`,
+  `loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors`); the `steps` input (2 or 4, default 2)
+  selects the matching adapter and `--steps`
+- pi-Flow sampler, shift `12/3`, CFG `1.0`, `--quant dit=int8`, `--quant text=int8`,
+  `--quant vae-video-dec=int8`, `--lora none`, `--attention-profile v8` (V8 SLA + BlockSparse stack;
+  no `--spark` or `--cuda-graph` flags)
+- native synchronized 32 kHz stereo audio, no video VAE decoder (`SolH3DWDHead` direct pixel decode)
+- ~0.5 MP default at 16:9 snapped to 32 px (928×544), exact V8 frame formula
+  `max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17` with Python
+  round-half-even (3 s = 73, 5 s = 124, 10 s = 243, 13 s = 328 frames); any positive duration is
+  accepted and both requested seconds and actual snapped frames/seconds are recorded in the receipt
+- optional native RelayVSR x2/x4 post-upscale (`--upscaler relayvsr-x2|x4:detail=...`) chained after
+  the DWD decode, preserving FPS, frame count and audio
 
-HD refinement via H3 latent upscaler, FL2VA first/last-frame conditioning, audio/video references,
-listed/chunked Spark paths and other unvalidated modes are **not** exposed by the RiverFlash profile and
-fail clearly if requested. The ComfyUI backend is always an explicit caller choice; a missing or broken
-RiverFlash executable returns `BACKEND_UNAVAILABLE` and never silently runs ComfyUI.
+`h3-ref2va-riverflash` mirrors `MiniMaxH3ReferenceToVideo` semantics: prompt + optional independent
+reference images `image1..image4` (never composited), each staged and passed as its own `--ref` in
+order. `h3-fl2va-riverflash` mirrors `MiniMaxH3ImageToVideo`: prompt + optional `first_frame` and
+`last_frame` (neither = T2VA, first-only = I2VA, last-only = L2VA, both = FL2VA), passed as
+`--first-frame` / `--last-frame`; it accepts no Ref2VA reference images. Both expose explicit
+`backend` (`riverflash` default or `comfyui`), aspect, megapixels, duration, steps 2/4, seed 42
+default, RelayVSR upscale/detail.
+
+The full V8 argv order is:
+`render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --quant
+text=int8 --quant vae-video-dec=int8 --lora none --dwd-adapter <2step|4step matching steps>
+--sampler piflow --steps <2|4> --shift 12/3 --cfg 1.0 --text-encoder
+qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors --plato-key
+<modelsDir>/plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors --video-vae
+minimax_h3_lynnreal_light_vae_int8_convrot.safetensors --attention-profile v8
+[--ref path ... | --first-frame path / --last-frame path] --size WxH --frames N --audio generate
+--seed S --prompt @file --preview off [--upscaler relayvsr-x2|x4:detail=...] -o out.mp4`.
+
+HD refinement via H3 latent upscaler, audio/video references, listed/chunked Spark paths and other
+unvalidated modes are not exposed. The ComfyUI backend is always an explicit caller choice; a
+missing or broken RiverFlash executable returns `BACKEND_UNAVAILABLE` and never silently runs
+ComfyUI.
 
 The RelayVSR app accepts the existing x2/x4 DiT + Flash VAE checkpoint pair (mismatched factors are
 rejected before dispatch), a `detail` value in `[0, 1]` and a seed. Native output dimensions are
@@ -43,14 +71,14 @@ against the input.
 |---|---|
 | `RIVERFLASH_BIN` (or `RIVERFLASH_EXECUTABLE`) | Path to `rf_cli` (default `rf_cli` on `PATH`). |
 | `RIVERFLASH_MODELS` (or `TELA_MODELS`) | Model root containing the H3 and RelayVSR checkpoints. |
-| `RIVERFLASH_SOURCE_DIR` | Optional RiverFlash checkout to verify `git rev-parse HEAD` equals the pinned validated revision and that tracked files are clean before launching/reporting readiness. |
+| `RIVERFLASH_SOURCE_DIR` | Optional RiverFlash checkout used to read the actual `git rev-parse HEAD` for availability/receipt metadata. Mismatch or dirty tracked files never block execution; they set `engine_revision_verified=false` with details. When unavailable the pinned revision metadata is recorded with `verified=false`. |
 | `RIVERFLASH_ENV` | Optional JSON object of extra string/number/boolean environment variables for the child process. |
 | `RIVERFLASH_TIMEOUT_MS` | Per-job timeout in milliseconds (default 2 hours). |
 
 The pinned validated revision is `RIVERFLASH_PINNED_REVISION` in `server/riverflash-backend.ts`
-(`f5ca975fcb7caee70e59aea99842b52564b20373`, the RelayVSR native-engine commit plus local console
-and documentation; the `hip/` engine sources are unchanged from the validated
-`c827ff97905e2bd7b22d1dd7cd318e45d62cd7cb` build). The child environment only inherits a small allow-list of base variables
+(`9328cb11c9375cc0cd672e8f89beb0a2edfd6232`, the V8 native-parity commit: Qwen3.8-27B W4A8 +
+Plato, LynnReal Light VAE, V8 SLA/BlockSparse/dense SageAttention, chunked GDN and the console
+incremental/SSE rewrite). The child environment only inherits a small allow-list of base variables
 (`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `LD_LIBRARY_PATH`, `ROCM_PATH`, `HIP_PATH`, `LC_*`) plus
 `TELA_MODELS`, `TELA_OFFLINE=1`, `TELA_OVERWRITE=1`, `TELA_PROGRESS=1`, `HSA_USE_SVM=0` and
 `HSA_ENABLE_SDMA=0`, then `RIVERFLASH_ENV`.
@@ -62,7 +90,9 @@ executable, the pinned revision check and the actual files under `RIVERFLASH_MOD
 ComfyUI model discovery. Each RiverFlash app reports `ready` and a `backend.availability` object with:
 
 - `executable_available`, `models_directory_configured`, `models_directory_available`;
-- `revision_verified`, `revision` and `revision_details`;
+- `revision_verified`, `revision` (actual git HEAD when available, else pinned), `revision_details`,
+  `revision_source`, `pinned_revision`, `engine_revision`, `engine_revision_verified` and
+  `engine_revision_details`; revision mismatch/dirty status never blocks availability;
 - `missing_models` (required files for the profile) and `missing_optional_models` (for example RelayVSR
   x2/x4 weights on the H3 app);
 - per-file `models` statuses (`relative`, `optional`, `available`, `bytes`, plus declared `repo`,
@@ -88,19 +118,19 @@ Selecting `backend: "comfyui"` explicitly still uses the existing ComfyUI altern
    headroom, no diagnostic or text lease) and `POST /riverfield/release` (confirm ComfyUI models are
    unloaded) before launching the child process. Queued jobs wait for memory admission and retry with the
    existing backoff policy.
-4. `rf_cli` runs with `shell: false` and a structured argv. The prompt is staged verbatim into a
-   private temporary `prompt.txt` and passed as `--prompt @file`; references are staged separately as
-   `image1..image4` and passed as repeated `--ref` arguments. The RelayVSR input video is staged in its
-   temp work directory.
+4. `rf_cli` runs with `shell: false` and the V8 structured argv. The prompt is staged verbatim into
+   a private temporary `prompt.txt` and passed as `--prompt @file`; references are staged separately
+   as `image1..image4` and passed as repeated `--ref` arguments, or first/last frames as
+   `--first-frame`/`--last-frame`. The RelayVSR input video is staged in its temp work directory.
 5. `TELA_PROGRESS=1` emits `[tela:progress] stage=... step=... steps=... block=... blocks=...
    frames=... width=... height=... stage_ms=...` lines on stderr. The adapter maps them to Riverfield
    progress events alongside log parsing (`stages`, `[tela:perf]`, `cuda_graph captured`, `dwd_adapter`,
    `clip`). A local-only `GET /api/history/:id/log` returns the bounded `riverflash.log` text for the
    RiverFlash Console; it is not part of the public MCP media proxy.
 6. Cancellation sends `SIGTERM`, escalates to `SIGKILL` after 5 s if needed, and removes the private work
-   directory. Timeouts fail the job with `RIVERFLASH_TIMEOUT`; missing binaries/models/revision
-   mismatches fail before launch. The temp work directory and staged inputs are always removed after
-   the job finishes or fails.
+   directory. Timeouts fail the job with `RIVERFLASH_TIMEOUT`; only missing binaries/models/config
+   errors fail before launch (revision mismatch/dirty does not). The temp work directory and staged
+   inputs are always removed after the job finishes or fails.
 
 ## Receipts, History and Library
 
@@ -108,13 +138,16 @@ Every RiverFlash job stores a `riverfield-generation-receipt-v1` receipt on the 
 (`Entry.receipt`) exposed by `GET /api/history/:id/media-metadata` and the MCP `job` tool. A native
 receipt contains:
 
-- `engine: "riverflash"`, `engine_revision` (pinned), `engine_revision_verified`, optional
-  `engine_revision_details`, `backend: "riverflash-native"`, `adapter_version`, `profile`, executable path
-  and SHA-256, model directory;
-- `parameters` (including dimensions, frames, seed, duration, aspect, megapixels, reference count, prompt
-  chars/SHA-256, `upscale`, `upscale_detail`, output dimensions for chained upscale, factor/detail/seed/
-  input hash for RelayVSR, and the exact argv);
-- `inputs` (prompt SHA-256, reference slot/name/SHA-256/bytes, or RelayVSR input metadata and hash);
+- `engine: "riverflash"`, `engine_revision` (actual git HEAD when available, else pinned),
+  `pinned_revision`, `engine_revision_verified`, `engine_revision_source`, optional
+  `engine_revision_details`, `backend: "riverflash-native"`, `adapter_version`, `profile`,
+  executable path and SHA-256, model directory;
+- `parameters` (dimensions, frames, seed, requested `duration`, `duration_requested`,
+  `duration_actual`, `snapped_duration_seconds`, aspect, megapixels, `steps`, conditioning `mode`,
+  reference/first/last flags, prompt chars/SHA-256, `upscale`, `upscale_detail`, output dimensions for
+  chained upscale, factor/detail/seed/input hash for RelayVSR, and the exact V8 argv);
+- `inputs` (prompt SHA-256, reference slot/name/SHA-256/bytes, first/last frame slot/name/SHA-256/
+  bytes, `requested` with requested and snapped durations/frames, or RelayVSR input metadata/hash);
 - `timings` (created/started/finished, queue and wall ms, `profile`, `engine_kind`
   `h3-dwd` or `relayvsr`, explicit `stage_labels`, parsed engine stages and `[tela:perf]`: DiT, VAE,
   encode, total, peak VRAM, graph status). H3 DWD labels encode/DWD pi-Flow/DWD direct decode;
@@ -170,8 +203,9 @@ tests cover live readiness metadata and 503 missing-model preflight without prod
 
 ## Limitations
 
-- Only the RiverFlash H3 Ref2VA DWD/Spark profile and RelayVSR x2/x4 are exposed. Other RiverFlash
-  families (SeedVR2, Ideogram 4.6, H3 latent upscaler `kt=3`) remain unported and fail explicitly.
+- Only the RiverFlash H3 V8 Ref2VA/FL2VA DWD profiles (`--attention-profile v8`) and RelayVSR x2/x4
+  are exposed. Other RiverFlash families (SeedVR2, Ideogram 4.6, H3 latent upscaler `kt=3`) remain
+  unported and fail explicitly.
 - Native RelayVSR requires matching x2/x4 checkpoints under the same model root as H3.
 - The native backend still relies on the configured Riverfield gateway for admission/release, matching
   the existing scheduler contract.
@@ -266,6 +300,41 @@ settings on native RiverFlash and the explicit ComfyUI backend. RiverFlash finis
 same opening/closing words (`I thought CTAV would ever come back.`). Details, hashes and preserved
 artifacts are in
 [`validation/superprompt-compiler-parity-20261218.md`](validation/superprompt-compiler-parity-20261218.md).
+
+## V8 native parity and app validation (2026-12-19)
+
+The V8 stack replaced the legacy Qwen3-VL 8B + ridge-key + official video-VAE
+combination with Qwen3.8-27B W4A8 ConvRot, the Qwen3.8 Plato key and token0
+sink, and LynnReal Light VAE, with `--attention-profile v8` selecting the
+native SLA + BlockSparse stack above `min_seq_len` and the vendored Comfy
+Kitchen HIP SageAttention INT8 dense kernel below it.
+
+- **Short known-dialogue parity** — 320×192, 5 frames, seed 42, 2-step DWD
+  adapter, euler/pi-Flow shift 12/3 CFG 1.0, prompt
+  `A young woman says: 'Hello, it's so good to see you again.'` rendered with
+  `rf_cli` and the identical ComfyUI V8 workflow (`comfy_kitchen` dense
+  backend). Whisper-turbo transcribed both tracks identically as
+  `Hello, it's so good to see you again.` Latent cosine similarity was 0.9599
+  video / 0.9849 audio against ComfyUI (`comfy_kitchen`) and 0.9765 / 0.9659
+  against the same graph forced to the PyTorch dense backend. A 56-frame
+  dialogue render also transcribed identically on both engines.
+- **Text encoder parity** — layer-by-layer Qwen3.8 checkpoints and final
+  mapped conditioning matched ComfyUI bit-for-bit on the 17-token fixture
+  (zero FP32/BF16 diffs), covering chunked GDN delta rule, causal prefill
+  attention, RMSNorm/RoPE, LoRA/Plato projection and token0 sink.
+- **Both apps through the web API** — `h3-fl2va-riverflash` with
+  `first_frame` + `last_frame` (`mode=fl2va`) and `h3-ref2va-riverflash` with
+  `image1` (`mode=ref2va`) completed on a candidate server: duration 0.2 s
+  snapped to 5 frames (0.208333 s), 416×224, 4-step adapter, seed 42. Both
+  receipts recorded requested vs snapped duration, actual engine revision
+  (`engine_revision_verified=false` with dirty-checkout details, never a
+  failure), exact argv, input hashes and output metadata.
+- **No semantic SuperPrompt gates** — compiled H3 prompts and manual GUI
+  submissions execute the original V8 guide text directly; technical errors
+  only, no invented repair/regeneration or dialogue attribution rewriting.
+- **Console** — the local console uses incremental/SSE updates instead of
+  recreating the player DOM every 2 s; 16 pytest tests pass and `node --check`
+  is clean.
 
 The independent local console lives in the RiverFlash repository (`console/`); see
 [`riverflash-console.md`](riverflash-console.md).

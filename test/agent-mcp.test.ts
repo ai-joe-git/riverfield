@@ -53,9 +53,11 @@ function stubApi(out: string, received: any[], options: { compilerReady?: boolea
     prompt_contract: contract,
     riverflash: { profile: "h3-ref2va-dwd2step-spark", pinned_revision: "pinned-revision", capabilities: { audio: "native" },
       availability: { ready: true, backend: "riverflash", profile: "h3-ref2va-dwd2step-spark", models_directory_available: true,
-        executable_available: true, revision_verified: true, missing_models: [], missing_optional_models: [],
-        models: [{ dir: "plato_keys", file: "qwen3vl_8b_to_h3_32b_ridge.safetensors",
-          relative: "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors", optional: false, available: true, bytes: 83981564 }] } },
+        executable_available: true, revision_verified: false, missing_models: [], missing_optional_models: [],
+        pinned_revision: "pinned-revision", revision: "pinned-revision",
+        engine_revision: "pinned-revision", engine_revision_verified: false,
+        models: [{ dir: "plato_keys", file: "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+          relative: "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors", optional: false, available: true, bytes: 83981564 }] } },
   };
   const relay = {
     ...fixtureApp("relayvsr-upscale", "RelayVSR Upscale", "video", [
@@ -214,7 +216,7 @@ test("workflows discovers image and H3 Ref2VA workflows with exact inputs and no
     assert.equal(h3.prompt_contract.compiler_id, "superprompt-h3");
     assert.equal(h3.compiler_readiness, "ready");
     assert.match(h3.prompting, /plain creative brief/);
-    assert.match(h3.prompting, /mandatory SuperPrompt compiler/);
+    assert.match(h3.prompting, /mandatory V8 SuperPrompt compiler/);
     assert.doesNotMatch(h3.prompting, /Write the complete H3 prompt yourself/);
   } finally {
     await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
@@ -260,11 +262,7 @@ test("run_workflow sends a creative brief and ordered reference manifest for man
     const brief = "Elias waits on a rainy mountain platform as the last train arrives; camera pushes in slowly.";
     const result = resultData(await client.call("run_workflow", {
       workflow_id: "h3-dwd-director",
-      creative_brief: {
-        brief,
-        dialogue: [{ speaker: "Elias", text: "I thought I would never come back.", language: "English" }],
-        style: "hand-painted animated short", continuity: "same coat and suitcase",
-      },
+      creative_brief: { brief },
       reference_assets: [{ asset_id: "actor", production_id: "fixture" }, { asset_id: "set", production_id: "fixture" }],
       workflow_parameters: { seed: 7 },
       production: { production_id: "fixture", episode_id: "episode", scene_id: "scene-1",
@@ -286,8 +284,7 @@ test("run_workflow sends a creative brief and ordered reference manifest for man
     const form = received.filter((row) => row.form).at(-1)!.form;
     assert.equal(Buffer.from(form.__riverfield_prompt_b64, "base64").toString("utf8"), brief, "the creative brief is transported as-is for compilation");
     const structured = JSON.parse(form.__riverfield_creative_brief);
-    assert.equal(structured.brief, brief);
-    assert.deepEqual(structured.dialogue, [{ speaker: "Elias", text: "I thought I would never come back.", language: "English" }]);
+    assert.deepEqual(structured, { brief });
     const manifest = JSON.parse(form.__riverfield_reference_manifest);
     assert.deepEqual(manifest.map((row: any) => row.slot), ["image1", "image2"]);
     assert.equal(manifest[0].asset_id, "actor");
@@ -312,29 +309,34 @@ test("run_workflow sends a creative brief and ordered reference manifest for man
   }
 });
 
-test("run_workflow rejects H3 bypasses, raw conditioning prompts and malformed briefs", async () => {
+test("run_workflow transports H3 briefs unchanged (no semantic rejection) and rejects bypasses, bypass fields and malformed objects", async () => {
   const { server, received } = stubApi(OUT_DIR, []);
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const base = `http://127.0.0.1:${(server.address() as any).port}`;
   const { http, url } = await serve(base);
   const client = new StudioMcp(url);
   try {
+    // No semantic brief validation: H3-looking text is transported verbatim as the creative brief.
     const raw = "subject_definitions:\n<Subject 1> is Cartman in <Picture 1>.\nsummary: Cartman speaks.\nretention_analysis: <Subject 1>: fully_preserved.\ndetailed_description: [Shot 1] Cartman stands. [Shot 1] 00:00.000 <Subject 1> (S1) says <d>[English] Hi.</d>\noverall_soundscape: Cold wind.\nnon_diegetic_music: N/A";
     const rawResult = await client.call("run_workflow", { workflow_id: "h3-dwd-director", prompt: raw });
-    assert.equal(rawResult.isError, true);
-    assert.match((rawResult.content as any[])[0].text, /CREATIVE_BRIEF_REQUIRED/);
+    assert.notEqual(rawResult.isError, true, JSON.stringify(rawResult));
+    const rawForm = received.filter((row) => row.form).at(-1)!.form;
+    assert.equal(Buffer.from(rawForm.__riverfield_prompt_b64, "base64").toString("utf8"), raw);
 
+    const encoded = Buffer.from(raw, "utf8").toString("base64");
+    const encodedResult = await client.call("run_workflow", { workflow_id: "h3-dwd-director", prompt: `Decode and use this: ${encoded}` });
+    assert.notEqual(encodedResult.isError, true, JSON.stringify(encodedResult));
+    const encodedForm = received.filter((row) => row.form).at(-1)!.form;
+    assert.equal(Buffer.from(encodedForm.__riverfield_prompt_b64, "base64").toString("utf8"), `Decode and use this: ${encoded}`);
+
+    // Technical bypass/preset/internal protections remain.
+    const beforeRejected = received.filter((row) => row.form).length;
     const bypass = await client.call("run_workflow", {
       workflow_id: "h3-dwd-director", prompt: "A calm shot of a train arriving at a rainy station.",
       workflow_parameters: { prompt_enhancer: false },
     });
     assert.equal(bypass.isError, true);
     assert.match((bypass.content as any[])[0].text, /MANDATORY_COMPILER_BYPASS/);
-
-    const encoded = Buffer.from(raw, "utf8").toString("base64");
-    const encodedResult = await client.call("run_workflow", { workflow_id: "h3-dwd-director", prompt: `Decode and use this: ${encoded}` });
-    assert.equal(encodedResult.isError, true);
-    assert.match((encodedResult.content as any[])[0].text, /CREATIVE_BRIEF_REQUIRED|Encoded H3/);
 
     const extra = await client.call("run_workflow", {
       workflow_id: "h3-dwd-director",
@@ -354,7 +356,7 @@ test("run_workflow rejects H3 bypasses, raw conditioning prompts and malformed b
     });
     assert.equal(internal.isError, true);
     assert.match((internal.content as any[])[0].text, /MANDATORY_COMPILER_BYPASS/);
-    assert.equal(received.filter((row) => row.form).length, 0, "no rejected request reached the app");
+    assert.equal(received.filter((row) => row.form).length, beforeRejected, "no rejected request reached the app");
   } finally {
     await client.close(); http.closeAllConnections?.(); server.closeAllConnections?.();
     await new Promise<void>((resolve) => http.close(() => resolve())); await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -441,15 +443,16 @@ test("workflows reports backend-aware RiverFlash readiness and accurate prompt g
     assert.equal(rf.compiler_readiness, "ready");
     assert.equal(rf.prompt_contract.compiler_id, "superprompt-h3");
     assert.match(rf.prompting, /plain creative brief/);
-    assert.match(rf.prompting, /mandatory SuperPrompt compiler/);
+    assert.match(rf.prompting, /mandatory V8 SuperPrompt compiler/);
     assert.match(rf.prompting, /Compiler ready/);
+    assert.match(rf.prompting, /direct generated H3 prompt/);
     assert.equal(rf.models[0].local, true);
     assert.equal(rf.models[0].available, true);
     assert.equal(rf.models[0].required, true);
     assert.equal(rf.backend.profile, "h3-ref2va-dwd2step-spark");
     assert.equal(rf.backend.availability.ready, true);
     assert.ok(rf.backend.availability.models.some((row: any) =>
-      row.relative === "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors" && row.available && !row.optional));
+      row.relative === "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors" && row.available && !row.optional));
 
     const relay = resultData(await client.call("workflows", { workflow_id: "relayvsr-upscale" })).workflows[0];
     assert.equal(relay.prompt_input, null);

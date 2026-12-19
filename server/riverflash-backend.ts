@@ -22,14 +22,18 @@ const execFileAsync = promisify(execFile);
 
 /** The RiverFlash revision validated for this Riverfield integration. Updated only with a
  *  newly executed production validation; receipts record it and optionally verify the checkout. */
-export const RIVERFLASH_PINNED_REVISION = "f5ca975fcb7caee70e59aea99842b52564b20373";
+export const RIVERFLASH_PINNED_REVISION = "9328cb11c9375cc0cd672e8f89beb0a2edfd6232";
 
 export const RIVERFLASH_ADAPTER_VERSION = "riverfield-riverflash-adapter-v1";
 export const RIVERFLASH_DEFAULT_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 export const RIVERFLASH_PROFILES = {
   "h3-ref2va-dwd2step-spark": {
     id: "h3-ref2va-dwd2step-spark",
-    description: "FL2VA INT8 ConvRot DiT + true multi-reference Ref2VA conditioning + pi-H3 1.5 DWD 2-step + pi-Flow + Spark top-k 20% + HIP Graph; native video and audio; no video VAE decode.",
+    description: "H3 Ref2VA V8: FL2VA INT8 ConvRot DiT + true multi-reference conditioning + pi-H3 1.5 2/4-step DWD + pi-Flow + attention-profile v8; native video and audio; no video VAE decode.",
+  },
+  "h3-fl2va-dwd2step-v8": {
+    id: "h3-fl2va-dwd2step-v8",
+    description: "H3 FL2VA/I2VA/L2VA/T2VA V8: FL2VA INT8 ConvRot DiT + optional first/last frame conditioning + pi-H3 1.5 2/4-step DWD + pi-Flow + attention-profile v8; native video and audio; no video VAE decode.",
   },
   "relayvsr-upscale": {
     id: "relayvsr-upscale",
@@ -38,6 +42,10 @@ export const RIVERFLASH_PROFILES = {
 } as const;
 
 export type RiverFlashProfileId = keyof typeof RIVERFLASH_PROFILES;
+export type RiverFlashH3ProfileId = "h3-ref2va-dwd2step-spark" | "h3-fl2va-dwd2step-v8";
+export function isH3RiverFlashProfile(profile: string): profile is RiverFlashH3ProfileId {
+  return profile === "h3-ref2va-dwd2step-spark" || profile === "h3-fl2va-dwd2step-v8";
+}
 
 export type RiverFlashManifest = {
   profile: RiverFlashProfileId;
@@ -60,9 +68,19 @@ export type RiverFlashAvailability = {
   modelsDir: string;
   modelsDirAvailable: boolean;
   pinnedRevision: string;
+  pinned_revision: string;
   revisionVerified: boolean;
-  revision?: string;
+  revision_verified: boolean;
+  revision: string;
+  engineRevision: string;
+  engine_revision: string;
+  engineRevisionVerified: boolean;
+  engine_revision_verified: boolean;
   revisionDetails?: string;
+  revisionSource?: "git" | "pinned";
+  engineRevisionDetails?: string;
+  engine_revision_details?: string;
+  revision_details?: string;
   missingModels: string[];
   configError?: string;
 };
@@ -155,20 +173,13 @@ export function checkRiverFlashAvailability(env: NodeJS.ProcessEnv = process.env
     if (!config.modelsDir) errors.push("RIVERFLASH_MODELS (or TELA_MODELS) is not configured.");
     else if (!modelsDirAvailable) errors.push(`RiverFlash model directory not found: ${config.modelsDir}`);
   }
-  let revisionVerified = false;
-  let revision: string | undefined;
-  let revisionDetails: string | undefined;
+  let revisionInfo: RiverFlashRevisionInfo = {
+    verified: false, revision: RIVERFLASH_PINNED_REVISION, pinnedRevision: RIVERFLASH_PINNED_REVISION,
+    source: "pinned", details: config ? "RiverFlash revision is unavailable; using pinned metadata." : undefined,
+  };
   if (config) {
-    try {
-      const check = verifyRiverFlashRevision(config);
-      revisionVerified = check.verified;
-      revision = check.revision;
-      revisionDetails = check.details;
-      if (!check.verified) revisionDetails = check.details;
-    } catch (error) {
-      revisionDetails = (error as Error).message;
-      errors.push(revisionDetails);
-    }
+    try { revisionInfo = verifyRiverFlashRevision(config); }
+    catch (error) { revisionInfo = { ...revisionInfo, details: (error as Error).message }; }
   }
   const missingModels: string[] = [];
   if (config && modelsDirAvailable) {
@@ -184,30 +195,71 @@ export function checkRiverFlashAvailability(env: NodeJS.ProcessEnv = process.env
     available: errors.length === 0,
     executable, executableAvailable,
     modelsDir, modelsDirAvailable,
-    pinnedRevision: RIVERFLASH_PINNED_REVISION,
-    revisionVerified,
-    ...(revision ? { revision } : {}),
-    ...(revisionDetails ? { revisionDetails } : {}),
+    pinnedRevision: RIVERFLASH_PINNED_REVISION, pinned_revision: RIVERFLASH_PINNED_REVISION,
+    revisionVerified: revisionInfo.verified, revision_verified: revisionInfo.verified,
+    revision: revisionInfo.revision,
+    engineRevision: revisionInfo.revision, engine_revision: revisionInfo.revision,
+    engineRevisionVerified: revisionInfo.verified, engine_revision_verified: revisionInfo.verified,
+    ...(revisionInfo.details ? {
+      revisionDetails: revisionInfo.details, engineRevisionDetails: revisionInfo.details,
+      revision_details: revisionInfo.details, engine_revision_details: revisionInfo.details,
+    } : {}),
+    revisionSource: revisionInfo.source,
     missingModels,
     ...(errors.length ? { configError: errors.join(" | ") } : {}),
   };
 }
 
-/** Verify an explicitly configured RiverFlash checkout is exactly the pinned validated revision. */
-export function verifyRiverFlashRevision(config: RiverFlashConfig): { verified: boolean; revision: string; details?: string } {
-  if (!config.sourceDir) return { verified: false, revision: RIVERFLASH_PINNED_REVISION, details: "RIVERFLASH_SOURCE_DIR is not configured" };
+export type RiverFlashRevisionInfo = {
+  verified: boolean;
+  revision: string;
+  pinnedRevision: string;
+  source: "git" | "pinned";
+  details?: string;
+  dirty?: boolean;
+};
+
+/** Read the actual RiverFlash checkout revision, without ever failing execution on mismatch or
+ *  dirty tracked files. Source-dir git HEAD wins when available; otherwise fall back to the pinned
+ *  revision metadata and report verified=false with details. */
+export function verifyRiverFlashRevision(config: RiverFlashConfig): RiverFlashRevisionInfo {
+  if (!config.sourceDir) return {
+    verified: false, revision: RIVERFLASH_PINNED_REVISION, pinnedRevision: RIVERFLASH_PINNED_REVISION,
+    source: "pinned", details: "RIVERFLASH_SOURCE_DIR is not configured; using pinned revision metadata.",
+  };
+  let revision: string | undefined;
   try {
-    const { stdout } = execFileSyncCompat("git", ["-C", config.sourceDir, "rev-parse", "HEAD"]);
-    const revision = stdout.trim();
-    if (revision !== RIVERFLASH_PINNED_REVISION)
-      throw new Error(`RIVERFLASH_REVISION_MISMATCH: source checkout is ${revision}, pinned validated revision is ${RIVERFLASH_PINNED_REVISION}.`);
-    const dirty = execFileSyncCompat("git", ["-C", config.sourceDir, "status", "--porcelain", "--untracked-files=no"]).stdout.trim();
-    if (dirty) throw new Error("RIVERFLASH_REVISION_UNVERIFIED: source checkout has uncommitted tracked changes.");
-    return { verified: true, revision };
+    revision = execFileSyncCompat("git", ["-C", config.sourceDir, "rev-parse", "HEAD"]).stdout.trim() || undefined;
   } catch (error) {
-    if (String((error as Error).message).startsWith("RIVERFLASH_REVISION")) throw error;
-    throw new Error(`RIVERFLASH_REVISION_UNVERIFIED: cannot verify ${config.sourceDir}: ${(error as Error).message}`);
+    return {
+      verified: false, revision: RIVERFLASH_PINNED_REVISION, pinnedRevision: RIVERFLASH_PINNED_REVISION,
+      source: "pinned", details: `RIVERFLASH_REVISION_UNVERIFIED: cannot read git HEAD from ${config.sourceDir}: ${(error as Error).message}; using pinned revision metadata.`,
+    };
   }
+  if (!revision) return {
+    verified: false, revision: RIVERFLASH_PINNED_REVISION, pinnedRevision: RIVERFLASH_PINNED_REVISION,
+    source: "pinned", details: `RIVERFLASH_REVISION_UNVERIFIED: git HEAD is empty for ${config.sourceDir}; using pinned revision metadata.`,
+  };
+  let dirty = false;
+  let details: string | undefined;
+  try {
+    dirty = Boolean(execFileSyncCompat("git", ["-C", config.sourceDir, "status", "--porcelain", "--untracked-files=no"]).stdout.trim());
+  } catch (error) {
+    return {
+      verified: false, revision, pinnedRevision: RIVERFLASH_PINNED_REVISION, source: "git", dirty: true,
+      details: `RIVERFLASH_REVISION_UNVERIFIED: cannot read git status from ${config.sourceDir}: ${(error as Error).message}.`,
+    };
+  }
+  if (revision !== RIVERFLASH_PINNED_REVISION) {
+    details = `RIVERFLASH_REVISION_MISMATCH: source checkout is ${revision}, pinned validated revision is ${RIVERFLASH_PINNED_REVISION}.`;
+  } else if (dirty) {
+    details = "RIVERFLASH_REVISION_UNVERIFIED: source checkout has uncommitted tracked changes.";
+  }
+  return {
+    verified: revision === RIVERFLASH_PINNED_REVISION && !dirty,
+    revision, pinnedRevision: RIVERFLASH_PINNED_REVISION, source: "git", dirty,
+    ...(details ? { details } : {}),
+  };
 }
 
 function execFileSyncCompat(command: string, args: string[]): { stdout: string; stderr: string } {
@@ -216,13 +268,15 @@ function execFileSyncCompat(command: string, args: string[]): { stdout: string; 
   return { stdout, stderr: "" };
 }
 
-const H3_MODEL_FILES = [
+export const H3_MODEL_FILES = [
   ["diffusion_models", "minimax_h3_fl2va_pruned_int8_convrot.safetensors"],
-  ["text_encoders", "qwen3vl_8b_int8_convrot.safetensors"],
-  ["plato_keys", "qwen3vl_8b_to_h3_32b_ridge.safetensors"],
-  ["vae", "minimax_h3_video_vae_int8_convrot.safetensors"],
+  ["text_encoders", "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors"],
+  ["plato_keys", "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors"],
+  ["plato_keys", "h3_qwen32b_token0_sink.safetensors"],
+  ["vae", "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors"],
   ["vae", "minimax_h3_audio_vae_fp32.safetensors"],
   ["loras", "pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors"],
+  ["loras", "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"],
 ] as const;
 
 function relayvsrModelFiles(factor: "x2" | "x4"): ReadonlyArray<readonly [string, string]> {
@@ -239,12 +293,10 @@ function requireModelFiles(modelsDir: string, files: ReadonlyArray<readonly [str
 /** Required checkpoint files for a resolved native execution plan (including optional RelayVSR chaining). */
 export function riverFlashPlanModelFiles(plan: RiverFlashExecutionPlan): ReadonlyArray<readonly [string, string]> {
   if (plan.backend !== "riverflash") return [];
-  if (plan.profile === "h3-ref2va-dwd2step-spark") {
-    const files: Array<readonly [string, string]> = [...H3_MODEL_FILES];
-    if (plan.parameters.upscale !== "off") files.push(...relayvsrModelFiles(plan.parameters.upscale));
-    return files;
-  }
-  return relayvsrModelFiles(plan.parameters.factor);
+  if (plan.profile === "relayvsr-upscale") return relayvsrModelFiles(plan.parameters.factor);
+  const files: Array<readonly [string, string]> = [...H3_MODEL_FILES];
+  if (plan.parameters.upscale !== "off") files.push(...relayvsrModelFiles(plan.parameters.upscale));
+  return files;
 }
 
 export function checkRiverFlashExecutionAvailability(plan: RiverFlashExecutionPlan, env: NodeJS.ProcessEnv = process.env): RiverFlashAvailability {
@@ -282,8 +334,13 @@ export type RiverFlashAppReadiness = {
   models_directory_configured: boolean;
   models_directory_available: boolean;
   revision_verified: boolean;
-  revision?: string;
+  revision: string;
   revision_details?: string;
+  revision_source?: "git" | "pinned";
+  pinned_revision: string;
+  engine_revision: string;
+  engine_revision_verified: boolean;
+  engine_revision_details?: string;
   missing_models: string[];
   missing_optional_models: string[];
   models: RiverFlashModelStatus[];
@@ -297,10 +354,10 @@ export function riverFlashAppReadiness(
 ): RiverFlashAppReadiness {
   const availability = checkRiverFlashAvailability(env);
   const declared = [...app.models];
-  if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark") {
+  if (app.riverflash?.profile && isH3RiverFlashProfile(app.riverflash.profile)) {
     for (const [dir, file] of H3_MODEL_FILES) {
       if (!declared.some((model) => model.dir === dir && basename(model.file) === file))
-        declared.push({ dir, file, ...(dir === "plato_keys" ? { phase: "encode", gb: 0.08 } : {}) });
+        declared.push({ dir, file, ...(dir === "plato_keys" ? { phase: "encode", gb: 0.86 } : {}) });
     }
   }
   const models = riverFlashModelStatuses(declared, env);
@@ -318,8 +375,13 @@ export function riverFlashAppReadiness(
     models_directory_configured: Boolean(availability.modelsDir),
     models_directory_available: availability.modelsDirAvailable,
     revision_verified: availability.revisionVerified,
-    ...(availability.revision ? { revision: availability.revision } : {}),
+    revision: availability.revision,
     ...(availability.revisionDetails ? { revision_details: availability.revisionDetails } : {}),
+    revision_source: availability.revisionSource,
+    pinned_revision: availability.pinnedRevision,
+    engine_revision: availability.revision,
+    engine_revision_verified: availability.revisionVerified,
+    ...(availability.revisionDetails ? { engine_revision_details: availability.revisionDetails } : {}),
     missing_models: missingRequired,
     missing_optional_models: missingOptional,
     models,
@@ -337,9 +399,20 @@ function extensionFor(name: string | undefined, fallback = ".png"): string {
   return /^\.(png|jpe?g|webp|bmp|gif|avif)$/.test(ext) ? ext : fallback;
 }
 
+/** Python round(value) for non-negative values (ties round to even). */
+function pythonRound(value: number): number {
+  const floor = Math.floor(value);
+  const diff = value - floor;
+  if (diff > 0.5) return floor + 1;
+  if (diff < 0.5) return floor;
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
+/** Exact V8 frame formula: max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17. */
 export function nativeFramesForSeconds(seconds: number): number {
-  const count = Math.round((seconds * 24 - 5) / 17);
-  return Math.max(5, Math.min(3592, 5 + 17 * Math.max(0, count)));
+  const base = Math.max(5, pythonRound(Number(seconds) * 24));
+  const offset = (((5 - (base % 17)) % 17) + 17) % 17;
+  return base + offset;
 }
 
 /** The shared ResolutionSelector convention used by the H3 apps: decimal megapixels, sides
@@ -364,15 +437,20 @@ export function riverFlashDimensions(aspect: string, megapixels: number): { widt
 }
 
 type StagedReference = { slot: string; name: string; path: string; sha256: string; bytes: number };
+export type H3ConditioningMode = "ref2va" | "t2va" | "i2va" | "fl2va" | "l2va";
 
 export type RiverFlashExecutionPlan =
   | {
       backend: "riverflash";
       appId: string;
-      profile: "h3-ref2va-dwd2step-spark";
+      profile: RiverFlashH3ProfileId;
       parameters: {
         width: number; height: number; frames: number; seed: number; duration: number; aspect: string;
-        megapixels: number; references: number; prompt_chars: number; prompt_sha256: string;
+        megapixels: number;
+        duration_requested: number; duration_actual: number; snapped_duration_seconds: number;
+        requested_duration_seconds: number; actual_duration_seconds: number;
+        steps: 2 | 4; mode: H3ConditioningMode; references: number; first_frame: boolean; last_frame: boolean;
+        prompt_chars: number; prompt_sha256: string;
         upscale: "off" | "x2" | "x4"; upscale_detail: number; output_width: number; output_height: number;
       };
     }
@@ -450,23 +528,45 @@ function stageReference(workDir: string, slot: string, file: FileValue): StagedR
   return { slot, name: file.name || `${slot}${ext}`, path, sha256: sha256Bytes(file.bytes), bytes: file.bytes.byteLength };
 }
 
-function h3Parameters(values: Values) {
+function h3Parameters(values: Values, profile: RiverFlashH3ProfileId) {
   const aspect = String(values.aspect ?? "16:9 (Widescreen)");
-  const megapixels = Number(values.megapixels ?? 0.4);
-  const duration = Number(values.duration ?? 5);
+  const megapixels = Number(values.megapixels ?? 0.5);
+  const duration = Number(values.duration ?? 10);
   if (!Number.isFinite(duration) || duration <= 0) throw new InputError("duration: expected a positive number of seconds.");
   const frames = nativeFramesForSeconds(duration);
+  const durationActual = frames / 24;
   const seedRaw = values.seed;
   const seed = Number(seedRaw);
   if (!Number.isSafeInteger(seed) || seed < 0) throw new InputError(`seed: expected a non-negative integer after resolution, got ${String(seedRaw)}.`);
+  const stepsRaw = values.steps ?? 2;
+  const steps = Number(stepsRaw);
+  if (steps !== 2 && steps !== 4) throw new InputError(`steps: expected 2 or 4; got ${String(stepsRaw)}.`);
   const dims = riverFlashDimensions(aspect, megapixels);
   const refs: Array<{ slot: string; file: FileValue }> = [];
-  for (const slot of ["image1", "image2", "image3", "image4"] as const) {
-    const file = values[slot];
-    if (file === undefined || file === null) continue;
-    if (!file || typeof file !== "object" || !((file as FileValue).bytes instanceof Uint8Array))
-      throw new InputError(`${slot}: expected an image file.`);
-    refs.push({ slot, file: file as FileValue });
+  let firstFrame: FileValue | undefined;
+  let lastFrame: FileValue | undefined;
+  if (profile === "h3-fl2va-dwd2step-v8") {
+    for (const key of Object.keys(values)) {
+      if (/^image\d+$/.test(key) && values[key] !== undefined && values[key] !== null)
+        throw new InputError(`Unknown RiverFlash input(s) for FL2VA app: ${key}. Use first_frame/last_frame only.`);
+    }
+    for (const slot of ["first_frame", "last_frame"] as const) {
+      const file = values[slot];
+      if (file === undefined || file === null) continue;
+      if (!file || typeof file !== "object" || !((file as FileValue).bytes instanceof Uint8Array))
+        throw new InputError(`${slot}: expected an image file.`);
+      if (slot === "first_frame") firstFrame = file as FileValue; else lastFrame = file as FileValue;
+    }
+  } else {
+    if (values.first_frame !== undefined && values.first_frame !== null || values.last_frame !== undefined && values.last_frame !== null)
+      throw new InputError("Unknown RiverFlash input(s) for Ref2VA app: first_frame/last_frame are not accepted; supply reference image1..image4.");
+    for (const slot of ["image1", "image2", "image3", "image4"] as const) {
+      const file = values[slot];
+      if (file === undefined || file === null) continue;
+      if (!file || typeof file !== "object" || !((file as FileValue).bytes instanceof Uint8Array))
+        throw new InputError(`${slot}: expected an image file.`);
+      refs.push({ slot, file: file as FileValue });
+    }
   }
   const prompt = typeof values.prompt === "string" ? values.prompt : "";
   if (!prompt.trim()) throw new InputError("prompt: required");
@@ -477,17 +577,24 @@ function h3Parameters(values: Values) {
   const upscaleDetail = detailRaw === undefined || detailRaw === null || detailRaw === "" ? 1 : Number(detailRaw);
   if (!Number.isFinite(upscaleDetail) || upscaleDetail < 0 || upscaleDetail > 1)
     throw new InputError("upscale_detail: must be between 0 and 1.");
-  return { aspect, megapixels: dims.megapixels, duration, frames, seed, dims, refs, prompt,
-    upscale: upscale as "off" | "x2" | "x4", upscaleDetail };
+  let mode: H3ConditioningMode;
+  if (profile === "h3-fl2va-dwd2step-v8") {
+    mode = firstFrame && lastFrame ? "fl2va" : firstFrame ? "i2va" : lastFrame ? "l2va" : "t2va";
+  } else {
+    mode = refs.length ? "ref2va" : "t2va";
+  }
+  return { aspect, megapixels: dims.megapixels, duration, frames, durationActual, seed, steps: steps as 2 | 4,
+    dims, refs, firstFrame, lastFrame, prompt, upscale: upscale as "off" | "x2" | "x4", upscaleDetail, mode };
 }
 
 function mapToComfyUIH3(values: Values): Values {
   const mapped: Values = { ...values };
   delete mapped.backend;
   delete mapped.upscale;
+  const stepsRaw = Number(values.steps ?? 2);
   return {
     ...mapped,
-    steps: 2,
+    steps: stepsRaw === 4 ? 4 : 2,
     sampler: "euler",
     unet_name: "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
     clip_name: "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
@@ -515,7 +622,7 @@ export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: 
     const targetId = app.riverflash.comfyui_app ?? app.id;
     const target = lookupApp(targetId);
     if (!target?.workflowPath) throw new InputError(`RIVERFLASH_COMFYUI_UNAVAILABLE: the explicit ComfyUI alternative ${targetId} is not installed with a workflow.`);
-    const mapped = app.riverflash.profile === "h3-ref2va-dwd2step-spark" && targetId !== app.id
+    const mapped = isH3RiverFlashProfile(app.riverflash.profile) && targetId !== app.id
       ? mapToComfyUIH3(values) : { ...values };
     if (targetId === app.id) delete (mapped as Values).backend;
     const requested = serializableValues(values);
@@ -523,16 +630,27 @@ export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: 
       parameters: { selected_backend: "comfyui", target_app: targetId, requested } };
   }
   if (selected !== "riverflash") throw new InputError(`backend: expected riverflash or comfyui; got ${selected}`);
-  if (app.riverflash.profile === "h3-ref2va-dwd2step-spark") {
-    const allowed = new Set(["backend", "prompt", "image1", "image2", "image3", "image4", "aspect", "megapixels", "duration", "seed", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer"]);
+  if (isH3RiverFlashProfile(app.riverflash.profile)) {
+    const profile = app.riverflash.profile;
+    const allowed = new Set(["backend", "prompt", "aspect", "megapixels", "duration", "seed", "steps", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer"]);
+    if (profile === "h3-fl2va-dwd2step-v8") {
+      allowed.add("first_frame"); allowed.add("last_frame");
+    } else {
+      for (const slot of ["image1", "image2", "image3", "image4"]) allowed.add(slot);
+    }
     assertNoUnsupportedValues(values, allowed, app.id);
-    const parameters = h3Parameters(values);
+    const parameters = h3Parameters(values, profile);
     const factor = parameters.upscale === "x2" ? 2 : parameters.upscale === "x4" ? 4 : 1;
-    return { backend: "riverflash", appId: app.id, profile: "h3-ref2va-dwd2step-spark",
+    return { backend: "riverflash", appId: app.id, profile,
       parameters: {
         width: parameters.dims.width, height: parameters.dims.height, frames: parameters.frames, seed: parameters.seed,
-        duration: parameters.duration, aspect: parameters.aspect, megapixels: parameters.megapixels,
-        references: parameters.refs.length, prompt_chars: parameters.prompt.length,
+        duration: parameters.duration, duration_requested: parameters.duration,
+        duration_actual: parameters.durationActual, snapped_duration_seconds: parameters.durationActual,
+        requested_duration_seconds: parameters.duration, actual_duration_seconds: parameters.durationActual,
+        aspect: parameters.aspect, megapixels: parameters.megapixels,
+        steps: parameters.steps, mode: parameters.mode,
+        references: parameters.refs.length, first_frame: Boolean(parameters.firstFrame), last_frame: Boolean(parameters.lastFrame),
+        prompt_chars: parameters.prompt.length,
         prompt_sha256: sha256Bytes(Buffer.from(parameters.prompt, "utf8")), upscale: parameters.upscale,
         upscale_detail: parameters.upscaleDetail,
         output_width: parameters.dims.width * factor, output_height: parameters.dims.height * factor,
@@ -598,6 +716,7 @@ export class RiverFlashJob implements JobLike {
   private readonly expected: Record<string, unknown>;
   private readonly plan: RiverFlashExecutionPlan & { backend: "riverflash" };
   private readonly stagedReferences: StagedReference[];
+  private readonly stagedFrames: StagedReference[];
   private readonly promptPath: string;
   private readonly inputProbe: ProbedMedia | null;
   private readonly receiptInputs: Record<string, unknown>;
@@ -615,6 +734,7 @@ export class RiverFlashJob implements JobLike {
     inputProbe?: ProbedMedia | null;
     receiptInputs: Record<string, unknown>;
     stagedReferences?: StagedReference[];
+    stagedFrames?: StagedReference[];
     promptPath?: string;
     createdAt?: string;
   }) {
@@ -629,6 +749,7 @@ export class RiverFlashJob implements JobLike {
     this.inputProbe = options.inputProbe ?? null;
     this.receiptInputs = options.receiptInputs;
     this.stagedReferences = options.stagedReferences ?? [];
+    this.stagedFrames = options.stagedFrames ?? [];
     this.promptPath = options.promptPath ?? "";
     this.createdAt = options.createdAt ?? new Date().toISOString();
     this.terminalPromise = new Promise<void>((resolvePromise) => { this.terminalResolve = resolvePromise; });
@@ -850,7 +971,7 @@ export class RiverFlashJob implements JobLike {
       probe = await probeMediaDetailed(this.outputPath);
       if (!probe.videoCodec || !probe.width || !probe.height || !probe.fps)
         throw new Error("output media has no measurable video stream");
-      if (this.plan.profile === "h3-ref2va-dwd2step-spark") {
+      if (isH3RiverFlashProfile(this.plan.profile)) {
         const expectedWidth = Number(this.expected.width), expectedHeight = Number(this.expected.height), expectedFrames = Number(this.expected.frames);
         if (probe.width !== expectedWidth || probe.height !== expectedHeight)
           throw new Error(`output is ${probe.width}x${probe.height}, expected ${expectedWidth}x${expectedHeight}`);
@@ -888,7 +1009,7 @@ export class RiverFlashJob implements JobLike {
     this.receipt = await buildReceipt({
       plan: this.plan, config: this.config, args: this.args, createdAt: this.createdAt,
       startedAt, completedAt, outputPath: this.outputPath!, outputBytes, outputSha, probe,
-      parsed: this.parsed, stagedReferences: this.stagedReferences, promptPath: this.promptPath,
+      parsed: this.parsed, stagedReferences: this.stagedReferences, stagedFrames: this.stagedFrames, promptPath: this.promptPath,
       receiptInputs: this.receiptInputs, logPath: this.logPath!, expected: this.expected,
       error: null,
     });
@@ -959,7 +1080,7 @@ export class RiverFlashJob implements JobLike {
       plan: this.plan, config: this.config, args: this.args, createdAt: this.createdAt,
       startedAt: this.startedAt ?? new Date(), completedAt: this.completedAt ?? new Date(),
       outputPath: this.outputPath, outputBytes: null, outputSha: null, probe: null,
-      parsed: this.parsed, stagedReferences: this.stagedReferences, promptPath: this.promptPath,
+      parsed: this.parsed, stagedReferences: this.stagedReferences, stagedFrames: this.stagedFrames, promptPath: this.promptPath,
       receiptInputs: this.receiptInputs, logPath: this.logPath, expected: this.expected,
       error: error ?? this.error?.message ?? "failed before output validation",
     });
@@ -1007,14 +1128,16 @@ async function buildReceipt(input: {
   probe: ProbedMedia | null;
   parsed: Record<string, unknown>;
   stagedReferences: StagedReference[];
+  stagedFrames?: StagedReference[];
   promptPath: string;
   receiptInputs: Record<string, unknown>;
   logPath: string | null;
   expected: Record<string, unknown>;
   error: string | null;
 }): Promise<Record<string, unknown>> {
-  let revision: { verified: boolean; revision: string; details?: string };
-  try { revision = verifyRiverFlashRevision(input.config); } catch (error) { revision = { verified: false, revision: RIVERFLASH_PINNED_REVISION, details: (error as Error).message }; }
+  let revision: RiverFlashRevisionInfo;
+  try { revision = verifyRiverFlashRevision(input.config); }
+  catch (error) { revision = { verified: false, revision: RIVERFLASH_PINNED_REVISION, pinnedRevision: RIVERFLASH_PINNED_REVISION, source: "pinned", details: (error as Error).message }; }
   let executableSha: string | null = null;
   try { executableSha = await sha256File(input.config.executable); } catch { /* metadata only */ }
   const queueMs = Math.max(0, input.startedAt.getTime() - new Date(input.createdAt).getTime());
@@ -1035,11 +1158,17 @@ async function buildReceipt(input: {
   const stageLabelsRelayVsr = { dit_s: "RelayVSR DiT 1-step sampling", vae_s: "RelayVSR Flash VAE decode", enc_s: "Input/preprocess", total_s: "RelayVSR total engine time" };
   const stageLabelsH3Dwd = { dit_s: "H3 DWD pi-Flow sampling", vae_s: "SolH3DWDHead direct decode", enc_s: "H3 text + reference encode", total_s: "H3 DWD total engine time" };
   const stageLabels = isRelayVsr ? stageLabelsRelayVsr : stageLabelsH3Dwd;
+  const stagedFrames = input.stagedFrames ?? [];
+  const frameMeta = (ref: StagedReference) => ({ slot: ref.slot, name: ref.name, sha256: ref.sha256, bytes: ref.bytes });
+  const firstFrame = stagedFrames.find((ref) => ref.slot === "first_frame");
+  const lastFrame = stagedFrames.find((ref) => ref.slot === "last_frame");
   return {
     schema: "riverfield-generation-receipt-v1",
     engine: "riverflash",
-    engine_revision: RIVERFLASH_PINNED_REVISION,
+    engine_revision: revision.revision,
+    pinned_revision: revision.pinnedRevision,
     engine_revision_verified: revision.verified,
+    engine_revision_source: revision.source,
     ...(revision.details ? { engine_revision_details: revision.details } : {}),
     backend: "riverflash-native",
     adapter_version: RIVERFLASH_ADAPTER_VERSION,
@@ -1057,6 +1186,9 @@ async function buildReceipt(input: {
       references: input.stagedReferences.map((ref) => ({
         slot: ref.slot, name: ref.name, sha256: ref.sha256, bytes: ref.bytes,
       })),
+      ...(stagedFrames.length ? { conditioning_frames: stagedFrames.map(frameMeta) } : {}),
+      ...(firstFrame ? { first_frame: frameMeta(firstFrame) } : {}),
+      ...(lastFrame ? { last_frame: frameMeta(lastFrame) } : {}),
     },
     timings: {
       profile: input.plan.profile,
@@ -1123,8 +1255,9 @@ export async function startRiverFlashJob(options: {
   try { accessSync(config.executable, fsConstants.X_OK); } catch { throw new InputError(`RIVERFLASH_UNAVAILABLE: executable is not executable: ${config.executable}`); }
   if (!config.modelsDir) throw new InputError("RIVERFLASH_UNAVAILABLE: RIVERFLASH_MODELS (or TELA_MODELS) is not configured.");
   if (!existsSync(config.modelsDir)) throw new InputError(`RIVERFLASH_UNAVAILABLE: model directory not found: ${config.modelsDir}`);
-  let revisionInfo: { verified: boolean; revision: string; details?: string };
-  try { revisionInfo = verifyRiverFlashRevision(config); } catch (error) { throw new InputError((error as Error).message); }
+  // Revision mismatch/dirty checkouts never block execution; the receipt records the actual HEAD
+  // (or the pinned fallback metadata when RIVERFLASH_SOURCE_DIR is unavailable) and verified=false.
+  verifyRiverFlashRevision(config);
 
   const workRoot = join(outDir, "riverflash-work");
   mkdirSync(workRoot, { recursive: true });
@@ -1136,50 +1269,68 @@ export async function startRiverFlashJob(options: {
   const env = childEnvironment(config);
   const args: string[] = [];
   let stagedReferences: StagedReference[] = [];
+  let stagedFrames: StagedReference[] = [];
   let expected: Record<string, unknown> = {};
   let inputProbe: ProbedMedia | null = null;
   const receiptInputs: Record<string, unknown> = {};
 
   try {
-    if (plan.profile === "h3-ref2va-dwd2step-spark") {
+    if (isH3RiverFlashProfile(plan.profile)) {
+      const profile = plan.profile;
       requireModelFiles(config.modelsDir, H3_MODEL_FILES);
-      const params = h3Parameters(values);
+      const params = h3Parameters(values, profile);
       if (params.upscale !== "off") requireModelFiles(config.modelsDir, relayvsrModelFiles(params.upscale));
       const factor = params.upscale === "x2" ? 2 : params.upscale === "x4" ? 4 : 1;
       const upscaleArgs = params.upscale === "off" ? [] : ["--upscaler", `relayvsr-${params.upscale}:detail=${params.upscaleDetail}`];
       writeFileSync(promptPath, params.prompt, { encoding: "utf8", mode: 0o600 });
       stagedReferences = params.refs.map(({ slot, file }) => stageReference(workDir, slot, file));
+      if (params.firstFrame) stagedFrames.push(stageReference(workDir, "first_frame", params.firstFrame));
+      if (params.lastFrame) stagedFrames.push(stageReference(workDir, "last_frame", params.lastFrame));
+      const dwdAdapter = params.steps === 4
+        ? "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
+        : "pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors";
       args.push("render",
         "--checkpoint", "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
         "--quant", "dit=int8", "--quant", "text=int8", "--quant", "vae-video-dec=int8",
         "--lora", "none",
-        "--dwd-adapter", "pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
-        "--sampler", "piflow", "--steps", "2", "--shift", "12/3", "--cfg", "1.0",
-        "--text-encoder", "qwen3vl_8b_int8_convrot.safetensors",
-        "--plato-key", join(config.modelsDir, "plato_keys", "qwen3vl_8b_to_h3_32b_ridge.safetensors"),
-        "--video-vae", "minimax_h3_video_vae_int8_convrot.safetensors",
+        "--dwd-adapter", dwdAdapter,
+        "--sampler", "piflow", "--steps", String(params.steps), "--shift", "12/3", "--cfg", "1.0",
+        "--text-encoder", "qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+        "--plato-key", join(config.modelsDir, "plato_keys", "minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors"),
+        "--video-vae", "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+        "--attention-profile", "v8",
         ...stagedReferences.flatMap((ref) => ["--ref", ref.path]),
+        ...stagedFrames.flatMap((frame) => frame.slot === "first_frame" ? ["--first-frame", frame.path] : ["--last-frame", frame.path]),
         "--size", `${params.dims.width}x${params.dims.height}`,
         "--frames", String(params.frames),
         "--audio", "generate",
         "--seed", String(params.seed),
         "--prompt", `@${promptPath}`,
         "--preview", "off",
-        "--spark", "on", "--spark-min-rows", "4096", "--spark-warmup", "0", "--qkv-chunk", "off",
-        "--cuda-graph", "auto",
         ...upscaleArgs,
         "-o", outputPath,
       );
       expected = { width: params.dims.width * factor, height: params.dims.height * factor,
         base_width: params.dims.width, base_height: params.dims.height, frames: params.frames, seed: params.seed,
+        steps: params.steps, mode: params.mode, duration_requested: params.duration, duration_actual: params.durationActual,
         upscale: params.upscale, upscale_detail: params.upscaleDetail, references: stagedReferences.length };
+      const stagedFrameMeta = (slot: string) => stagedFrames.find((row) => row.slot === slot);
       Object.assign(receiptInputs, {
         prompt_sha256: sha256Bytes(Buffer.from(params.prompt, "utf8")), prompt_chars: params.prompt.length,
-        requested: { backend: "riverflash", aspect: params.aspect, megapixels: Number(values.megapixels ?? 0.4),
-          duration: params.duration, seed: params.seed, upscale: params.upscale, upscale_detail: params.upscaleDetail,
+        requested: { backend: "riverflash", aspect: params.aspect, megapixels: params.megapixels,
+          duration: params.duration, duration_requested: params.duration,
+          duration_actual: params.durationActual, snapped_duration_seconds: params.durationActual,
+          requested_duration_seconds: params.duration, actual_duration_seconds: params.durationActual,
+          frames: params.frames, seed: params.seed, steps: params.steps, mode: params.mode,
+          upscale: params.upscale, upscale_detail: params.upscaleDetail,
           output_width: params.dims.width * factor, output_height: params.dims.height * factor },
         reference_count: stagedReferences.length,
-        reference_mode: stagedReferences.length > 1 ? "multi-reference-ref2va" : stagedReferences.length === 1 ? "ref2va" : "fl2va-prompt-only",
+        reference_mode: profile === "h3-ref2va-dwd2step-spark"
+          ? (stagedReferences.length > 1 ? "multi-reference-ref2va" : stagedReferences.length === 1 ? "ref2va" : "fl2va-prompt-only")
+          : params.mode,
+        conditioning_mode: params.mode,
+        ...(stagedFrameMeta("first_frame") ? { first_frame: stagedFrameMeta("first_frame")!.sha256 } : {}),
+        ...(stagedFrameMeta("last_frame") ? { last_frame: stagedFrameMeta("last_frame")!.sha256 } : {}),
       });
     } else if (plan.profile === "relayvsr-upscale") {
       const factor = plan.parameters.factor;
@@ -1213,7 +1364,7 @@ export async function startRiverFlashJob(options: {
 
   const job = new RiverFlashJob({
     plan, config, args, env, workDir, outputPath, logPath, expected, inputProbe, receiptInputs,
-    stagedReferences, promptPath, createdAt: options.entry?.created ?? new Date().toISOString(),
+    stagedReferences, stagedFrames, promptPath, createdAt: options.entry?.created ?? new Date().toISOString(),
   });
   job.start(options.signal);
   registerRiverFlashJob(job);

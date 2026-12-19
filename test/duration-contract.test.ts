@@ -82,6 +82,20 @@ test("exact video duration/frame contracts tolerate container rounding and rejec
   assert.equal(snapped.snap_delta_seconds, 0.333333);
   assert.equal(durationContractFailure(snapped), null);
 
+  // V8 formula: 13 s * 24 = 312 -> 328 frames (13.666667 s). Valid non-grid request accepted.
+  const grid13 = buildDurationContract({
+    app: byId.get("h3-fl2va-riverflash")!, values: { duration: 13 }, actualSeconds: 328 / 24,
+    output: { file: "out-01.mp4", type: "video" }, fpsHint: 24,
+  });
+  assert.equal(grid13.status, "ok");
+  assert.equal(grid13.requested_seconds, 13);
+  assert.equal(grid13.expected_frames, 328);
+  assert.equal(grid13.expected_seconds, 328 / 24);
+  assert.equal(grid13.actual_frames, 328);
+  assert.equal(grid13.snap_delta_seconds, 0.666667);
+  assert.match(grid13.message, /snapped on the 5\+17n H3 grid to 328 frames/);
+  assert.equal(durationContractFailure(grid13), null);
+
   const long = buildDurationContract({
     app: rf, values: { duration: 12.2 }, actualSeconds: 15,
     output: { file: "out-01.mp4", type: "video" }, fpsHint: 24,

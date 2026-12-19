@@ -6,28 +6,28 @@
   "pack": "riverflash",
   "status": "ready",
   "higgsfield_feature": "Reference to Video",
-  "summary": "Native RiverFlash HIP video: FL2VA INT8 + pi-H3 1.5 DWD 2-step + true multi-reference Ref2VA, Spark, HIP Graph, synchronized audio; no video VAE decode.",
+  "summary": "Native RiverFlash HIP H3 Ref2VA V8: FL2VA INT8 + pi-H3 1.5 2/4-step DWD + up to 4 independent references, native audio, no video VAE decode.",
   "source": {
-    "template": "RiverFlash native HIP production profile",
-    "notes": "Independent RiverFlash rf_cli backend. Default profile: FL2VA INT8 ConvRot, true multi-reference Ref2VA conditioning (independent images passed directly, never composited), pi-H3 1.5 2-step DWD, pi-Flow 2 steps, shift 12/3, CFG 1.0, Spark top-k 20%, HIP Graph, native video + synchronized audio, no video VAE decoding, ~0.4 MP default, H3 5+17n temporal grid, and optional native RelayVSR x2/x4 pixel upscale (original FPS, frame count and audio preserved). The backend select is explicit: RiverFlash is validated; comfyui delegates to the existing pi-H3 1.5 Ref2VA ComfyUI workflow and never substitutes silently. H3 latent-upscaler HD refinement, first/last-frame conditioning, audio/video references and other modes are not claimed by the RiverFlash profile."
+    "template": "pi-H3 1.5 DWD Control Center V8 — Sequential Relay / MiniMaxH3ReferenceToVideo semantics",
+    "notes": "Independent RiverFlash rf_cli backend. V8 attention profile (SLA + BlockSparse), FL2VA INT8 ConvRot DiT, Qwen3.8-27B W4A8 text encoder with vision Plato key, Lynnreal light video VAE (keyframes only), audio VAE, pi-H3 1.5 2-step or 4-step DWD adapter selected by steps, pi-Flow shift 12/3 CFG 1.0, native synchronized audio, no video VAE decoder, ~0.5 MP default at 16:9 snapped to 32, exact V8 H3 frame grid, and optional native RelayVSR x2/x4 post-upscale. Reference images image1..image4 are independent and passed separately as --ref; they are never composited. The backend select is explicit: RiverFlash is the default; comfyui delegates to h3-piflow-r2v and never substitutes silently. First/last-frame conditioning is provided by the separate H3 FL2VA — RiverFlash app."
   },
   "riverflash": {
     "profile": "h3-ref2va-dwd2step-spark",
     "comfyui_app": "h3-piflow-r2v",
     "capabilities": {
       "verified": [
-        "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step DWD adapter",
-        "true multi-reference Ref2VA conditioning with independent reference images",
-        "pi-Flow 2 steps, shift 12/3, CFG 1.0",
-        "Spark top-k 20%, HIP Graph, native synchronized audio",
+        "V8 attention profile (v8 SLA + BlockSparse stack)",
+        "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step/4-step DWD adapters + Qwen3.8-27B W4A8 + Plato key + Lynnreal light VAE",
+        "true multi-reference Ref2VA conditioning with independent reference images passed as separate --ref inputs",
+        "pi-Flow steps 2 or 4, shift 12/3, CFG 1.0, native synchronized audio",
         "no video VAE decoder; SolH3DWDHead direct pixel decode",
-        "approximately 0.4 MP by default; native H3 5+17n frame grid",
+        "0.5 MP default at 16:9 snapped to 32 px; native H3 frame grid",
         "optional native RelayVSR x2/x4 post-upscale chained after DWD decode, preserving FPS, frame count and audio"
       ],
       "reference_images_max": 4,
       "reference_mode": "each image is passed separately to RiverFlash as its own --ref; no automatic image composition",
-      "default_megapixels": 0.4,
-      "native_frames": "5 + 17*n",
+      "default_megapixels": 0.5,
+      "native_frames": "max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17",
       "audio": "native synchronized 32 kHz stereo AAC",
       "backs": {
         "riverflash": "native RiverFlash HIP executable (default)",
@@ -35,7 +35,7 @@
       },
       "not_supported_by_riverflash": [
         "H3 latent-upscaler HD refinement (only verified RelayVSR pixel upscale x2/x4 is exposed)",
-        "FL2VA first/last-frame conditioning",
+        "first/last-frame conditioning in this Ref2VA app (use h3-fl2va-riverflash)",
         "audio references",
         "video references",
         "listed/chunked Spark paths",
@@ -67,7 +67,7 @@
       "type": "textarea",
       "label": "Prompt",
       "required": true,
-      "help": "The exact prompt is passed byte-for-byte. Use six H3 Ref2VA sections when conditioning multiple subjects; define each <Subject N> against its own <Picture N>."
+      "help": "Manual GUI / direct API submissions pass this prompt byte-for-byte to RiverFlash. MCP executions treat it as a plain creative brief and run the exact V8 SuperPrompt flow first. For direct H3 prompts, use six Ref2VA sections and define each <Subject N> against its own <Picture N>."
     },
     {
       "id": "image1",
@@ -148,27 +148,42 @@
           "label": "21:9"
         }
       ],
-      "help": "Native dimensions are snapped to multiples of 32. 0.4 MP at 16:9 resolves to the validated 832x480."
+      "help": "Native dimensions are snapped to multiples of 32. The V8 default 0.5 MP at 16:9 resolves to 928x544."
     },
     {
       "id": "megapixels",
       "type": "slider",
       "label": "Resolution (MP)",
-      "default": 0.4,
+      "default": 0.5,
       "min": 0.1,
-      "max": 0.6,
-      "step": 0.05,
-      "help": "Approximately 0.4 MP by default (832x480 at 16:9). This is the validated native profile; no HD refinement is claimed."
+      "max": 2.0,
+      "step": 0.01,
+      "help": "Target resolution in megapixels; width and height are snapped to 32 px (0.5 MP at 16:9 = 928x544)."
     },
     {
       "id": "duration",
-      "type": "slider",
+      "type": "number",
       "label": "Duration (s)",
-      "default": 5,
-      "min": 1,
-      "max": 15,
+      "default": 10,
       "step": 0.1,
-      "help": "24 fps, snapped to the H3 native 5+17n grid: 3s=73 frames, 13s=311 frames. Validated production length is 13 s."
+      "help": "Any positive duration is accepted. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
+    },
+    {
+      "id": "steps",
+      "type": "select",
+      "label": "Steps",
+      "default": 2,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        }
+      ],
+      "help": "Selects the pi-H3 1.5 2-step or 4-step DWD adapter and pi-Flow schedule."
     },
     {
       "id": "upscale",
@@ -189,7 +204,7 @@
           "label": "4× — native RelayVSR x4"
         }
       ],
-      "help": "Optional native RelayVSR pass chained after the DWD pixel decode. None keeps the native resolution; x2/x4 run the matching RelayVSR checkpoints and preserve FPS, frame count and native audio. x4 multiplies pixel count by 16 and is slow."
+      "help": "Optional native RelayVSR pass chained after the DWD pixel decode. None keeps native resolution; x2/x4 run matching checkpoints and preserve FPS, frame count and native audio. x4 multiplies pixel count by 16 and is slow."
     },
     {
       "id": "upscale_detail",
@@ -225,19 +240,36 @@
       "license": "MiniMax H3 Community License"
     },
     {
-      "repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
-      "file": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
       "dir": "text_encoders",
-      "gb": 9.35,
+      "gb": 18.0,
+      "phase": "encode",
+      "license": "Apache-2.0",
+      "local": true
+    },
+    {
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "plato_keys",
+      "gb": 0.86,
       "phase": "encode",
       "license": "Apache-2.0"
     },
     {
-      "repo": "Comfy-Org/MiniMax-H3",
-      "file": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "dir": "vae",
-      "gb": 2.81,
+      "repo": "local/Platos-Key",
+      "file": "plato_keys/h3_qwen32b_token0_sink.safetensors",
+      "dir": "plato_keys",
+      "gb": 0.00002,
       "phase": "encode",
+      "local": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+      "dir": "vae",
+      "gb": 2.14,
+      "phase": "decode",
       "license": "MiniMax H3 Community License"
     },
     {
@@ -253,7 +285,16 @@
       "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
       "dir": "loras",
       "gb": 2.19,
-      "phase": "denoise"
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Lakonik/pi-H3",
+      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+      "dir": "loras",
+      "gb": 2.19,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
     },
     {
       "repo": "Comfy-Org/RelayVSR",
@@ -292,5 +333,5 @@
       "optional": true
     }
   ],
-  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), pinned validated revision, configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. Generation receipts record engine revision, actual backend, parameters, timings, file hash and output metadata."
+  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, parameters, timings, file hash and output metadata. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow."
 }

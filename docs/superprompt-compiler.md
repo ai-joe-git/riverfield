@@ -1,152 +1,112 @@
-# Mandatory SuperPrompt compiler for H3 video workflows
+# Mandatory V8 SuperPrompt flow for H3 video workflows
 
-Riverfield now enforces the validated SuperPrompt production contract for every H3 video workflow
-exposed through the MCP server. External agents submit a **plain creative brief**; Riverfield compiles
-it into the H3 conditioning prompt using the canonical local Qwen3.8-27B writer, validates the
-result, records complete provenance, and only then submits video inference.
+Riverfield runs the exact installed V8 SuperPrompt production flow for **MCP/execution-only** H3
+video submissions. External agents submit a plain creative brief (and ordered reference images when
+relevant); Riverfield invokes the raw local Qwen3.8-27B text generator with V8 settings, parses the
+V8 production envelope, stitches it with SimplePromptBatcher behavior and passes the generated
+prompt through unchanged.
+
+Manual GUI / direct API submissions (`POST /api/apps/:id/run` without the trusted MCP marker) do
+**not** invoke the SuperPrompt compiler. Their typed `prompt` is submitted byte-for-byte to the
+selected backend. For RiverFlash native apps there is no prompt guard or rewriting on this path.
+The app prompt field is therefore a direct generated H3 prompt; MCP `prompt` / `creative_brief.brief`
+is a creative brief.
 
 ## Why this exists
 
-The failed `the-last-train-home` film exposed an architectural failure: the external agent had to
-write raw H3 conditioning syntax and produced non-native XML (`<subject_definitions>`), prose speech
-(`says in English, "..."`) instead of `<d>[Language] ...</d>`, no `(Sx)` speaker anchors, no
-`[Shot N] time` syntax, and voice directions inside `overall_soundscape`. All five source clips and
-the assembled film were unintelligible on Whisper ASR. The fix is to make the validated native
-writer a mandatory server-side step rather than an optional prompt tip.
+The failed `the-last-train-home` film exposed an external agent writing non-native H3 conditioning
+syntax. The validated SuperPrompt writer is the source of truth for the MCP creative-brief path.
+It is a model-specific conditioning step with no hidden creative planner, semantic validator,
+normalizer, guard, repair or retry loop.
 
-## Source of truth
+## Source of truth (V8)
 
-The compiler ports the complete validated SuperPrompt V7 behavior:
+- V8 workflow: `pi-H3-1_5-DWD-Control-Center-v8-SequentialRelay.json`
+  - node 47 `"system prompt ref2va"` — 23,788 chars, SHA-256
+    `1c4948910385e7f03ce0bc108ea6fd047423af466fbb8acfdc974a03127717e0`;
+  - node 226 `"system prompt fl2va/i2v"` — 15,964 chars, SHA-256
+    `3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54`
+    (also the T2VA/I2VA/FL2VA/L2VA guide);
+- `ComfyUI-Riverfield-SuperPrompt` v0.4.0 (`__init__.py`) `OUTPUT_FORMAT` SHA-256
+  `93e10d6f8ddbea196e6cb257ae80963a2c85c4fdc654903752702494a4e37932` and
+  `PRODUCTION_RULES` SHA-256 `0488dd2a14757d8e72261d07e9190bfc2bb147aa99f3bf518937276634bdec5e`;
+- exact `RiverfieldEpisodeRequest` / `RiverfieldEpisodeInstructions` system and user prompt
+  assembly, using the user's brief (trimmed by the V8 request node) with no augmentation;
+- exact `RiverfieldEpisodeJSON` parser (delimited text or strict JSON, optional reasoning prefix,
+  outer code fence, unambiguous `[Shot 1]` fallback) and `SimplePromptBatcher` single-clip stitch:
+  `prepend + ", " + clip + ", " + append`.
 
-- `ComfyUI-Riverfield-SuperPrompt` v0.4.0 / Control Center V7 at commit
-  `9c8b33a03d62db9f28bcc6e4dc4107d60715a4e4`;
-- exact installed H3 Ref2VA guide: 23,788 characters, SHA-256
-  `1c4948910385e7f03ce0bc108ea6fd047423af466fbb8acfdc974a03127717e0`;
-- exact shared T2VA/I2VA/FL2VA/L2VA guide: 15,964 characters, SHA-256
-  `3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54`;
-- exact production rules and output envelope from `__init__.py`;
-- exact `prepare` system/user assembly and `RiverfieldEpisodeJSON` parser/stitching
-  (`prepend + ", " + clip + ", " + append`), including JSON envelopes, code fences, a leading
-  think block and unambiguous `[Shot 1]` fallback;
-- the production contract checks in `server/superprompt-compiler.ts`.
+`server/superprompt-guides.ts` holds the exact V8 guide/format/rules bytes and SHA-256 constants.
+The `server/superprompt-compiler.ts` implementation performs no semantic processing of the brief or
+generated prompt. The only failures are technical: compiler unavailable, model call failure, empty
+output, malformed V8 production envelope / transport limit, or internal reference metadata/image
+mismatch.
 
-`server/superprompt-guides.ts` is generated from the installed sources and checks the guide and
-rules hashes in tests.
+## Guide and mode routing
 
-## Canonical compiler model and sampling
+- **Ref2VA mode** (Ref2VA app, or any app with supplied reference images): guide node 47 +
+  `REF2VA: ...` mode text + ordered reference images passed to the generator (`image1..imageN`).
+- **FL2VA / I2VA / L2VA / T2VA**: guide node 226 + shared mode text, and **no images** passed to the
+  generator. First/last endpoint frames are video conditioning inputs, not SuperPrompt reference
+  images.
 
-The compiler calls the installed Riverfield prompt-enhancer graph internally through the shared
-gateway with the canonical checkpoint, never substituting Halogen/Qwen4 or another model:
+The single requested clip is compiled with `expected_segments = 1`: `episode_seconds` is capped to
+the requested clip duration and `frame_count` is the requested clip frame count, using the V8
+`RiverfieldEpisodeInstructions` formula. The actual V8 frame formula for RiverFlash is
+`max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17` (Python round-half-even).
+
+## Canonical compiler model and settings
+
+The internal hidden app `superprompt-compiler` submits
+`server/superprompt-compiler.workflow.api.json` (raw Qwen3.8 CLIPLoader + `TextGenerateV2`):
 
 - checkpoint: `qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors`
-- sampling: `temperature=0.7`, `top_k=64`, `top_p=0.95`, `min_p=0.05`,
-  `repetition_penalty=1.05`, `presence_penalty=0`, `seed=0`, `thinking=false`,
-  `use_default_template=true`, `max_length=8192`
-- internal workflow: `server/superprompt-compiler.workflow.api.json`
-- internal app: `superprompt-compiler` (hidden; never listed by MCP `workflows`).
+- `sampling_mode: "on"`, `temperature: 0.7`, `top_k: 64`, `top_p: 0.95`, `min_p: 0.05`,
+  `repetition_penalty: 1.05`, `presence_penalty: 0`, `seed: 0`, `thinking: false`,
+  `use_default_template: true`, `mtp: "auto"`, `max_length: 8192`
 
-## Creative brief contract
+## Compilation lifecycle (MCP only)
 
-`run_workflow` on an H3 video workflow accepts `prompt` or `creative_brief`:
-
-```jsonc
-{
-  "workflow_id": "h3-ref2va-riverflash",
-  "creative_brief": {
-    "brief": "Plain story beat, characters, references, action, camera intent and style.",
-    "dialogue": [
-      { "speaker": "Elias", "text": "I thought I'd never come back.", "language": "English" }
-    ],
-    "style": "hand-painted 2D animated short",
-    "continuity": "same coat and suitcase"
-  },
-  "reference_assets": [
-    { "asset_id": "elias-reference", "production_id": "the-last-train-home" },
-    { "asset_id": "station-reference", "production_id": "the-last-train-home" }
-  ],
-  "workflow_parameters": { "seed": 424242, "duration": 3, "megapixels": 0.415 }
-}
-```
-
-Backward compatibility: an existing plain-text `prompt` is accepted as the creative brief and is
-compiled. Raw H3 conditioning is rejected before any job is created, including:
-
-- `subject_definitions:`, XML-style H3 section tags, `retention_analysis:`,
-  `overall_soundscape:`, `non_diegetic_music:`, `integrated_multimodal_description:`;
-- `<d>` dialogue markup, `<Subject N>` / `<Picture N>` / `<Video N>` / `<Audio N>` labels,
-  `[Shot N]` timelines and `<<<PREPEND>>>` / `<<<PROMPTS>>>` / `<<<CLIP>>>` / `<<<APPEND>>>` envelopes;
-- base64-encoded or data-URL payloads that decode to H3 conditioning syntax;
-- bypass fields in `workflow_parameters`, `prompt`, `creative_brief` or top-level input:
-  `prompt_enhancer`, `prompt_mode`, `writer_backend`, `system_prompt`, `enhancer_model`,
-  `compiled_prompt`, `native_prompt`, `h3_prompt`, `prompt_b64`, `prompt_base64`, encoded payloads,
-  `segment_prompts`, `segment_windows`, `advanced_timeline_json`, any `__*` internal key and presets
-  on H3 runs.
-
-`workflows` advertises `prompt_input_role: "creative_brief"`, `prompt_contract`, `compiler_readiness`,
-`compiler_id`, `compiler_version` and `compiler_model`. When the compiler is unavailable, `ready` is
-false and `run_workflow` returns `PROMPT_COMPILER_UNAVAILABLE` before dispatch.
-
-## Transport security
-
-MCP-to-server internal transport fields (`__riverfield_execution_only`,
-`__riverfield_prompt_b64`, `__riverfield_creative_brief`, `__riverfield_reference_manifest`,
-`__riverfield_audio_duration_policy`) require the shared internal secret header
-`x-riverfield-internal` plus `x-riverfield-mcp: 1`. The web server rejects any internal field from
-an untrusted caller. The secret comes from `RIVERFIELD_INTERNAL_SECRET`, falling back to
-`RIVERFIELD_TOKEN`; production runs both processes with the same token. The public MCP media proxy
-does not expose logs, admin endpoints, filesystem paths or arbitrary API routes.
-
-## Compilation lifecycle
-
-1. The HTTP route validates the brief, dialogue/reference metadata, forbidden bypass fields, compiler
-   readiness and reference bytes (including manifest hash checks) before creating a job.
-2. The job is queued through the existing `InferenceQueue` with a visible
-   `Compiling H3 conditioning prompt (SuperPrompt)` stage. The local Qwen3.8 compiler runs once in
-   that queue slot before any video/RelayVSR inference.
-3. The raw output is parsed, stitched exactly like V7, validated for required native sections,
-   picture bounds, exact dialogue preservation and speaker/subject attribution, checked for invented
-   dialogue when the brief specifies none, and passed through the existing H3 invariants guard.
-4. If the compiler omitted an unambiguous authoritative speaker anchor, the compiler restores
-   `<Subject N> (Sx) says:` immediately before the exact `<d>` line from the authored metadata;
-   changed text, wrong IDs, extra lines or dropped lines still fail validation.
-5. On any failure the job fails before inference with `PROMPT_COMPILER_FAILED`,
-   `PROMPT_COMPILER_INVALID`, `COMPILER_INVENTED_DIALOGUE` or `CREATIVE_BRIEF_REQUIRED`, with issues
-   and details on the History job.
-6. The compiled prompt is written to the execution values; the original brief is not lost because it
-   is preserved in `entry.compilation`.
+1. The MCP server sends the creative brief (exact transport, base64) plus the reference manifest to
+   `/api/apps/:id/run` with the trusted internal + MCP markers and `__riverfield_execution_only=1`.
+2. The HTTP route validates required fields, file types/limits, unknown fields, bypass protections,
+   compiler readiness and RiverFlash executable/model availability before creating a job.
+3. The job runs through the existing one-at-a-time `InferenceQueue` in a visible
+   `Compiling H3 conditioning prompt (SuperPrompt)` stage. The raw Qwen3.8 generator is called once;
+   there are no repair/regeneration/retry loops.
+4. The raw output is parsed with the technical V8 envelope parser and stitched with
+   SimplePromptBatcher behavior. It is not validated, normalized, guarded or rewritten, and the
+   stitched string is written unchanged to execution values.
+5. Failure leaves a failed compilation record with the technical error and no video is submitted;
+   successful compilation is stored as `entry.compilation` and included in the generation receipt.
 
 ## Receipt provenance
 
-Every compiled H3 generation records `entry.compilation` and the generation receipt includes it:
+Every compiled H3 generation records `entry.compilation` and the receipt includes it:
 
-- original brief and SHA-256; augmented brief (references, style, continuity, exact dialogue block)
-  and SHA-256;
-- compiled prompt and SHA-256; raw model output and SHA-256/chars; envelope part SHA-256s;
-- compiler id/implementation/version, source repo/version/workflow/commit, guide version,
-  native guide/system prompt/production rules/output format/contract SHA-256s, mode;
-- compiler model id, backend and exact request sampling parameters;
+- original brief and SHA-256;
+- raw model output, length and SHA-256;
+- compiled prompt and SHA-256;
+- envelope prepend/clip/append SHA-256s;
+- compiler id/implementation/version, V8 workflow/guide source and node, guide version,
+  system prompt/native guide/production rules/output format/contract SHA-256s, mode;
+- compiler model id, backend and exact V8 request sampling parameters;
 - ordered references with slot, label, asset/production ID, order, SHA-256 and bytes;
-- timeline requested seconds/frames/fps/compiled clip duration;
+- timeline requested seconds/frames/fps/compiled clip duration and `expected_segments: 1`;
 - compile timing total and model call;
-- normalization changes (H3 guard and dialogue attribution) and validation result;
 - flat aliases (`compiler_version`, `system_prompt_version`, `compiler_model`, `compiler_config`,
-  `compile_ms`) for inspectors and older consumers.
+  `compile_ms`).
 
-The `job` MCP tool returns `compilation`, `duration_contract`, `receipt`, outputs and errors. The
-RiverFlash Console displays all of these fields.
+There are no semantic validation or normalization fields.
 
 ## Workflow coverage
 
-H3 video workflows exposed by MCP are compiled: `h3-ref2va-riverflash`, `h3-dwd-ultraframe`,
-`h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v`, and `h3-dwd-director`. For MCP, the multi-window
-`h3-dwd-director` id is a transparent single-clip alias to `h3-dwd-ultraframe` (when references are
-supplied) or `h3-dwd-t2v` (text-only) so compilation still runs once through the single-window
-contract. Hidden ComfyUI H3 legacy apps are not exposed by MCP (`/api/apps` and MCP `workflows` hide
-them); if invoked internally they use the same compiler when marked as MCP. RelayVSR uses parameter
-validation only and is never given H3 prompts; unrelated model families keep their declared direct
-inputs, and the registry is structured for future model-specific compilers.
+MCP H3 workflows compiled: `h3-ref2va-riverflash`, `h3-fl2va-riverflash`,
+`h3-dwd-ultraframe`, `h3-dwd-t2v`, `h3-dwd-i2v`, `h3-dwd-flf2v`, and the `h3-dwd-director`
+single-clip alias. RelayVSR uses parameter validation only and unrelated model families keep their
+declared direct inputs.
 
-## Diagnostic apps
-
-`prompt-enhancer`, `ltx-prompt-generator` and `studio-writer` remain local developer diagnostics
-and are filtered out of MCP workflow discovery.
+`workflows` advertises `prompt_input_role: "creative_brief"` for MCP and
+`prompt_contract.manual_input_role: "direct_prompt"` for the manual GUI/API app prompt field. When
+the compiler is unavailable, `ready` is false and MCP `run_workflow` returns
+`PROMPT_COMPILER_UNAVAILABLE` before dispatch; the GUI route does not invoke the compiler.

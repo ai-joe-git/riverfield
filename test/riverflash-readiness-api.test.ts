@@ -10,11 +10,13 @@ import { StudioMcp, resultData } from "../server/agent-mcp.ts";
 function writeFakeModels(root: string) {
   const files = [
     "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-    "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
-    "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors",
-    "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+    "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+    "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+    "plato_keys/h3_qwen32b_token0_sink.safetensors",
+    "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
     "vae/minimax_h3_audio_vae_fp32.safetensors",
     "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+    "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
     "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
     "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
     "vae/relayvsr_flash_vae_x2_fp32.safetensors",
@@ -66,12 +68,19 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
     assert.equal(rf.prompt_input_role, "creative_brief");
     assert.equal(rf.compiler_readiness, "ready");
     assert.match(rf.prompting, /plain creative brief/);
-    assert.match(rf.prompting, /mandatory SuperPrompt compiler/);
+    assert.match(rf.prompting, /mandatory V8 SuperPrompt compiler/);
     assert.match(rf.prompting, /Compiler ready/);
     const h3Model = rf.models.find((row: any) => row.name === "minimax_h3_fl2va_pruned_int8_convrot.safetensors");
     assert.equal(h3Model.local, true);
     assert.equal(h3Model.available, true);
     assert.equal(h3Model.required, true);
+    const fl2va = (await call("workflows", { workflow_id: "h3-fl2va-riverflash" })).workflows[0];
+    assert.equal(fl2va.ready, true, JSON.stringify(fl2va));
+    assert.equal(fl2va.prompt_input_role, "creative_brief");
+    assert.equal(fl2va.backend.profile, "h3-fl2va-dwd2step-v8");
+    assert.ok(fl2va.inputs.some((row: any) => row.id === "first_frame" && row.type === "image"));
+    assert.ok(fl2va.inputs.some((row: any) => row.id === "last_frame" && row.type === "image"));
+    assert.equal(fl2va.inputs.some((row: any) => /^image\d+$/.test(row.id)), false);
     const relayX2 = rf.models.find((row: any) => row.name === "relayvsr_x2_lightx2v_int8_convrot.safetensors");
     assert.equal(relayX2.optional, true);
     assert.equal(relayX2.local, true);
@@ -83,10 +92,14 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
     assert.equal(availability.models_directory_configured, true);
     assert.equal(availability.models_directory_available, true);
     assert.equal(availability.revision_verified, false);
-    assert.equal(availability.revision_details, "RIVERFLASH_SOURCE_DIR is not configured");
+    assert.match(availability.revision_details, /RIVERFLASH_SOURCE_DIR is not configured/);
+    assert.equal(availability.revision, "9328cb11c9375cc0cd672e8f89beb0a2edfd6232");
+    assert.equal(availability.pinned_revision, "9328cb11c9375cc0cd672e8f89beb0a2edfd6232");
+    assert.equal(availability.engine_revision, "9328cb11c9375cc0cd672e8f89beb0a2edfd6232");
+    assert.equal(availability.engine_revision_verified, false);
     assert.deepEqual(availability.missing_models, []);
     assert.deepEqual(availability.missing_optional_models, []);
-    const plato = availability.models.find((row: any) => row.relative === "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors");
+    const plato = availability.models.find((row: any) => row.relative === "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors");
     assert.ok(plato, JSON.stringify(availability.models));
     assert.equal(plato.optional, false);
     assert.equal(plato.available, true);
@@ -138,7 +151,7 @@ test("workflows reports live RiverFlash model readiness and missing-model prefli
     assert.equal((await readOnly.json() as any).code, "UNKNOWN_PRODUCTION");
 
     // Removing the required Plato key flips H3 readiness to false and blocks even base H3 execution.
-    const platoFile = "plato_keys/qwen3vl_8b_to_h3_32b_ridge.safetensors";
+    const platoFile = "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors";
     rmSync(join(models, platoFile));
     const missingPlato = (await call("workflows", { workflow_id: "h3-ref2va-riverflash" })).workflows[0];
     assert.equal(missingPlato.ready, false);

@@ -1,14 +1,18 @@
 // AUTO-GENERATED from the installed validated SuperPrompt sources. Do not hand-edit the prompt text.
-// Source: apps/prompt-enhancer/app.json (exact native H3 guides)
-//         ComfyUI-Riverfield-SuperPrompt v0.4.0 (tag v0.4.0, commit 9c8b33a03d62db9f28bcc6e4dc4107d60715a4e4)
-// Source files were verified installed on 2026-12-18. SuperPrompt v0.5/V8 was not present on the host.
+// Source: pi-H3-1_5-DWD-Control-Center-v8-SequentialRelay.json
+//         node 47  "system prompt ref2va"      (H3_GUIDE_REF2VA)
+//         node 226 "system prompt fl2va/i2v"   (H3_GUIDE_T2VA / I2VA / FL2VA / L2VA)
+//         ComfyUI-Riverfield-SuperPrompt __init__.py OUTPUT_FORMAT and PRODUCTION_RULES
+//         installed package v0.4.0 (commit 9c8b33a03d62db9f28bcc6e4dc4107d60715a4e4)
+// Verified 2026-12-18: the guide strings, output format and production rules are exact V8 bytes.
 
 export const SUPERPROMPT_SOURCE = {
   name: "ComfyUI-Riverfield-SuperPrompt",
   version: "0.4.0",
-  workflow: "V7 Production / pi-H3 1.5 DWD Control Center V7",
+  workflow: "pi-H3 1.5 DWD Control Center V8 — Sequential Relay",
   commit: "9c8b33a03d62db9f28bcc6e4dc4107d60715a4e4",
-  guides_source: "apps/prompt-enhancer/app.json",
+  guides_source: "pi-H3-1_5-DWD-Control-Center-v8-SequentialRelay.json nodes 47 (system prompt ref2va) and 226 (system prompt fl2va/i2v); production rules/output format from __init__.py",
+  guide_nodes: { ref2va: 47, fl2va_i2v: 226 },
 } as const;
 
 export const H3_GUIDE_T2VA_SHA256 = "3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54";
@@ -31,3 +35,8 @@ export const H3_OUTPUT_FORMAT_SHA256 = "93e10d6f8ddbea196e6cb257ae80963a2c85c4fd
 export const H3_PRODUCTION_RULES = "\n# Production writer mode — mandatory final output contract\nThe native guide remains the authority for H3 shot syntax, visual storytelling, dialogue markup, timing, and reference semantics. Its single-video response layout is superseded ONLY by the production envelope below. Output plain text, not JSON, no Markdown or commentary. Use each delimiter on its own line. Write the actual content instead of the placeholders. Repeat the <<<CLIP>>> delimiter once per requested clip. End with <<<END>>>.\n<<<PREPEND>>>\nshared native prompt prefix\n<<<PROMPTS>>>\n<<<CLIP>>>\n[Shot 1] 00:00.000 first clip timeline...\n<<<CLIP>>>\n[Shot 1] 00:00.000 second clip timeline...\n<<<APPEND>>>\noverall_soundscape: ...\nnon_diegetic_music: ...\n<<<END>>>\n- PREPEND: declare the shared art direction, character identities (stable S1/S2/etc., distinct silhouettes, faces, clothes, voice timbre, pitch, accent, cadence), setting and props once. Give a compact visual bible for every recurring location if the story travels.\n- Each CLIP: one native shot timeline with correctly attributed dialogue, chronologically ordered. Restart [Shot 1] and 00:00.000 in each clip. Use declared identity labels rather than repeating full character descriptions. Describe current positions, wardrobe/prop changes, actions, camera, expressions and line delivery where relevant. Keep speech comfortably within each shot's local timing. One speaker per speaking shot whenever practical. Use explicit positive descriptions; preserve the requested dialogue language and native <d> tags. Each segment must be independently renderable without seeing prior outputs; carry forward state and make the next opening a natural cut from the previous ending. Do not assume a previous clip is attached. Do not repeat the shared prefix or suffix inside each clip. Write one line per clip; ordinary quotes inside dialogue are allowed.\n- APPEND: shared overall_soundscape and non_diegetic_music with their exact native field labels. Use a consistent audio palette and voice identities; per-shot/scene-specific sounds or musical changes belong in the individual timeline.\n- Use exactly the requested number of clips. Each segment is generated independently at the same configured frame length. The last segment should resolve the story around the requested remaining time and hold an intentional ending for any residual frames. Do not use timestamps from the global episode clock in the local segment timeline.\n- Begin with <<<PREPEND>>> and finish with <<<END>>>. Never use JSON quoting, escape sequences, or a partial episode. Do not write anything outside the envelope.\n";
 export const H3_PRODUCTION_RULES_SHA256 = "0488dd2a14757d8e72261d07e9190bfc2bb147aa99f3bf518937276634bdec5e";
 export const SUPERPROMPT_CONTRACT_SHA256 = "c75b282418862dcbcf31d3ed96f90dddb77c1f3d300e26258eaf25aebc05819b";
+
+export const H3_GUIDE_FL2VA_I2V = H3_GUIDE_T2VA;
+export const H3_GUIDE_FL2VA_I2V_SHA256 = H3_GUIDE_T2VA_SHA256;
+export const H3_GUIDE_NODE_REF2VA = 47 as const;
+export const H3_GUIDE_NODE_FL2VA_I2V = 226 as const;

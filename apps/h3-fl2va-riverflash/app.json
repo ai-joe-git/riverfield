@@ -1,0 +1,319 @@
+{
+  "$schema": "../../schema/app.schema.json",
+  "id": "h3-fl2va-riverflash",
+  "name": "H3 FL2VA — RiverFlash",
+  "section": "video",
+  "pack": "riverflash",
+  "status": "ready",
+  "higgsfield_feature": "Create Video",
+  "summary": "Native RiverFlash HIP H3 FL2VA V8: prompt with optional first/last frames (T2VA/I2VA/L2VA/FL2VA), pi-H3 1.5 2/4-step DWD, native audio, no video VAE decode.",
+  "source": {
+    "template": "pi-H3 1.5 DWD Control Center V8 — Sequential Relay / MiniMaxH3ImageToVideo semantics",
+    "notes": "Independent RiverFlash rf_cli backend mirroring MiniMaxH3ImageToVideo conditioning: prompt only (T2VA), first_frame only (I2VA), last_frame only (L2VA), or both first_frame and last_frame (FL2VA). No Ref2VA/reference images are accepted by this app. V8 attention profile (SLA + BlockSparse), FL2VA INT8 ConvRot DiT, Qwen3.8-27B W4A8 text encoder with Plato key, Lynnreal light video VAE, audio VAE, pi-H3 1.5 2-step/4-step DWD adapter selected by steps, pi-Flow shift 12/3 CFG 1.0, ~0.5 MP default at 16:9 snapped to 32, exact V8 frame grid, optional RelayVSR x2/x4. The backend select is explicit: RiverFlash is the default; comfyui delegates to h3-piflow-flf2v only when selected."
+  },
+  "riverflash": {
+    "profile": "h3-fl2va-dwd2step-v8",
+    "comfyui_app": "h3-piflow-flf2v",
+    "capabilities": {
+      "verified": [
+        "MiniMaxH3ImageToVideo semantics: prompt, optional first_frame, optional last_frame",
+        "T2VA (neither frame), I2VA (first only), L2VA (last only), FL2VA (both frames)",
+        "no reference/Ref2VA images in this app",
+        "V8 attention profile (v8 SLA + BlockSparse stack)",
+        "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step/4-step DWD adapters + Qwen3.8-27B W4A8 + Plato key + Lynnreal light VAE",
+        "pi-Flow steps 2 or 4, shift 12/3, CFG 1.0, native synchronized audio",
+        "no video VAE decoder; SolH3DWDHead direct pixel decode",
+        "0.5 MP default at 16:9 snapped to 32 px; native H3 frame grid",
+        "optional native RelayVSR x2/x4 post-upscale chained after DWD decode, preserving FPS, frame count and audio"
+      ],
+      "reference_images_max": 0,
+      "reference_mode": "first_frame and last_frame are endpoint conditioning flags (--first-frame / --last-frame); no reference images or --ref",
+      "default_megapixels": 0.5,
+      "native_frames": "max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17",
+      "audio": "native synchronized 32 kHz stereo AAC",
+      "backs": {
+        "riverflash": "native RiverFlash HIP executable (default)",
+        "comfyui": "explicit legacy ComfyUI pi-H3 FLF2V workflow (h3-piflow-flf2v)"
+      },
+      "not_supported_by_riverflash": [
+        "H3 latent-upscaler HD refinement (only verified RelayVSR pixel upscale x2/x4 is exposed)",
+        "Ref2VA reference images in this FL2VA app (use h3-ref2va-riverflash)",
+        "audio references",
+        "video references",
+        "listed/chunked Spark paths",
+        "other model families"
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "backend",
+      "type": "select",
+      "label": "Video backend",
+      "default": "riverflash",
+      "control": true,
+      "options": [
+        {
+          "value": "riverflash",
+          "label": "RiverFlash native HIP (default)"
+        },
+        {
+          "value": "comfyui",
+          "label": "ComfyUI pi-H3 FLF2V (explicit legacy alternative)"
+        }
+      ],
+      "help": "riverflash runs the independent native rf_cli executable directly. comfyui explicitly submits the existing pi-H3 1.5 FLF2V ComfyUI workflow. Neither choice silently replaces the other."
+    },
+    {
+      "id": "prompt",
+      "type": "textarea",
+      "label": "Prompt",
+      "required": true,
+      "help": "Manual GUI / direct API submissions pass this prompt byte-for-byte to RiverFlash. MCP executions treat it as a plain creative brief and run the exact V8 SuperPrompt flow first. For direct H3 prompts, follow the native FL2VA/I2VA/T2VA guide."
+    },
+    {
+      "id": "first_frame",
+      "type": "image",
+      "label": "First frame",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Optional opening keyframe passed as --first-frame. Alone it selects I2VA; with last_frame it selects FL2VA."
+    },
+    {
+      "id": "last_frame",
+      "type": "image",
+      "label": "Last frame",
+      "required": false,
+      "limits": {
+        "max_mb": 30
+      },
+      "help": "Optional ending keyframe passed as --last-frame. Alone it selects L2VA; with first_frame it selects FL2VA."
+    },
+    {
+      "id": "aspect",
+      "type": "select",
+      "label": "Format",
+      "default": "16:9 (Widescreen)",
+      "options": [
+        {
+          "value": "16:9 (Widescreen)",
+          "label": "16:9"
+        },
+        {
+          "value": "9:16 (Portrait Widescreen)",
+          "label": "9:16"
+        },
+        {
+          "value": "1:1 (Square)",
+          "label": "1:1"
+        },
+        {
+          "value": "4:3 (Standard)",
+          "label": "4:3"
+        },
+        {
+          "value": "3:4 (Portrait Standard)",
+          "label": "3:4"
+        },
+        {
+          "value": "3:2 (Photo)",
+          "label": "3:2"
+        },
+        {
+          "value": "2:3 (Portrait Photo)",
+          "label": "2:3"
+        },
+        {
+          "value": "21:9 (Ultrawide)",
+          "label": "21:9"
+        }
+      ],
+      "help": "Native dimensions are snapped to multiples of 32. The V8 default 0.5 MP at 16:9 resolves to 928x544."
+    },
+    {
+      "id": "megapixels",
+      "type": "slider",
+      "label": "Resolution (MP)",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 2.0,
+      "step": 0.01,
+      "help": "Target resolution in megapixels; width and height are snapped to 32 px (0.5 MP at 16:9 = 928x544)."
+    },
+    {
+      "id": "duration",
+      "type": "number",
+      "label": "Duration (s)",
+      "default": 10,
+      "step": 0.1,
+      "help": "Any positive duration is accepted. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
+    },
+    {
+      "id": "steps",
+      "type": "select",
+      "label": "Steps",
+      "default": 2,
+      "options": [
+        {
+          "value": 2,
+          "label": "2 steps"
+        },
+        {
+          "value": 4,
+          "label": "4 steps"
+        }
+      ],
+      "help": "Selects the pi-H3 1.5 2-step or 4-step DWD adapter and pi-Flow schedule."
+    },
+    {
+      "id": "upscale",
+      "type": "select",
+      "label": "Upscale",
+      "default": "",
+      "options": [
+        {
+          "value": "",
+          "label": "None — native model resolution"
+        },
+        {
+          "value": "x2",
+          "label": "2× — native RelayVSR x2 (lightx2v DIT + Flash VAE)"
+        },
+        {
+          "value": "x4",
+          "label": "4× — native RelayVSR x4"
+        }
+      ],
+      "help": "Optional native RelayVSR pass chained after the DWD pixel decode. None keeps native resolution; x2/x4 run matching checkpoints and preserve FPS, frame count and native audio. x4 multiplies pixel count by 16 and is slow."
+    },
+    {
+      "id": "upscale_detail",
+      "type": "slider",
+      "label": "Upscale detail",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 1,
+      "help": "RelayVSR: how much of the Flash decoder detail on top of a bicubic upscale is kept. 1 is the full model output."
+    },
+    {
+      "id": "seed",
+      "type": "seed",
+      "label": "Seed",
+      "default": 42
+    }
+  ],
+  "outputs": [
+    {
+      "node": "riverflash",
+      "type": "video",
+      "label": "Video"
+    }
+  ],
+  "models": [
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 20.97,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "local/Qwen3.8-27B",
+      "file": "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "dir": "text_encoders",
+      "gb": 18.0,
+      "phase": "encode",
+      "license": "Apache-2.0",
+      "local": true
+    },
+    {
+      "repo": "Alissonerdx/TE-PK-Minimax-H3",
+      "file": "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "dir": "plato_keys",
+      "gb": 0.86,
+      "phase": "encode",
+      "license": "Apache-2.0"
+    },
+    {
+      "repo": "local/Platos-Key",
+      "file": "plato_keys/h3_qwen32b_token0_sink.safetensors",
+      "dir": "plato_keys",
+      "gb": 0.00002,
+      "phase": "encode",
+      "local": true
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+      "dir": "vae",
+      "gb": 2.14,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Comfy-Org/MiniMax-H3",
+      "file": "vae/minimax_h3_audio_vae_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.61,
+      "phase": "decode",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Lakonik/pi-H3",
+      "file": "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors",
+      "dir": "loras",
+      "gb": 2.19,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Lakonik/pi-H3",
+      "file": "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+      "dir": "loras",
+      "gb": 2.19,
+      "phase": "denoise",
+      "license": "MiniMax H3 Community License"
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 5.16,
+      "phase": "denoise",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.13,
+      "phase": "decode",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+      "dir": "diffusion_models",
+      "gb": 5.16,
+      "phase": "denoise",
+      "license": "Apache-2.0",
+      "optional": true
+    },
+    {
+      "repo": "Comfy-Org/RelayVSR",
+      "file": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+      "dir": "vae",
+      "gb": 0.13,
+      "phase": "decode",
+      "license": "Apache-2.0",
+      "optional": true
+    }
+  ],
+  "notes": "RiverFlash is an independent native C++20/HIP project. This app mirrors MiniMaxH3ImageToVideo conditioning semantics with prompt + optional first_frame + optional last_frame and never accepts Ref2VA reference images. The default backend invokes rf_cli with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, requested and snapped durations/frames, parameters, timings, file hash and output metadata. The explicit comfyui backend delegates to the existing h3-piflow-flf2v ComfyUI workflow."
+}

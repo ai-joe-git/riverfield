@@ -93,9 +93,11 @@ function promptingGuide(app: Any): string {
   const hasInput = (inputId: string) => inputs.some((input) => input.id === inputId);
   const contract = app.prompt_contract;
   if (contract?.required && contract.compiler_id === "superprompt-h3") {
-    return "Submit a plain creative brief, not H3 conditioning syntax. Describe the story beat, characters, references, action, camera intent and any exact dialogue lines (use creative_brief.dialogue for ordered lines with speaker/language) in prompt or creative_brief. "
-      + "Riverfield's mandatory SuperPrompt compiler (exact validated H3 guides and production envelope) converts the brief into the model conditioning prompt with the canonical Qwen3.8 compiler model, validates dialogue/references, and records both brief and compiled prompt in the generation receipt. "
-      + "Do not write subject_definitions/integrated_multimodal_description sections, <d> tags or [Shot] timelines; do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
+    return "MCP creative brief -> V8 SuperPrompt: submit a plain creative brief (non-empty text) in prompt or creative_brief.brief (story beat, characters, references, action, camera intent and any exact dialogue you want in the brief text). "
+      + "Riverfield runs the mandatory V8 SuperPrompt compiler flow with the raw Qwen3.8-27B TextGenerateV2 generator and V8 model settings, selecting V8 guide node 47 (Ref2VA) when reference images are supplied (or the Ref2VA app with references) and passing those reference images to the generator, otherwise guide node 226 (FL2VA/I2VA/T2VA) with no generator images. "
+      + "It builds the exact V8 RiverfieldEpisodeInstructions system/user prompt, parses the V8 production envelope, stitches it with SimplePromptBatcher behavior, and passes the generated prompt through unchanged with no semantic validation, normalization, guard, repair or retry. The receipt records brief, raw output/hashes, compiled prompt, guide/envelope hashes, exact model settings and timings. "
+      + "The app prompt field for manual GUI / /api/apps/:id/run is the direct generated H3 prompt and is submitted byte-for-byte without the compiler or prompt rewriting. "
+      + "Do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
       + (contract.compiler_ready === false ? `Compiler unavailable: ${contract.compiler_error ?? "unknown reason"}.` : "Compiler ready.");
   }
   if (contract?.kind === "parameter_validation") return contract.guidance;
@@ -103,12 +105,17 @@ function promptingGuide(app: Any): string {
   const enhancerNote = hasPromptEnhancer
     ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
     : " The workflow submits the prompt as provided and has no prompt_enhancer input.";
+  if (app.riverflash?.profile === "h3-fl2va-dwd2step-v8" || id === "h3-fl2va-riverflash") {
+    return "MCP: submit a plain creative brief in prompt or creative_brief.brief; Riverfield runs the exact V8 SuperPrompt flow with guide node 226 (FL2VA/I2VA/T2VA), no reference images passed to the generator, and passes the stitched generated prompt through unchanged. "
+      + "Manual GUI /app prompt field: direct generated H3 prompt, submitted byte-for-byte without the compiler. "
+      + "Inputs: prompt plus optional first_frame/last_frame (neither=T2VA, first-only=I2VA, last-only=L2VA, both=FL2VA; this app accepts no Ref2VA reference images). "
+      + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
+  }
   if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark" || id === "h3-ref2va-riverflash") {
-    return "Write the complete H3 Ref2VA prompt yourself in six sections in order: subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music. "
-      + "Pass ordered independent reference images through reference_assets (up to 4, each passed separately as its own --ref; never composite or reorder them). "
-      + "Define each ordered reference as its own <Subject N> citing the matching <Picture N>; an environment is a Subject, not a speaking character. "
-      + "Keep dialogue, actions, timing and camera direction explicit. The prompt is passed byte-for-byte; this workflow has no prompt_enhancer input and does not rewrite prompts. "
-      + "backend=riverflash is the default validated native profile; backend=comfyui is an explicit alternative. upscale=off/x2/x4 optionally chains native RelayVSR.";
+    return "MCP: submit a plain creative brief in prompt or creative_brief.brief; Riverfield runs the exact V8 SuperPrompt flow with guide node 47 (Ref2VA) and passes the ordered independent reference images to the generator. The stitched generated prompt is passed through unchanged. "
+      + "Manual GUI /app prompt field: direct generated H3 prompt, submitted byte-for-byte without the compiler. "
+      + "Pass ordered independent reference images through reference_assets (up to 4, image1..image4, each passed separately as its own --ref; never composite or reorder them). "
+      + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
   }
   if (app.riverflash?.profile === "relayvsr-upscale" || id === "relayvsr-upscale") {
     return "This workflow has no prompt input: it upscales the supplied video only and does not rewrite prompts. Pass the video through reference_assets (slot video); choose matching unet_name and vae_name x2 or x4, detail 0..1 and seed via workflow_parameters. backend=riverflash is the default native backend; backend=comfyui is an explicit alternative.";
@@ -176,6 +183,7 @@ function compactWorkflow(app: Any) {
       ...(output.label ? { label: output.label } : {}), ...(output.node ? { node: output.node } : {}) })) : [],
     prompt_input: inputs.some((input: Any) => input.id === "prompt") ? "prompt" : inputs.some((input: Any) => input.id === "global_prompt") ? "global_prompt" : inputs.some((input: Any) => input.id === "window_prompt") ? "window_prompt" : null,
     prompt_input_role: app.prompt_contract?.required ? "creative_brief" : app.prompt_contract?.kind === "direct_input" ? "direct_prompt" : app.prompt_contract?.kind === "parameter_validation" ? "none" : null,
+    manual_prompt_input_role: app.prompt_contract?.manual_input_role ?? (app.prompt_contract?.required ? "direct_prompt" : null),
     prompt_contract: app.prompt_contract ?? null,
     ...(app.prompt_contract?.required ? { compiler_readiness: app.prompt_contract.compiler_ready !== false ? "ready" : "unavailable",
       compiler_id: app.prompt_contract.compiler_id, compiler_version: app.prompt_contract.compiler_version ?? null,
@@ -339,7 +347,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("workflows", {
     title: "Discover Riverfield workflows",
-    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and prompt contracts. H3 video workflows advertise prompt_input_role=creative_brief, the mandatory SuperPrompt compiler id/version/model and live compiler_ready status; external agents must submit a plain creative brief, never H3 conditioning syntax. No ComfyUI graph is returned.",
+    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and prompt contracts. H3 video workflows advertise prompt_input_role=creative_brief for MCP/execution-only calls, the mandatory V8 SuperPrompt compiler id/version/model and live compiler_ready status; MCP callers submit a creative brief, while the app prompt field for manual GUI / /api/apps/:id/run is the direct generated H3 prompt submitted byte-for-byte without the compiler. No ComfyUI graph is returned.",
     inputSchema: {
       workflow_id: z.string().max(160).optional().describe("One workflow ID or exact name."),
       query: z.string().max(200).optional().describe("Text search over workflow ID, name, summary and section."),
@@ -448,17 +456,13 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("run_workflow", {
     title: "Run an existing Riverfield workflow",
-    description: "Submit a workflow request. For H3 video workflows, prompt or creative_brief is a plain creative brief: Riverfield's mandatory SuperPrompt compiler turns it into the model conditioning prompt using the validated local Qwen3.8 compiler, validates dialogue/references and records both brief and compiled prompt in the receipt. Raw H3 syntax, prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the job immediately; poll job.",
+    description: "Submit a workflow request. For H3 video workflows (MCP/execution-only), prompt or creative_brief.brief is a plain creative brief: Riverfield's mandatory V8 SuperPrompt flow uses the raw Qwen3.8-27B TextGenerateV2 generator with V8 model settings, V8 guide node 47 (Ref2VA with reference images) or node 226 (FL2VA/I2VA/T2VA, no generator images), exact RiverfieldEpisodeInstructions user prompt and production envelope, SimplePromptBatcher stitching, and passes the generated prompt through unchanged with no semantic validation/normalization/repair. Receipts record brief, raw output, compiled prompt, guide/envelope hashes, settings and timings. prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. The app prompt field in manual GUI is a direct H3 prompt submitted byte-for-byte without the compiler. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the job immediately; poll job.",
     inputSchema: {
       workflow_id: z.string().min(1).max(160).describe("Workflow ID from workflows."),
       prompt: z.string().max(200000).optional().describe("Creative brief for H3 workflows (plain story/character/reference/action/camera/dialogue intent, no H3 syntax), or the declared prompt for non-compiled workflows."),
       creative_brief: z.strictObject({
-        brief: z.string().min(12).max(20000).optional().describe("Plain creative brief for H3 SuperPrompt compilation; do not include H3 sections, <d> tags or [Shot] timelines."),
-        dialogue: z.array(z.strictObject({ speaker: z.string().max(120).optional(), text: z.string().min(1).max(2000), language: z.string().max(40).optional() })).max(64).optional()
-          .describe("Ordered exact spoken lines. Riverfield preserves words, speaker assignment, language tags and order."),
-        style: z.string().max(4000).optional().describe("Visual medium, palette, lighting and rendering intent."),
-        continuity: z.string().max(4000).optional().describe("What must remain true from a previous clip."),
-      }).optional().describe("Structured creative brief for H3 video workflows. Mandatory SuperPrompt compilation applies; unknown fields and bypasses are rejected."),
+        brief: z.string().max(20000).optional().describe("Plain creative brief for the exact V8 H3 SuperPrompt flow (non-empty; no H3 preprocessing is applied)."),
+      }).optional().describe("Creative brief object for H3 video workflows. Mandatory V8 SuperPrompt compilation applies; unknown fields and bypasses are rejected."),
       duration_policy: z.enum(["max", "strict"]).optional().describe("Requested-vs-actual duration policy. max (default for max_duration fields) records short/over results as explicit warnings; strict fails the job on a duration mismatch. Riverfield never loops, stretches or replaces media."),
       reference_assets: z.array(z.union([
         z.string().max(500),
@@ -518,11 +522,6 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           throw new InputError("CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
             [{ code: "CREATIVE_BRIEF_REQUIRED", field: "prompt", message: "creative brief is required for H3 video workflows" }]);
         effectivePrompt = validateCreativeBrief(String(effectivePrompt));
-        for (const line of creative_brief?.dialogue ?? []) {
-          if (/<\s*d\s*>|<<</i.test(line.text) || /\(S\d+\)/.test(line.text))
-            throw new InputError("CREATIVE_BRIEF_REQUIRED: dialogue lines must be plain text without H3 markup or speaker IDs.",
-              [{ code: "CREATIVE_BRIEF_REQUIRED", field: "creative_brief.dialogue", message: "H3 markup is not accepted in dialogue text" }]);
-        }
       }
       if (effectivePrompt !== undefined) {
         if (!promptInput) throw new InputError(`Workflow ${app.id} has no prompt input.`);

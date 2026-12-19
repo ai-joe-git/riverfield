@@ -105,6 +105,7 @@
         "profile": {
           "enum": [
             "h3-ref2va-dwd2step-spark",
+            "h3-fl2va-dwd2step-v8",
             "relayvsr-upscale"
           ]
         },
@@ -544,6 +545,7 @@
             "diffusion_models",
             "text_encoders",
             "clip_projections",
+            "plato_keys",
             "vae",
             "loras",
             "checkpoints",
