@@ -70,7 +70,7 @@
       "type": "textarea",
       "label": "Prompt",
       "required": true,
-      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (T2VA/I2VA/L2VA/FL2VA guide). SuperPrompt on: one complete creative brief for the whole production — Riverfield compiles it once with the exact V8 SuperPrompt flow into every ordered segment prompt with global continuity."
+      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (T2VA/I2VA/L2VA/FL2VA guide). SuperPrompt on: one complete creative brief for the whole production — Riverfield's SuperDirector pipeline plans it (shared creative context + one ordinary brief per segment) and the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged system prompt."
     },
     {
       "id": "first_frame",
@@ -157,7 +157,7 @@
       "label": "SuperPrompt production",
       "default": false,
       "control": true,
-      "help": "Off: the prompt is a complete native H3 prompt rendered directly as one clip. On: the prompt is ONE complete creative brief for the whole production; Riverfield compiles it once with the exact V8 SuperPrompt flow into every ordered segment prompt (global continuity), renders each segment independently through native RiverFlash HIP and assembles the final film losslessly in order."
+      "help": "Off: the prompt is a complete native H3 prompt rendered directly as one clip. On: the prompt is ONE complete creative brief for the whole production; Riverfield's SuperDirector pipeline plans it once (shared creative context + one ordinary creative brief per segment, never native H3 syntax), the SimplePromptBatcher combines the shared context with each brief, the original Prompt Generator writes each segment's native H3 prompt from its authoritative unchanged system prompt, and each segment renders independently through native RiverFlash HIP into a losslessly assembled final film."
     },
     {
       "id": "segment_duration",

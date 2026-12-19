@@ -1,4 +1,4 @@
-// Mandatory H3 SuperPrompt compilation layer (exact V8 flow).
+// Mandatory H3 SuperPrompt compilation layer (exact V8 flow + SuperDirector production pipeline).
 //
 // H3 creative briefs are compiled with the installed V8 production flow:
 // - the selected V8 system guide (node 47 Ref2VA, node 226 shared FL2VA/I2VA/T2VA)
@@ -7,14 +7,23 @@
 // - the raw Qwen3.8-27B TextGenerateV2 generator with the V8 model settings
 // - the exact RiverfieldEpisodeJSON envelope parser and SimplePromptBatcher stitching
 //
-// Multi-segment production: one brief plus the complete segment plan (integer total duration and
-// snapped per-clip frames) is compiled in ONE execution. The V8 episode arithmetic (segmentCount,
-// final-beat timing) is exact; SimplePromptBatcher semantics wrap every ordered clip with the same
-// shared prepend/append, and Riverfield adapts each segment prompt to an independent native
-// RiverFlash execution instead of flattening the production into one inference.
+// SuperDirector production pipeline (superprompt=true on the native RiverFlash H3 apps), the
+// successful manual experiment reproduced:
+// - SuperDirector: ONE Qwen3.8-27B TextGenerateV2 generation turns the complete creative brief
+//   plus the production configuration into a shared creative context (artistic direction,
+//   permanent characters, recurring environments, common sound direction) and one ordinary
+//   creative brief per segment — never native H3 content;
+// - SimplePromptBatcher: the identical shared context is combined with each individual segment
+//   brief using the exact V8 node format;
+// - Original Prompt Generator: each combined brief is processed independently (one generation per
+//   segment) with the authoritative, completely unchanged original system prompt
+//   (H3_ORIGINAL_SYSTEM_PROMPT_* in superprompt-guides.ts); it responds only by the prompt
+//   nothing else, so the output IS the native H3 prompt;
+// - RiverFlash executes each native prompt verbatim; the existing lossless assembly produces the
+//   final film. Episode planning and native prompt writing are no longer a single generation.
 //
 // There is no semantic validation, normalization, dialogue metadata, guard/rewriter, repair or
-// retry. The generated V8 production envelope is stitched and passed through unchanged.
+// retry. The generated prompts are passed through unchanged.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,6 +38,8 @@ import {
   H3_OUTPUT_FORMAT_SHA256,
   H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256, SUPERPROMPT_CONTRACT_SHA256,
   SUPERPROMPT_SOURCE,
+  H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE,
+  H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE,
 } from "./superprompt-guides.ts";
 
 export const COMPILER_IMPLEMENTATION = "riverfield-superprompt-compiler";
@@ -93,10 +104,16 @@ export type CompilationRecord = {
     guide_node: typeof H3_GUIDE_NODE_REF2VA | typeof H3_GUIDE_NODE_FL2VA_I2V;
     system_prompt_sha256: string;
     native_guide_sha256: string;
-    production_rules_sha256: string;
-    output_format_sha256: string;
-    contract_sha256: string;
-    template_sha256: string;
+    /** Legacy episode-envelope flow only: the wrapped system prompt carries the V8 production
+     *  rules, output format and contract. The SuperDirector production pipeline sends the
+     *  authoritative original system prompt verbatim and has no envelope sections. */
+    production_rules_sha256?: string;
+    output_format_sha256?: string;
+    contract_sha256?: string;
+    template_sha256?: string;
+    /** Additive provenance for the SuperDirector pipeline: the supplied authoritative system
+     *  prompt file sent verbatim to the original Prompt Generator stage. */
+    system_prompt_source?: string;
   };
   model: {
     id: string;
@@ -108,13 +125,44 @@ export type CompilationRecord = {
   brief_sha256: string;
   compiled_prompt: string;
   compiled_prompt_sha256: string;
-  /** Additive: every stitched segment prompt in production order (single-clip runs: one entry).
-   *  compiled_prompt stays the first stitched clip for compatibility with existing receipts. */
+  /** Every native segment prompt in production order (single-clip runs: one entry).
+   *  compiled_prompt stays the first compiled prompt for compatibility with existing receipts. */
   compiled_prompts?: string[];
+  /** Additive marker of the two-stage SuperDirector pipeline (absent on the legacy flow). */
+  pipeline?: "superdirector-batcher-prompt-generator";
+  /** Additive SuperDirector stage evidence: the ONE creative-planning generation. */
+  super_director?: {
+    system_prompt_sha256: string;
+    user_prompt_sha256: string;
+    raw_output: string;
+    raw_output_sha256: string;
+    raw_output_chars: number;
+    shared_context: string;
+    shared_context_sha256: string;
+    segment_briefs: string[];
+    segment_brief_sha256s: string[];
+    max_output_tokens: number;
+    request_parameters: Record<string, unknown>;
+    timing: { model_call_ms: number };
+  };
+  /** Additive original Prompt Generator stage evidence: one independent generation per segment,
+   *  each processing one combined brief with the authoritative unchanged system prompt. */
+  prompt_generator?: {
+    system_prompt_sha256: string;
+    system_prompt_source: string;
+    calls: number;
+    segments: Array<{
+      index: number; combined_brief_sha256: string;
+      raw_output_sha256: string; raw_output_chars: number;
+      compiled_prompt: string; compiled_prompt_sha256: string;
+      model_call_ms: number;
+    }>;
+  };
   raw_output_sha256: string;
   raw_output_chars: number;
   raw_output: string;
-  envelope: { prepend_sha256: string; clip_sha256: string; append_sha256: string; clip_sha256s?: string[] };
+  /** Legacy episode-envelope flow only. */
+  envelope?: { prepend_sha256: string; clip_sha256: string; append_sha256: string; clip_sha256s?: string[] };
   references: CompilerReference[];
   /** Additive production evidence: one row per compiled segment, in temporal order. */
   segments?: Array<{
@@ -379,10 +427,10 @@ export type PrepareSuperPromptProductionInput = {
   segmentFrames: number;
 };
 
-/** One complete production request: the full creative brief plus the complete segment plan in a
- *  single SuperPrompt execution. Returns the exact V8 episode arithmetic (segmentCount via the
- *  V8 formula, final-beat timing inside the final clip) and the identical RiverfieldEpisode
- *  system/user prompt construction, now asking for N ordered clips instead of one. */
+/** Legacy V8 episode-envelope request builder — the canonical V8 primitive for compiling one
+ *  brief into an N-clip episode envelope. Kept as the source-of-truth reference for the V8
+ *  episode arithmetic; the SuperDirector production pipeline (compileRiverFlashProduction) is
+ *  the production path and no longer builds episode envelopes. */
 export function prepareSuperPromptProductionRequest(input: PrepareSuperPromptProductionInput): {
   system: string; user: string; expectedSegments: number; seconds: number; frames: number;
   durationSeconds: number; episodeSeconds: number; remainingSeconds: number;
@@ -494,6 +542,127 @@ export function stitchSegmentPrompts(envelope: { prepend: string; prompts: strin
   return envelope.prompts.map((clip) => stitchProductionPrompt({ prepend: envelope.prepend, prompts: [clip], append: envelope.append }));
 }
 
+// ---------------------------------------------------------------------------
+// SuperDirector production pipeline (the successful manual experiment, reproduced)
+//
+//   SuperDirector (ONE generation)      creative brief + production duration
+//     -> shared creative context        + one ordinary creative brief per segment
+//   SimplePromptBatcher (exact V8 node) the identical shared context combined with each brief
+//   Original Prompt Generator (N gens)   each combined brief processed independently with the
+//                                        authoritative, completely unchanged original system
+//                                        prompt; it "responds only by the prompt nothing else",
+//                                        so the output IS the native H3 prompt
+//   RiverFlash (N runs)                  each native prompt verbatim, then lossless assembly
+//
+// SuperDirector never writes native H3 content: no shot syntax, speaker IDs, dialogue tags or
+// native multimodal output sections — those are the exclusive responsibility of the original
+// Prompt Generator.
+// ---------------------------------------------------------------------------
+
+/** The SuperDirector system prompt: creative production planning only. */
+export const SUPER_DIRECTOR_SYSTEM_PROMPT = [
+  "You are the SuperDirector of a multi-segment native MiniMax H3 production.",
+  "You receive one complete creative brief for the whole production and the production configuration (total duration, segment duration, segment count). Every segment renders as one independent native RiverFlash clip, and the clips are assembled in order into the final film.",
+  "",
+  "Your ONE generation produces exactly two kinds of ordinary creative planning text and nothing else:",
+  "1. A shared creative context used identically for every segment: the artistic direction, the permanent character descriptions, the recurring environments and the common sound direction.",
+  "2. One ordinary creative brief per segment, describing only that segment's local narrative events.",
+  "",
+  "Hard rules:",
+  "- Never write native MiniMax H3 prompt content: no shot syntax ([Shot N], cut timestamps), no speaker IDs ((S1), (S2), (S1,S2)), no dialogue tags (<d>...</d>, [English]), no <Subject N>/<Picture N>/<Video N>/<Audio N> reference labels, and no native output section headers (subject_definitions:, summary:, retention_analysis:, detailed_description:, integrated_multimodal_description:, overall_soundscape:, non_diegetic_music:). Those belong exclusively to the original Prompt Generator.",
+  "- The shared creative context contains ONLY permanent production-wide elements: artistic direction, permanent characters, recurring environments and common sound direction. Never put future narrative revelations, scene-specific props or temporary characters in the shared context.",
+  "- Each segment brief describes ONLY its own segment's local narrative events, complete enough to be expanded into a self-contained native prompt for that segment's duration (the duration is stated in the production request). A segment brief is always combined with the shared creative context; it must not re-describe permanent elements already established there.",
+  "- Preserve every dialogue line, name, language and on-screen text given in the creative brief verbatim; do not invent dialogue the brief does not contain.",
+  "- Cover the whole brief across the segments in order; the final segment carries the story's resolution.",
+  "",
+  "Output exactly this structure and nothing else:",
+  "",
+  "<<<SHARED CONTEXT>>>",
+  "<the shared creative context>",
+  "<<<SEGMENT 1>>>",
+  "<segment 1 brief>",
+  "<<<SEGMENT 2>>>",
+  "<segment 2 brief>",
+  "... one <<<SEGMENT k>>> section for every segment of the production ...",
+].join("\n");
+
+export type SuperDirectorRequestInput = {
+  brief: string;
+  episodeSeconds: number;
+  segmentSeconds: number;
+  segmentCount: number;
+  mode: H3CompilerMode;
+  referenceCount: number;
+};
+
+/** The SuperDirector production request: the complete creative brief plus the production
+ *  configuration. Creative planning text only — no episode/native-envelope scaffolding. */
+export function buildSuperDirectorUserPrompt(input: SuperDirectorRequestInput): string {
+  const brief = String(input.brief ?? "").trim();
+  if (!brief) throw new InputError("H3 compiler requires a non-empty creative brief.");
+  const modeLine = input.mode === "ref2va"
+    ? `Conditioning mode: Ref2VA — ${input.referenceCount} ordered reference picture(s) are supplied to the prompt writer.`
+    : `Conditioning mode: text-only (${input.mode.toUpperCase()}) — no reference pictures are supplied to the prompt writer.`;
+  return [
+    "Write the creative production plan for this production.",
+    "",
+    `Total production duration: ${input.episodeSeconds} seconds.`,
+    `Segment duration: ${input.segmentSeconds} seconds. Segment count: ${input.segmentCount} (each segment renders as one independent native clip of the same duration; the segments are assembled in order into the final film).`,
+    modeLine,
+    "",
+    `CREATIVE BRIEF:\n${brief}`,
+    "",
+    `OUTPUT: exactly one <<<SHARED CONTEXT>>> section, then exactly ${input.segmentCount} <<<SEGMENT k>>> sections (k = 1..${input.segmentCount}) in production order, and nothing else.`,
+  ].join("\n");
+}
+
+/** Technical parse of the SuperDirector output: exactly one SHARED CONTEXT section followed by
+ *  SEGMENT 1..N in order, no content outside the sections. Each segment brief is flattened to a
+ *  single batcher item (the V8 SimplePromptBatcher treats one prompt per line); the shared
+ *  context keeps its prose form (the node uses prepend verbatim). Structure failures are the only
+ *  failures — no semantic validation. */
+export function parseSuperDirectorOutput(rawInput: string, expectedSegments: number): { sharedContext: string; segmentBriefs: string[] } {
+  const raw = unwrapOutput(rawInput);
+  const marker = /^[ \t]*(?:\*\*)?<<<[ \t]*(SHARED CONTEXT|SEGMENT[ \t]+(\d+))[ \t]*>>>(?:\*\*)?[ \t]*$/gim;
+  const marks = [...raw.matchAll(marker)].map((m) => ({
+    kind: m[1].toUpperCase().startsWith("SHARED") ? "SHARED" : "SEGMENT",
+    index: m[2] ? Number(m[2]) : 0,
+    bodyStart: m.index! + m[0].length,
+    markerStart: m.index!,
+  }));
+  const invalid = (message: string) => {
+    throw new PromptCompilationError("PROMPT_COMPILER_INVALID", `PROMPT_COMPILER_INVALID: SuperDirector output ${message}`,
+      [message], { raw_output_sha256: sha256(rawInput), raw_chars: rawInput.length });
+  };
+  if (!marks.length) invalid("contains no <<<SHARED CONTEXT>>>/<<<SEGMENT k>>> sections");
+  if (marks[0].kind !== "SHARED") invalid("must begin with the <<<SHARED CONTEXT>>> section");
+  const segments = marks.slice(1);
+  if (segments.length !== expectedSegments) invalid(`has ${segments.length} segment sections, expected ${expectedSegments}`);
+  segments.forEach((mark, i) => {
+    if (mark.kind !== "SEGMENT" || mark.index !== i + 1) invalid(`section ${i + 2} is not <<<SEGMENT ${i + 1}>>> in production order`);
+  });
+  if (raw.slice(0, marks[0].markerStart).trim()) invalid("has content before the <<<SHARED CONTEXT>>> marker");
+  const bodyOf = (i: number) => raw.slice(marks[i].bodyStart, marks[i + 1] ? marks[i + 1].markerStart : raw.length);
+  const flatten = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(" ");
+  const sharedContext = bodyOf(0).trim();
+  if (!sharedContext) invalid("the shared creative context is empty");
+  const segmentBriefs = Array.from({ length: expectedSegments }, (_, i) => {
+    const brief = flatten(bodyOf(i + 1));
+    if (!brief) invalid(`segment ${i + 1} brief is empty`);
+    return brief;
+  });
+  return { sharedContext, segmentBriefs };
+}
+
+/** Exact V8 SimplePromptBatcher combination of the creative briefs: the identical shared context
+ *  (prepend) with each individual segment brief (one prompt per line), append empty —
+ *  `shared + ", " + brief` per segment. Each combined brief is one self-contained input for one
+ *  independent original Prompt Generator generation. */
+export function stitchBriefsBatched(sharedContext: string, segmentBriefs: string[]): string[] {
+  const prepend = sharedContext.trim();
+  return segmentBriefs.map((brief) => `${prepend}${prepend ? ", " : ""}${brief}`);
+}
+
 export type CompileH3Input = CompilationRequest & {
   runner: Runner;
   /** Ordered reference files matching input.references (used only in Ref2VA mode). */
@@ -517,27 +686,10 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
       `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
       [readiness.reason ?? "compiler unavailable"], { readiness });
   }
-  const production = input.production;
-  const prepared = production
-    ? prepareSuperPromptProductionRequest({
-        mode: input.mode, brief: input.brief,
-        episodeSeconds: production.episodeSeconds, segmentFrames: production.segmentFrames,
-      })
-    : prepareSuperPromptRequest({
-        mode: input.mode, brief: input.brief, seconds: input.seconds, frames: input.frames,
-      });
-  if (production && production.segmentCount !== prepared.expectedSegments)
-    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
-      `PROMPT_COMPILER_FAILED: the requested segment count (${production.segmentCount}) does not match the V8 episode plan (${prepared.expectedSegments} clips for ${production.episodeSeconds}s at ${production.segmentFrames} frames).`,
-      [`episode_seconds=${production.episodeSeconds}`, `segment_frames=${production.segmentFrames}`]);
-  // The V8 default output budget (8192 tokens) covers one clip; a production envelope carries one
-  // clip block per segment, so scale the transport budget with the segment count (V8 max 32768).
-  const maxOutputTokens = production && prepared.expectedSegments > 1
-    ? Math.min(32768, Math.max(COMPILER_MAX_OUTPUT_TOKENS, prepared.expectedSegments * 2048))
-    : COMPILER_MAX_OUTPUT_TOKENS;
-  const requestParameters: Record<string, unknown> = maxOutputTokens === COMPILER_MAX_OUTPUT_TOKENS
-    ? { ...COMPILER_REQUEST_PARAMETERS }
-    : { ...COMPILER_REQUEST_PARAMETERS, max_length: maxOutputTokens };
+  if (input.production) return compileRiverFlashProduction(input);
+  const prepared = prepareSuperPromptRequest({
+    mode: input.mode, brief: input.brief, seconds: input.seconds, frames: input.frames,
+  });
   const started = performance.now();
   if (input.images.length !== input.references.length)
     throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
@@ -552,7 +704,7 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
     system_prompt: prepared.system,
     prompt: prepared.user,
     model: COMPILER_MODEL,
-    ...requestParameters,
+    ...COMPILER_REQUEST_PARAMETERS,
   };
   if (ref2va) for (const [index, image] of input.images.entries()) callValues[`image${index + 1}`] = image;
   const callStarted = performance.now();
@@ -570,12 +722,9 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
   if (!raw?.trim()) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
     "PROMPT_COMPILER_INVALID: the compiler returned an empty response. No video inference was started.");
   const envelope = parseProductionEnvelope(raw, prepared.expectedSegments);
-  const prompts = stitchSegmentPrompts(envelope);
-  for (const stitched of prompts) {
-    if (stitched.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
-      "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
-  }
-  const prompt = prompts[0];
+  const prompt = stitchProductionPrompt(envelope);
+  if (prompt.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+    "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
   const compileMs = Math.round((performance.now() - started) * 10) / 10;
   const record: CompilationRecord = {
     schema: "riverfield-prompt-compilation-v1",
@@ -592,19 +741,18 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
     },
     model: {
       id: COMPILER_MODEL, backend: "comfyui-prompt-enhancer-graph",
-      max_output_tokens: maxOutputTokens, request_parameters: requestParameters,
+      max_output_tokens: COMPILER_MAX_OUTPUT_TOKENS, request_parameters: { ...COMPILER_REQUEST_PARAMETERS },
     },
     brief: prepared.brief,
     brief_sha256: sha256(prepared.brief),
     compiled_prompt: prompt,
     compiled_prompt_sha256: sha256(prompt),
-    compiled_prompts: prompts,
+    compiled_prompts: [prompt],
     raw_output_sha256: sha256(raw),
     raw_output_chars: raw.length,
     raw_output: raw,
     envelope: {
       prepend_sha256: sha256(envelope.prepend), clip_sha256: sha256(envelope.prompts[0]), append_sha256: sha256(envelope.append),
-      clip_sha256s: envelope.prompts.map((clip) => sha256(clip)),
     },
     references: input.references.map((ref, index) => ({
       slot: ref.slot, ...(ref.asset_id ? { asset_id: ref.asset_id } : {}),
@@ -612,33 +760,213 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
       ...(ref.label ? { label: ref.label } : {}), ...(ref.kind ? { kind: ref.kind } : {}),
       order: index + 1, sha256: ref.sha256, bytes: ref.bytes,
     })),
-    ...(production ? {
-      segments: envelope.prompts.map((clip, index) => ({
-        index: index + 1, prompt_sha256: sha256(prompts[index]), prompt_chars: prompts[index].length,
-        requested_segment_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
-        planned_frames: production.segmentFrames,
-        planned_seconds: production.segmentFrames / COMPILER_FPS,
-      })),
-    } : {}),
     timeline: {
-      requested_seconds: production ? production.episodeSeconds : input.seconds,
-      frame_count: prepared.frames, fps: COMPILER_FPS,
-      compiled_clip_seconds: prepared.durationSeconds,
-      clip_count: prepared.expectedSegments, expected_segments: prepared.expectedSegments,
-      ...(production ? {
-        episode_seconds: prepared.episodeSeconds,
-        segment_requested_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
-        segment_duration_seconds: prepared.durationSeconds,
-        final_clip_remaining_seconds: prepared.remainingSeconds,
-        assembled_frame_count: prepared.expectedSegments * prepared.frames,
-        assembled_seconds: (prepared.expectedSegments * prepared.frames) / COMPILER_FPS,
-      } : {}),
+      requested_seconds: input.seconds, frame_count: input.frames, fps: COMPILER_FPS,
+      compiled_clip_seconds: prepared.durationSeconds, clip_count: 1, expected_segments: 1,
     },
     timing: { compile_ms: compileMs, model_call_ms: callMs },
     compiler_version: COMPILER_VERSION,
     system_prompt_version: COMPILER_GUIDE_VERSION,
     compiler_model: COMPILER_MODEL,
-    compiler_config: requestParameters,
+    compiler_config: { ...COMPILER_REQUEST_PARAMETERS },
+    compile_ms: compileMs,
+  };
+  return { prompt, prompts: [prompt], record };
+}
+
+/** The SuperDirector production pipeline (the successful manual experiment, reproduced):
+ *  1. SuperDirector — ONE Qwen3.8-27B TextGenerateV2 generation turns the complete creative brief
+ *     plus the production configuration into a shared creative context and one ordinary creative
+ *     brief per segment. It never writes native H3 content.
+ *  2. SimplePromptBatcher — the identical shared context is combined with each individual segment
+ *     brief using the exact V8 node format (`prepend + ", " + prompt`, append empty).
+ *  3. Original Prompt Generator — each combined brief is processed independently (one generation
+ *     per segment) with the authoritative, completely unchanged original system prompt for the
+ *     conditioning mode; it "responds only by the prompt nothing else", so the output IS the
+ *     native H3 prompt.
+ *  4. RiverFlash executes each resulting native prompt verbatim (orchestrator), then the existing
+ *  lossless assembly produces the final film.
+ *  No episode envelope, no native-prompt stitching, no semantic validation, no repair loops;
+ *  only technical failures: unavailable compiler, generator failure, empty output, structurally
+ *  invalid SuperDirector output, or transport limits. */
+async function compileRiverFlashProduction(input: CompileH3Input): Promise<{ prompt: string; prompts: string[]; record: CompilationRecord }> {
+  const production = input.production!;
+  const segmentCount = production.segmentCount;
+  const ref2va = input.mode === "ref2va";
+  const brief = String(input.brief ?? "").trim();
+  if (!brief) throw new InputError("H3 compiler requires a non-empty creative brief.");
+  if (input.images.length !== input.references.length)
+    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+      "PROMPT_COMPILER_FAILED: reference metadata and image bytes are out of sync.",
+      [`${input.references.length} references, ${input.images.length} image files`]);
+  if (ref2va && input.images.length > 9) throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+    "PROMPT_COMPILER_FAILED: the V8 Ref2VA guide supports at most 9 ordered reference images per clip.",
+    [`received ${input.images.length} images`]);
+  // The authoritative, immutable original system prompt for the conditioning mode, sent verbatim.
+  const systemPrompt = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA : H3_ORIGINAL_SYSTEM_PROMPT_SHARED;
+  const systemPromptSha256 = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256 : H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256;
+  const systemPromptSource = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE : H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE;
+  const guideNode = ref2va ? H3_GUIDE_NODE_REF2VA : H3_GUIDE_NODE_FL2VA_I2V;
+  // The SuperDirector planning generation carries the shared context plus one brief per segment,
+  // so its transport budget scales with the segment count (V8 max 32768); the sampling settings
+  // are the unchanged V8 configuration. One native prompt per Prompt Generator call fits the V8
+  // 8192-token budget.
+  const directorMaxOutputTokens = Math.min(32768, Math.max(COMPILER_MAX_OUTPUT_TOKENS, segmentCount * 2048));
+  const directorParameters: Record<string, unknown> = directorMaxOutputTokens === COMPILER_MAX_OUTPUT_TOKENS
+    ? { ...COMPILER_REQUEST_PARAMETERS }
+    : { ...COMPILER_REQUEST_PARAMETERS, max_length: directorMaxOutputTokens };
+  const generatorParameters: Record<string, unknown> = { ...COMPILER_REQUEST_PARAMETERS };
+  const app = superpromptCompilerApp();
+  const started = performance.now();
+  let modelCallMs = 0;
+
+  // Stage 1 — SuperDirector: ONE creative-planning generation for the whole production.
+  const directorUser = buildSuperDirectorUserPrompt({
+    brief, episodeSeconds: production.episodeSeconds,
+    segmentSeconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
+    segmentCount, mode: input.mode, referenceCount: input.references.length,
+  });
+  const directorStarted = performance.now();
+  let directorRaw: string;
+  try {
+    directorRaw = await input.runner.generateText(app, {
+      system_prompt: SUPER_DIRECTOR_SYSTEM_PROMPT,
+      prompt: directorUser,
+      model: COMPILER_MODEL,
+      ...directorParameters,
+    }, input.signal);
+  } catch (error) {
+    if (input.signal?.aborted) throw error;
+    const detail = (error as Error).message || String(error);
+    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+      `PROMPT_COMPILER_FAILED: the SuperDirector generation failed (${detail}). No video inference was started.`,
+      [detail], { compiler_model: COMPILER_MODEL, mode: input.mode, stage: "super-director" });
+  }
+  const directorMs = Math.round((performance.now() - directorStarted) * 10) / 10;
+  modelCallMs += directorMs;
+  if (!directorRaw?.trim()) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+    "PROMPT_COMPILER_INVALID: the SuperDirector returned an empty response. No video inference was started.");
+  const plan = parseSuperDirectorOutput(directorRaw, segmentCount);
+  // Stage 2 — SimplePromptBatcher: the identical shared context with each individual brief.
+  const combinedBriefs = stitchBriefsBatched(plan.sharedContext, plan.segmentBriefs);
+
+  // Stage 3 — the original Prompt Generator: one independent generation per combined brief with
+  // the authoritative unchanged system prompt; the output IS the native H3 prompt.
+  const prompts: string[] = [];
+  const generatorSegments: NonNullable<CompilationRecord["prompt_generator"]>["segments"] = [];
+  let firstGeneratorRaw = "";
+  for (const [index, combined] of combinedBriefs.entries()) {
+    const callValues: Record<string, unknown> = {
+      system_prompt: systemPrompt,
+      prompt: combined,
+      model: COMPILER_MODEL,
+      ...generatorParameters,
+    };
+    if (ref2va) for (const [i, image] of input.images.entries()) callValues[`image${i + 1}`] = image;
+    const callStarted = performance.now();
+    let raw: string;
+    try {
+      raw = await input.runner.generateText(app, callValues, input.signal);
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
+      const detail = (error as Error).message || String(error);
+      throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+        `PROMPT_COMPILER_FAILED: the original Prompt Generator failed for segment ${index + 1} (${detail}). No video inference was started.`,
+        [detail], { compiler_model: COMPILER_MODEL, mode: input.mode, stage: "prompt-generator", segment: index + 1 });
+    }
+    const callMs = Math.round((performance.now() - callStarted) * 10) / 10;
+    modelCallMs += callMs;
+    if (!raw?.trim()) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      `PROMPT_COMPILER_INVALID: the original Prompt Generator returned an empty response for segment ${index + 1}. No video inference was started.`);
+    const nativePrompt = unwrapOutput(raw);
+    if (!nativePrompt) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      `PROMPT_COMPILER_INVALID: the original Prompt Generator returned no prompt content for segment ${index + 1}.`);
+    if (nativePrompt.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
+    if (index === 0) firstGeneratorRaw = raw;
+    prompts.push(nativePrompt);
+    generatorSegments.push({
+      index: index + 1,
+      combined_brief_sha256: sha256(combined),
+      raw_output_sha256: sha256(raw), raw_output_chars: raw.length,
+      compiled_prompt: nativePrompt, compiled_prompt_sha256: sha256(nativePrompt),
+      model_call_ms: callMs,
+    });
+  }
+  const prompt = prompts[0];
+  const compileMs = Math.round((performance.now() - started) * 10) / 10;
+  const record: CompilationRecord = {
+    schema: "riverfield-prompt-compilation-v1",
+    compiler: {
+      id: "superprompt-h3", implementation: COMPILER_IMPLEMENTATION, version: COMPILER_VERSION,
+      source: SUPERPROMPT_SOURCE, guide_version: COMPILER_GUIDE_VERSION, mode: input.mode,
+      guide_node: guideNode,
+      system_prompt_sha256: systemPromptSha256,
+      native_guide_sha256: systemPromptSha256,
+      system_prompt_source: `${systemPromptSource} (authoritative, unchanged)`,
+    },
+    model: {
+      id: COMPILER_MODEL, backend: "comfyui-prompt-enhancer-graph",
+      max_output_tokens: COMPILER_MAX_OUTPUT_TOKENS, request_parameters: generatorParameters,
+    },
+    brief,
+    brief_sha256: sha256(brief),
+    compiled_prompt: prompt,
+    compiled_prompt_sha256: sha256(prompt),
+    compiled_prompts: prompts,
+    pipeline: "superdirector-batcher-prompt-generator",
+    super_director: {
+      system_prompt_sha256: sha256(SUPER_DIRECTOR_SYSTEM_PROMPT),
+      user_prompt_sha256: sha256(directorUser),
+      raw_output: directorRaw,
+      raw_output_sha256: sha256(directorRaw),
+      raw_output_chars: directorRaw.length,
+      shared_context: plan.sharedContext,
+      shared_context_sha256: sha256(plan.sharedContext),
+      segment_briefs: plan.segmentBriefs,
+      segment_brief_sha256s: plan.segmentBriefs.map((segmentBrief) => sha256(segmentBrief)),
+      max_output_tokens: directorMaxOutputTokens,
+      request_parameters: directorParameters,
+      timing: { model_call_ms: directorMs },
+    },
+    prompt_generator: {
+      system_prompt_sha256: systemPromptSha256,
+      system_prompt_source: systemPromptSource,
+      calls: prompts.length,
+      segments: generatorSegments,
+    },
+    raw_output_sha256: sha256(firstGeneratorRaw),
+    raw_output_chars: firstGeneratorRaw.length,
+    raw_output: firstGeneratorRaw,
+    references: input.references.map((ref, index) => ({
+      slot: ref.slot, ...(ref.asset_id ? { asset_id: ref.asset_id } : {}),
+      ...(ref.production_id ? { production_id: ref.production_id } : {}),
+      ...(ref.label ? { label: ref.label } : {}), ...(ref.kind ? { kind: ref.kind } : {}),
+      order: index + 1, sha256: ref.sha256, bytes: ref.bytes,
+    })),
+    segments: prompts.map((native, index) => ({
+      index: index + 1, prompt_sha256: sha256(native), prompt_chars: native.length,
+      requested_segment_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
+      planned_frames: production.segmentFrames,
+      planned_seconds: production.segmentFrames / COMPILER_FPS,
+    })),
+    timeline: {
+      requested_seconds: production.episodeSeconds,
+      frame_count: production.segmentFrames, fps: COMPILER_FPS,
+      compiled_clip_seconds: production.segmentFrames / COMPILER_FPS,
+      clip_count: segmentCount, expected_segments: segmentCount,
+      episode_seconds: production.episodeSeconds,
+      segment_requested_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
+      segment_duration_seconds: production.segmentFrames / COMPILER_FPS,
+      final_clip_remaining_seconds: superPromptEpisodePlan(production.episodeSeconds, production.segmentFrames).remainingSeconds,
+      assembled_frame_count: segmentCount * production.segmentFrames,
+      assembled_seconds: (segmentCount * production.segmentFrames) / COMPILER_FPS,
+    },
+    timing: { compile_ms: compileMs, model_call_ms: Math.round(modelCallMs * 10) / 10 },
+    compiler_version: COMPILER_VERSION,
+    system_prompt_version: COMPILER_GUIDE_VERSION,
+    compiler_model: COMPILER_MODEL,
+    compiler_config: generatorParameters,
     compile_ms: compileMs,
   };
   return { prompt, prompts, record };

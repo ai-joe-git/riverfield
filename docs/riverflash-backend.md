@@ -66,7 +66,7 @@ rejected before dispatch), a `detail` value in `[0, 1]` and a seed. Native outpu
 `input_width * factor` by `input_height * factor`; frame count, FPS and audio presence are validated
 against the input.
 
-## SuperPrompt multi-segment production
+## SuperDirector multi-segment production
 
 Both H3 RiverFlash apps expose a functional `superprompt` toggle (GUI form and MCP
 `workflow_parameters`), plus `segment_duration` and the server-derived `segment_count`:
@@ -75,13 +75,17 @@ Both H3 RiverFlash apps expose a functional `superprompt` toggle (GUI form and M
   single-clip behavior, byte-for-byte, no compilation).
 - `superprompt` on: `duration` is the TOTAL production duration and `segment_duration` the requested
   segment length. Riverfield derives the authoritative segment count with the exact V8 episode
-  arithmetic, compiles the ONE brief into every ordered segment prompt in a single V8 SuperPrompt
-  execution (guide selected by the conditioning mode), then renders each segment as an independent
-  native RiverFlash job on the exact frame grid and assembles the ordered clips losslessly with the
-  existing Riverfield concat assembly. The final film is the parent run's assembled output; each
-  segment keeps its own History run, native engine receipt and duration contract, and the parent
-  receipt records the plan, every segment's requested/actual durations and frames, the one-time
-  SuperPrompt compilation time and the assembled duration.
+  arithmetic, then runs the SuperDirector pipeline: ONE SuperDirector generation turns the brief
+  into a shared creative context plus one ordinary creative brief per segment (never native H3
+  content); the SimplePromptBatcher combines the identical shared context with each brief; the
+  original Prompt Generator processes each combined brief independently with its authoritative,
+  completely unchanged system prompt and emits the native H3 prompt itself; RiverFlash executes
+  each native prompt verbatim as an independent job on the exact frame grid, and the ordered clips
+  are assembled losslessly with the existing Riverfield assembly. The final film is the parent
+  run's assembled output; each segment keeps its own History run, native engine receipt and
+  duration contract, and the parent receipt records the plan, every segment's requested/actual
+  durations and frames, the SuperDirector and per-segment Prompt Generator timings and the
+  assembled duration.
 
 The production controls are Riverfield routing inputs: they never reach the native argv, and the
 per-segment executions use exactly the same V8 model stack, DWD adapter, attention profile and audio

@@ -69,40 +69,59 @@ the requested clip duration and `frame_count` is the requested clip frame count,
 `RiverfieldEpisodeInstructions` formula. The actual V8 frame formula for RiverFlash is
 `max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17` (Python round-half-even).
 
-## Multi-segment SuperPrompt production (native RiverFlash)
+## SuperDirector multi-segment production (native RiverFlash)
 
-With `superprompt: true` on a native RiverFlash H3 app, ONE brief plus the complete segment
-configuration is compiled in ONE SuperPrompt execution:
+With `superprompt: true` on a native RiverFlash H3 app, the production runs the SuperDirector
+pipeline — episode planning and native MiniMax H3 prompt writing are separate generations, the
+successful manual experiment reproduced:
 
-- `h3ProductionPlan` (`server/prompt-compilers.ts`) derives the authoritative plan: integer total
-  `episode_seconds` (V8 `int()` semantics), `segment_frames = nativeFramesForSeconds(segment_duration)`
-  and `segment_count = max(1, (episode_seconds*24 + segment_frames - 1) // segment_frames)` — the
-  exact V8 episode arithmetic. A client-supplied `segment_count` must agree with the derivation.
-  Example: 60 s total at 15 s segments → 362-frame clips (15.083 s snapped), 4 segments, final story
-  beat at ~14.750 s inside the final clip, 1448 assembled frames (60.333 s).
-- `prepareSuperPromptProductionRequest` (`server/superprompt-compiler.ts`) builds the identical V8
-  `RiverfieldEpisodeInstructions` system/user prompts, now requesting exactly N ordered `<<<CLIP>>>`
-  blocks for the whole episode. The selected guide depends on the conditioning mode (node 47 Ref2VA
-  with the ordered reference images, node 226 shared T2VA/FL2VA/I2VA/L2VA with none). Pure T2VA
-  stays pure T2VA: no reference images, conditioning frames or visual validators are invented.
-- `parseProductionEnvelope` validates the V8 envelope against the planned segment count; every clip
-  must start with `[Shot 1]`.
-- `stitchSegmentPrompts` applies the exact V8 `SimplePromptBatcher` semantics — the same shared
-  `prepend + ", " + clip + ", " + append` wrap around every ordered clip — and adapts each segment
-  prompt to an independent native RiverFlash execution instead of flattening the production into
-  one inference. Continuity (characters, clothing, voices, environments, props, lighting,
-  narrative, dialogue/ambience/music, transitions) is planned by the single compilation; each
-  segment remains independently renderable.
-- The transport output budget scales with the segment count (`max(8192, segments × 2048)`, V8 max
-  32768); the sampling settings themselves never change.
+1. **SuperDirector** (`buildSuperDirectorUserPrompt` + `SUPER_DIRECTOR_SYSTEM_PROMPT`,
+   `server/superprompt-compiler.ts`) receives the complete creative brief plus the production
+   configuration and, in ONE Qwen3.8-27B TextGenerateV2 generation, produces a shared creative
+   context (artistic direction, permanent character descriptions, recurring environments, common
+   sound direction) and one ordinary creative brief per segment describing only its local
+   narrative events. It never writes native H3 content: no shot syntax, speaker IDs, dialogue
+   tags, reference labels or native multimodal output sections. Future narrative revelations,
+   scene-specific props and temporary characters never enter the shared context.
+2. **SimplePromptBatcher** (`stitchBriefsBatched`) combines the identical shared context with each
+   individual segment brief using the exact V8 node format (`prepend + ", " + prompt`, append
+   empty); each combined brief is one self-contained input.
+3. **Original Prompt Generator** — each combined brief is processed independently (ONE generation
+   per segment) with the authoritative, completely unchanged original system prompt for the
+   conditioning mode: `H3_ORIGINAL_SYSTEM_PROMPT_REF2VA` ("ref2va minimax h3 sytem.txt", SHA-256
+   `ef666368…`) or `H3_ORIGINAL_SYSTEM_PROMPT_SHARED` ("fl2va et t2v et i2v minimax.txt",
+   SHA-256 `f5958e56…`), embedded byte-for-byte in `server/superprompt-guides.ts`. The generator
+   "responds only by the prompt nothing else": its output IS the native H3 prompt (T2VA form with
+   `integrated_multimodal_description`/`overall_soundscape`/`non_diegetic_music`, or the six
+   Ref2VA sections) and goes to RiverFlash verbatim — no envelope, no stitching, no rewriting.
+4. **RiverFlash** executes each native prompt verbatim (existing per-segment jobs), then the
+   existing lossless assembly produces the final film.
 
-Execution (`startRiverFlashProduction`, `server/server.ts`): the parent job records the compilation
-once, then renders the segments sequentially — each segment is an independent child History run with
-its own native RiverFlash receipt, duration contract and output — and finally assembles the ordered
-clips with the existing Riverfield assembly (`MediaTools.concatMany`, lossless `-c copy` concat with
-per-segment planned-frame validation). The assembled film is the parent run's output; segment runs
-stay individually inspectable in History and are referenced from the parent receipt. SuperPrompt is
-never called per segment, briefs are never split, and a narrative segment is not a camera shot.
+The production plan stays authoritative and server-derived: `h3ProductionPlan`
+(`server/prompt-compilers.ts`) computes integer total `episode_seconds` (V8 `int()` semantics),
+`segment_frames = nativeFramesForSeconds(segment_duration)` and
+`segment_count = max(1, (episode_seconds*24 + segment_frames - 1) // segment_frames)` — the exact
+V8 episode arithmetic; a client-supplied `segment_count` must agree. Example: 60 s total at 15 s
+segments → 362-frame clips (15.083 s snapped), 4 segments, 1448 assembled frames (60.333 s). Pure
+T2VA stays pure T2VA: no reference images, conditioning frames or visual validators are invented;
+Ref2VA productions pass the ordered reference images to the Prompt Generator (guide node 47),
+shared modes pass none (node 226). The transport output budget scales only the SuperDirector
+generation with the segment count (`max(8192, segments × 2048)`, V8 max 32768); the sampling
+settings never change.
+
+Execution (`startRiverFlashProduction`, `server/server.ts`): the parent job records the
+compilation once (additive `pipeline`, `super_director` and `prompt_generator` evidence in the
+compilation record), then renders the segments sequentially — each segment is an independent child
+History run with its own native RiverFlash receipt, duration contract and output — and finally
+assembles the ordered clips with the existing Riverfield assembly (`MediaTools.concatMany`,
+lossless separated-streams concat with per-segment planned-frame validation). The assembled film
+is the parent run's output; segment runs stay individually inspectable in History and are
+referenced from the parent receipt. Briefs are never split per segment before planning, a
+narrative segment is not a camera shot, and no validator, repair loop or extra agent exists.
+
+The legacy V8 episode-envelope flow (`prepareSuperPromptProductionRequest`,
+`parseProductionEnvelope`, `stitchSegmentPrompts`) remains as the canonical V8 primitive and still
+serves the legacy single-clip MCP path; the SuperDirector pipeline is the production path.
 
 ## Canonical compiler model and settings
 

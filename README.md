@@ -14,12 +14,15 @@ reference images, chooses workflow parameters, inspects the actual media, decide
 is good, and assembles the final clips. For H3 video workflows Riverfield's SuperPrompt compiler
 turns the brief into the validated native conditioning prompt with the canonical local Qwen3.8 model
 and records full provenance; raw H3 syntax and compiler bypasses are rejected. The native RiverFlash
-H3 apps add a functional `superprompt` toggle shared by the GUI and MCP: on, ONE creative brief plus
-the production configuration (total duration, segment duration, server-derived segment count) is
-compiled once into every ordered segment prompt and rendered as independent native RiverFlash
-segments that are assembled losslessly into the final film; off/absent keeps the direct byte-for-byte
-native prompt path. Other families keep their declared direct inputs, and RelayVSR uses parameter
-validation only.
+H3 apps add the `superprompt` toggle shared by the GUI and MCP: on, ONE creative brief plus the
+production configuration (total duration, segment duration, server-derived segment count) runs the
+SuperDirector pipeline — ONE SuperDirector generation produces a shared creative context plus one
+ordinary creative brief per segment, the SimplePromptBatcher combines the identical shared context
+with each brief, and the original Prompt Generator writes each segment's native H3 prompt from its
+authoritative, completely unchanged system prompt; the segments render independently through native
+RiverFlash HIP and are assembled losslessly into the final film. Off/absent keeps the direct
+byte-for-byte native prompt path. Other families keep their declared direct inputs, and RelayVSR
+uses parameter validation only.
 
 ```text
 MCP:  workflows → media_search → media_inspect → run_workflow → job → assemble
@@ -600,15 +603,21 @@ Apps use the independent [RiverFlash](https://github.com/BlackRiver-AI/RiverFlas
 - **`relayvsr-upscale`** — RelayVSR x2/x4 with matching DiT + Flash VAE, default native RiverFlash
   backend (standalone or chained), original FPS/frame count/audio preserved.
 
-**SuperPrompt multi-segment production** (`superprompt: true` in the GUI or MCP `workflow_parameters`,
-native backend only): `duration` is the total production duration and `segment_duration` the requested
-segment length; Riverfield derives the segment count with the exact V8 episode arithmetic (60 s at
-15 s segments → 4 × 362-frame clips), compiles the ONE brief into every ordered segment prompt in a
-single V8 SuperPrompt execution with global continuity, renders each segment as an independent native
-RiverFlash run on the exact frame grid (each with its own receipt, duration contract and History
-entry) and assembles the ordered clips losslessly with the existing Riverfield concat assembly. The
-final film is the parent run's assembled output; the parent receipt records the plan, per-segment
-requested/actual durations, the one-time compilation time and the assembled duration. See
+**SuperDirector multi-segment production** (`superprompt: true` in the GUI or MCP
+`workflow_parameters`, native backend only): `duration` is the total production duration and
+`segment_duration` the requested segment length; Riverfield derives the segment count with the
+exact V8 episode arithmetic (60 s at 15 s segments → 4 × 362-frame clips). ONE SuperDirector
+generation turns the brief into a shared creative context (artistic direction, permanent
+characters, recurring environments, common sound direction) plus one ordinary creative brief per
+segment — never native H3 content; the SimplePromptBatcher combines the identical shared context
+with each brief; the original Prompt Generator then processes each combined brief independently
+with its authoritative, completely unchanged system prompt and emits the native H3 prompt itself,
+which RiverFlash executes verbatim. Each segment is an independent native RiverFlash run on the
+exact frame grid (its own receipt, duration contract and History entry), and the ordered clips are
+assembled losslessly with the existing Riverfield assembly. The final film is the parent run's
+assembled output; the parent receipt records the plan, per-segment requested/actual durations, the
+SuperDirector and per-segment Prompt Generator timings and the assembled duration. Episode planning
+and native prompt writing are never a single generation. See
 [`docs/superprompt-compiler.md`](docs/superprompt-compiler.md).
 
 Both H3 apps keep `backend: "comfyui"` as an **explicit** alternative for the existing ComfyUI
