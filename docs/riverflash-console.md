@@ -30,7 +30,11 @@ The Riverfield web UI top bar includes a local-only "RiverFlash Console (local)"
   - Overview — job metadata, preview, output references with hashes, settings, duration contract.
   - Prompt & compiler — original creative brief, augmented brief, compiled H3 prompt, compiler
     implementation/version/guide/source commit/mode, compiler model and sampling parameters, guide
-    and prompt hashes, timing, validation, normalization and ordered reference SHA-256s.
+    and prompt hashes, timing, validation, normalization and ordered reference SHA-256s. For a
+    SuperPrompt multi-segment production it also shows the derived plan (total/segment durations,
+    segment count), the one-time compilation time, `Segment k/N` progress, each segment's
+    requested/actual duration and frames with a link to its own segment run, every ordered native
+    segment prompt and the final assembled film measurements.
   - Receipt & duration — immutable generation receipt JSON and duration-contract card.
   - Timings & logs — H3 DWD vs RelayVSR vs ComfyUI timing labels, engine stage rows, structured log
     progress table, perf fields and recent events.

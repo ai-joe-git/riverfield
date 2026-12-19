@@ -591,6 +591,11 @@ function mapToComfyUIH3(values: Values): Values {
   const mapped: Values = { ...values };
   delete mapped.backend;
   delete mapped.upscale;
+  // SuperPrompt production controls belong to the Riverfield orchestrator; the explicit
+  // ComfyUI alternative workflow does not declare them.
+  delete mapped.superprompt;
+  delete mapped.segment_duration;
+  delete mapped.segment_count;
   const stepsRaw = Number(values.steps ?? 2);
   return {
     ...mapped,
@@ -632,7 +637,9 @@ export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: 
   if (selected !== "riverflash") throw new InputError(`backend: expected riverflash or comfyui; got ${selected}`);
   if (isH3RiverFlashProfile(app.riverflash.profile)) {
     const profile = app.riverflash.profile;
-    const allowed = new Set(["backend", "prompt", "aspect", "megapixels", "duration", "seed", "steps", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer"]);
+    // superprompt/segment_duration/segment_count are Riverfield production control inputs:
+    // they drive the server-side multi-segment orchestrator, never the native argv.
+    const allowed = new Set(["backend", "prompt", "aspect", "megapixels", "duration", "seed", "steps", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer", "superprompt", "segment_duration", "segment_count"]);
     if (profile === "h3-fl2va-dwd2step-v8") {
       allowed.add("first_frame"); allowed.add("last_frame");
     } else {

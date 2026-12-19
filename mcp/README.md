@@ -6,15 +6,18 @@ Riverfield's MCP is a small execution surface. The external agent writes the sto
 creative brief, chooses the characters, locations, reference images and workflow parameters,
 inspects the actual media, decides whether a result is good, and chooses the final clips.
 
-For H3 video workflows, Riverfield runs the mandatory exact V8 SuperPrompt flow for MCP/execution-only
-creative briefs: the external agent submits a plain creative brief (and ordered references when
-relevant), and the raw Qwen3.8-27B text generator uses the V8 guide (node 47 Ref2VA or node 226
-shared FL2VA/I2VA/T2VA), the V8 model settings and the exact RiverfieldEpisodeInstructions prompt
-to produce the V8 production envelope, stitched with SimplePromptBatcher behavior and passed
-through unchanged. There is no semantic validation, normalization, prompt guard, repair or retry of
-the generated prompt; the receipt records brief, raw output, compiled prompt, guide/envelope
-hashes, exact model settings and timings. Compiler bypass fields are rejected. The prompt field in
-manual GUI `/api/apps/:id/run` is the direct generated H3 prompt and is submitted byte-for-byte
+For H3 video workflows, Riverfield runs the exact V8 SuperPrompt flow: the external agent submits a
+plain creative brief (and ordered references when relevant), and the raw Qwen3.8-27B text generator
+uses the V8 guide (node 47 Ref2VA or node 226 shared FL2VA/I2VA/T2VA), the V8 model settings and
+the exact RiverfieldEpisodeInstructions prompt to produce the V8 production envelope, stitched with
+SimplePromptBatcher behavior and passed through unchanged. There is no semantic validation,
+normalization, prompt guard, repair or retry of the generated prompt; the receipt records brief, raw
+output, compiled prompt(s), guide/envelope hashes, exact model settings and timings. Compiler
+bypass fields are rejected. The native RiverFlash H3 apps additionally expose a functional
+`superprompt` toggle shared by the GUI and MCP: on, ONE brief plus the production configuration
+(total duration, segment duration, server-derived segment count) is compiled once into every ordered
+segment prompt and rendered as independent native segments that are assembled losslessly; off (or
+absent on a manual GUI run), the prompt is the direct generated H3 prompt submitted byte-for-byte
 without the compiler or rewriting. Other model families keep their declared direct inputs;
 RelayVSR uses parameter validation only.
 
@@ -134,10 +137,24 @@ creative brief; for other workflows it is the declared workflow prompt passed di
   passed through unchanged with no semantic validation, normalization, prompt guard, repair or
   retry; `job.compilation` and the receipt record brief, raw output text/hashes, compiled prompt,
   guide/envelope hashes, exact model settings, timings and reference metadata.
-- **Manual GUI is direct.** A normal browser/API `POST /api/apps/:id/run` without the MCP marker does
-  not invoke the SuperPrompt compiler and submits the typed H3 prompt byte-for-byte (no prompt guard
-  or rewriting for RiverFlash). The app `prompt` input is therefore a direct generated H3 prompt;
-  MCP `prompt`/`creative_brief.brief` is a creative brief.
+- **SuperPrompt multi-segment production (native RiverFlash).** The two native RiverFlash H3 apps
+  expose a functional `superprompt` toggle. With `workflow_parameters: { "superprompt": true,
+  "duration": 60, "segment_duration": 15 }` ONE creative brief becomes a complete production:
+  Riverfield derives the segment count itself (60 s at 15 s segments -> 4 segments of 362 frames,
+  a supplied `segment_count` must agree), compiles the whole brief in ONE SuperPrompt execution into
+  every temporally ordered segment prompt with global continuity, renders each segment
+  independently through native RiverFlash HIP and assembles the final film losslessly in order.
+  The parent job returns immediately; `job` exposes compilation status, `riverflash_production`
+  (plan, `Segment k/N` progress, per-segment requested/actual durations and frames, segment run
+  references) and the final assembled output in the receipt. `superprompt: false` submits the
+  prompt as a direct native clip (no compilation); an explicit `false` never compiles even through
+  MCP. Multi-segment production is native-only: `backend: "comfyui"` with a multi-segment plan is
+  rejected with `SUPERPROMPT_PRODUCTION_NATIVE_ONLY`.
+- **Manual GUI is direct.** A normal browser/API `POST /api/apps/:id/run` without the MCP marker and
+  without the SuperPrompt toggle does not invoke the compiler and submits the typed H3 prompt
+  byte-for-byte (no prompt guard or rewriting for RiverFlash). The app `prompt` input is therefore
+  a direct generated H3 prompt; MCP `prompt`/`creative_brief.brief` is a creative brief. The GUI
+  toggle and MCP share the same backend execution path and behavioral contract.
 - **Rejected H3 bypasses.** Alternate prompt fields, `prompt_enhancer`, `prompt_mode`,
   `writer_backend`, `system_prompt`, `enhancer_model`, compiled/native prompt fields, internal `__*`
   fields, `segment_windows`, presets and unknown fields are rejected before a job is created. The
@@ -179,12 +196,17 @@ creative brief; for other workflows it is the declared workflow prompt passed di
 Return one execution job's real state, progress, errors, output files and absolute media URLs,
 production scope and production asset IDs, plus when present:
 
-- `compilation` — brief, raw output and hashes, compiled H3 prompt, V8 guide/source/guide-node/
-  envelope/model/sampling hashes/config, references and timing (no semantic validation/normalization);
+- `compilation` — brief, raw output and hashes, compiled H3 prompt (and `compiled_prompts` for a
+  production), V8 guide/source/guide-node/envelope/model/sampling hashes/config, references and
+  timing (no semantic validation/normalization);
+- `riverflash_production` — for a SuperPrompt multi-segment production: the derived plan (total and
+  segment durations, segment count), `Segment k/N` progress, per-segment requested/actual durations
+  and frames with each segment run's History reference, and the final assembly measurements;
 - `duration_contract` — requested vs actual duration, tolerance, coverage, policy and warning;
 - `receipt` — immutable generation receipt with backend, engine revision, parameters, timings
   (`engine_kind`/`stage_labels` distinguishing H3 DWD vs RelayVSR), output hash/metadata and parsed
-  logs; compiled H3 receipts include the compilation record.
+  logs; compiled H3 receipts include the compilation record and a production receipt records every
+  segment plus the one-time SuperPrompt compilation time.
 
 Set `cancel: true` to ask the scheduler/backend to stop it when possible. A failed job is reported as
 failed; a backend success whose output download fails, that produces no media, or that violates a

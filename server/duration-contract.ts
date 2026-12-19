@@ -122,11 +122,30 @@ export function buildDurationContract(input: {
   output: { file: string; type: string };
   policy?: DurationPolicy;
   fpsHint?: number;
+  /** Additive: a multi-segment SuperPrompt production plan. The assembled film is exact by
+   *  construction — segmentCount segments, each exactly nativeFramesForSeconds(segment) frames,
+   *  verified per segment at render time — so the contract compares the assembled output with
+   *  the plan instead of a single-clip grid snap. */
+  productionPlan?: {
+    requestedSeconds: number;
+    segmentRequestedSeconds: number;
+    segmentFrames: number;
+    segmentCount: number;
+    expectedFrames: number;
+    expectedSeconds: number;
+  };
 }): DurationContract {
   const actualSeconds = Number(input.actualSeconds);
   if (!Number.isFinite(actualSeconds) || actualSeconds < 0)
     throw new Error(`DURATION_CONTRACT_INVALID: unmeasurable actual duration ${String(input.actualSeconds)}.`);
-  const resolved = resolveDurationInput(input.app, input.values);
+  const plan = input.productionPlan;
+  const resolved: DurationInput | null = plan ? {
+    inputId: "duration", boundField: "duration", semantics: "exact",
+    requestedSeconds: plan.requestedSeconds, requestedFrames: plan.expectedFrames,
+    expectedSeconds: plan.expectedSeconds, expectedFrames: plan.expectedFrames,
+    snapDeltaSeconds: plan.expectedSeconds - plan.requestedSeconds, fps: 24,
+    grid: `5+17n per segment x ${plan.segmentCount} segment(s)`,
+  } : resolveDurationInput(input.app, input.values);
   const fps = finitePositive(input.fpsHint) ?? resolved?.fps ?? 0;
   const actualFrames = fps > 0 ? Math.round(actualSeconds * fps) : null;
   if (!resolved) {

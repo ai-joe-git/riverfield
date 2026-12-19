@@ -19,6 +19,7 @@
         "V8 attention profile (v8 SLA + BlockSparse stack)",
         "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step/4-step DWD adapters + Qwen3.8-27B W4A8 + Plato key + Lynnreal light VAE",
         "true multi-reference Ref2VA conditioning with independent reference images passed as separate --ref inputs",
+        "SuperPrompt toggle: off = direct native clip; on = ONE V8 SuperPrompt compilation (Ref2VA guide + your references) of the whole brief into every ordered segment prompt, independent native segment renders and lossless ordered assembly",
         "pi-Flow steps 2 or 4, shift 12/3, CFG 1.0, native synchronized audio",
         "no video VAE decoder; SolH3DWDHead direct pixel decode",
         "0.5 MP default at 16:9 snapped to 32 px; native H3 frame grid",
@@ -67,7 +68,7 @@
       "type": "textarea",
       "label": "Prompt",
       "required": true,
-      "help": "Manual GUI / direct API submissions pass this prompt byte-for-byte to RiverFlash. MCP executions treat it as a plain creative brief and run the exact V8 SuperPrompt flow first. For direct H3 prompts, use six Ref2VA sections and define each <Subject N> against its own <Picture N>."
+      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (six Ref2VA sections, each <Subject N> defined against its own <Picture N>). SuperPrompt on: one complete creative brief for the whole production — Riverfield compiles it once with the exact V8 SuperPrompt flow (Ref2VA guide) into every ordered segment prompt with global continuity."
     },
     {
       "id": "image1",
@@ -166,7 +167,35 @@
       "label": "Duration (s)",
       "default": 10,
       "step": 0.1,
-      "help": "Any positive duration is accepted. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
+      "help": "SuperPrompt off: the length of the single clip. SuperPrompt on: the TOTAL production duration, divided into segments by segment_duration. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
+    },
+    {
+      "id": "superprompt",
+      "type": "toggle",
+      "label": "SuperPrompt production",
+      "default": false,
+      "control": true,
+      "help": "Off: the prompt is a complete native H3 prompt rendered directly as one clip. On: the prompt is ONE complete creative brief for the whole production; Riverfield compiles it once with the exact V8 SuperPrompt flow (Ref2VA guide, your ordered reference images) into every ordered segment prompt (global continuity), renders each segment independently through native RiverFlash HIP and assembles the final film losslessly in order."
+    },
+    {
+      "id": "segment_duration",
+      "type": "number",
+      "label": "Segment duration (s)",
+      "default": 10,
+      "min": 0.25,
+      "step": 0.1,
+      "control": true,
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "Requested length of every segment when SuperPrompt is on (e.g. 15 s snaps to 362 frames = 15.083 s on the native grid). Requested and actual segment durations are recorded per segment."
+    },
+    {
+      "id": "segment_count",
+      "type": "number",
+      "label": "Segments (calculated)",
+      "control": true,
+      "derived": true,
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "Calculated by Riverfield from the total duration and the segment duration with the exact V8 episode arithmetic (e.g. 60 s total at 15 s segments = 4 segments). The server is authoritative; a supplied value must agree. Display only."
     },
     {
       "id": "steps",
@@ -333,5 +362,5 @@
       "optional": true
     }
   ],
-  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, parameters, timings, file hash and output metadata. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow."
+  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, parameters, timings, file hash and output metadata. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow. SuperPrompt production (superprompt=true) compiles ONE creative brief plus the complete segment configuration in a single exact V8 SuperPrompt execution with the Ref2VA guide and the ordered reference images, yields every temporally ordered segment prompt with global continuity, renders each segment as an independent native RiverFlash clip on the exact frame grid and assembles the ordered segments losslessly with the existing Riverfield concat implementation; the final film is the run's assembled output and segment runs stay individually inspectable in History."
 }

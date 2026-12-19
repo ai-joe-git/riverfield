@@ -1,11 +1,17 @@
 // Mandatory H3 SuperPrompt compilation layer (exact V8 flow).
 //
-// MCP/execution-only H3 creative briefs are compiled with the installed V8 production flow:
+// H3 creative briefs are compiled with the installed V8 production flow:
 // - the selected V8 system guide (node 47 Ref2VA, node 226 shared FL2VA/I2VA/T2VA)
 // - the exact V8 output format + production rules from ComfyUI-Riverfield-SuperPrompt
 // - the exact RiverfieldEpisodeInstructions system/user prompt construction
 // - the raw Qwen3.8-27B TextGenerateV2 generator with the V8 model settings
 // - the exact RiverfieldEpisodeJSON envelope parser and SimplePromptBatcher stitching
+//
+// Multi-segment production: one brief plus the complete segment plan (integer total duration and
+// snapped per-clip frames) is compiled in ONE execution. The V8 episode arithmetic (segmentCount,
+// final-beat timing) is exact; SimplePromptBatcher semantics wrap every ordered clip with the same
+// shared prepend/append, and Riverfield adapts each segment prompt to an independent native
+// RiverFlash execution instead of flattening the production into one inference.
 //
 // There is no semantic validation, normalization, dialogue metadata, guard/rewriter, repair or
 // retry. The generated V8 production envelope is stitched and passed through unchanged.
@@ -65,6 +71,14 @@ export type CompilationRequest = {
   seconds: number;
   frames: number;
   references: CompilerReference[];
+  /** Additive multi-segment production: the exact V8 episode plan (integer total seconds and the
+   *  snapped per-clip frame count). One compilation yields every ordered segment prompt together.
+   *  Absent = the legacy single-clip request (seconds/frames describe that one clip). */
+  production?: {
+    episodeSeconds: number; segmentFrames: number; segmentCount: number;
+    /** The caller-requested (pre-snap) segment duration, recorded per segment. */
+    segmentRequestedSeconds?: number;
+  };
 };
 
 export type CompilationRecord = {
@@ -88,27 +102,38 @@ export type CompilationRecord = {
     id: string;
     backend: "comfyui-prompt-enhancer-graph";
     max_output_tokens: number;
-    request_parameters: typeof COMPILER_REQUEST_PARAMETERS;
+    request_parameters: Record<string, unknown>;
   };
   brief: string;
   brief_sha256: string;
   compiled_prompt: string;
   compiled_prompt_sha256: string;
+  /** Additive: every stitched segment prompt in production order (single-clip runs: one entry).
+   *  compiled_prompt stays the first stitched clip for compatibility with existing receipts. */
+  compiled_prompts?: string[];
   raw_output_sha256: string;
   raw_output_chars: number;
   raw_output: string;
-  envelope: { prepend_sha256: string; clip_sha256: string; append_sha256: string };
+  envelope: { prepend_sha256: string; clip_sha256: string; append_sha256: string; clip_sha256s?: string[] };
   references: CompilerReference[];
+  /** Additive production evidence: one row per compiled segment, in temporal order. */
+  segments?: Array<{
+    index: number; prompt_sha256: string; prompt_chars: number;
+    requested_segment_seconds: number; planned_frames: number; planned_seconds: number;
+  }>;
   timeline: {
     requested_seconds: number; frame_count: number; fps: number; compiled_clip_seconds: number;
-    clip_count: 1; expected_segments: 1;
+    clip_count: number; expected_segments: number;
+    /** Additive multi-segment production timeline facts. */
+    episode_seconds?: number; segment_requested_seconds?: number; segment_duration_seconds?: number;
+    final_clip_remaining_seconds?: number; assembled_frame_count?: number; assembled_seconds?: number;
   };
   timing: { compile_ms: number; model_call_ms: number };
   // Flat aliases used by receipts and external inspectors.
   compiler_version: typeof COMPILER_VERSION;
   system_prompt_version: typeof COMPILER_GUIDE_VERSION;
   compiler_model: string;
-  compiler_config: typeof COMPILER_REQUEST_PARAMETERS;
+  compiler_config: Record<string, unknown>;
   compile_ms: number;
 };
 
@@ -271,6 +296,36 @@ export type PrepareSuperPromptRequestInput = {
   frames: number;
 };
 
+/** The exact V8 system prompt for a conditioning mode: native guide + production rules + mode text.
+ *  Shared by the single-clip and multi-segment production request builders. */
+function superPromptSystem(mode: H3CompilerMode): { system: string; guideNode: 47 | 226; nativeGuideSha256: string; systemPromptSha256: string } {
+  const ref2va = mode === "ref2va";
+  const guide = ref2va
+    ? { text: H3_GUIDE_REF2VA, sha256: H3_GUIDE_REF2VA_SHA256, node: H3_GUIDE_NODE_REF2VA as 47 }
+    : { text: H3_GUIDE_T2VA, sha256: H3_GUIDE_T2VA_SHA256, node: H3_GUIDE_NODE_FL2VA_I2V as 226 };
+  const modeText = ref2va ? REF2VA_MODE_TEXT : SHARED_MODE_TEXT;
+  const system = "PRODUCTION MODE: use the plain-text output envelope at the end of this system prompt. "
+    + "The native guide below determines shot content, not the outer response format.\n\n"
+    + guide.text + "\n\n" + H3_PRODUCTION_RULES + "\n\n" + modeText
+    + "\nReturn the production envelope only: <<<PREPEND>>> through <<<END>>>.";
+  return { system, guideNode: guide.node, nativeGuideSha256: guide.sha256, systemPromptSha256: sha256(system) };
+}
+
+/** Exact V8 episode arithmetic (ComfyUI-Riverfield-SuperPrompt RiverfieldEpisodeInstructions):
+ *  n = (episode_seconds * FPS + frame_count - 1) // frame_count over integers, every generated clip
+ *  is frame_count frames, and the final story beat sits `remaining` seconds into the final clip. */
+export function superPromptEpisodePlan(episodeSeconds: number, segmentFrames: number): {
+  segmentCount: number; segmentDurationSeconds: number; remainingSeconds: number;
+} {
+  if (!Number.isInteger(episodeSeconds) || episodeSeconds < 1)
+    throw new InputError("H3 compiler requires an integer episode duration in seconds (V8 episode_seconds semantics).");
+  if (!Number.isInteger(segmentFrames) || segmentFrames < 5)
+    throw new InputError("H3 compiler requires a positive integer frame count.");
+  const segmentCount = Math.max(1, Math.floor((episodeSeconds * COMPILER_FPS + segmentFrames - 1) / segmentFrames));
+  const segmentDurationSeconds = segmentFrames / COMPILER_FPS;
+  return { segmentCount, segmentDurationSeconds, remainingSeconds: episodeSeconds - (segmentCount - 1) * segmentDurationSeconds };
+}
+
 /** Recreate the exact V8 RiverfieldEpisodeRequest + RiverfieldEpisodeInstructions prompts.
  *  The single requested clip uses episode_seconds = min(requested, snapped clip seconds) and
  *  frame_count = the snapped clip frames, so V8's expected_segments formula yields exactly 1. */
@@ -294,14 +349,7 @@ export function prepareSuperPromptRequest(input: PrepareSuperPromptRequestInput)
   const duration = input.frames / COMPILER_FPS;
   const remaining = episodeSeconds - (n - 1) * duration;
   const ref2va = input.mode === "ref2va";
-  const guide = ref2va
-    ? { text: H3_GUIDE_REF2VA, sha256: H3_GUIDE_REF2VA_SHA256, node: H3_GUIDE_NODE_REF2VA as 47 }
-    : { text: H3_GUIDE_T2VA, sha256: H3_GUIDE_T2VA_SHA256, node: H3_GUIDE_NODE_FL2VA_I2V as 226 };
-  const modeText = ref2va ? REF2VA_MODE_TEXT : SHARED_MODE_TEXT;
-  const system = "PRODUCTION MODE: use the plain-text output envelope at the end of this system prompt. "
-    + "The native guide below determines shot content, not the outer response format.\n\n"
-    + guide.text + "\n\n" + H3_PRODUCTION_RULES + "\n\n" + modeText
-    + "\nReturn the production envelope only: <<<PREPEND>>> through <<<END>>>.";
+  const { system, guideNode, nativeGuideSha256, systemPromptSha256 } = superPromptSystem(input.mode);
   const user = [
     "Write the complete ordered production plan for the following brief.",
     `Mode: ${ref2va ? "Ref2VA" : "text-only T2VA"}.`,
@@ -318,8 +366,51 @@ export function prepareSuperPromptRequest(input: PrepareSuperPromptRequestInput)
   return {
     system, user, expectedSegments: 1, seconds: episodeSeconds, frames: input.frames,
     durationSeconds: duration, episodeSeconds, remainingSeconds: remaining,
-    brief, originalBrief: brief, mode: input.mode, guideNode: guide.node,
-    nativeGuideSha256: guide.sha256, systemPromptSha256: sha256(system),
+    brief, originalBrief: brief, mode: input.mode, guideNode, nativeGuideSha256, systemPromptSha256,
+  };
+}
+
+export type PrepareSuperPromptProductionInput = {
+  mode: H3CompilerMode;
+  brief: string;
+  /** Integer total production duration (V8 episode_seconds semantics). */
+  episodeSeconds: number;
+  /** Snapped native frame count of every segment (nativeFramesForSeconds). */
+  segmentFrames: number;
+};
+
+/** One complete production request: the full creative brief plus the complete segment plan in a
+ *  single SuperPrompt execution. Returns the exact V8 episode arithmetic (segmentCount via the
+ *  V8 formula, final-beat timing inside the final clip) and the identical RiverfieldEpisode
+ *  system/user prompt construction, now asking for N ordered clips instead of one. */
+export function prepareSuperPromptProductionRequest(input: PrepareSuperPromptProductionInput): {
+  system: string; user: string; expectedSegments: number; seconds: number; frames: number;
+  durationSeconds: number; episodeSeconds: number; remainingSeconds: number;
+  brief: string; originalBrief: string;
+  mode: H3CompilerMode; guideNode: 47 | 226; nativeGuideSha256: string; systemPromptSha256: string;
+} {
+  const brief = String(input.brief ?? "").trim();
+  if (!brief) throw new InputError("H3 compiler requires a non-empty creative brief.");
+  const { segmentCount, segmentDurationSeconds, remainingSeconds } = superPromptEpisodePlan(input.episodeSeconds, input.segmentFrames);
+  const ref2va = input.mode === "ref2va";
+  const { system, guideNode, nativeGuideSha256, systemPromptSha256 } = superPromptSystem(input.mode);
+  const user = [
+    "Write the complete ordered production plan for the following brief.",
+    `Mode: ${ref2va ? "Ref2VA" : "text-only T2VA"}.`,
+    `Requested episode: ${String(input.episodeSeconds)} seconds. Exactly ${segmentCount} clips. `
+      + `Every generated clip: ${input.segmentFrames} frames at ${COMPILER_FPS} fps (${segmentDurationSeconds.toFixed(3)} seconds). `
+      + `Final story beat at approximately ${remainingSeconds.toFixed(3)} seconds within the final clip; `
+      + "hold an intentional ending until that clip ends.",
+    "",
+    `EPISODE BRIEF:\n${brief}`,
+    "",
+    `OUTPUT: exactly ${segmentCount} <<<CLIP>>> blocks between <<<PROMPTS>>> and <<<APPEND>>>. `
+      + "Begin <<<PREPEND>>> and finish <<<END>>>.",
+  ].join("\n");
+  return {
+    system, user, expectedSegments: segmentCount, seconds: input.episodeSeconds, frames: input.segmentFrames,
+    durationSeconds: segmentDurationSeconds, episodeSeconds: input.episodeSeconds, remainingSeconds,
+    brief, originalBrief: brief, mode: input.mode, guideNode, nativeGuideSha256, systemPromptSha256,
   };
 }
 
@@ -394,6 +485,15 @@ export function stitchProductionPrompt(envelope: { prepend: string; prompts: str
   return `${envelope.prepend}${envelope.prepend ? ", " : ""}${clip}${envelope.append ? ", " : ""}${envelope.append}`;
 }
 
+/** Exact V8 SimplePromptBatcher semantics for a production batch: every clip of the batch is
+ *  wrapped with the same shared prepend/append (`prepend + ", " + clip + ", " + append`). The
+ *  V8 workflow feeds the batch to one inference; Riverfield adapts each ordered segment prompt to
+ *  an independent native RiverFlash execution instead of flattening the production into one
+ *  generation. Returns one stitched prompt per segment, in temporal order. */
+export function stitchSegmentPrompts(envelope: { prepend: string; prompts: string[]; append: string }): string[] {
+  return envelope.prompts.map((clip) => stitchProductionPrompt({ prepend: envelope.prepend, prompts: [clip], append: envelope.append }));
+}
+
 export type CompileH3Input = CompilationRequest & {
   runner: Runner;
   /** Ordered reference files matching input.references (used only in Ref2VA mode). */
@@ -402,17 +502,42 @@ export type CompileH3Input = CompilationRequest & {
 };
 
 /** Compile a creative brief with the exact V8 SuperPrompt flow. One model call; no validation,
- *  normalization, guard, repair or retry of the generated prompt. */
-export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: string; record: CompilationRecord }> {
+ *  normalization, guard, repair or retry of the generated prompt.
+ *
+ *  Without `production` this is the legacy single-clip compilation (seconds/frames describe that
+ *  one clip). With `production` the FULL brief and the complete segment configuration are compiled
+ *  in this ONE execution: the V8 production envelope plus every temporally ordered segment prompt
+ *  with global continuity, adapted to independent native RiverFlash executions. `prompts` always
+ *  holds every stitched segment prompt in order; `prompt`/`compiled_prompt` remain the first
+ *  stitched clip for compatibility with existing receipts and inspectors. */
+export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: string; prompts: string[]; record: CompilationRecord }> {
   const readiness = compilerReadiness();
   if (!readiness.ready) {
     throw new PromptCompilationError("PROMPT_COMPILER_UNAVAILABLE",
       `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
       [readiness.reason ?? "compiler unavailable"], { readiness });
   }
-  const prepared = prepareSuperPromptRequest({
-    mode: input.mode, brief: input.brief, seconds: input.seconds, frames: input.frames,
-  });
+  const production = input.production;
+  const prepared = production
+    ? prepareSuperPromptProductionRequest({
+        mode: input.mode, brief: input.brief,
+        episodeSeconds: production.episodeSeconds, segmentFrames: production.segmentFrames,
+      })
+    : prepareSuperPromptRequest({
+        mode: input.mode, brief: input.brief, seconds: input.seconds, frames: input.frames,
+      });
+  if (production && production.segmentCount !== prepared.expectedSegments)
+    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+      `PROMPT_COMPILER_FAILED: the requested segment count (${production.segmentCount}) does not match the V8 episode plan (${prepared.expectedSegments} clips for ${production.episodeSeconds}s at ${production.segmentFrames} frames).`,
+      [`episode_seconds=${production.episodeSeconds}`, `segment_frames=${production.segmentFrames}`]);
+  // The V8 default output budget (8192 tokens) covers one clip; a production envelope carries one
+  // clip block per segment, so scale the transport budget with the segment count (V8 max 32768).
+  const maxOutputTokens = production && prepared.expectedSegments > 1
+    ? Math.min(32768, Math.max(COMPILER_MAX_OUTPUT_TOKENS, prepared.expectedSegments * 2048))
+    : COMPILER_MAX_OUTPUT_TOKENS;
+  const requestParameters: Record<string, unknown> = maxOutputTokens === COMPILER_MAX_OUTPUT_TOKENS
+    ? { ...COMPILER_REQUEST_PARAMETERS }
+    : { ...COMPILER_REQUEST_PARAMETERS, max_length: maxOutputTokens };
   const started = performance.now();
   if (input.images.length !== input.references.length)
     throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
@@ -427,7 +552,7 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
     system_prompt: prepared.system,
     prompt: prepared.user,
     model: COMPILER_MODEL,
-    ...COMPILER_REQUEST_PARAMETERS,
+    ...requestParameters,
   };
   if (ref2va) for (const [index, image] of input.images.entries()) callValues[`image${index + 1}`] = image;
   const callStarted = performance.now();
@@ -445,9 +570,12 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
   if (!raw?.trim()) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
     "PROMPT_COMPILER_INVALID: the compiler returned an empty response. No video inference was started.");
   const envelope = parseProductionEnvelope(raw, prepared.expectedSegments);
-  const prompt = stitchProductionPrompt(envelope);
-  if (prompt.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
-    "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
+  const prompts = stitchSegmentPrompts(envelope);
+  for (const stitched of prompts) {
+    if (stitched.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
+  }
+  const prompt = prompts[0];
   const compileMs = Math.round((performance.now() - started) * 10) / 10;
   const record: CompilationRecord = {
     schema: "riverfield-prompt-compilation-v1",
@@ -464,17 +592,19 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
     },
     model: {
       id: COMPILER_MODEL, backend: "comfyui-prompt-enhancer-graph",
-      max_output_tokens: COMPILER_MAX_OUTPUT_TOKENS, request_parameters: COMPILER_REQUEST_PARAMETERS,
+      max_output_tokens: maxOutputTokens, request_parameters: requestParameters,
     },
     brief: prepared.brief,
     brief_sha256: sha256(prepared.brief),
     compiled_prompt: prompt,
     compiled_prompt_sha256: sha256(prompt),
+    compiled_prompts: prompts,
     raw_output_sha256: sha256(raw),
     raw_output_chars: raw.length,
     raw_output: raw,
     envelope: {
       prepend_sha256: sha256(envelope.prepend), clip_sha256: sha256(envelope.prompts[0]), append_sha256: sha256(envelope.append),
+      clip_sha256s: envelope.prompts.map((clip) => sha256(clip)),
     },
     references: input.references.map((ref, index) => ({
       slot: ref.slot, ...(ref.asset_id ? { asset_id: ref.asset_id } : {}),
@@ -482,18 +612,36 @@ export async function compileH3Prompt(input: CompileH3Input): Promise<{ prompt: 
       ...(ref.label ? { label: ref.label } : {}), ...(ref.kind ? { kind: ref.kind } : {}),
       order: index + 1, sha256: ref.sha256, bytes: ref.bytes,
     })),
+    ...(production ? {
+      segments: envelope.prompts.map((clip, index) => ({
+        index: index + 1, prompt_sha256: sha256(prompts[index]), prompt_chars: prompts[index].length,
+        requested_segment_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
+        planned_frames: production.segmentFrames,
+        planned_seconds: production.segmentFrames / COMPILER_FPS,
+      })),
+    } : {}),
     timeline: {
-      requested_seconds: input.seconds, frame_count: input.frames, fps: COMPILER_FPS,
-      compiled_clip_seconds: prepared.durationSeconds, clip_count: 1, expected_segments: 1,
+      requested_seconds: production ? production.episodeSeconds : input.seconds,
+      frame_count: prepared.frames, fps: COMPILER_FPS,
+      compiled_clip_seconds: prepared.durationSeconds,
+      clip_count: prepared.expectedSegments, expected_segments: prepared.expectedSegments,
+      ...(production ? {
+        episode_seconds: prepared.episodeSeconds,
+        segment_requested_seconds: production.segmentRequestedSeconds ?? production.segmentFrames / COMPILER_FPS,
+        segment_duration_seconds: prepared.durationSeconds,
+        final_clip_remaining_seconds: prepared.remainingSeconds,
+        assembled_frame_count: prepared.expectedSegments * prepared.frames,
+        assembled_seconds: (prepared.expectedSegments * prepared.frames) / COMPILER_FPS,
+      } : {}),
     },
     timing: { compile_ms: compileMs, model_call_ms: callMs },
     compiler_version: COMPILER_VERSION,
     system_prompt_version: COMPILER_GUIDE_VERSION,
     compiler_model: COMPILER_MODEL,
-    compiler_config: COMPILER_REQUEST_PARAMETERS,
+    compiler_config: requestParameters,
     compile_ms: compileMs,
   };
-  return { prompt, record };
+  return { prompt, prompts, record };
 }
 
 export function compilationErrorBody(error: PromptCompilationError) {

@@ -43,7 +43,8 @@ order. `h3-fl2va-riverflash` mirrors `MiniMaxH3ImageToVideo`: prompt + optional 
 `last_frame` (neither = T2VA, first-only = I2VA, last-only = L2VA, both = FL2VA), passed as
 `--first-frame` / `--last-frame`; it accepts no Ref2VA reference images. Both expose explicit
 `backend` (`riverflash` default or `comfyui`), aspect, megapixels, duration, steps 2/4, seed 42
-default, RelayVSR upscale/detail.
+default, RelayVSR upscale/detail, and the SuperPrompt production controls (`superprompt` toggle,
+`segment_duration`, derived `segment_count`) described below.
 
 The full V8 argv order is:
 `render --checkpoint minimax_h3_fl2va_pruned_int8_convrot.safetensors --quant dit=int8 --quant
@@ -64,6 +65,29 @@ The RelayVSR app accepts the existing x2/x4 DiT + Flash VAE checkpoint pair (mis
 rejected before dispatch), a `detail` value in `[0, 1]` and a seed. Native output dimensions are
 `input_width * factor` by `input_height * factor`; frame count, FPS and audio presence are validated
 against the input.
+
+## SuperPrompt multi-segment production
+
+Both H3 RiverFlash apps expose a functional `superprompt` toggle (GUI form and MCP
+`workflow_parameters`), plus `segment_duration` and the server-derived `segment_count`:
+
+- `superprompt` off/absent: the supplied native H3 prompt runs directly as one clip (existing
+  single-clip behavior, byte-for-byte, no compilation).
+- `superprompt` on: `duration` is the TOTAL production duration and `segment_duration` the requested
+  segment length. Riverfield derives the authoritative segment count with the exact V8 episode
+  arithmetic, compiles the ONE brief into every ordered segment prompt in a single V8 SuperPrompt
+  execution (guide selected by the conditioning mode), then renders each segment as an independent
+  native RiverFlash job on the exact frame grid and assembles the ordered clips losslessly with the
+  existing Riverfield concat assembly. The final film is the parent run's assembled output; each
+  segment keeps its own History run, native engine receipt and duration contract, and the parent
+  receipt records the plan, every segment's requested/actual durations and frames, the one-time
+  SuperPrompt compilation time and the assembled duration.
+
+The production controls are Riverfield routing inputs: they never reach the native argv, and the
+per-segment executions use exactly the same V8 model stack, DWD adapter, attention profile and audio
+path as a single-clip run. Multi-segment production is native-only; `backend: "comfyui"` with a
+multi-segment plan is rejected (`SUPERPROMPT_PRODUCTION_NATIVE_ONLY`). See
+[`docs/superprompt-compiler.md`](superprompt-compiler.md) for the compilation contract.
 
 ## Configuration
 

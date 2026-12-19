@@ -93,10 +93,15 @@ function promptingGuide(app: Any): string {
   const hasInput = (inputId: string) => inputs.some((input) => input.id === inputId);
   const contract = app.prompt_contract;
   if (contract?.required && contract.compiler_id === "superprompt-h3") {
+    const toggle = hasInput("superprompt");
+    const toggleNote = toggle
+      ? " This workflow exposes a functional SuperPrompt toggle. superprompt=true: prompt is ONE complete creative brief for the WHOLE production — Riverfield compiles it once with the exact V8 SuperPrompt flow into every temporally ordered segment prompt with global continuity (characters, environments, props, lighting, narrative, dialogue/ambience/music and transitions), renders each segment independently through native RiverFlash HIP on the exact frame grid and assembles the final film losslessly in order. Configure production through workflow_parameters: duration = TOTAL production duration, segment_duration = requested segment length; segment_count is derived by Riverfield (a supplied value must agree with the derivation). superprompt=false: prompt is the direct native H3 prompt, submitted byte-for-byte as one clip without the compiler. "
+      : "";
     return "MCP creative brief -> V8 SuperPrompt: submit a plain creative brief (non-empty text) in prompt or creative_brief.brief (story beat, characters, references, action, camera intent and any exact dialogue you want in the brief text). "
       + "Riverfield runs the mandatory V8 SuperPrompt compiler flow with the raw Qwen3.8-27B TextGenerateV2 generator and V8 model settings, selecting V8 guide node 47 (Ref2VA) when reference images are supplied (or the Ref2VA app with references) and passing those reference images to the generator, otherwise guide node 226 (FL2VA/I2VA/T2VA) with no generator images. "
-      + "It builds the exact V8 RiverfieldEpisodeInstructions system/user prompt, parses the V8 production envelope, stitches it with SimplePromptBatcher behavior, and passes the generated prompt through unchanged with no semantic validation, normalization, guard, repair or retry. The receipt records brief, raw output/hashes, compiled prompt, guide/envelope hashes, exact model settings and timings. "
-      + "The app prompt field for manual GUI / /api/apps/:id/run is the direct generated H3 prompt and is submitted byte-for-byte without the compiler or prompt rewriting. "
+      + "It builds the exact V8 RiverfieldEpisodeInstructions system/user prompt, parses the V8 production envelope, applies SimplePromptBatcher semantics (shared prepend/append around every ordered clip) adapted to independent native segment executions, and passes the generated prompts through unchanged with no semantic validation, normalization, guard, repair or retry. The receipt records brief, raw output/hashes, compiled segment prompts, guide/envelope hashes, exact model settings and timings. "
+      + toggleNote
+      + "The app prompt field for manual GUI / /api/apps/:id/run without the toggle is the direct generated H3 prompt and is submitted byte-for-byte without the compiler or prompt rewriting. "
       + "Do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
       + (contract.compiler_ready === false ? `Compiler unavailable: ${contract.compiler_error ?? "unknown reason"}.` : "Compiler ready.");
   }
@@ -106,14 +111,12 @@ function promptingGuide(app: Any): string {
     ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
     : " The workflow submits the prompt as provided and has no prompt_enhancer input.";
   if (app.riverflash?.profile === "h3-fl2va-dwd2step-v8" || id === "h3-fl2va-riverflash") {
-    return "MCP: submit a plain creative brief in prompt or creative_brief.brief; Riverfield runs the exact V8 SuperPrompt flow with guide node 226 (FL2VA/I2VA/T2VA), no reference images passed to the generator, and passes the stitched generated prompt through unchanged. "
-      + "Manual GUI /app prompt field: direct generated H3 prompt, submitted byte-for-byte without the compiler. "
-      + "Inputs: prompt plus optional first_frame/last_frame (neither=T2VA, first-only=I2VA, last-only=L2VA, both=FL2VA; this app accepts no Ref2VA reference images). "
+    return "MCP: this native RiverFlash app exposes a functional SuperPrompt toggle. superprompt=true: submit ONE complete creative brief for the whole production in prompt or creative_brief.brief; Riverfield compiles it once with the exact V8 SuperPrompt flow (guide node 226, FL2VA/I2VA/T2VA, no reference images passed to the generator) into every temporally ordered segment prompt, renders each segment independently through native RiverFlash HIP and assembles the final film losslessly. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield. superprompt=false (or the manual GUI form): the prompt is the direct generated H3 prompt, submitted byte-for-byte as one clip without the compiler. "
+      + "Inputs: prompt plus optional first_frame/last_frame (neither=T2VA, first-only=I2VA, last-only=L2VA, both=FL2VA; this app accepts no Ref2VA reference images). Pure T2VA stays pure T2VA: no reference images or conditioning frames are ever generated automatically. "
       + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
   }
   if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark" || id === "h3-ref2va-riverflash") {
-    return "MCP: submit a plain creative brief in prompt or creative_brief.brief; Riverfield runs the exact V8 SuperPrompt flow with guide node 47 (Ref2VA) and passes the ordered independent reference images to the generator. The stitched generated prompt is passed through unchanged. "
-      + "Manual GUI /app prompt field: direct generated H3 prompt, submitted byte-for-byte without the compiler. "
+    return "MCP: this native RiverFlash app exposes a functional SuperPrompt toggle. superprompt=true: submit ONE complete creative brief for the whole production in prompt or creative_brief.brief; Riverfield compiles it once with the exact V8 SuperPrompt flow (guide node 47, Ref2VA) and passes the ordered independent reference images to the generator, yielding every ordered segment prompt with global continuity; each segment renders independently through native RiverFlash HIP and the final film is assembled losslessly. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield. superprompt=false (or the manual GUI form): the prompt is the direct generated H3 prompt, submitted byte-for-byte as one clip without the compiler. "
       + "Pass ordered independent reference images through reference_assets (up to 4, image1..image4, each passed separately as its own --ref; never composite or reorder them). "
       + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
   }
@@ -456,10 +459,10 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("run_workflow", {
     title: "Run an existing Riverfield workflow",
-    description: "Submit a workflow request. For H3 video workflows (MCP/execution-only), prompt or creative_brief.brief is a plain creative brief: Riverfield's mandatory V8 SuperPrompt flow uses the raw Qwen3.8-27B TextGenerateV2 generator with V8 model settings, V8 guide node 47 (Ref2VA with reference images) or node 226 (FL2VA/I2VA/T2VA, no generator images), exact RiverfieldEpisodeInstructions user prompt and production envelope, SimplePromptBatcher stitching, and passes the generated prompt through unchanged with no semantic validation/normalization/repair. Receipts record brief, raw output, compiled prompt, guide/envelope hashes, settings and timings. prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. The app prompt field in manual GUI is a direct H3 prompt submitted byte-for-byte without the compiler. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the job immediately; poll job.",
+    description: "Submit a workflow request. For H3 video workflows (MCP/execution-only), prompt or creative_brief.brief is a plain creative brief: Riverfield's mandatory V8 SuperPrompt flow uses the raw Qwen3.8-27B TextGenerateV2 generator with V8 model settings, V8 guide node 47 (Ref2VA with reference images) or node 226 (FL2VA/I2VA/T2VA, no generator images), exact RiverfieldEpisodeInstructions user prompt and production envelope, SimplePromptBatcher semantics adapted to independent native segment executions, and passes the generated prompts through unchanged with no semantic validation/normalization/repair. The native RiverFlash H3 apps (h3-fl2va-riverflash, h3-ref2va-riverflash) expose a functional SuperPrompt toggle: workflow_parameters superprompt=true turns ONE brief into a complete multi-segment production — pass duration as the TOTAL production duration and segment_duration as the requested segment length; Riverfield derives segment_count itself (a supplied segment_count must agree), compiles the whole brief in ONE SuperPrompt execution, renders every ordered segment independently through native RiverFlash HIP and assembles the final film losslessly. superprompt=false with a prompt submits that direct native H3 prompt byte-for-byte as one clip; omitting the field for a creative brief keeps the legacy single-clip behavior. Receipts record brief, raw output, compiled segment prompts, guide/envelope hashes, settings and timings. prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the parent job immediately; poll job for compilation status, segment progress, segment outputs and the final assembled video.",
     inputSchema: {
       workflow_id: z.string().min(1).max(160).describe("Workflow ID from workflows."),
-      prompt: z.string().max(200000).optional().describe("Creative brief for H3 workflows (plain story/character/reference/action/camera/dialogue intent, no H3 syntax), or the declared prompt for non-compiled workflows."),
+      prompt: z.string().max(200000).optional().describe("Creative brief for H3 workflows with SuperPrompt on (plain story/character/reference/action/camera/dialogue intent for the WHOLE production, no H3 syntax), the direct native H3 prompt when superprompt=false, or the declared prompt for non-compiled workflows."),
       creative_brief: z.strictObject({
         brief: z.string().max(20000).optional().describe("Plain creative brief for the exact V8 H3 SuperPrompt flow (non-empty; no H3 preprocessing is applied)."),
       }).optional().describe("Creative brief object for H3 video workflows. Mandatory V8 SuperPrompt compilation applies; unknown fields and bypasses are rejected."),
@@ -489,14 +492,26 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
     try {
       const app = await findWorkflow(workflow_id, base);
       const compilerContract = app.prompt_contract;
-      const compilerRequired = compilerContract?.required === true && compilerContract.compiler_id === "superprompt-h3";
-      if (compilerRequired && compilerContract.compiler_ready === false)
+      const values: Any = { ...(workflow_parameters ?? {}) };
+      const promptInput = app.inputs.find((input: Any) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
+      // The native RiverFlash H3 apps expose a functional SuperPrompt toggle. An explicit false
+      // selects the direct native single-clip prompt; an explicit true requests the full
+      // multi-segment production (ONE brief -> ONE SuperPrompt compilation -> N ordered native
+      // segment renders -> one lossless assembly). Omitted keeps the legacy mandatory behavior.
+      const superpromptToggle = (app.inputs as Any[]).some((input: Any) => input.id === "superprompt");
+      const superpromptSupplied = superpromptToggle && values.superprompt !== undefined;
+      const superpromptOff = superpromptSupplied && (values.superprompt === false || values.superprompt === "false");
+      const superpromptProduction = superpromptSupplied && !superpromptOff;
+      const compilerRequired = compilerContract?.required === true && compilerContract.compiler_id === "superprompt-h3" && !superpromptOff;
+      if (compilerRequired && compilerContract?.compiler_ready === false)
         throw new InputError(`PROMPT_COMPILER_UNAVAILABLE: ${compilerContract.compiler_error ?? "the mandatory SuperPrompt compiler is unavailable"}`,
           [{ code: "PROMPT_COMPILER_UNAVAILABLE", field: "workflow_id", message: "mandatory H3 compiler is unavailable" }]);
       if (!compilerRequired && creative_brief !== undefined)
         throw new InputError("creative_brief is only valid for H3 video workflows with the mandatory SuperPrompt compiler; use prompt for this workflow.");
-      const values: Any = { ...(workflow_parameters ?? {}) };
-      const promptInput = app.inputs.find((input: Any) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
+      if (superpromptOff && prompt === undefined && (promptInput === undefined || values[promptInput.id] === undefined))
+        throw new InputError("prompt is required when superprompt is disabled: it is the direct native H3 prompt submitted byte-for-byte as one clip.");
+      if (superpromptProduction && !promptInput)
+        throw new InputError(`Workflow ${app.id} has no prompt input for the SuperPrompt creative brief.`);
       if (compilerRequired) {
         if (preset) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
           [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
@@ -511,6 +526,10 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         }
       }
       let effectivePrompt: string | undefined = prompt;
+      // A direct prompt supplied through workflow_parameters still travels with the exact-byte
+      // transport when SuperPrompt is explicitly disabled.
+      if (superpromptOff && prompt === undefined && promptInput && typeof values[promptInput.id] === "string")
+        effectivePrompt = String(values[promptInput.id]);
       const structuredBrief: Any | undefined = compilerRequired && creative_brief
         ? { ...creative_brief, ...(creative_brief.brief === undefined && prompt !== undefined ? { brief: prompt } : {}) }
         : undefined;
@@ -606,7 +625,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("job", {
     title: "Inspect or cancel an execution job",
-    description: "Return the real state, progress, errors, output files and production asset IDs of a run_workflow job. Set cancel:true to ask the backend to stop it when possible. Riverfield never repairs, rewrites or retries a failed prompt automatically.",
+    description: "Return the real state, progress, errors, output files and production asset IDs of a run_workflow job. For a SuperPrompt multi-segment production the parent job additionally exposes riverflash_production (the derived segment plan, completed segment count, per-segment requested/actual durations, frames and History references, and the final assembly measurements) alongside the compilation record, the segments and final assembled output in the receipt, and the parent progress while segments render. Set cancel:true to ask the backend to stop it when possible (the running segment is stopped and the production ends). Riverfield never repairs, rewrites or retries a failed prompt automatically.",
     inputSchema: {
       job_id: z.string().min(1).max(200).describe("History job ID returned by run_workflow."),
       cancel: z.boolean().optional().describe("Request cancellation; default false."),
@@ -619,10 +638,12 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
         return text({ job_id, cancel_requested: true, ...canceled }, true);
       }
       const entry = await call(`/api/history/${encodeURIComponent(job_id)}`);
+      const render = (entry.render ?? null) as Any | null;
       return text(publicMediaUrls({
         job_id: entry.id, workflow_id: entry.app, status: entry.status, created: entry.created, started: entry.started, finished: entry.finished,
         queue: entry.queue ?? null, queue_position: entry.queue ?? null,
         ...(entry.progress ? { progress: entry.progress } : {}), ...(entry.error ? { error: entry.error } : {}),
+        ...(render && render.riverFlashProduction ? { riverflash_production: render.riverFlashProduction } : {}),
         outputs: (entry.outputs ?? []).map((output: Any) => ({ type: output.type, file: output.file, name: output.name,
           ...(output.url ? { url: output.url } : {}), ...(output.duration ? { duration: output.duration } : {}),
           ...(output.width ? { width: output.width } : {}), ...(output.height ? { height: output.height } : {}),

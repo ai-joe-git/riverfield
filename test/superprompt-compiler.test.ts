@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import {
   COMPILER_GUIDE_VERSION, COMPILER_MODEL, COMPILER_REQUEST_PARAMETERS, COMPILER_VERSION,
   PromptCompilationError, compileH3Prompt, compilerReadiness, parseProductionEnvelope,
-  prepareSuperPromptRequest, stitchProductionPrompt, superpromptCompilerApp, validateCreativeBrief,
+  prepareSuperPromptProductionRequest, prepareSuperPromptRequest, stitchProductionPrompt,
+  stitchSegmentPrompts, superPromptEpisodePlan, superpromptCompilerApp, validateCreativeBrief,
 } from "../server/superprompt-compiler.ts";
 import {
   H3_GUIDE_FL2VA, H3_GUIDE_FL2VA_SHA256, H3_GUIDE_I2VA, H3_GUIDE_I2VA_SHA256,
@@ -13,7 +14,8 @@ import {
   H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256, SUPERPROMPT_CONTRACT_SHA256, SUPERPROMPT_SOURCE,
 } from "../server/superprompt-guides.ts";
 import {
-  promptCompilerContractForApp, promptCompilerDiscovery, h3CompilerFrames, h3CompilerMode, h3CompilerReferences,
+  promptCompilerContractForApp, promptCompilerDiscovery, h3CompilerFrames, h3CompilerMode,
+  h3CompilerReferences, h3ProductionPlan,
 } from "../server/prompt-compilers.ts";
 import { loadRegistry } from "../server/registry.ts";
 import { InputError } from "../server/input-error.ts";
@@ -300,4 +302,134 @@ test("compiler registry applies V8 SuperPrompt only to H3 video apps and describ
   assert.deepEqual(h3CompilerReferences(fl2, { first_frame: { bytes: new Uint8Array([1]) }, last_frame: { bytes: new Uint8Array([2]) } }), []);
   assert.equal(promptCompilerDiscovery().h3_superprompt.compiler_id, "superprompt-h3");
   assert.match(promptCompilerDiscovery().contracts["h3-video"], /V8 SuperPrompt/);
+});
+
+// ---------------------------------------------------------------------------
+// Multi-segment SuperPrompt production (V8 episode arithmetic)
+// ---------------------------------------------------------------------------
+
+const PRODUCTION_BRIEF = "Elias returns across a rainy mountain region over four segments and quietly says in English, \"I thought I would never come back.\"";
+const FOUR_CLIP_ENVELOPE = [
+  "<<<PREPEND>>>",
+  "subject_definitions: <Subject 1> is Elias. summary: a four-segment return. retention_analysis: <Subject 1>: fully_preserved. detailed_description: hand-painted animation in cool rainy blue and warm amber.",
+  "<<<PROMPTS>>>",
+  "<<<CLIP>>>",
+  "[Shot 1] Segment one: rain falls on the wet platform as <Subject 1> waits.",
+  "<<<CLIP>>>",
+  "[Shot 1] Segment two: Elias boards the slow train as the rain eases.",
+  "<<<CLIP>>>",
+  "[Shot 1] Segment three: mountains pass the window in quiet silence.",
+  "<<<CLIP>>>",
+  "[Shot 1] Segment four: Elias steps onto the platform at last.",
+  "<<<APPEND>>>",
+  "overall_soundscape: Steady gentle rain on the canopy fading to a warm interior hush.",
+  "non_diegetic_music: A single restrained piano motive across the four segments.",
+  "<<<END>>>",
+].join("\n");
+
+test("h3ProductionPlan derives the authoritative segment count with exact V8 arithmetic", () => {
+  const app = { id: "h3-fl2va-riverflash" } as any;
+  // 60 s total at 15 s segments: 362-frame clips, 4 segments, final beat 14.750 s into the last clip.
+  const plan = h3ProductionPlan(app, { duration: 60, segment_duration: 15 });
+  assert.equal(plan.requestedTotalSeconds, 60);
+  assert.equal(plan.segmentCount, 4);
+  assert.equal(plan.segmentFrames, 362);
+  assert.equal(plan.segmentDurationSeconds, 362 / 24);
+  assert.equal(plan.finalClipRemainingSeconds, 60 - 3 * (362 / 24));
+  assert.equal(plan.assembledFrames, 1448);
+  assert.equal(plan.assembledSeconds, 1448 / 24);
+  // A client-supplied segment_count must agree with the derivation; the server stays authoritative.
+  assert.throws(() => h3ProductionPlan(app, { duration: 60, segment_duration: 15, segment_count: 3 }), /derived by Riverfield/);
+  assert.equal(h3ProductionPlan(app, { duration: 60, segment_duration: 15, segment_count: 4 }).segmentCount, 4);
+  // A total that fits inside one segment stays one segment (V8 caps a single clip).
+  const single = h3ProductionPlan(app, { duration: 10, segment_duration: 15 });
+  assert.equal(single.segmentCount, 1);
+  assert.equal(single.segmentFrames, 362);
+  assert.equal(single.episodeSeconds, 10);
+  // The V8 formula itself: n = (episode_seconds * 24 + frame_count - 1) // frame_count.
+  assert.equal(superPromptEpisodePlan(60, 362).segmentCount, 4);
+  assert.equal(superPromptEpisodePlan(10, 243).segmentCount, 1);
+  assert.throws(() => superPromptEpisodePlan(60.5, 362), /integer episode duration/);
+});
+
+test("prepareSuperPromptProductionRequest builds the exact V8 episode prompt for the whole production", () => {
+  const prepared = prepareSuperPromptProductionRequest({ mode: "t2va", brief: PRODUCTION_BRIEF, episodeSeconds: 60, segmentFrames: 362 });
+  assert.equal(prepared.expectedSegments, 4);
+  assert.equal(prepared.guideNode, 226);
+  assert.equal(prepared.episodeSeconds, 60);
+  assert.equal(prepared.frames, 362);
+  assert.match(prepared.system, /^PRODUCTION MODE: use the plain-text output envelope/);
+  assert.ok(prepared.user.startsWith("Write the complete ordered production plan for the following brief.\nMode: text-only T2VA.\n"));
+  assert.match(prepared.user, /Requested episode: 60 seconds\. Exactly 4 clips\. Every generated clip: 362 frames at 24 fps \(15\.083 seconds\)\. Final story beat at approximately 14\.750 seconds within the final clip; hold an intentional ending until that clip ends\./);
+  assert.ok(prepared.user.includes(`EPISODE BRIEF:\n${PRODUCTION_BRIEF}`));
+  assert.match(prepared.user, /OUTPUT: exactly 4 <<<CLIP>>> blocks between <<<PROMPTS>>> and <<<APPEND>>>\. Begin <<<PREPEND>>> and finish <<<END>>>\./);
+  const ref = prepareSuperPromptProductionRequest({ mode: "ref2va", brief: PRODUCTION_BRIEF, episodeSeconds: 60, segmentFrames: 362 });
+  assert.equal(ref.guideNode, 47);
+  assert.ok(ref.user.includes("Mode: Ref2VA."));
+  // One segment keeps the exact legacy single-clip episode wording.
+  const one = prepareSuperPromptProductionRequest({ mode: "t2va", brief: "A short clip.", episodeSeconds: 5, segmentFrames: 124 });
+  assert.equal(one.expectedSegments, 1);
+  assert.match(one.user, /Requested episode: 5 seconds\. Exactly 1 clips\./);
+});
+
+test("SimplePromptBatcher semantics wrap every ordered clip with the same prepend/append", () => {
+  const envelope = parseProductionEnvelope(FOUR_CLIP_ENVELOPE, 4);
+  const stitched = stitchSegmentPrompts(envelope);
+  assert.equal(stitched.length, 4);
+  for (const [index, prompt] of stitched.entries()) {
+    assert.ok(prompt.startsWith(`${envelope.prepend}, `), `segment ${index + 1} keeps the shared prepend`);
+    assert.ok(prompt.endsWith(`, ${envelope.append}`), `segment ${index + 1} keeps the shared append`);
+    assert.ok(prompt.includes(envelope.prompts[index]), `segment ${index + 1} carries its own clip in order`);
+  }
+  // The legacy single-clip stitch is unchanged and identical to the first segment stitch.
+  const single = parseProductionEnvelope(REF_ENVELOPE, 1);
+  assert.equal(stitchProductionPrompt(single), stitchSegmentPrompts(single)[0]);
+});
+
+test("compileH3Prompt compiles one production brief once into every ordered segment prompt", async () => {
+  let calls = 0;
+  let captured: any;
+  const runner = { generateText: async (app: any, values: any) => { calls += 1; captured = values; return FOUR_CLIP_ENVELOPE; } } as any;
+  const result = await compileH3Prompt({
+    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362,
+    references: [], images: [], runner,
+    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 4, segmentRequestedSeconds: 15 },
+  });
+  assert.equal(calls, 1, "the whole production compiles in exactly one model call");
+  assert.ok(String(captured.prompt).includes(PRODUCTION_BRIEF), "the full brief reached the generator");
+  assert.equal(result.prompts.length, 4);
+  assert.equal(result.prompt, result.prompts[0], "the first stitched clip stays the compatibility prompt");
+  const record = result.record;
+  assert.equal(record.timeline.expected_segments, 4);
+  assert.equal(record.timeline.clip_count, 4);
+  assert.equal(record.timeline.requested_seconds, 60);
+  assert.equal(record.timeline.frame_count, 362);
+  assert.equal(record.timeline.assembled_frame_count, 1448);
+  assert.equal(record.compiled_prompts!.length, 4);
+  assert.equal(record.segments!.length, 4);
+  assert.equal(record.segments![0].requested_segment_seconds, 15);
+  assert.equal(record.segments![0].planned_frames, 362);
+  assert.equal(record.envelope.clip_sha256s!.length, 4);
+  assert.equal(record.compiled_prompt_sha256, sha(result.prompt));
+  // A mismatch between the requested and derived segment count is a technical failure, before any call.
+  let second = 0;
+  await assert.rejects(() => compileH3Prompt({
+    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362, references: [], images: [],
+    runner: { generateText: async () => { second += 1; return FOUR_CLIP_ENVELOPE; } } as any,
+    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 3 },
+  }), (error: unknown) => error instanceof PromptCompilationError && error.code === "PROMPT_COMPILER_FAILED");
+  assert.equal(second, 0, "no generator call happens for a mismatched plan");
+  // Large productions scale the transport output budget (V8 max 32768) without touching settings.
+  let capturedLarge: any;
+  const many = Array.from({ length: 8 }, (_, i) => `<<<CLIP>>>\n[Shot 1] Segment ${i + 1}.`).join("\n");
+  const largeEnvelope = ["<<<PREPEND>>>", "prepend", "<<<PROMPTS>>>", many, "<<<APPEND>>>", "append", "<<<END>>>"].join("\n");
+  const scaled = await compileH3Prompt({
+    mode: "t2va", brief: "A long production.", seconds: 120, frames: 362, references: [], images: [],
+    runner: { generateText: async (_app: any, values: any) => { capturedLarge = values; return largeEnvelope; } } as any,
+    production: { episodeSeconds: 120, segmentFrames: 362, segmentCount: 8 },
+  });
+  assert.equal(capturedLarge.max_length, 16384);
+  assert.equal(scaled.record.model.max_output_tokens, 16384);
+  assert.equal(scaled.record.model.request_parameters.temperature, COMPILER_REQUEST_PARAMETERS.temperature);
+  assert.equal(scaled.prompts.length, 8);
 });

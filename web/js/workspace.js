@@ -213,6 +213,7 @@ function buildForm(app, { randomSeed = false } = {}) {
   const render = isH3Director(app) ? compactEndpointLibrary(f.values,f.files) : {values:f.values,files:f.files};
   const fd = new FormData();
   for (const inp of app.inputs) {
+    if (inp.derived) continue;   // server-derived values (e.g. the calculated segment count) are never sent
     if (isMedia(inp.type)) { const x = render.files[inp.id]; if (x) fd.append(inp.id, x.file, x.file.name); continue; }
     const v = render.values[inp.id];
     if (inp.type === "toggle") { fd.append(inp.id, v ? "true" : "false"); continue; }
@@ -268,6 +269,7 @@ export async function recreate(item, { run = false } = {}) {
   const f = formFor(app);
   for (const inp of app.inputs) {
     if (isMedia(inp.type)) continue;
+    if (inp.derived) continue;   // server-derived values are recomputed, never loaded from a result
     if (item.values?.[inp.id] !== undefined && validValue(inp, asPicks(inp, item.values[inp.id]))) f.values[inp.id] = asPicks(inp, item.values[inp.id]);
     if (inp.type === "seed" && item.seed !== null && item.seed !== undefined) f.values[inp.id] = item.seed;
   }
@@ -743,8 +745,9 @@ function sideField(app, inp, f, ui, rerender) {
       box, el("p", { class: "help" }, t("ws.seed.help")));
   }
   const box = el("input", { type: inp.type === "number" ? "number" : "text", min: inp.min, max: inp.max, step: inp.step, value: f.values[inp.id] ?? "",
-    placeholder: inp.default !== undefined ? String(inp.default) : "", "aria-label": inp.label });
-  box.addEventListener("input", () => set(inp.type === "number" ? (box.value === "" ? "" : Number(box.value)) : box.value));
+    placeholder: inp.derived ? "calculated by Riverfield" : inp.default !== undefined ? String(inp.default) : "", "aria-label": inp.label,
+    disabled: Boolean(inp.derived) });
+  if (!inp.derived) box.addEventListener("input", () => set(inp.type === "number" ? (box.value === "" ? "" : Number(box.value)) : box.value));
   return el("label", { class: "field" }, el("span", { class: "lbl" }, inp.label, inp.required ? null : el("small", {}, t("ws.optional"))), box, help);
 }
 

@@ -120,10 +120,10 @@ import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
-import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
+import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
 import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference } from "./superprompt-compiler.ts";
-import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery } from "./prompt-compilers.ts";
-import { contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
+import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, h3ProductionPlan, h3SuperpromptRequested, h3SuperpromptToggleAvailable, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery, type H3ProductionPlan } from "./prompt-compilers.ts";
+import { buildDurationContract, contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
 
 const root = repoRoot();
 const INTERNAL_SECRET = process.env.RIVERFIELD_INTERNAL_SECRET || process.env.RIVERFIELD_TOKEN || "riverfield-local-internal";
@@ -134,6 +134,9 @@ type PendingCompilation = {
   promptInputId: string;
   request: CompilationRequest;
   images: FileValue[];
+  /** Additive: present when the SuperPrompt toggle is on. The ONE compilation yields every
+   *  ordered segment prompt; the orchestrator then renders each segment independently. */
+  production?: H3ProductionPlan;
 };
 const { apps, problems } = loadRegistry(root);
 for (const p of problems.filter((x) => x.severity === "error")) console.error(`[registry] ${p.app}: ${p.message}`);
@@ -2498,6 +2501,278 @@ function startRun(app: App, values: Values, preset?: string, requestKey?: string
   return history.view(entry);
 }
 
+/** One rendered segment of a SuperPrompt production, recorded on the parent run. */
+type RiverFlashSegmentRecord = {
+  index: number;
+  history_id: string;
+  file: string;
+  prompt_sha256: string;
+  prompt_chars: number;
+  requested_segment_seconds: number;
+  planned_frames: number;
+  planned_seconds: number;
+  actual_seconds: number | null;
+  actual_frames: number | null;
+  engine_revision: string | null;
+  status: "succeeded";
+};
+const RIVERFLASH_PRODUCTION_TERMINAL = new Set(["succeeded", "failed", "canceled", "expired", "lost"]);
+const productionCanceled = () => { const error = new Error("Canceled"); error.name = "Canceled"; return error; };
+
+/** Multi-segment SuperPrompt production for the native RiverFlash H3 apps:
+ *  1. ONE exact V8 SuperPrompt compilation of the whole creative brief plus the complete segment
+ *     configuration yields every temporally ordered segment prompt with global continuity;
+ *  2. each segment renders as an independent native RiverFlash run (its own History entry, receipt,
+ *     duration contract and output), sequentially through the existing admission/execution path;
+ *  3. the ordered segments are assembled losslessly with the existing Riverfield concat assembly
+ *     (MediaTools.concatMany) into the final film, which becomes this run's output.
+ *  SuperPrompt is never called per segment, briefs are never split, and the production is never
+ *  flattened into one long generation. */
+function startRiverFlashProduction(app: App, values: Values, pending: PendingCompilation, plan: H3ProductionPlan,
+  preset?: string, requestKey?: string, owner?: string,
+  meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown>; production?: RenderProductionScope },
+  options: { durationPolicy?: DurationPolicy } = {}) {
+  const entry = history.start(app, values, preset, requestKey, owner, meta);
+  // The server derives the segment count authoritatively; record the derived value on the run.
+  history.updateValues(entry, { segment_count: plan.segmentCount });
+  const controller = new AbortController();
+  runControllers.set(entry.id, controller);
+  void (async () => {
+    const segments: RiverFlashSegmentRecord[] = [];
+    try {
+      controller.signal.throwIfAborted();
+      // Phase 1 — one SuperPrompt compilation for the entire production.
+      let prompts: string[] = [];
+      await inference.run(`${app.name} — SuperPrompt compilation`, async () => {
+        history.begin(entry);
+        history.setProgressStage(entry.id, "Compiling H3 production brief (SuperPrompt)", 0, 1);
+        const compileStarted = performance.now();
+        let modelMs = 0;
+        try {
+          // The local Qwen3.8 compiler uses the shared gateway. Park Halogen first so the text
+          // model and the video engine never compete for unified memory.
+          await native.unload();
+          await halogen.parkForComfy(controller.signal);
+          const compiled = await compileH3Prompt({
+            ...pending.request,
+            production: pending.production ? {
+              episodeSeconds: pending.production.episodeSeconds,
+              segmentFrames: pending.production.segmentFrames,
+              segmentCount: pending.production.segmentCount,
+              segmentRequestedSeconds: pending.production.segmentRequestedSeconds,
+            } : undefined,
+            images: pending.images, runner: getRunner(), signal: controller.signal,
+          });
+          modelMs = compiled.record.timing.model_call_ms;
+          history.setCompilation(entry, compiled.record as unknown as Record<string, unknown>);
+          prompts = compiled.prompts;
+          history.setProgressStage(entry.id, "H3 production prompts compiled", 1, 1);
+        } catch (error) {
+          const failure = error instanceof PromptCompilationError ? {
+            schema: "riverfield-prompt-compilation-v1", status: "failed", code: error.code, error: error.message,
+            issues: error.issues, details: error.details, brief: pending.request.brief,
+            compiler_implementation: COMPILER_IMPLEMENTATION, compiler_version: COMPILER_VERSION,
+            compiler_model: COMPILER_MODEL, mode: pending.request.mode,
+            timing: { compile_ms: Math.round((performance.now() - compileStarted) * 10) / 10, model_call_ms: modelMs },
+          } : {
+            schema: "riverfield-prompt-compilation-v1", status: "failed", error: (error as Error).message || String(error),
+            brief: pending.request.brief, compiler_implementation: COMPILER_IMPLEMENTATION,
+            compiler_version: COMPILER_VERSION, compiler_model: COMPILER_MODEL, mode: pending.request.mode,
+          };
+          history.setCompilation(entry, failure);
+          throw error;
+        }
+      }, controller.signal, (position) => history.setQueue(entry.id, position));
+      if (prompts.length !== plan.segmentCount)
+        throw new Error(`RIVERFLASH_PRODUCTION_INVALID: the SuperPrompt compilation returned ${prompts.length} segment prompt(s) for a ${plan.segmentCount}-segment plan. No video inference was started.`);
+      // The production plan/progress is published on the run as it advances, so the GUI, console
+      // and MCP job tool can report the execution phase and "Segment k/N" through the existing
+      // incremental interface without ever rebuilding a job.
+      const productionRender = (completed: number, assembly?: Record<string, unknown>) => ({
+        riverFlashProduction: {
+          mode: "superprompt-multi-segment",
+          requested_total_seconds: plan.requestedTotalSeconds,
+          episode_seconds: plan.episodeSeconds,
+          segment_requested_seconds: plan.segmentRequestedSeconds,
+          segment_frames: plan.segmentFrames,
+          segment_seconds: plan.segmentDurationSeconds,
+          segment_count: plan.segmentCount,
+          completed_segments: completed,
+          final_clip_remaining_seconds: plan.finalClipRemainingSeconds,
+          assembled_frames: plan.assembledFrames,
+          assembled_seconds: plan.assembledSeconds,
+          ...(assembly ? { assembly } : {}),
+          segments,
+        },
+      });
+      // Phase 2 — independent native RiverFlash executions, strictly in production order.
+      for (let index = 0; index < plan.segmentCount; index += 1) {
+        controller.signal.throwIfAborted();
+        if (history.canceled(entry.id)) throw productionCanceled();
+        history.setRender(entry, productionRender(index));
+        const childKey = `${requestKey ?? entry.id}-segment-${index + 1}`;
+        const childValues: Values = {
+          ...values,
+          [pending.promptInputId]: prompts[index],
+          duration: plan.segmentRequestedSeconds,
+          superprompt: false,
+          prompt_enhancer: false,
+        };
+        const child = startRun(app, childValues, preset, childKey, owner, {
+          lineage: { parentEntry: entry.id, ...(requestKey ? { requestKey } : {}), segment: index + 1, of: plan.segmentCount },
+          render: { riverFlashSegment: { index: index + 1, of: plan.segmentCount, parent: entry.id, requestedTotalSeconds: plan.requestedTotalSeconds } },
+        }, { executionOnly: true, ...(options.durationPolicy ? { durationPolicy: options.durationPolicy } : {}) });
+        history.setProgressStage(entry.id, `RiverFlash segment ${index + 1}/${plan.segmentCount}`, index, plan.segmentCount);
+        for (;;) {
+          if (history.canceled(entry.id)) { runControllers.get(child.id)?.abort(); throw productionCanceled(); }
+          const done = history.get(child.id, owner);
+          history.mirrorProgress(entry.id, child.id);
+          if (!done) throw new Error(`segment ${index + 1}/${plan.segmentCount}: the render record disappeared`);
+          if (RIVERFLASH_PRODUCTION_TERMINAL.has(done.status)) {
+            if (done.status !== "succeeded") throw new Error(`segment ${index + 1}/${plan.segmentCount}: ${done.error?.message ?? done.status}`);
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          contact();
+        }
+        const childEntry = history.entry(child.id);
+        const video = childEntry?.outputs.find((output) => output.type === "video");
+        if (!childEntry || !video) throw new Error(`segment ${index + 1}/${plan.segmentCount}: the render produced no video`);
+        const segmentPath = history.file(child.id, video.file, owner ?? childEntry.owner);
+        if (!segmentPath) throw new Error(`segment ${index + 1}/${plan.segmentCount}: output ${video.file} is missing on disk`);
+        const measured = await probe(segmentPath).catch(() => null);
+        const childReceipt = (childEntry.receipt ?? null) as Record<string, unknown> | null;
+        segments.push({
+          index: index + 1, history_id: child.id, file: video.file,
+          prompt_sha256: createHash("sha256").update(prompts[index]).digest("hex"),
+          prompt_chars: prompts[index].length,
+          requested_segment_seconds: plan.segmentRequestedSeconds,
+          planned_frames: plan.segmentFrames,
+          planned_seconds: plan.segmentDurationSeconds,
+          actual_seconds: measured?.duration ?? null,
+          actual_frames: measured && measured.fps > 0 ? Math.round(measured.duration * measured.fps) : null,
+          engine_revision: typeof childReceipt?.engine_revision === "string" ? childReceipt.engine_revision : null,
+          status: "succeeded",
+        });
+        history.setProgressStage(entry.id, `Segment ${index + 1}/${plan.segmentCount} rendered`, index + 1, plan.segmentCount);
+        contact();
+      }
+      // Phase 3 — the existing Riverfield assembly: ordered lossless concat of the segment clips.
+      history.setProgressStage(entry.id, plan.segmentCount > 1 ? "Assembling rendered segments" : "Finalizing production", 0, 1);
+      const paths: string[] = [];
+      for (const record of segments) {
+        const path = history.file(record.history_id, record.file, owner);
+        if (!path) throw new Error(`segment ${record.index}: output ${record.file} is missing on disk`);
+        paths.push(path);
+      }
+      let finalPath: string;
+      if (paths.length === 1) {
+        // A single-segment production is already the final film; copying keeps one code path.
+        finalPath = paths[0];
+      } else {
+        const assembled = await media.concatMany(paths, segments.map((record) => record.planned_frames));
+        finalPath = assembled.outputs[0]?.path ?? "";
+        if (!finalPath) throw new Error("The assembled production produced no video");
+      }
+      const measured = await probe(finalPath);
+      const contract = buildDurationContract({
+        app, values: { ...values, duration: plan.requestedTotalSeconds },
+        actualSeconds: measured.duration,
+        output: { file: "out-01.mp4", type: "video" },
+        ...(options.durationPolicy ? { policy: options.durationPolicy } : {}),
+        ...(measured.fps ? { fpsHint: measured.fps } : {}),
+        productionPlan: {
+          requestedSeconds: plan.requestedTotalSeconds,
+          segmentRequestedSeconds: plan.segmentRequestedSeconds,
+          segmentFrames: plan.segmentFrames,
+          segmentCount: plan.segmentCount,
+          expectedFrames: plan.assembledFrames,
+          expectedSeconds: plan.assembledSeconds,
+        },
+      });
+      history.setRender(entry, productionRender(segments.length, {
+        mode: paths.length > 1 ? "concat-copy" : "single-segment",
+        frames: measured.fps > 0 ? Math.round(measured.duration * measured.fps) : null,
+        seconds: measured.duration, width: measured.width, height: measured.height,
+        fps: measured.fps, audio: measured.audio, format: measured.format ?? null,
+      }));
+      history.finishWith(entry, [finalPath]);
+      let done = history.entry(entry.id);
+      if (done) {
+        history.setDurationContract(done, contract as unknown as Record<string, unknown>);
+        done = history.entry(entry.id);
+      }
+      const failure = durationContractFailure(contract);
+      if (failure && done) {
+        history.fail(done, failure.message, "failed", failure);
+        done = history.entry(entry.id);
+      }
+      if (app.riverflash && done) {
+        try {
+          const finalOutputPath = history.file(entry.id, "out-01.mp4", owner);
+          const compilation = (done.compilation ?? null) as { timing?: { compile_ms?: number } } | null;
+          const firstReceipt = segments.length ? history.entry(segments[0].history_id)?.receipt : null;
+          const receipt: Record<string, unknown> = {
+            schema: "riverfield-generation-receipt-v1",
+            engine: "riverflash-native",
+            backend: "riverflash-native",
+            profile: app.riverflash.profile,
+            adapter_version: RIVERFLASH_ADAPTER_VERSION,
+            engine_revision: typeof (firstReceipt as { engine_revision?: unknown } | null)?.engine_revision === "string"
+              ? (firstReceipt as { engine_revision: string }).engine_revision : null,
+            production: {
+              mode: "superprompt-multi-segment",
+              superprompt_compilations: 1,
+              requested_total_seconds: plan.requestedTotalSeconds,
+              episode_seconds: plan.episodeSeconds,
+              segment_requested_seconds: plan.segmentRequestedSeconds,
+              segment_frames: plan.segmentFrames,
+              segment_seconds: plan.segmentDurationSeconds,
+              segment_count: plan.segmentCount,
+              final_clip_remaining_seconds: plan.finalClipRemainingSeconds,
+              assembled_frames: plan.assembledFrames,
+              assembled_seconds: plan.assembledSeconds,
+            },
+            parameters: Object.fromEntries(Object.entries(values).filter(([, value]) =>
+              typeof value === "string" || typeof value === "number" || typeof value === "boolean")),
+            inputs: {
+              brief_sha256: compilation ? (done.compilation as { brief_sha256?: string } | null)?.brief_sha256 ?? null : null,
+              segment_prompts: segments.map((record) => ({ index: record.index, prompt_sha256: record.prompt_sha256, prompt_chars: record.prompt_chars })),
+            },
+            segments,
+            output: finalOutputPath ? {
+              file: "out-01.mp4", history_id: entry.id,
+              bytes: statSync(finalOutputPath).size, sha256: hashFile(finalOutputPath),
+              metadata: { width: measured.width, height: measured.height, fps: measured.fps, duration: measured.duration, audio: measured.audio, format: measured.format ?? null },
+            } : null,
+            compilation: done.compilation ?? null,
+            duration_contract: done.duration_contract ?? null,
+            timings: {
+              created_at: done.created, started_at: done.started, finished_at: done.finished,
+              superprompt_compile_ms: compilation?.timing?.compile_ms ?? null,
+              wall_ms: done.started && done.finished ? Math.max(0, Math.round((new Date(done.finished).getTime() - new Date(done.started).getTime()) / 10) / 10) : null,
+            },
+            status: done.status,
+            ...(done.error?.message ? { error: done.error.message } : {}),
+          };
+          history.setReceipt(done, receipt);
+          done = history.entry(entry.id);
+        } catch (error) { console.warn(`[${app.id}] production receipt: ${(error as Error).message}`); }
+      }
+      if (done?.status === "succeeded") indexProductionRun(done, owner);
+      if (done?.status === "failed") throw new Error(done.error?.message || "Production failed");
+      contact();
+    } catch (error) {
+      const message = (error as Error).message;
+      console.error(`[${app.id}] ${message}`);
+      const extra = error instanceof PromptCompilationError ? { code: error.code, issues: error.issues, details: error.details } : {};
+      if (history.get(entry.id)?.status !== "failed") history.fail(entry, message, controller.signal.aborted ? "canceled" : "failed", extra);
+      contact();
+    } finally { runControllers.delete(entry.id); }
+  })();
+  return history.view(entry);
+}
+
 const DONE = ["succeeded", "failed", "canceled", "expired", "lost"];
 // runs accepted whose upload is still being read count too, so two requests at once cannot both pass MAX_ACTIVE
 let admitting = 0;
@@ -4759,9 +5034,14 @@ const server = createServer(async (req, res) => {
             if (!promptInput) throw new InputError("This workflow has no prompt input for exact prompt transport.");
             requestValues.values[promptInput.id] = Buffer.from(exactPrompt, "base64").toString("utf8");
           }
-          // Only trusted MCP (execution-only) H3 calls run the SuperPrompt compiler. A normal
-          // browser/app run (manual GUI) submits its typed prompt byte-for-byte without compilation.
-          const mcpCompileRequired = mcpCall && isH3CompilerApp(app);
+          // Legacy MCP (execution-only) H3 calls mandatorily run the SuperPrompt compiler when
+          // they carry no explicit SuperPrompt toggle. A normal browser/app run (manual GUI)
+          // submits its typed prompt byte-for-byte without compilation. The native RiverFlash H3
+          // apps expose a functional toggle: an explicit true compiles ONE brief into the full
+          // ordered production; an explicit false is a direct single clip.
+          const superpromptToggle = h3SuperpromptToggleAvailable(app);
+          const superpromptSupplied = superpromptToggle && form.has("superprompt");
+          const mcpCompileRequired = mcpCall && isH3CompilerApp(app) && !superpromptSupplied;
           // The DWD Director is a per-window runner, not one graph: its timeline renders through
           // h3-dwd-ultraframe (or h3-dwd-t2v) and assembles, tracked by one history entry.
           if (app.id === DWD_DIRECTOR_APP) {
@@ -4990,15 +5270,27 @@ const server = createServer(async (req, res) => {
             }
           }
           let pendingCompilation: PendingCompilation | undefined;
-          if (mcpCompileRequired) {
-            const forbidden = ["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "enhancer_model", "compiled_prompt", "prompt_b64", "enhance"];
-            for (const field of forbidden) {
-              if (!form.has(field)) continue;
-              throw new InputError(`MANDATORY_COMPILER_BYPASS: ${field} is not accepted for H3 video workflows through MCP. Riverfield's SuperPrompt compiler runs mandatorily.`,
-                [{ code: "MANDATORY_COMPILER_BYPASS", field, message: `${field} is forbidden on MCP H3 execution` }]);
+          let productionPlan: H3ProductionPlan | undefined;
+          const superpromptOn = superpromptSupplied && h3SuperpromptRequested(resolved.superprompt);
+          if (superpromptOn) {
+            // The server derives the authoritative segment plan from the total duration and the
+            // segment duration; a client-supplied segment_count must agree with the derivation.
+            productionPlan = h3ProductionPlan(app, resolved);
+            if (riverExecution?.backend === "comfyui" && productionPlan.segmentCount > 1)
+              throw new InputError("SUPERPROMPT_PRODUCTION_NATIVE_ONLY: multi-segment SuperPrompt production renders independent native RiverFlash segments. Select backend=riverflash, or a total/segment combination that resolves to one segment.",
+                [{ code: "SUPERPROMPT_PRODUCTION_NATIVE_ONLY", field: "backend", message: "multi-segment SuperPrompt production is native RiverFlash only" }]);
+          }
+          if (mcpCompileRequired || superpromptOn) {
+            if (mcpCompileRequired) {
+              const forbidden = ["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "enhancer_model", "compiled_prompt", "prompt_b64", "enhance"];
+              for (const field of forbidden) {
+                if (!form.has(field)) continue;
+                throw new InputError(`MANDATORY_COMPILER_BYPASS: ${field} is not accepted for H3 video workflows through MCP. Riverfield's SuperPrompt compiler runs mandatorily.`,
+                  [{ code: "MANDATORY_COMPILER_BYPASS", field, message: `${field} is forbidden on MCP H3 execution` }]);
+              }
+              if (form.get("preset")) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
+                [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
             }
-            if (form.get("preset")) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
-              [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
             const promptInput = h3CompilerInput(app);
             if (!promptInput) throw new InputError("CREATIVE_BRIEF_REQUIRED: this H3 workflow has no prompt field for the creative brief.");
             const rawBrief = typeof resolved[promptInput] === "string" ? String(resolved[promptInput]) : "";
@@ -5023,7 +5315,6 @@ const server = createServer(async (req, res) => {
                 details: { compiler: "superprompt-h3", ...readiness },
               });
             }
-            const plan = h3CompilerFrames(app, resolved);
             const files = h3CompilerReferences(app, resolved);
             const manifestBySlot = new Map(referenceManifest.filter((row) => typeof row.slot === "string").map((row) => [String(row.slot), row]));
             const references: CompilerReference[] = files.map((entry, index) => {
@@ -5042,16 +5333,30 @@ const server = createServer(async (req, res) => {
                 order: index + 1, sha256, bytes: bytes.byteLength,
               };
             });
-            pendingCompilation = {
+            pendingCompilation = superpromptOn && productionPlan ? {
               promptInputId: promptInput,
               images: files.map((entry) => entry.file as FileValue),
+              production: productionPlan,
               request: {
                 mode: h3CompilerMode(app, resolved),
                 brief: briefText.trim(),
-                seconds: plan.seconds,
-                frames: plan.frames,
+                seconds: productionPlan.requestedTotalSeconds,
+                frames: productionPlan.segmentFrames,
                 references,
               },
+            } : {
+              promptInputId: promptInput,
+              images: files.map((entry) => entry.file as FileValue),
+              request: (() => {
+                const plan = h3CompilerFrames(app, resolved);
+                return {
+                  mode: h3CompilerMode(app, resolved),
+                  brief: briefText.trim(),
+                  seconds: plan.seconds,
+                  frames: plan.frames,
+                  references,
+                };
+              })(),
             };
           }
           if (productionAsset && production) {
@@ -5091,8 +5396,15 @@ const server = createServer(async (req, res) => {
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
           const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };
-          view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
-            ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V, compilation: pendingCompilation, executionOnly, durationPolicy });
+          if (superpromptOn && pendingCompilation && productionPlan && riverExecution?.backend === "riverflash") {
+            // SuperPrompt production: ONE compilation, N independent native segment renders and
+            // one ordered assembly, all under this single parent job.
+            view = startRiverFlashProduction(app, resolved, pendingCompilation, productionPlan, preset, requestKey, me,
+              { production, render: renderWithBlocks }, { durationPolicy });
+          } else {
+            view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
+              ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V, compilation: pendingCompilation, executionOnly, durationPolicy });
+          }
           if (preparedAudit) workspaceProduction.linkRender(view.id, preparedAudit.preparationId, preparedAudit.prompts);
         } finally {
           admitting--;
