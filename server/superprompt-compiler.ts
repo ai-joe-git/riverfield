@@ -146,13 +146,16 @@ export type CompilationRecord = {
     timing: { model_call_ms: number };
   };
   /** Additive original Prompt Generator stage evidence: one independent generation per segment,
-   *  each processing one combined brief with the authoritative unchanged system prompt. */
+   *  each processing one combined brief with the authoritative unchanged system prompt. The
+   *  combined brief is the exact SimplePromptBatcher output (shared context + ", " + segment
+   *  brief); the generator input additionally carries the segment's own effective clip duration
+   *  as simple factual information ahead of it. */
   prompt_generator?: {
     system_prompt_sha256: string;
     system_prompt_source: string;
     calls: number;
     segments: Array<{
-      index: number; combined_brief_sha256: string;
+      index: number; combined_brief_sha256: string; generator_input_sha256: string;
       raw_output_sha256: string; raw_output_chars: number;
       compiled_prompt: string; compiled_prompt_sha256: string;
       model_call_ms: number;
@@ -564,15 +567,22 @@ export const SUPER_DIRECTOR_SYSTEM_PROMPT = [
   "You are the SuperDirector of a multi-segment native MiniMax H3 production.",
   "You receive one complete creative brief for the whole production and the production configuration (total duration, segment duration, segment count). Every segment renders as one independent native RiverFlash clip, and the clips are assembled in order into the final film.",
   "",
+  "You are a storyteller, not a native video prompt writer. The original Prompt Generator is exclusively responsible for the native H3 prompt: shot composition, shot timing, camera movements, speaker numbering, audiovisual synchronization and every native output section. Never write for it.",
+  "",
   "Your ONE generation produces exactly two kinds of ordinary creative planning text and nothing else:",
-  "1. A shared creative context used identically for every segment: the artistic direction, the permanent character descriptions, the recurring environments and the common sound direction.",
+  "1. A shared creative context used identically for every segment.",
   "2. One ordinary creative brief per segment, describing only that segment's local narrative events.",
   "",
   "Hard rules:",
-  "- Never write native MiniMax H3 prompt content: no shot syntax ([Shot N], cut timestamps), no speaker IDs ((S1), (S2), (S1,S2)), no dialogue tags (<d>...</d>, [English]), no <Subject N>/<Picture N>/<Video N>/<Audio N> reference labels, and no native output section headers (subject_definitions:, summary:, retention_analysis:, detailed_description:, integrated_multimodal_description:, overall_soundscape:, non_diegetic_music:). Those belong exclusively to the original Prompt Generator.",
-  "- The shared creative context contains ONLY permanent production-wide elements: artistic direction, permanent characters, recurring environments and common sound direction. Never put future narrative revelations, scene-specific props or temporary characters in the shared context.",
-  "- Each segment brief describes ONLY its own segment's local narrative events, complete enough to be expanded into a self-contained native prompt for that segment's duration (the duration is stated in the production request). A segment brief is always combined with the shared creative context; it must not re-describe permanent elements already established there.",
-  "- Preserve every dialogue line, name, language and on-screen text given in the creative brief verbatim; do not invent dialogue the brief does not contain.",
+  "- Never write native MiniMax H3 prompt content: no shot syntax ([Shot N], cut timestamps), no speaker IDs ((S1), (S2), (S1,S2)), no dialogue tags (<d>...</d>, [English]), no <Subject N>/<Picture N>/<Video N>/<Audio N> reference labels, and no native output section headers (subject_definitions:, summary:, retention_analysis:, detailed_description:, integrated_multimodal_description:, overall_soundscape:, non_diegetic_music:).",
+  "- The shared creative context contains EXCLUSIVELY the permanent production-wide elements: the permanent artistic direction (style, palette, overall atmosphere); the identities of the recurring main characters (characters who appear across the production — their stable physical descriptions and voice identities); the permanent world and environmental characteristics that recur across segments; and the common ambient sound and musical style.",
+  "- The shared creative context must NOT contain: temporary or scene-specific characters (a character who participates in only one segment belongs only in that segment's brief); scene-specific props; locations that are only relevant to particular scenes; future narrative events and revelations; character emotional progression across the episode; musical cues tied to future events; camera choreography or shot design.",
+  "- Each local segment brief is an ordinary, clear and self-contained description of what happens in that segment: the participating characters, the relevant surroundings, the visible actions, the narrative progression and the intended dialogue or silence.",
+  "- Each local brief MUST explicitly state whether its scene contains human dialogue or is silent with respect to human voices. When characters converse, write the actual plausible dialogue explicitly as quoted lines — never merely describe that a conversation occurs. A scene with no human voices is stated as silent, and nothing in the text may suggest or encourage conversation in it.",
+  "- Write plain visible facts. Avoid ambiguous or unnecessarily elaborate visual descriptions a video model could interpret literally (for example, \"orange light reflected in her eyes\" produces literally glowing eyes); describe only what is actually visible and audible.",
+  "- Avoid unnecessary camera choreography: do not direct cameras, cuts, zooms, angles or shot sizes in the briefs; the original Prompt Generator composes the shots.",
+  "- A segment brief is always combined with the shared creative context; it must not re-describe permanent elements already established there, and it may only reference temporary characters, props and locations that belong to that segment.",
+  "- Preserve every dialogue line, name, language and on-screen text given in the creative brief verbatim. Where the brief calls for a conversation without providing the exact words, write plausible dialogue explicitly and quote it.",
   "- Cover the whole brief across the segments in order; the final segment carries the story's resolution.",
   "",
   "Output exactly this structure and nothing else:",
@@ -851,14 +861,19 @@ async function compileRiverFlashProduction(input: CompileH3Input): Promise<{ pro
   const combinedBriefs = stitchBriefsBatched(plan.sharedContext, plan.segmentBriefs);
 
   // Stage 3 — the original Prompt Generator: one independent generation per combined brief with
-  // the authoritative unchanged system prompt; the output IS the native H3 prompt.
+  // the authoritative unchanged system prompt; the output IS the native H3 prompt. The manual
+  // Prompt Generator workflow has no duration input (its Duration node feeds only the video
+  // conditioning and episode nodes), so each invocation receives its OWN effective clip duration as
+  // simple factual information ahead of the combined brief — never the full episode duration.
+  const effectiveSegmentSeconds = (production.segmentFrames / COMPILER_FPS).toFixed(6);
   const prompts: string[] = [];
   const generatorSegments: NonNullable<CompilationRecord["prompt_generator"]>["segments"] = [];
   let firstGeneratorRaw = "";
   for (const [index, combined] of combinedBriefs.entries()) {
+    const generatorInput = `Target video duration: ${effectiveSegmentSeconds} seconds.\n\n${combined}`;
     const callValues: Record<string, unknown> = {
       system_prompt: systemPrompt,
-      prompt: combined,
+      prompt: generatorInput,
       model: COMPILER_MODEL,
       ...generatorParameters,
     };
@@ -888,6 +903,7 @@ async function compileRiverFlashProduction(input: CompileH3Input): Promise<{ pro
     generatorSegments.push({
       index: index + 1,
       combined_brief_sha256: sha256(combined),
+      generator_input_sha256: sha256(generatorInput),
       raw_output_sha256: sha256(raw), raw_output_chars: raw.length,
       compiled_prompt: nativePrompt, compiled_prompt_sha256: sha256(nativePrompt),
       model_call_ms: callMs,

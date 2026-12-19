@@ -434,12 +434,20 @@ test("the SuperDirector pipeline separates episode planning from native prompt w
   assert.match(directorCalls[0], /Total production duration: 60 seconds\./);
   assert.match(directorCalls[0], /Segment duration: 15 seconds\. Segment count: 4/);
   // Stages 2+3 — each combined brief goes to one independent Prompt Generator generation with the
-  // authoritative, completely unchanged original system prompt.
+  // authoritative, completely unchanged original system prompt, preceded by the segment's own
+  // effective clip duration as simple factual information (never the episode total).
   assert.equal(generatorCalls.length, 4, "one independent Prompt Generator generation per segment");
   const plan = parseSuperDirectorOutput(SUPER_DIRECTOR_OUTPUT, 4);
+  const effectiveSeconds = (362 / 24).toFixed(6);
+  assert.equal(effectiveSeconds, "15.083333");
   for (const [index, call] of generatorCalls.entries()) {
     assert.equal(call.system, H3_ORIGINAL_SYSTEM_PROMPT_SHARED, "the authoritative system prompt, byte-for-byte");
-    assert.equal(call.user, stitchBriefsBatched(plan.sharedContext, [plan.segmentBriefs[index]])[0],
+    const combined = stitchBriefsBatched(plan.sharedContext, [plan.segmentBriefs[index]])[0];
+    assert.ok(call.user.startsWith(`Target video duration: ${effectiveSeconds} seconds.\n\n`),
+      `segment ${index + 1}: the user input carries the segment's own effective clip duration`);
+    assert.ok(!call.user.includes("Target video duration: 60"),
+      `segment ${index + 1}: the full episode duration is never the target duration`);
+    assert.equal(call.user, `Target video duration: ${effectiveSeconds} seconds.\n\n${combined}`,
       `SimplePromptBatcher combines the identical shared context with segment ${index + 1}`);
     assert.ok(call.user.includes(plan.segmentBriefs[index]));
   }
@@ -456,7 +464,11 @@ test("the SuperDirector pipeline separates episode planning from native prompt w
   for (const [index, segment] of record.prompt_generator!.segments.entries()) {
     assert.equal(segment.compiled_prompt, NATIVE_PROMPTS[index]);
     assert.equal(segment.compiled_prompt_sha256, sha(NATIVE_PROMPTS[index]));
-    assert.equal(segment.combined_brief_sha256, sha(generatorCalls[index].user));
+    // The combined-brief hash stays the exact SimplePromptBatcher output (shared context +
+    // ", " + segment brief); the generator-input hash covers the factual duration line too.
+    const combined = stitchBriefsBatched(plan.sharedContext, [plan.segmentBriefs[index]])[0];
+    assert.equal(segment.combined_brief_sha256, sha(combined));
+    assert.equal(segment.generator_input_sha256, sha(generatorCalls[index].user));
   }
   assert.equal(record.compiled_prompts!.length, 4);
   assert.equal(record.raw_output, NATIVE_PROMPTS[0], "the raw output recorded is the one that produced the compatibility prompt");
@@ -525,6 +537,37 @@ test("the SuperDirector pipeline separates episode planning from native prompt w
   assert.equal(scaled.record.model.max_output_tokens, 8192);
   assert.equal(scaled.record.model.request_parameters.temperature, COMPILER_REQUEST_PARAMETERS.temperature);
   assert.equal(scaled.prompts.length, 8);
+});
+
+test("the SuperDirector system prompt enforces the storyteller production rules", () => {
+  // The shared creative context is exclusively permanent, production-wide elements.
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("EXCLUSIVELY the permanent production-wide elements"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("recurring main characters"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("common ambient sound and musical style"));
+  // Temporary characters, scene-specific props/locations, future revelations, emotional
+  // progression, future-tied music cues and camera choreography stay out of the shared context.
+  for (const forbidden of [
+    "temporary or scene-specific characters",
+    "belongs only in that segment's brief",
+    "scene-specific props",
+    "locations that are only relevant to particular scenes",
+    "future narrative events and revelations",
+    "character emotional progression across the episode",
+    "musical cues tied to future events",
+    "camera choreography or shot design",
+  ]) assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes(forbidden), forbidden);
+  // Local briefs: ordinary self-contained storytelling with explicit dialogue-or-silence.
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("ordinary, clear and self-contained description"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("silent with respect to human voices"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("write the actual plausible dialogue explicitly"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("never merely describe that a conversation occurs"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("nothing in the text may suggest or encourage conversation in it"));
+  // Literal-interpretation hazards and camera choreography are forbidden in the briefs.
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("interpret literally"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("Avoid unnecessary camera choreography"));
+  // Native H3 content stays the exclusive responsibility of the original Prompt Generator.
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("exclusively responsible for the native H3 prompt"));
+  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("You are a storyteller, not a native video prompt writer"));
 });
 
 test("the authoritative original system prompts are embedded byte-for-byte and immutable", () => {

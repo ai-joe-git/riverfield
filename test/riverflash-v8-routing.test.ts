@@ -336,7 +336,10 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     for (const [index, submission] of generatorSubmissions.entries()) {
       assert.equal(submission.system_prompt, H3_ORIGINAL_SYSTEM_PROMPT_SHARED,
         `segment ${index + 1}: the authoritative original system prompt, byte-for-byte`);
-      assert.equal(submission.user_prompt, `${PRODUCTION_SHARED_CONTEXT}, ${PRODUCTION_SEGMENT_BRIEFS[index]}`,
+      // Each invocation receives its OWN effective clip duration (362/24 = 15.083333 s) as simple
+      // factual information ahead of the combined brief — never the 60 s episode total.
+      assert.equal(submission.user_prompt,
+        `Target video duration: 15.083333 seconds.\n\n${PRODUCTION_SHARED_CONTEXT}, ${PRODUCTION_SEGMENT_BRIEFS[index]}`,
         `segment ${index + 1}: the SimplePromptBatcher combines the identical shared context with the individual brief`);
     }
     const compilation = entry.compilation as any;

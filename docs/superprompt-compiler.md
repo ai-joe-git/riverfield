@@ -78,11 +78,21 @@ successful manual experiment reproduced:
 1. **SuperDirector** (`buildSuperDirectorUserPrompt` + `SUPER_DIRECTOR_SYSTEM_PROMPT`,
    `server/superprompt-compiler.ts`) receives the complete creative brief plus the production
    configuration and, in ONE Qwen3.8-27B TextGenerateV2 generation, produces a shared creative
-   context (artistic direction, permanent character descriptions, recurring environments, common
-   sound direction) and one ordinary creative brief per segment describing only its local
-   narrative events. It never writes native H3 content: no shot syntax, speaker IDs, dialogue
-   tags, reference labels or native multimodal output sections. Future narrative revelations,
-   scene-specific props and temporary characters never enter the shared context.
+   context and one ordinary creative brief per segment. It is a storyteller, not a native video
+   prompt writer: the shared creative context contains EXCLUSIVELY permanent production-wide
+   elements (permanent artistic direction, recurring main character identities, permanent world
+   and environmental characteristics, common ambient sound and musical style) — never temporary or
+   scene-specific characters (a character who participates in one segment belongs only in that
+   segment's brief), scene-specific props, scene-only locations, future narrative revelations,
+   cross-episode emotional progression, future-tied musical cues or camera choreography. Each
+   local brief is an ordinary, clear, self-contained description of the segment's participating
+   characters, surroundings, visible actions, narrative progression and intended dialogue or
+   silence: it explicitly states whether the scene contains human dialogue or is silent with
+   respect to human voices, and writes plausible dialogue explicitly when characters converse.
+   It never writes native H3 content: no shot syntax, speaker IDs, dialogue tags, reference
+   labels or native multimodal output sections, no ambiguous visual phrasing a video model could
+   interpret literally, and no unnecessary camera choreography (shot composition, timing, camera
+   movements, speaker numbering and audiovisual synchronization belong to the Prompt Generator).
 2. **SimplePromptBatcher** (`stitchBriefsBatched`) combines the identical shared context with each
    individual segment brief using the exact V8 node format (`prepend + ", " + prompt`, append
    empty); each combined brief is one self-contained input.
@@ -90,10 +100,15 @@ successful manual experiment reproduced:
    per segment) with the authoritative, completely unchanged original system prompt for the
    conditioning mode: `H3_ORIGINAL_SYSTEM_PROMPT_REF2VA` ("ref2va minimax h3 sytem.txt", SHA-256
    `ef666368…`) or `H3_ORIGINAL_SYSTEM_PROMPT_SHARED` ("fl2va et t2v et i2v minimax.txt",
-   SHA-256 `f5958e56…`), embedded byte-for-byte in `server/superprompt-guides.ts`. The generator
-   "responds only by the prompt nothing else": its output IS the native H3 prompt (T2VA form with
-   `integrated_multimodal_description`/`overall_soundscape`/`non_diegetic_music`, or the six
-   Ref2VA sections) and goes to RiverFlash verbatim — no envelope, no stitching, no rewriting.
+   SHA-256 `f5958e56…`), embedded byte-for-byte in `server/superprompt-guides.ts`. The manual
+   workflow's Duration node feeds only the video conditioning and episode nodes — the Prompt
+   Generator itself has no duration input — so each invocation's user input carries its OWN
+   effective clip duration as simple factual information ahead of the combined brief
+   (`Target video duration: 15.083333 seconds.` for 362-frame clips; never the full episode
+   duration). The generator "responds only by the prompt nothing else": its output IS the native
+   H3 prompt (T2VA form with `integrated_multimodal_description`/`overall_soundscape`/
+   `non_diegetic_music`, or the six Ref2VA sections) and goes to RiverFlash verbatim — no
+   envelope, no stitching, no rewriting, no truncation and no repair loops.
 4. **RiverFlash** executes each native prompt verbatim (existing per-segment jobs), then the
    existing lossless assembly produces the final film.
 
