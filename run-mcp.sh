@@ -14,4 +14,7 @@ if ! command -v node >/dev/null 2>&1 && [[ -d "$HOME/.nvm/versions/node" ]]; the
 fi
 command -v node >/dev/null 2>&1 || { echo "ERROR: node introuvable (Node 22.6+ requis, ou nvm non chargé)"; exit 1; }
 
-exec node --experimental-strip-types --disable-warning=ExperimentalWarning mcp/server.ts "$@"
+# Load the same .env the server launcher uses (RIVERFIELD_URL / RIVERFIELD_TOKEN): without it the
+# MCP server would default to http://127.0.0.1:3000 (the frontend, not the app) and lack the
+# internal secret, which is what made opencode show the riverfield MCP as Error.
+exec node --env-file-if-exists=.env --experimental-strip-types --disable-warning=ExperimentalWarning mcp/server.ts "$@"

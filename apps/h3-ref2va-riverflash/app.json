@@ -19,8 +19,7 @@
         "V8 attention profile (v8 SLA + BlockSparse stack)",
         "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step/4-step DWD adapters + Qwen3.8-27B W4A8 + Plato key + Lynnreal light VAE",
         "true multi-reference Ref2VA conditioning with independent reference images passed as separate --ref inputs",
-        "SuperPrompt toggle: off = direct native clip; on = ONE V8 SuperPrompt compilation (Ref2VA guide + your references) of the whole brief into every ordered segment prompt, independent native segment renders and lossless ordered assembly",
-        "Explicit SimplePromptBatcher production: a manual shared prepend, ordered scene briefs (one per line) and an optional append bypass the SuperDirector; the original batcher semantics feed each combined brief independently to the original Prompt Generator (Ref2VA guide + your ordered references), with an optional compile-only mode that records the native prompts without rendering",
+        "SuperPrompt toggle (the only compile gate): off = the direct generated H3 prompt submitted byte-for-byte as one clip; on = explicit Prompt Generator production — the manual shared prepend, ordered scene briefs (one per line) and optional append are combined with the original SimplePromptBatcher node semantics and each combined brief is fed VERBATIM to one independent original Prompt Generator generation (the workflow's own Ref2VA system prompt sent byte-for-byte with your ordered reference images, manual parameters, no injected instructions), the native prompts are executed verbatim by RiverFlash as independent segment renders and losslessly assembled in order, with an optional compile-only mode that records the native prompts without rendering",
         "pi-Flow steps 2 or 4, shift 12/3, CFG 1.0, native synchronized audio",
         "no video VAE decoder; SolH3DWDHead direct pixel decode",
         "0.5 MP default at 16:9 snapped to 32 px; native H3 frame grid",
@@ -69,7 +68,7 @@
       "type": "textarea",
       "label": "Prompt",
       "required": false,
-      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (six Ref2VA sections, each <Subject N> defined against its own <Picture N>). SuperPrompt on: one complete creative brief for the whole production — Riverfield's SuperDirector pipeline plans it (shared creative context + one ordinary brief per segment) and the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged Ref2VA system prompt with your ordered reference images. Explicit SimplePromptBatcher production uses batch_prepend/batch_briefs/batch_append instead; this field is then unused."
+      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (six Ref2VA sections, each <Subject N> defined against its own <Picture N>). SuperPrompt on: this field is one scene brief of the production — Riverfield is an execution engine, the external LLM is the director, and the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged Ref2VA system prompt with your ordered reference images. Multi-segment production uses batch_prepend/batch_briefs/batch_append instead; this field is then unused."
     },
     {
       "id": "image1",
@@ -176,7 +175,7 @@
       "label": "SuperPrompt production",
       "default": false,
       "control": true,
-      "help": "Off: the prompt is a complete native H3 prompt rendered directly as one clip. On: the prompt is ONE complete creative brief for the whole production; Riverfield's SuperDirector pipeline plans it once (shared creative context + one ordinary creative brief per segment, never native H3 syntax), the SimplePromptBatcher combines the shared context with each brief, the original Prompt Generator writes each segment's native H3 prompt from its authoritative unchanged Ref2VA system prompt (your ordered reference images), and each segment renders independently through native RiverFlash HIP into a losslessly assembled final film."
+      "help": "Off (default): the prompt is a complete native H3 prompt, submitted byte-for-byte as one clip without any compilation. On: explicit Prompt Generator production — Riverfield is an execution engine, the external LLM is the director: supply the manual SimplePromptBatcher inputs (batch_prepend, batch_briefs one scene brief per line, optional batch_append; a single clip uses the prompt field as one brief), the original batcher semantics combine them, the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged Ref2VA system prompt (your ordered reference images), and each segment renders independently through native RiverFlash HIP into a losslessly assembled final film."
     },
     {
       "id": "segment_duration",
@@ -186,8 +185,8 @@
       "min": 0.25,
       "step": 0.1,
       "control": true,
-      "show_if": { "any_of": [ { "input": "superprompt", "equals": true }, { "input": "batch_briefs", "non_empty": true } ] },
-      "help": "Requested length of every segment in explicit SimplePromptBatcher or SuperDirector production (e.g. 15 s snaps to 362 frames = 15.083 s on the native grid). Requested and actual segment durations are recorded per segment."
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "Requested length of every segment in SuperPrompt production (e.g. 15 s snaps to 362 frames = 15.083 s on the native grid). Requested and actual segment durations are recorded per segment."
     },
     {
       "id": "segment_count",
@@ -195,32 +194,32 @@
       "label": "Segments (calculated)",
       "control": true,
       "derived": true,
-      "show_if": { "any_of": [ { "input": "superprompt", "equals": true }, { "input": "batch_briefs", "non_empty": true } ] },
-      "help": "Calculated by Riverfield from the total duration and the segment duration with the exact V8 episode arithmetic (e.g. 60 s total at 15 s segments = 4 segments); the GUI displays this derived value live and flags a mismatch with the scene-brief line count. In explicit SimplePromptBatcher production the line count must agree with the derivation. The server is authoritative; a supplied value must agree. Display only."
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "Calculated by Riverfield from the total duration and the segment duration with the exact V8 episode arithmetic (e.g. 60 s total at 15 s segments = 4 segments); the GUI displays this derived value live and flags a mismatch with the scene-brief line count. In SuperPrompt production the scene-brief line count must agree with the derivation. The server is authoritative; a supplied value must agree. Display only."
     },
     {
       "id": "batch_prepend",
       "type": "textarea",
       "label": "Batcher shared prepend",
       "control": true,
-      "show_if": { "input": "superprompt", "not_equals": true },
-      "help": "Explicit SimplePromptBatcher production: the shared prepend — the identical shared description combined with every ordered scene brief, following the original SimplePromptBatcher node semantics. Optional; leave empty for briefs only. Used only when batch_briefs is supplied; it bypasses the SuperDirector completely and cannot be combined with superprompt=true."
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "SuperPrompt production: the shared prepend — combined with every ordered scene brief using the original SimplePromptBatcher node semantics, used VERBATIM exactly as typed (never trimmed or rewritten by Riverfield). Optional; leave empty for briefs only."
     },
     {
       "id": "batch_briefs",
       "type": "textarea",
       "label": "Batcher scene briefs (one per line)",
       "control": true,
-      "show_if": { "input": "superprompt", "not_equals": true },
-      "help": "Explicit SimplePromptBatcher production: the ordered scene briefs, exactly one per line — each line is one segment. Supplied non-empty, this field selects the explicit batcher production mode; the SuperDirector is bypassed completely. The line count must agree with the segment count derived from duration/segment_duration (e.g. 60 s total at 15 s segments = 4 briefs). The original batcher semantics combine the shared prepend/append with each brief and the original Prompt Generator compiles each combined brief independently with its authoritative, completely unchanged system prompt."
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "SuperPrompt production: the ordered scene briefs, exactly one per line — each line is one segment. Riverfield is an execution engine, the external LLM is the director: these plain scene briefs are the production's creative input and are never rewritten, extended or merged by Riverfield. The line count must agree with the segment count derived from duration/segment_duration (e.g. 60 s total at 15 s segments = 4 briefs). The original batcher semantics combine the shared prepend/append with each brief and the original Prompt Generator compiles each combined brief independently with the workflow's own unchanged system prompt."
     },
     {
       "id": "batch_append",
       "type": "textarea",
       "label": "Batcher shared append",
       "control": true,
-      "show_if": { "input": "superprompt", "not_equals": true },
-      "help": "Explicit SimplePromptBatcher production: the optional shared append, combined after every ordered scene brief with the same original node semantics. Leave empty for none."
+      "show_if": { "input": "superprompt", "equals": true },
+      "help": "SuperPrompt production: the optional shared append, combined after every ordered scene brief with the same original node semantics, used VERBATIM exactly as typed. Leave empty for none."
     },
     {
       "id": "compile_only",
@@ -228,7 +227,7 @@
       "label": "Compile only",
       "default": false,
       "control": true,
-      "help": "Compile only: run the batcher and the original Prompt Generator, record the generated native prompts in the run's compilation receipt and text outputs, and finish without launching any video render. Valid with explicit SimplePromptBatcher production and SuperDirector production; rejected for direct single-clip runs."
+      "help": "Compile only: run the batcher and the original Prompt Generator, record the generated native prompts in the run's compilation receipt and text outputs, and finish without launching any video render. Valid with SuperPrompt production (superprompt=true) only; rejected for direct single-clip runs."
     },
     {
       "id": "steps",
@@ -395,5 +394,5 @@
       "optional": true
     }
   ],
-  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, parameters, timings, file hash and output metadata. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow. SuperPrompt production (superprompt=true) compiles ONE creative brief plus the complete segment configuration in a single exact V8 SuperPrompt execution with the Ref2VA guide and the ordered reference images, yields every temporally ordered segment prompt with global continuity, renders each segment as an independent native RiverFlash clip on the exact frame grid and assembles the ordered segments losslessly with the existing Riverfield concat implementation; the final film is the run's assembled output and segment runs stay individually inspectable in History."
+  "notes": "RiverFlash is an independent native C++20/HIP project. The default backend invokes its rf_cli executable with structured argv (no shell), configurable executable/model directory/environment and no Python/PyTorch/ComfyUI import. It records the actual engine revision when available, pinned revision, verification details, parameters, timings, file hash and output metadata. Independent reference images are passed separately as --ref; they are never combined into a composition by Riverfield. The explicit comfyui backend delegates to the existing h3-piflow-r2v ComfyUI workflow. SuperPrompt production (superprompt=true) faithfully executes the manual V8 workflow: the external LLM supplies the SimplePromptBatcher inputs (shared prepend, ordered scene briefs one per line, optional append), the original batcher node semantics combine them, and each combined brief is fed VERBATIM into one independent original Prompt Generator generation — the workflow's own Ref2VA system prompt sent byte-for-byte under the manual generation parameters, with no internal creative director, injected instructions, semantic validation or repair — after which each native H3 prompt renders as an independent native RiverFlash clip on the exact frame grid and the ordered segments are assembled losslessly with the existing Riverfield concat implementation; the final film is the run's assembled output and segment runs stay individually inspectable in History."
 }

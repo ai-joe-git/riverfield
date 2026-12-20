@@ -94,34 +94,34 @@ function promptingGuide(app: Any): string {
   const contract = app.prompt_contract;
   if (contract?.required && contract.compiler_id === "superprompt-h3") {
     const toggle = hasInput("superprompt");
-    const toggleNote = toggle
-      ? " This workflow exposes the SuperPrompt toggle. superprompt=true: prompt is ONE complete creative brief for the WHOLE production and Riverfield runs the SuperDirector pipeline: ONE SuperDirector generation produces a shared creative context (artistic direction, permanent characters, recurring environments, common sound direction) plus one ordinary creative brief per segment; the SimplePromptBatcher combines the identical shared context with each brief; the original Prompt Generator then processes each combined brief independently with its authoritative, completely unchanged system prompt and emits the native H3 prompt itself (characters, environments, props, lighting, narrative, dialogue/ambience/music and transitions keep global continuity); each segment renders independently through native RiverFlash HIP on the exact frame grid and the final film is assembled losslessly in order. Episode planning and native prompt writing are never a single generation. Configure production through workflow_parameters: duration = TOTAL production duration, segment_duration = requested segment length; segment_count is derived by Riverfield (a supplied value must agree with the derivation). superprompt=false: prompt is the direct native H3 prompt, submitted byte-for-byte as one clip without the compiler. "
-      : "";
+    const readinessNote = contract.compiler_ready === false
+      ? `Compiler unavailable: ${contract.compiler_error ?? "unknown reason"}.`
+      : "Compiler ready.";
+    if (toggle) {
+      const ref2va = id === "h3-ref2va-riverflash";
+      return "MCP: this native RiverFlash app uses the SuperPrompt toggle as its only compile gate, identical to the manual GUI form. "
+        + "superprompt=false or absent: the prompt is the direct generated H3 prompt, submitted byte-for-byte as one clip without the compiler or prompt rewriting. "
+        + "superprompt=true: explicit Prompt Generator production — Riverfield is an execution engine, the external LLM is the director. Pass the manual SimplePromptBatcher inputs through workflow_parameters: batch_prepend (shared prepend), batch_briefs (ordered scene briefs, exactly one plain scene brief per line) and the optional batch_append; a single clip uses the prompt field as one scene brief. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield (a supplied value must agree) and the brief line count must agree with the derived segment count. "
+        + (ref2va
+          ? "The original SimplePromptBatcher semantics combine the shared prepend/append with each ordered brief, and the original Prompt Generator processes each combined brief independently with the workflow's own Ref2VA system prompt (guide node 47) sent byte-for-byte, with your ordered reference images passed to the generator, under the manual generation parameters — no internal creative director, no injected instructions — emitting the native H3 prompt that RiverFlash executes verbatim through independent native RiverFlash segment renders and lossless ordered assembly. Pass ordered independent reference images through reference_assets (up to 4, image1..image4, each passed separately as its own --ref; never composite or reorder them). "
+          : "The original SimplePromptBatcher semantics combine the shared prepend/append with each ordered brief, and the original Prompt Generator processes each combined brief independently with the workflow's own system prompt (guide node 226, FL2VA/I2VA/T2VA, no reference images) sent byte-for-byte under the manual generation parameters — no internal creative director, no injected instructions — emitting the native H3 prompt that RiverFlash executes verbatim through independent native RiverFlash segment renders and lossless ordered assembly. Inputs: prompt plus optional first_frame/last_frame (neither=T2VA, first-only=I2VA, last-only=L2VA, both=FL2VA; this app accepts no Ref2VA reference images). Pure T2VA stays pure T2VA: no reference images or conditioning frames are ever generated automatically. ")
+        + "compile_only=true records the generated native prompts in the compilation receipt and text outputs without launching any video render. backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR. "
+        + "The other H3 video workflows keep the mandatory V8 SuperPrompt compiler flow: submit a plain creative brief (non-empty text) in prompt or creative_brief.brief and the raw Qwen3.8-27B TextGenerateV2 generator compiles it. "
+        + "Do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
+        + readinessNote;
+    }
     return "MCP creative brief -> V8 SuperPrompt: submit a plain creative brief (non-empty text) in prompt or creative_brief.brief (story beat, characters, references, action, camera intent and any exact dialogue you want in the brief text). "
       + "Riverfield runs the mandatory V8 SuperPrompt compiler flow with the raw Qwen3.8-27B TextGenerateV2 generator and V8 model settings, selecting V8 guide node 47 (Ref2VA) when reference images are supplied (or the Ref2VA app with references) and passing those reference images to the generator, otherwise guide node 226 (FL2VA/I2VA/T2VA) with no generator images. "
       + "It builds the exact V8 RiverfieldEpisodeInstructions system/user prompt, parses the V8 production envelope, applies SimplePromptBatcher semantics (shared prepend/append around every ordered clip) adapted to independent native segment executions, and passes the generated prompts through unchanged with no semantic validation, normalization, guard, repair or retry. The receipt records brief, raw output/hashes, compiled segment prompts, guide/envelope hashes, exact model settings and timings. "
-      + toggleNote
       + "The app prompt field for manual GUI / /api/apps/:id/run without the toggle is the direct generated H3 prompt and is submitted byte-for-byte without the compiler or prompt rewriting. "
       + "Do not pass prompt_enhancer, prompt_mode, writer_backend, system_prompt or other bypass fields. "
-      + (contract.compiler_ready === false ? `Compiler unavailable: ${contract.compiler_error ?? "unknown reason"}.` : "Compiler ready.");
+      + readinessNote;
   }
   if (contract?.kind === "parameter_validation") return contract.guidance;
   const hasPromptEnhancer = hasInput("prompt_enhancer");
   const enhancerNote = hasPromptEnhancer
     ? " The workflow submits the prompt as provided; enable prompt_enhancer only if you explicitly want its native enhancement."
     : " The workflow submits the prompt as provided and has no prompt_enhancer input.";
-  if (app.riverflash?.profile === "h3-fl2va-dwd2step-v8" || id === "h3-fl2va-riverflash") {
-    return "MCP: this native RiverFlash app exposes the SuperPrompt toggle. superprompt=true: submit ONE complete creative brief for the whole production in prompt or creative_brief.brief; Riverfield runs the SuperDirector pipeline — ONE SuperDirector generation produces a shared creative context plus one ordinary creative brief per segment (guide node 226, FL2VA/I2VA/T2VA, no reference images passed to the generators), the SimplePromptBatcher combines the identical shared context with each brief, and the original Prompt Generator processes each combined brief independently with its authoritative unchanged system prompt, emitting the native H3 prompt itself; each segment renders independently through native RiverFlash HIP and the final film is assembled losslessly. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield. superprompt=false (or the manual GUI form): the prompt is the direct generated H3 prompt, submitted byte-for-byte as one clip without the compiler. "
-      + "Inputs: prompt plus optional first_frame/last_frame (neither=T2VA, first-only=I2VA, last-only=L2VA, both=FL2VA; this app accepts no Ref2VA reference images). Pure T2VA stays pure T2VA: no reference images or conditioning frames are ever generated automatically. "
-      + "Explicit SimplePromptBatcher production: workflow_parameters batch_prepend (shared prepend), batch_briefs (ordered scene briefs, exactly one per line — the line count selects the mode and must agree with the segment count derived from duration/segment_duration) and the optional batch_append. The SuperDirector is bypassed completely: the original SimplePromptBatcher semantics combine the identical shared prepend/append with each ordered brief and the original Prompt Generator compiles each combined brief independently with its authoritative, completely unchanged system prompt (guide node 226, FL2VA/I2VA/T2VA, no reference images). compile_only=true records the generated native prompts in the compilation receipt and text outputs without launching any video render; it is also valid with superprompt=true production. "
-      + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
-  }
-  if (app.riverflash?.profile === "h3-ref2va-dwd2step-spark" || id === "h3-ref2va-riverflash") {
-    return "MCP: this native RiverFlash app exposes the SuperPrompt toggle. superprompt=true: submit ONE complete creative brief for the whole production in prompt or creative_brief.brief; Riverfield runs the SuperDirector pipeline — ONE SuperDirector generation produces a shared creative context plus one ordinary creative brief per segment (guide node 47, Ref2VA; the ordered independent reference images are passed to the generators), the SimplePromptBatcher combines the identical shared context with each brief, and the original Prompt Generator processes each combined brief independently with its authoritative unchanged system prompt, emitting the native H3 prompt itself; each segment renders independently through native RiverFlash HIP and the final film is assembled losslessly. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield. superprompt=false (or the manual GUI form): the prompt is the direct generated H3 prompt, submitted byte-for-byte as one clip without the compiler. "
-      + "Pass ordered independent reference images through reference_assets (up to 4, image1..image4, each passed separately as its own --ref; never composite or reorder them). "
-      + "Explicit SimplePromptBatcher production: workflow_parameters batch_prepend (shared prepend), batch_briefs (ordered scene briefs, exactly one per line — the line count selects the mode and must agree with the segment count derived from duration/segment_duration) and the optional batch_append. The SuperDirector is bypassed completely: the original SimplePromptBatcher semantics combine the identical shared prepend/append with each ordered brief and the original Prompt Generator compiles each combined brief independently with its authoritative, completely unchanged system prompt (guide node 47, Ref2VA; your ordered reference images are passed to the generators). compile_only=true records the generated native prompts in the compilation receipt and text outputs without launching any video render; it is also valid with superprompt=true production. "
-      + "backend=riverflash is the default native V8 profile; backend=comfyui is an explicit alternative. steps=2/4 selects the matching DWD adapter; upscale=off/x2/x4 optionally chains native RelayVSR.";
-  }
   if (app.riverflash?.profile === "relayvsr-upscale" || id === "relayvsr-upscale") {
     return "This workflow has no prompt input: it upscales the supplied video only and does not rewrite prompts. Pass the video through reference_assets (slot video); choose matching unet_name and vae_name x2 or x4, detail 0..1 and seed via workflow_parameters. backend=riverflash is the default native backend; backend=comfyui is an explicit alternative.";
   }
@@ -352,7 +352,7 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("workflows", {
     title: "Discover Riverfield workflows",
-    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and prompt contracts. H3 video workflows advertise prompt_input_role=creative_brief for MCP/execution-only calls, the mandatory V8 SuperPrompt compiler id/version/model and live compiler_ready status; MCP callers submit a creative brief, while the app prompt field for manual GUI / /api/apps/:id/run is the direct generated H3 prompt submitted byte-for-byte without the compiler. No ComfyUI graph is returned.",
+    description: "Return the installed Riverfield execution workflows with their IDs, modalities, actual input parameters, ranges/presets and prompt contracts. The native RiverFlash H3 apps (h3-fl2va-riverflash, h3-ref2va-riverflash) use the SuperPrompt toggle as their only compile gate, identical in the GUI and MCP: off/absent = the direct generated H3 prompt submitted byte-for-byte without the compiler; on = explicit Prompt Generator production from the manual SimplePromptBatcher inputs. The other H3 video workflows advertise prompt_input_role=creative_brief for MCP/execution-only calls, the mandatory V8 SuperPrompt compiler id/version/model and live compiler_ready status: MCP callers submit a plain creative brief that Riverfield compiles. No ComfyUI graph is returned.",
     inputSchema: {
       workflow_id: z.string().max(160).optional().describe("One workflow ID or exact name."),
       query: z.string().max(200).optional().describe("Text search over workflow ID, name, summary and section."),
@@ -461,13 +461,13 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
 
   server.registerTool("run_workflow", {
     title: "Run an existing Riverfield workflow",
-    description: "Submit a workflow request. For H3 video workflows (MCP/execution-only), prompt or creative_brief.brief is a plain creative brief: Riverfield's mandatory V8 SuperPrompt flow uses the raw Qwen3.8-27B TextGenerateV2 generator with V8 model settings, V8 guide node 47 (Ref2VA with reference images) or node 226 (FL2VA/I2VA/T2VA, no generator images), exact RiverfieldEpisodeInstructions user prompt and production envelope, SimplePromptBatcher semantics adapted to independent native segment executions, and passes the generated prompts through unchanged with no semantic validation/normalization/repair. The native RiverFlash H3 apps (h3-fl2va-riverflash, h3-ref2va-riverflash) expose the SuperPrompt toggle: workflow_parameters superprompt=true turns ONE brief into a complete multi-segment production through the SuperDirector pipeline — pass duration as the TOTAL production duration and segment_duration as the requested segment length; Riverfield derives segment_count itself (a supplied segment_count must agree), ONE SuperDirector generation produces a shared creative context plus one ordinary creative brief per segment, the SimplePromptBatcher combines the identical shared context with each brief, and the original Prompt Generator processes each combined brief independently with its authoritative, completely unchanged system prompt, emitting the native H3 prompt that RiverFlash executes verbatim. superprompt=false with a prompt submits that direct native H3 prompt byte-for-byte as one clip; omitting the field for a creative brief keeps the legacy single-clip behavior. Receipts record brief, raw outputs, compiled segment prompts, guide/envelope hashes, settings and timings. Explicit SimplePromptBatcher production (native RiverFlash H3 apps only): workflow_parameters batch_prepend + batch_briefs (ordered scene briefs, exactly one per line) + optional batch_append bypass the SuperDirector completely — the original batcher semantics combine the identical shared prepend/append with each ordered brief and the original Prompt Generator compiles each combined brief independently; the brief count must agree with the segment count derived from duration/segment_duration, and compile_only=true records the generated native prompts in the compilation receipt and text outputs without launching any video render. prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the parent job immediately; poll job for compilation status, segment progress, segment outputs and the final assembled video.",
+    description: "Submit a workflow request. The native RiverFlash H3 apps (h3-fl2va-riverflash, h3-ref2va-riverflash) use the SuperPrompt toggle as their only compile gate, identical to the manual GUI form. superprompt=false or absent: the prompt is the direct native H3 prompt, submitted byte-for-byte as one clip without the compiler. superprompt=true: explicit Prompt Generator production — Riverfield is an execution engine, the external LLM is the director: pass the manual SimplePromptBatcher inputs through workflow_parameters (batch_prepend shared prepend, batch_briefs ordered scene briefs exactly one per line, optional batch_append); a single clip uses the prompt field as ONE scene brief. Set duration = TOTAL production duration and segment_duration = requested segment length; segment_count is derived by Riverfield (a supplied value must agree) and the brief line count must agree with the derived segment count. The original SimplePromptBatcher semantics combine the shared prepend/append with each ordered brief and the original Prompt Generator processes each combined brief independently with the workflow's own system prompt (guide node 47 for Ref2VA with your ordered reference images, node 226 for the shared modes) sent byte-for-byte under the manual generation parameters — no internal creative director, no injected instructions, no semantic validation/normalization/repair — emitting the native H3 prompt that RiverFlash executes verbatim through independent native segment renders and lossless ordered assembly. compile_only=true records the generated native prompts in the compilation receipt and text outputs without launching any video render. The other H3 video workflows keep the mandatory legacy V8 SuperPrompt flow: prompt or creative_brief.brief is a plain creative brief compiled by the raw Qwen3.8-27B TextGenerateV2 generator with V8 model settings and V8 guide nodes 47/226; the generated prompts are passed through unchanged with no semantic validation/normalization/repair. prompt_enhancer/prompt_mode bypasses and internal execution flags are rejected. For other workflows the declared prompt/parameters are passed directly. Reference order is preserved exactly. Returns the parent job immediately; poll job for compilation status, segment progress, segment outputs and the final assembled video.",
     inputSchema: {
       workflow_id: z.string().min(1).max(160).describe("Workflow ID from workflows."),
-      prompt: z.string().max(200000).optional().describe("Creative brief for H3 workflows with SuperPrompt on (plain story/character/reference/action/camera/dialogue intent for the WHOLE production, no H3 syntax), the direct native H3 prompt when superprompt=false, or the declared prompt for non-compiled workflows."),
+      prompt: z.string().max(200000).optional().describe("On the native RiverFlash H3 apps with superprompt=true: ONE plain scene brief of the production (no H3 syntax) for a single clip, or use batch_briefs for multi-segment production; with superprompt=false or absent: the direct native H3 prompt; on the other H3 workflows: the plain creative brief for the mandatory V8 SuperPrompt flow; for non-compiled workflows: the declared prompt."),
       creative_brief: z.strictObject({
         brief: z.string().max(20000).optional().describe("Plain creative brief for the exact V8 H3 SuperPrompt flow (non-empty; no H3 preprocessing is applied)."),
-      }).optional().describe("Creative brief object for H3 video workflows. Mandatory V8 SuperPrompt compilation applies; unknown fields and bypasses are rejected."),
+      }).optional().describe("Creative brief object for H3 video workflows. On the other H3 workflows the mandatory V8 SuperPrompt compilation applies; on the native RiverFlash H3 apps creative_brief.brief is one scene brief of SuperPrompt production (superprompt=true). Unknown fields and bypasses are rejected."),
       duration_policy: z.enum(["max", "strict"]).optional().describe("Requested-vs-actual duration policy. max (default for max_duration fields) records short/over results as explicit warnings; strict fails the job on a duration mismatch. Riverfield never loops, stretches or replaces media."),
       reference_assets: z.array(z.union([
         z.string().max(500),
@@ -496,40 +496,43 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
       const compilerContract = app.prompt_contract;
       const values: Any = { ...(workflow_parameters ?? {}) };
       const promptInput = app.inputs.find((input: Any) => ["prompt", "global_prompt", "window_prompt"].includes(input.id));
-      // The native RiverFlash H3 apps expose a functional SuperPrompt toggle. An explicit false
-      // selects the direct native single-clip prompt; an explicit true requests the full
-      // SuperDirector multi-segment production (ONE brief -> ONE SuperDirector planning
-      // generation -> SimplePromptBatcher combination -> N independent original Prompt Generator
-      // generations -> N ordered native segment renders -> one lossless assembly). Omitted keeps
-      // the legacy mandatory behavior.
+      // The native RiverFlash H3 apps expose a functional SuperPrompt toggle and it is their ONLY
+      // compile gate (GUI and MCP alike): an explicit true requests the explicit Prompt Generator
+      // production (manual SimplePromptBatcher inputs -> original Prompt Generator -> N
+      // independent native segment renders -> one lossless assembly); false or absent takes the
+      // direct native prompt path. The other H3 apps keep the legacy mandatory flow.
       const superpromptToggle = (app.inputs as Any[]).some((input: Any) => input.id === "superprompt");
       const superpromptSupplied = superpromptToggle && values.superprompt !== undefined;
       const superpromptOff = superpromptSupplied && (values.superprompt === false || values.superprompt === "false");
       const superpromptProduction = superpromptSupplied && !superpromptOff;
-      const compilerRequired = compilerContract?.required === true && compilerContract.compiler_id === "superprompt-h3" && !superpromptOff;
-      // Explicit SimplePromptBatcher production (native RiverFlash H3 apps only): the caller supplies
-      // batch_prepend, the ordered scene briefs (one per line) and the optional batch_append through
-      // workflow_parameters. The SuperDirector is bypassed completely; the original batcher semantics
-      // combine each brief and the original Prompt Generator compiles it independently.
+      const compilerRequired = compilerContract?.required === true && compilerContract.compiler_id === "superprompt-h3"
+        && (superpromptToggle ? superpromptProduction : true);
+      // Explicit SimplePromptBatcher production (native RiverFlash H3 apps, superprompt=true): the
+      // caller supplies batch_prepend, the ordered scene briefs (one per line) and the optional
+      // batch_append through workflow_parameters; the original batcher semantics combine each brief
+      // and the original Prompt Generator compiles it independently.
       const batcherAvailable = (app.inputs as Any[]).some((input: Any) => input.id === "batch_briefs");
       const batcherSupplied = batcherAvailable && typeof values.batch_briefs === "string" && String(values.batch_briefs).trim() !== "";
       if (batcherSupplied) {
+        if (!superpromptProduction)
+          throw new InputError("BATCHER_REQUIRES_PRODUCTION: explicit SimplePromptBatcher inputs require superprompt=true — the SuperPrompt toggle is the only compile gate on the native RiverFlash H3 apps.",
+            [{ code: "BATCHER_REQUIRES_PRODUCTION", field: "superprompt", message: "batcher inputs belong to SuperPrompt production" }]);
         if (prompt !== undefined || creative_brief !== undefined)
           throw new InputError("EXPLICIT_BATCHER_CONFLICT: prompt/creative_brief are not used with explicit SimplePromptBatcher inputs; pass batch_prepend/batch_briefs and the optional batch_append in workflow_parameters.",
             [{ code: "EXPLICIT_BATCHER_CONFLICT", field: "prompt", message: "explicit batcher production carries its own ordered briefs" }]);
-        if (superpromptProduction)
-          throw new InputError("EXPLICIT_BATCHER_CONFLICT: explicit SimplePromptBatcher inputs cannot be combined with superprompt=true; choose one production mode.",
-            [{ code: "EXPLICIT_BATCHER_CONFLICT", field: "superprompt", message: "choose one production mode" }]);
       }
       if (compilerRequired && compilerContract?.compiler_ready === false)
         throw new InputError(`PROMPT_COMPILER_UNAVAILABLE: ${compilerContract.compiler_error ?? "the mandatory SuperPrompt compiler is unavailable"}`,
           [{ code: "PROMPT_COMPILER_UNAVAILABLE", field: "workflow_id", message: "mandatory H3 compiler is unavailable" }]);
       if (!compilerRequired && creative_brief !== undefined)
-        throw new InputError("creative_brief is only valid for H3 video workflows with the mandatory SuperPrompt compiler; use prompt for this workflow.");
+        throw new InputError("creative_brief is only valid for H3 video workflows with a SuperPrompt compilation path; use prompt for this workflow.");
       if (superpromptOff && !batcherSupplied && prompt === undefined && (promptInput === undefined || values[promptInput.id] === undefined))
         throw new InputError("prompt is required when superprompt is disabled: it is the direct native H3 prompt submitted byte-for-byte as one clip.");
       if (superpromptProduction && !promptInput)
-        throw new InputError(`Workflow ${app.id} has no prompt input for the SuperPrompt creative brief.`);
+        throw new InputError(`Workflow ${app.id} has no prompt input for SuperPrompt production.`);
+      if (superpromptProduction && !batcherSupplied && prompt === undefined && creative_brief === undefined
+          && (promptInput === undefined || values[promptInput.id] === undefined))
+        throw new InputError("SuperPrompt production needs its scene input: the prompt as ONE scene brief for a single clip, or batch_prepend/batch_briefs (one scene brief per line) plus the optional batch_append for a multi-segment production.");
       if (compilerRequired) {
         if (preset) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
           [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
@@ -539,8 +542,10 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           "segment_windows", "advanced_timeline_json", "prompt_contract", "compiler"]);
         for (const key of Object.keys(values)) {
           if (key.startsWith("__") || forbidden.has(key) || /^(?:compiled|native|h3|raw|system)_?prompt$/i.test(key) || (promptInput && key === promptInput.id))
-            throw new InputError(`MANDATORY_COMPILER_BYPASS: ${key} is not accepted for H3 video workflows through MCP. Submit a plain creative brief in prompt or creative_brief; Riverfield compiles it mandatorily.`,
-              [{ code: "MANDATORY_COMPILER_BYPASS", field: key, message: `${key} bypasses the mandatory H3 SuperPrompt compiler` }]);
+            throw new InputError(superpromptToggle
+              ? `MANDATORY_COMPILER_BYPASS: ${key} is not accepted in SuperPrompt production. A single clip uses the top-level prompt as ONE scene brief; multi-segment production uses batch_prepend/batch_briefs/batch_append in workflow_parameters.`
+              : `MANDATORY_COMPILER_BYPASS: ${key} is not accepted for H3 video workflows through MCP. Submit a plain creative brief in prompt or creative_brief; Riverfield compiles it mandatorily.`,
+              [{ code: "MANDATORY_COMPILER_BYPASS", field: key, message: superpromptToggle ? `${key} is not accepted in SuperPrompt production` : `${key} bypasses the mandatory H3 SuperPrompt compiler` }]);
         }
       }
       let effectivePrompt: string | undefined = prompt;
@@ -556,8 +561,11 @@ export function build(base = BASE, _surface: "studio" | "full" = "studio", publi
           throw new InputError("Pass the creative brief in prompt or creative_brief.brief, not two different briefs.");
         effectivePrompt = creative_brief?.brief ?? prompt;
         if (effectivePrompt === undefined || !String(effectivePrompt).trim())
-          throw new InputError("CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
-            [{ code: "CREATIVE_BRIEF_REQUIRED", field: "prompt", message: "creative brief is required for H3 video workflows" }]);
+          throw new InputError(superpromptToggle
+            ? "PROMPT_REQUIRED_FOR_PRODUCTION: superprompt=true compiles the scene input through the original Prompt Generator. Provide the prompt as ONE scene brief for a single clip, or batch_briefs (one scene brief per line) for a multi-segment production."
+            : "CREATIVE_BRIEF_REQUIRED: provide a plain creative brief in prompt or creative_brief.brief.",
+            [{ code: superpromptToggle ? "PROMPT_REQUIRED_FOR_PRODUCTION" : "CREATIVE_BRIEF_REQUIRED", field: "prompt",
+               message: superpromptToggle ? "a scene input is required for SuperPrompt production" : "creative brief is required for H3 video workflows" }]);
         effectivePrompt = validateCreativeBrief(String(effectivePrompt));
       }
       if (effectivePrompt !== undefined) {

@@ -427,7 +427,7 @@
         "show_if": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Render this input only when another input's value matches (equals/not_equals/non_empty), or when ANY listed condition matches (any_of). Used by the LoRA-aware sampling controls (Steps and Sampler appear only for Custom sampling) and by the native RiverFlash H3 production controls (segment duration/count appear for explicit SimplePromptBatcher and automatic SuperDirector production, never for the direct prompt path).",
+          "description": "Render this input only when another input's value matches (equals/not_equals/non_empty), or when ANY listed condition matches (any_of). Used by the LoRA-aware sampling controls (Steps and Sampler appear only for Custom sampling) and by the native RiverFlash H3 production controls (the batcher inputs and segment duration/count appear only for SuperPrompt production, never for the direct prompt path).",
           "properties": {
             "input": {
               "type": "string",

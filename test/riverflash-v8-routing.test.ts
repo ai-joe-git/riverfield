@@ -6,9 +6,9 @@ import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { nativeFramesForSeconds } from "../server/riverflash-backend.ts";
-import { SUPER_DIRECTOR_SYSTEM_PROMPT } from "../server/superprompt-compiler.ts";
-import { H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256 } from "../server/superprompt-guides.ts";
+import { H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256 } from "../server/superprompt-guides.ts";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 const MODEL_FILES = [
@@ -26,7 +26,7 @@ const MODEL_FILES = [
   "vae/relayvsr_flash_vae_x4_fp32.safetensors",
 ];
 
-test("manual GUI RiverFlash run bypasses SuperPrompt and submits the typed prompt byte-for-byte; MCP marker requires the V8 compiler", { timeout: 45_000 }, async () => {
+test("manual GUI RiverFlash run bypasses SuperPrompt and submits the typed prompt byte-for-byte; the toggle is the only compile gate: MCP without it stays direct on native apps, legacy apps keep the mandatory V8 flow", { timeout: 60_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "riverfield-rf-gui-"));
   const out = join(root, "out");
   const models = join(root, "models");
@@ -129,8 +129,10 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     assert.match(argv[argv.indexOf("--first-frame") + 1], /first_frame\.png$/);
     assert.equal(argv.includes("--ref"), false);
 
-    // MCP/execution-only marker: the compiler path is required. With the compiler disabled the
-    // server rejects with PROMPT_COMPILER_UNAVAILABLE instead of running the typed prompt direct.
+    // MCP/execution-only marker on a native app WITHOUT the toggle: the SuperPrompt toggle is the
+    // only compile gate, so the submission takes the direct native path — the typed prompt reaches
+    // rf_cli byte-for-byte, exactly like the manual GUI form.
+    const mcpPrompt = "subject_definitions: the exact MCP direct prompt without any compilation. summary: raw prompt through the trusted MCP transport.";
     const mcpForm = new FormData();
     mcpForm.append("backend", "riverflash");
     mcpForm.append("aspect", "16:9 (Widescreen)");
@@ -139,13 +141,33 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     mcpForm.append("steps", "2");
     mcpForm.append("seed", "42");
     mcpForm.append("__riverfield_execution_only", "1");
-    mcpForm.append("__riverfield_prompt_b64", Buffer.from("A plain creative brief for the V8 SuperPrompt compiler.", "utf8").toString("base64"));
+    mcpForm.append("__riverfield_prompt_b64", Buffer.from(mcpPrompt, "utf8").toString("base64"));
     const mcpRes = await fetch(`${base}/api/apps/h3-fl2va-riverflash/run`, {
       method: "POST", headers: { "x-riverfield-internal": "routing-test-secret", "x-riverfield-mcp": "1" }, body: mcpForm,
     });
     const mcpBody = await mcpRes.json() as any;
-    assert.equal(mcpRes.status, 503, JSON.stringify(mcpBody));
-    assert.equal(mcpBody.code, "PROMPT_COMPILER_UNAVAILABLE", JSON.stringify(mcpBody));
+    assert.equal(mcpRes.status, 202, JSON.stringify(mcpBody));
+    let mcpEntry: any;
+    for (let attempt = 0; attempt < 800; attempt += 1) {
+      mcpEntry = await (await fetch(`${base}/api/history/${encodeURIComponent(mcpBody.id)}`)).json();
+      if (["succeeded", "failed", "canceled", "expired", "lost"].includes(mcpEntry.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(mcpEntry.status, "succeeded", JSON.stringify({ error: mcpEntry.error ?? mcpEntry, log }));
+    assert.equal(readFileSync(promptPath, "utf8"), mcpPrompt, "the MCP direct submission reaches rf_cli byte-for-byte");
+    assert.equal(mcpEntry.compilation ?? null, null, "MCP without the toggle never compiles on a native app");
+
+    // The legacy mandatory V8 SuperPrompt flow still applies to the other H3 apps: an MCP
+    // execution-only submission there requires the compiler (disabled here -> 503).
+    const legacyForm = new FormData();
+    legacyForm.append("__riverfield_execution_only", "1");
+    legacyForm.append("__riverfield_prompt_b64", Buffer.from("A plain creative brief for the legacy V8 SuperPrompt flow.", "utf8").toString("base64"));
+    const legacyRes = await fetch(`${base}/api/apps/h3-dwd-t2v/run`, {
+      method: "POST", headers: { "x-riverfield-internal": "routing-test-secret", "x-riverfield-mcp": "1" }, body: legacyForm,
+    });
+    const legacyBody = await legacyRes.json() as any;
+    assert.equal(legacyRes.status, 503, JSON.stringify(legacyBody));
+    assert.equal(legacyBody.code, "PROMPT_COMPILER_UNAVAILABLE", JSON.stringify(legacyBody));
   } finally {
     if (server) { server.kill("SIGTERM"); if (server.exitCode === null) await once(server, "exit"); }
     gateway.closeAllConnections?.();
@@ -154,29 +176,28 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
   }
 });
 
-// One 60 s creative brief with four 15 s segments, through the SuperDirector pipeline: ONE
-// SuperDirector generation (shared creative context + four ordinary segment briefs), the
-// SimplePromptBatcher combination, FOUR independent original Prompt Generator generations with
-// the authoritative unchanged system prompt, four ordered native RiverFlash executions (362
-// frames each on the exact V8 grid) and ONE lossless final assembly.
-const PRODUCTION_BRIEF = "Elias, a tired man in a green coat, returns across a rainy mountain region over four segments and quietly says in English, \"I thought I would never come back.\" Camera pushes in slowly; the rain eases as he travels; the final story beat lands inside the last segment.";
-const PRODUCTION_SHARED_CONTEXT = "Hand-painted animated short in cool rainy blue and warm amber; Elias, a tired man in a green coat, is the only permanent character; the rainy mountain platform and the slow regional train are the recurring environments; steady rain and a sparse restrained piano motive are the common sound direction.";
+// One 60 s production with four 15 s segments through explicit Prompt Generator production: the
+// manual SimplePromptBatcher inputs (shared prepend + four ordered scene briefs + shared append),
+// FOUR independent original Prompt Generator generations with the workflow's own system prompt
+// sent byte-for-byte (node 226) under the manual generation parameters, four ordered native
+// RiverFlash executions (362 frames each on the exact V8 grid) and ONE lossless final assembly.
+const PRODUCTION_PREPEND = "Hand-painted animated short in cool rainy blue and warm amber; Elias, a tired man in a green coat, is the only character; the rainy mountain platform and the slow regional train are the environments; steady rain and a sparse restrained piano motive are the sound direction.";
+const PRODUCTION_APPEND = "Steady rain throughout; a single restrained piano motive carried across the four segments.";
 const PRODUCTION_SEGMENT_BRIEFS = [
   "Segment one: Elias waits on the rainy platform as the last train approaches, saying the line given in the brief.",
   "Segment two: Elias boards the slow train; the rain eases against the windows as he travels.",
   "Segment three: mountains pass the window in quiet silence while Elias reflects on the journey.",
   "Segment four: Elias steps onto the platform at last and the story resolves with the closing line given in the brief.",
 ];
-const PRODUCTION_DIRECTOR_OUTPUT = [
-  "<<<SHARED CONTEXT>>>",
-  PRODUCTION_SHARED_CONTEXT,
-  ...PRODUCTION_SEGMENT_BRIEFS.flatMap((brief, index) => [`<<<SEGMENT ${index + 1}>>>`, brief]),
-].join("\n");
+// The original SimplePromptBatcher node semantics, computed independently of the shipped
+// stitcher: prepend + ", " + brief + ", " + append for every ordered brief.
+const PRODUCTION_COMBINED = PRODUCTION_SEGMENT_BRIEFS.map(
+  (brief) => `${PRODUCTION_PREPEND}, ${brief}, ${PRODUCTION_APPEND}`);
 // What the original Prompt Generator returns per segment: the native H3 prompt itself (T2VA form).
 const PRODUCTION_NATIVE_PROMPTS = PRODUCTION_SEGMENT_BRIEFS.map((_, index) =>
   `integrated_multimodal_description: [Shot 1] Native H3 prompt for segment ${index + 1}, written from the combined brief. overall_soundscape: Steady gentle rain on the platform fading to a train rumble. non_diegetic_music: A sparse restrained piano motive carried across the four segments.`);
 
-test("SuperDirector pipeline: one 60s brief, one planning generation + four independent Prompt Generator generations, four ordered 15s native segments and one assembled film", { timeout: 240_000 }, async () => {
+test("Explicit Prompt Generator production: one 60s production from manual batcher inputs, four independent generations with the workflow's own system prompt byte-for-byte, four ordered 15s native segments and one assembled film", { timeout: 240_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "riverfield-rf-prod-"));
   const out = join(root, "out");
   const models = join(root, "models");
@@ -207,13 +228,12 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
   chmodSync(bin, 0o755);
   const port = 38000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
-  const compilerSubmissions: Array<{ kind: "super-director" | "prompt-generator"; system_prompt: string | null; user_prompt: string | null; max_length: unknown }> = [];
+  const compilerSubmissions: Array<{ system_prompt: string | null; user_prompt: string | null; max_length: unknown }> = [];
   // Ordered gateway events, to prove the compiler model is released before the first native
   // segment asks for admission (the GPU-handoff regression fix).
   const backendEvents: string[] = [];
   const jobs = new Map<string, Record<string, unknown>>();
-  // Per-job text output: the SuperDirector job returns the planning generation, every Prompt
-  // Generator job returns its own native H3 prompt.
+  // Per-job text output: every Prompt Generator job returns its own native H3 prompt.
   const jobOutputs = new Map<string, string>();
   let generatorCallIndex = 0;
   const backend = createServer(async (req, res) => {
@@ -241,14 +261,12 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
         body: req as any, duplex: "half" } as any);
       const body = await request.json() as any;
       // The compiler app binds the built system/user prompts to these nodes; capture what each
-      // generation actually submitted and dispatch the stage-appropriate output.
+      // generation actually submitted and dispatch the native prompt output.
       const system = typeof body?.workflow?.sys?.inputs?.value === "string" ? body.workflow.sys.inputs.value : null;
       const user = typeof body?.workflow?.prompt_source?.inputs?.value === "string" ? body.workflow.prompt_source.inputs.value : null;
-      const kind = system === SUPER_DIRECTOR_SYSTEM_PROMPT ? "super-director" : "prompt-generator";
-      compilerSubmissions.push({ kind, system_prompt: system, user_prompt: user,
+      compilerSubmissions.push({ system_prompt: system, user_prompt: user,
         max_length: body?.workflow?.gen?.inputs?.max_length ?? null });
-      const text = kind === "super-director" ? PRODUCTION_DIRECTOR_OUTPUT
-        : PRODUCTION_NATIVE_PROMPTS[generatorCallIndex++] ?? "";
+      const text = PRODUCTION_NATIVE_PROMPTS[generatorCallIndex++] ?? "";
       const id = `compiler-job-${compilerSubmissions.length}`;
       jobOutputs.set(id, text);
       const createdAt = new Date().toISOString();
@@ -289,15 +307,18 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
       await new Promise((resolve) => setTimeout(resolve, 25));
     assert.match(log, /riverfield on/);
 
-    // One brief, one production: 60 s total, 15 s segments -> exactly 4 native segments.
+    // One production: 60 s total, 15 s segments -> exactly 4 native segments. The manual
+    // SimplePromptBatcher inputs are the production's creative direction; Riverfield adds nothing.
     const form = new FormData();
     form.append("backend", "riverflash");
-    form.append("prompt", PRODUCTION_BRIEF);
     form.append("aspect", "16:9 (Widescreen)");
     form.append("megapixels", "0.5");
     form.append("duration", "60");
     form.append("superprompt", "true");
     form.append("segment_duration", "15");
+    form.append("batch_prepend", PRODUCTION_PREPEND);
+    form.append("batch_briefs", PRODUCTION_SEGMENT_BRIEFS.join("\n"));
+    form.append("batch_append", PRODUCTION_APPEND);
     form.append("steps", "2");
     form.append("seed", "42");
     const submitted = await fetch(`${base}/api/apps/h3-fl2va-riverflash/run`, { method: "POST", body: form });
@@ -320,42 +341,35 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
 
     // The server derived and recorded the authoritative segment count.
     assert.equal(entry.values.segment_count, 4, "derived segment count recorded on the run");
-    // The SuperDirector pipeline: ONE SuperDirector generation (shared context + four ordinary
-    // segment briefs) and FOUR independent original Prompt Generator generations.
-    const directorSubmissions = compilerSubmissions.filter((row) => row.kind === "super-director");
-    const generatorSubmissions = compilerSubmissions.filter((row) => row.kind === "prompt-generator");
-    assert.equal(directorSubmissions.length, 1, "exactly one SuperDirector generation");
-    assert.equal(generatorSubmissions.length, 4, "one independent Prompt Generator generation per segment");
-    assert.equal(compilerSubmissions.length, 5, "no other compiler generation happened");
-    const director = directorSubmissions[0];
-    assert.ok(director.user_prompt, "the SuperDirector submission was captured");
-    assert.ok(director.user_prompt!.includes(PRODUCTION_BRIEF), "the full creative brief reached the SuperDirector");
-    assert.match(director.user_prompt!, /Total production duration: 60 seconds\./);
-    assert.match(director.user_prompt!, /Segment duration: 15 seconds\. Segment count: 4/);
-    assert.equal(director.max_length, 8192, "the V8 output budget is unchanged for four segments");
-    for (const [index, submission] of generatorSubmissions.entries()) {
-      assert.equal(submission.system_prompt, H3_ORIGINAL_SYSTEM_PROMPT_SHARED,
-        `segment ${index + 1}: the authoritative original system prompt, byte-for-byte`);
-      // Each invocation receives its OWN effective clip duration (362/24 = 15.083333 s) as simple
-      // factual information ahead of the combined brief — never the 60 s episode total.
-      assert.equal(submission.user_prompt,
-        `Target video duration: 15.083333 seconds.\n\n${PRODUCTION_SHARED_CONTEXT}, ${PRODUCTION_SEGMENT_BRIEFS[index]}`,
-        `segment ${index + 1}: the SimplePromptBatcher combines the identical shared context with the individual brief`);
+    // Explicit Prompt Generator production: FOUR independent generations — one per combined
+    // brief — with the workflow's own system prompt sent byte-for-byte. No other generation.
+    assert.equal(compilerSubmissions.length, 4, "one independent Prompt Generator generation per segment");
+    for (const [index, submission] of compilerSubmissions.entries()) {
+      assert.equal(submission.system_prompt, H3_GUIDE_T2VA,
+        `segment ${index + 1}: the workflow's own system prompt, byte-for-byte`);
+      // The generator input IS the combined batcher brief — no duration line, no header, no wrapper.
+      assert.equal(submission.user_prompt, PRODUCTION_COMBINED[index],
+        `segment ${index + 1}: the SimplePromptBatcher combination reaches the generator verbatim`);
+      assert.ok(!submission.user_prompt!.includes("Target video duration"), "no duration instruction is injected");
+      assert.equal(submission.max_length, 4096, "the manual generation parameters are unchanged");
     }
+    const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
     const compilation = entry.compilation as any;
-    assert.equal(compilation.pipeline, "superdirector-batcher-prompt-generator");
-    assert.equal(compilation.super_director.shared_context, PRODUCTION_SHARED_CONTEXT);
-    assert.deepEqual(compilation.super_director.segment_briefs, PRODUCTION_SEGMENT_BRIEFS);
+    assert.equal(compilation.pipeline, "prompt-generator-production");
     assert.equal(compilation.prompt_generator.calls, 4);
-    assert.equal(compilation.prompt_generator.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
-    assert.equal(compilation.envelope, undefined, "the production pipeline has no episode envelope");
-    assert.equal(compilation.timeline.expected_segments, 4);
-    assert.equal(compilation.timeline.clip_count, 4);
-    assert.equal(compilation.timeline.requested_seconds, 60);
-    assert.equal(compilation.timeline.frame_count, 362);
-    assert.equal(compilation.timeline.assembled_frame_count, 1448);
+    assert.equal(compilation.prompt_generator.system_prompt_sha256, H3_GUIDE_T2VA_SHA256);
+    assert.equal(compilation.batcher_input.brief_count, 4);
+    assert.deepEqual(compilation.batcher_input.brief_sha256s, PRODUCTION_SEGMENT_BRIEFS.map(sha256));
+    assert.equal(compilation.batcher_input.prepend_sha256, sha256(PRODUCTION_PREPEND));
+    assert.equal(compilation.batcher_input.append_sha256, sha256(PRODUCTION_APPEND));
+    for (const [index, segment] of (compilation.prompt_generator.segments as any[]).entries()) {
+      assert.equal(segment.combined_brief_sha256, sha256(PRODUCTION_COMBINED[index]));
+      assert.equal(segment.generator_input_sha256, sha256(PRODUCTION_COMBINED[index]),
+        "the generator-input hash equals the combined-brief hash: nothing was injected");
+      assert.equal(segment.compiled_prompt, PRODUCTION_NATIVE_PROMPTS[index],
+        `segment ${index + 1}: the native prompt is passed through verbatim`);
+    }
     assert.equal(compilation.compiled_prompts.length, 4);
-    assert.equal(compilation.segments.length, 4);
     for (const [index, prompt] of (compilation.compiled_prompts as string[]).entries()) {
       assert.equal(prompt, PRODUCTION_NATIVE_PROMPTS[index], `segment ${index + 1}: the native prompt is passed through verbatim`);
     }
@@ -375,7 +389,8 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     // The receipt records every segment (requested vs actual) and the final assembly.
     const receipt = entry.receipt as any;
     assert.equal(receipt.production.segment_count, 4);
-    assert.equal(receipt.production.superprompt_compilations, 1);
+    assert.equal(receipt.production.mode, "prompt-generator-production");
+    assert.equal(receipt.production.prompt_generator_generations, 4);
     assert.equal(receipt.segments.length, 4);
     for (const [index, segment] of (receipt.segments as any[]).entries()) {
       assert.equal(segment.index, index + 1);
@@ -417,7 +432,7 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     const compileIdx = backendEvents.indexOf("compile-submit");
     const firstRelease = backendEvents.indexOf("release");
     const firstAdmission = backendEvents.indexOf("admission");
-    assert.ok(compileIdx >= 0, "the SuperPrompt compilation was submitted");
+    assert.ok(compileIdx >= 0, "the Prompt Generator compilation was submitted");
     assert.ok(firstRelease > compileIdx, `the compiler model was released after compilation: ${backendEvents.join(", ")}`);
     assert.ok(firstAdmission > firstRelease, `the first native admission followed the release: ${backendEvents.join(", ")}`);
 

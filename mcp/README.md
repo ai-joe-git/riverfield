@@ -6,27 +6,31 @@ Riverfield's MCP is a small execution surface. The external agent writes the sto
 creative brief, chooses the characters, locations, reference images and workflow parameters,
 inspects the actual media, decides whether a result is good, and chooses the final clips.
 
-For H3 video workflows, Riverfield runs the exact V8 SuperPrompt flow: the external agent submits a
-plain creative brief (and ordered references when relevant), and the raw Qwen3.8-27B text generator
-uses the V8 guide (node 47 Ref2VA or node 226 shared FL2VA/I2VA/T2VA), the V8 model settings and
-the exact RiverfieldEpisodeInstructions prompt to produce the V8 production envelope, stitched with
-SimplePromptBatcher behavior and passed through unchanged. There is no semantic validation,
-normalization, prompt guard, repair or retry of the generated prompt; the receipt records brief, raw
-output, compiled prompt(s), guide/envelope hashes, exact model settings and timings. Compiler
-bypass fields are rejected. The native RiverFlash H3 apps additionally expose the `superprompt`
-toggle shared by the GUI and MCP: on, ONE brief plus the production configuration (total duration,
-segment duration, server-derived segment count) runs the SuperDirector pipeline — ONE SuperDirector
-generation produces a shared creative context plus one ordinary creative brief per segment, the
-SimplePromptBatcher combines the identical shared context with each brief, and the original Prompt
-Generator writes each segment's native H3 prompt from its authoritative, completely unchanged
-system prompt; the segments render independently and are assembled losslessly. Off (or absent on a
-manual GUI run), the prompt is the direct generated H3 prompt submitted byte-for-byte without the
-compiler or rewriting. Other model families keep their declared direct inputs;
+For the other H3 video workflows, Riverfield runs the exact legacy V8 SuperPrompt flow: the
+external agent submits a plain creative brief (and ordered references when relevant), and the raw
+Qwen3.8-27B text generator uses the V8 guide (node 47 Ref2VA or node 226 shared FL2VA/I2VA/T2VA),
+the V8 model settings and the exact RiverfieldEpisodeInstructions prompt to produce the V8
+production envelope, stitched with SimplePromptBatcher behavior and passed through unchanged. There
+is no semantic validation, normalization, prompt guard, repair or retry of the generated prompt; the
+receipt records brief, raw output, compiled prompt(s), guide/envelope hashes, exact model settings
+and timings. Compiler bypass fields are rejected. The native RiverFlash H3 apps expose the
+`superprompt` toggle shared by the GUI and MCP as their ONLY compile gate: off/absent (the
+default) submits the typed native H3 prompt byte-for-byte as one clip without any compilation. On,
+explicit Prompt Generator production runs — Riverfield is the execution engine, the external LLM is
+the director: the manual SimplePromptBatcher inputs (`batch_prepend`, ordered `batch_briefs` one
+scene brief per line, optional `batch_append`; a single clip uses the `prompt` field as one brief)
+are combined with the original batcher node semantics, each combined brief is fed VERBATIM into one
+independent original Prompt Generator generation using the workflow's own system prompt sent
+byte-for-byte (guide nodes 47/226) under the manual generation parameters — no internal creative
+director, injected instructions or semantic validation — and the resulting native H3 prompt is
+executed verbatim by RiverFlash; the segments render independently and are assembled losslessly.
+The brief count must agree with the server-derived segment count, and `compile_only: true` records
+the native prompts without rendering. Other model families keep their declared direct inputs;
 RelayVSR uses parameter validation only.
 
 There is no hidden creative planner, screenplay writer, autonomous prompt planner, reference
 planner, QA judge, recovery loop or autonomous Studio orchestration in this surface. The H3
-compiler is a mandatory model-specific conditioning step with no semantic rewriting. See
+compiler is a model-specific conditioning step with no semantic rewriting. See
 [`docs/superprompt-compiler.md`](../docs/superprompt-compiler.md).
 
 `./start.sh` starts the MCP at **http://127.0.0.1:3010/mcp**. `./run-mcp.sh --stdio` serves the same
@@ -127,8 +131,9 @@ creative brief; for other workflows it is the declared workflow prompt passed di
 }
 ```
 
-- **H3 mandatory V8 SuperPrompt flow (MCP).** For MCP/execution-only H3 calls Riverfield uses the
-  exact V8 implementation: raw Qwen3.8-27B TextGenerateV2 with V8 model settings (`sampling_mode:
+- **Legacy mandatory V8 SuperPrompt flow (other H3 workflows).** For MCP/execution-only calls to
+  the H3 workflows other than the native RiverFlash pair, Riverfield uses the exact legacy V8
+  implementation: raw Qwen3.8-27B TextGenerateV2 with V8 model settings (`sampling_mode:
   "on"`, temperature 0.7, top_k 64, top_p 0.95, min_p 0.05, repetition_penalty 1.05,
   presence_penalty 0, seed 0, thinking false, use_default_template true, mtp auto, max_length 8192),
   guide node 47 ("system prompt ref2va") when reference images are supplied or the Ref2VA app is
@@ -140,43 +145,36 @@ creative brief; for other workflows it is the declared workflow prompt passed di
   passed through unchanged with no semantic validation, normalization, prompt guard, repair or
   retry; `job.compilation` and the receipt record brief, raw output text/hashes, compiled prompt,
   guide/envelope hashes, exact model settings, timings and reference metadata.
-- **SuperDirector multi-segment production (native RiverFlash).** The two native RiverFlash H3 apps
-  expose a functional `superprompt` toggle. With `workflow_parameters: { "superprompt": true,
-  "duration": 60, "segment_duration": 15 }` ONE creative brief becomes a complete production via the
-  SuperDirector pipeline: Riverfield derives the segment count itself (60 s at 15 s segments -> 4
-  segments of 362 frames, a supplied `segment_count` must agree); ONE SuperDirector generation turns
-  the brief into a shared creative context plus one ordinary creative brief per segment; the
-  SimplePromptBatcher combines the identical shared context with each brief; the original Prompt
-  Generator then processes each combined brief independently with its authoritative, completely
-  unchanged system prompt and emits the native H3 prompt itself; RiverFlash executes each native
-  prompt verbatim and the final film is assembled losslessly in order. Episode planning and native
-  prompt writing are never a single generation. The parent job returns immediately; `job` exposes
-  compilation status (including the SuperDirector shared context/segment briefs and the per-segment
-  Prompt Generator evidence), `riverflash_production` (plan, `Segment k/N` progress, per-segment
-  requested/actual durations and frames, segment run references) and the final assembled output in
-  the receipt. `superprompt: false` submits the prompt as a direct native clip (no compilation); an
-  explicit `false` never compiles even through MCP. Multi-segment production is native-only:
-  `backend: "comfyui"` with a multi-segment plan is rejected with
-  `SUPERPROMPT_PRODUCTION_NATIVE_ONLY`.
-- **Explicit SimplePromptBatcher production (native RiverFlash).** Supply `batch_prepend` (the
-  shared prepend), `batch_briefs` (the ordered scene briefs, exactly one per line) and the
-  optional `batch_append` through `workflow_parameters`. The SuperDirector is bypassed completely:
-  the original V8 SimplePromptBatcher semantics wrap every ordered brief with the identical shared
-  prepend/append, and the original Prompt Generator compiles each combined brief independently with
-  its authoritative, completely unchanged system prompt (the segment's own effective clip duration
-  leads each input). The brief line count must agree with the segment count derived from
-  `duration`/`segment_duration` (`BATCHER_BRIEF_COUNT_MISMATCH`); the mode is mutually exclusive
-  with `superprompt: true` (`PRODUCTION_MODE_CONFLICT`) and multi-segment runs are native-only.
-  `compile_only: true` records the native prompts (compilation receipt
-  `explicit-batcher-compile-only` plus one text output per segment) without launching any video
-  render. Otherwise the job behaves exactly like the SuperDirector production: the compiled prompts
-  render through sequential native RiverFlash executions with per-segment receipts, `Segment k/N`
-  progress, cancellation and lossless assembly.
-- **Manual GUI is direct.** A normal browser/API `POST /api/apps/:id/run` without the MCP marker and
-  without the SuperPrompt toggle does not invoke the compiler and submits the typed H3 prompt
-  byte-for-byte (no prompt guard or rewriting for RiverFlash). The app `prompt` input is therefore
-  a direct generated H3 prompt; MCP `prompt`/`creative_brief.brief` is a creative brief. The GUI
-  toggle and MCP share the same backend execution path and behavioral contract.
+- **SuperPrompt production (native RiverFlash).** The two native RiverFlash H3 apps expose a
+  functional `superprompt` toggle as their ONLY compile gate. With `workflow_parameters: {
+  "superprompt": true, "duration": 60, "segment_duration": 15 }` the manual SimplePromptBatcher
+  inputs become a complete production: Riverfield derives the segment count itself (60 s at 15 s
+  segments -> 4 segments of 362 frames, a supplied `segment_count` must agree); supply
+  `batch_prepend` (shared prepend), `batch_briefs` (ordered scene briefs, exactly one per line)
+  and optional `batch_append` — a single clip uses the `prompt` field as one scene brief. The
+  brief line count must agree with the derived segment count (`BATCHER_BRIEF_COUNT_MISMATCH`). The
+  original SimplePromptBatcher node semantics wrap every ordered brief with the identical shared
+  prepend/append (used VERBATIM, exactly as typed), and the original Prompt Generator then
+  processes each combined brief independently: the workflow's own system prompt (guide node 47 for
+  Ref2VA with the ordered reference images, node 226 for the shared modes) is sent byte-for-byte
+  under the manual generation parameters — no internal creative director, injected instructions,
+  semantic validation or repair — and emits the native H3 prompt itself; RiverFlash executes each
+  native prompt verbatim and the final film is assembled losslessly in order. The parent job
+  returns immediately; `job` exposes compilation status (batcher inputs, per-segment combined-brief
+  and Prompt Generator evidence), `riverflash_production` (plan, `Segment k/N` progress,
+  per-segment requested/actual durations and frames, segment run references) and the final
+  assembled output in the receipt. `compile_only: true` records the native prompts (compilation
+  receipt `prompt-generator-compile-only` plus one text output per segment) without launching any
+  video render; it requires `superprompt: true`. `superprompt: false` or absent submits the prompt
+  as a direct native clip (no compilation) — the toggle is the only gate, identically through MCP
+  and the GUI. Multi-segment production is native-only: `backend: "comfyui"` with a multi-segment
+  plan is rejected with `SUPERPROMPT_PRODUCTION_NATIVE_ONLY`.
+- **Manual GUI parity.** The SuperPrompt toggle gates compilation identically in the GUI and MCP:
+  a normal browser/API `POST /api/apps/:id/run` without the toggle does not invoke the compiler and
+  submits the typed H3 prompt byte-for-byte (no prompt guard or rewriting for RiverFlash). The app
+  `prompt` input is therefore a direct generated H3 prompt (or one scene brief of SuperPrompt
+  production when the toggle is on); MCP `prompt`/`creative_brief.brief` carries the same fields.
+  The GUI toggle and MCP share the same backend execution path and behavioral contract.
 - **Rejected H3 bypasses.** Alternate prompt fields, `prompt_enhancer`, `prompt_mode`,
   `writer_backend`, `system_prompt`, `enhancer_model`, compiled/native prompt fields, internal `__*`
   fields, `segment_windows`, presets and unknown fields are rejected before a job is created. The

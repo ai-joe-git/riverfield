@@ -2,22 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  COMPILER_GUIDE_VERSION, COMPILER_MODEL, COMPILER_REQUEST_PARAMETERS, COMPILER_VERSION,
-  PromptCompilationError, compileExplicitBatcher, compileH3Prompt, compilerReadiness,
-  parseProductionEnvelope, prepareSuperPromptProductionRequest, prepareSuperPromptRequest,
-  stitchExplicitBatcherPrompts, stitchProductionPrompt, stitchSegmentPrompts, stitchBriefsBatched,
-  parseSuperDirectorOutput, SUPER_DIRECTOR_SYSTEM_PROMPT, superPromptEpisodePlan,
-  superpromptCompilerApp, validateCreativeBrief,
+  COMPILER_GUIDE_VERSION, COMPILER_MODEL, COMPILER_PROMPT_GENERATOR_PARAMETERS,
+  COMPILER_REQUEST_PARAMETERS, COMPILER_VERSION, PromptCompilationError, compileH3Prompt,
+  compilePromptGeneratorProduction, compilerReadiness, parseProductionEnvelope,
+  prepareSuperPromptProductionRequest, prepareSuperPromptRequest, stitchExplicitBatcherPrompts,
+  stitchProductionPrompt, stitchSegmentPrompts, superPromptEpisodePlan, superpromptCompilerApp,
+  validateCreativeBrief,
 } from "../server/superprompt-compiler.ts";
 import {
-  H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256,
-  H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256,
-} from "../server/superprompt-guides.ts";
-import {
   H3_GUIDE_FL2VA, H3_GUIDE_FL2VA_SHA256, H3_GUIDE_I2VA, H3_GUIDE_I2VA_SHA256,
-  H3_GUIDE_L2VA, H3_GUIDE_L2VA_SHA256, H3_GUIDE_REF2VA, H3_GUIDE_REF2VA_SHA256,
-  H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256, H3_OUTPUT_FORMAT, H3_OUTPUT_FORMAT_SHA256,
-  H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256, SUPERPROMPT_CONTRACT_SHA256, SUPERPROMPT_SOURCE,
+  H3_GUIDE_L2VA, H3_GUIDE_L2VA_SHA256, H3_GUIDE_NODE_FL2VA_I2V, H3_GUIDE_NODE_REF2VA,
+  H3_GUIDE_REF2VA, H3_GUIDE_REF2VA_SHA256, H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256,
+  H3_OUTPUT_FORMAT, H3_OUTPUT_FORMAT_SHA256, H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256,
+  SUPERPROMPT_CONTRACT_SHA256, SUPERPROMPT_SOURCE,
 } from "../server/superprompt-guides.ts";
 import {
   promptCompilerContractForApp, promptCompilerDiscovery, h3CompilerFrames, h3CompilerMode,
@@ -47,21 +44,6 @@ const IMAGES = [
   { bytes: new Uint8Array([1, 2, 3]), name: "elias.png", type: "image/png" },
   { bytes: new Uint8Array([4, 5]), name: "station.png", type: "image/png" },
 ] as any[];
-
-/** One SuperDirector generation: the shared creative context plus four ordinary segment briefs —
- *  creative planning text only, never native H3 content. */
-const SUPER_DIRECTOR_OUTPUT = [
-  "<<<SHARED CONTEXT>>>",
-  "Hand-painted animated short in cool rainy blue and warm amber. Elias, a tired man in a green coat, is the only permanent character; the rainy mountain platform and the slow regional train are the recurring environments; steady rain and a sparse restrained piano motive are the common sound direction.",
-  "<<<SEGMENT 1>>>",
-  "Segment one: Elias waits on the rainy platform as the last train approaches; he quietly says the line given in the brief.",
-  "<<<SEGMENT 2>>>",
-  "Segment two: Elias boards the slow train; the rain eases against the windows as he travels.",
-  "<<<SEGMENT 3>>>",
-  "Segment three: mountains pass the window in quiet silence; Elias reflects on the journey.",
-  "<<<SEGMENT 4>>>",
-  "Segment four: Elias steps onto the platform at last and the story resolves with the closing line given in the brief.",
-].join("\n");
 
 /** What the original Prompt Generator returns per segment: the native H3 prompt itself. */
 const NATIVE_PROMPTS = [1, 2, 3, 4].map((index) =>
@@ -411,201 +393,102 @@ test("SimplePromptBatcher semantics wrap every ordered clip with the same prepen
   assert.equal(stitchProductionPrompt(single), stitchSegmentPrompts(single)[0]);
 });
 
-test("the SuperDirector pipeline separates episode planning from native prompt writing", async () => {
-  const directorCalls: string[] = [];
-  const generatorCalls: Array<{ system: string; user: string }> = [];
-  let generatorIndex = 0;
+const PRODUCTION_PREPEND = "The storm above the platform.";
+const PRODUCTION_APPEND = "Steady rain throughout.";
+const PRODUCTION_BRIEFS = ["Brief one", "Brief two", "Brief three", "Brief four"];
+
+test("the SuperPrompt production feeds each combined brief verbatim to the original Prompt Generator", async () => {
+  const generatorCalls: Array<{ system: string; user: string; model: unknown; max_length: unknown; temperature: unknown }> = [];
+  let index = 0;
   const runner = { generateText: async (_app: any, values: any) => {
-    if (values.system_prompt === SUPER_DIRECTOR_SYSTEM_PROMPT) {
-      directorCalls.push(String(values.prompt));
-      return SUPER_DIRECTOR_OUTPUT;
-    }
-    generatorCalls.push({ system: String(values.system_prompt), user: String(values.prompt) });
-    return NATIVE_PROMPTS[generatorIndex++];
+    generatorCalls.push({ system: String(values.system_prompt), user: String(values.prompt), model: values.model,
+      max_length: values.max_length, temperature: values.temperature });
+    return NATIVE_PROMPTS[index++];
   } } as any;
-  const result = await compileH3Prompt({
-    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362,
-    references: [], images: [], runner,
-    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 4, segmentRequestedSeconds: 15 },
-  });
-  // Stage 1 — the SuperDirector receives the complete brief and the production configuration, once.
-  assert.equal(directorCalls.length, 1, "exactly one SuperDirector generation");
-  assert.ok(directorCalls[0].includes(PRODUCTION_BRIEF), "the full creative brief reached the SuperDirector");
-  assert.match(directorCalls[0], /Total production duration: 60 seconds\./);
-  assert.match(directorCalls[0], /Segment duration: 15 seconds\. Segment count: 4/);
-  // Stages 2+3 — each combined brief goes to one independent Prompt Generator generation with the
-  // authoritative, completely unchanged original system prompt, preceded by the segment's own
-  // effective clip duration as simple factual information (never the episode total).
-  assert.equal(generatorCalls.length, 4, "one independent Prompt Generator generation per segment");
-  const plan = parseSuperDirectorOutput(SUPER_DIRECTOR_OUTPUT, 4);
-  const effectiveSeconds = (362 / 24).toFixed(6);
-  assert.equal(effectiveSeconds, "15.083333");
-  for (const [index, call] of generatorCalls.entries()) {
-    assert.equal(call.system, H3_ORIGINAL_SYSTEM_PROMPT_SHARED, "the authoritative system prompt, byte-for-byte");
-    const combined = stitchBriefsBatched(plan.sharedContext, [plan.segmentBriefs[index]])[0];
-    assert.ok(call.user.startsWith(`Target video duration: ${effectiveSeconds} seconds.\n\n`),
-      `segment ${index + 1}: the user input carries the segment's own effective clip duration`);
-    assert.ok(!call.user.includes("Target video duration: 60"),
-      `segment ${index + 1}: the full episode duration is never the target duration`);
-    assert.equal(call.user, `Target video duration: ${effectiveSeconds} seconds.\n\n${combined}`,
-      `SimplePromptBatcher combines the identical shared context with segment ${index + 1}`);
-    assert.ok(call.user.includes(plan.segmentBriefs[index]));
+  const { prompts, record } = await compilePromptGeneratorProduction({
+    mode: "t2va", prepend: PRODUCTION_PREPEND, briefs: PRODUCTION_BRIEFS, append: PRODUCTION_APPEND,
+    references: [], images: [],
+  }, runner);
+  // Exactly four independent generations — one per combined brief; nothing else is ever generated.
+  assert.equal(generatorCalls.length, 4);
+  const combined = stitchExplicitBatcherPrompts(PRODUCTION_PREPEND, PRODUCTION_BRIEFS, PRODUCTION_APPEND);
+  for (const [i, call] of generatorCalls.entries()) {
+    // The workflow's own system prompt, byte-for-byte (node 226 for the shared modes).
+    assert.equal(call.system, H3_GUIDE_T2VA);
+    // The generator input IS the combined brief — no duration line, no header, no wrapper.
+    assert.equal(call.user, combined[i]);
+    assert.ok(!call.user.includes("Target video duration"), "no duration instruction is injected");
+    assert.equal(call.model, COMPILER_MODEL);
+    assert.equal(call.max_length, COMPILER_PROMPT_GENERATOR_PARAMETERS.max_length);
+    assert.equal(call.temperature, COMPILER_PROMPT_GENERATOR_PARAMETERS.temperature);
   }
-  // The native prompts are passed through verbatim — no envelope, no stitching, no rewriting.
-  assert.deepEqual(result.prompts, NATIVE_PROMPTS);
-  assert.equal(result.prompt, NATIVE_PROMPTS[0], "the first native prompt stays the compatibility prompt");
-  const record = result.record;
-  assert.equal(record.pipeline, "superdirector-batcher-prompt-generator");
-  assert.equal(record.super_director!.shared_context, plan.sharedContext);
-  assert.deepEqual(record.super_director!.segment_briefs, plan.segmentBriefs);
-  assert.equal(record.super_director!.raw_output, SUPER_DIRECTOR_OUTPUT);
-  assert.equal(record.prompt_generator!.calls, 4);
-  assert.equal(record.prompt_generator!.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
-  for (const [index, segment] of record.prompt_generator!.segments.entries()) {
-    assert.equal(segment.compiled_prompt, NATIVE_PROMPTS[index]);
-    assert.equal(segment.compiled_prompt_sha256, sha(NATIVE_PROMPTS[index]));
-    // The combined-brief hash stays the exact SimplePromptBatcher output (shared context +
-    // ", " + segment brief); the generator-input hash covers the factual duration line too.
-    const combined = stitchBriefsBatched(plan.sharedContext, [plan.segmentBriefs[index]])[0];
-    assert.equal(segment.combined_brief_sha256, sha(combined));
-    assert.equal(segment.generator_input_sha256, sha(generatorCalls[index].user));
+  // The native prompts pass through verbatim.
+  assert.deepEqual(prompts, NATIVE_PROMPTS);
+  // Technical evidence only.
+  assert.equal(record.schema, "riverfield-prompt-compilation-v1");
+  assert.equal(record.pipeline, "prompt-generator-production");
+  assert.equal(record.compiler.system_prompt_sha256, H3_GUIDE_T2VA_SHA256);
+  assert.equal(record.compiler.guide_node, H3_GUIDE_NODE_FL2VA_I2V);
+  assert.equal(record.batcher_input.brief_count, 4);
+  assert.deepEqual(record.batcher_input.brief_sha256s, PRODUCTION_BRIEFS.map((brief) => sha(brief)));
+  assert.equal(record.batcher_input.prepend_sha256, sha(PRODUCTION_PREPEND));
+  assert.equal(record.batcher_input.append_sha256, sha(PRODUCTION_APPEND));
+  assert.equal(record.prompt_generator.calls, 4);
+  for (const [i, segment] of record.prompt_generator.segments.entries()) {
+    assert.equal(segment.combined_brief_sha256, sha(combined[i]));
+    assert.equal(segment.generator_input_sha256, sha(combined[i]),
+      "the generator-input hash equals the combined-brief hash: nothing was injected");
+    assert.equal(segment.compiled_prompt, NATIVE_PROMPTS[i]);
+    assert.equal(segment.compiled_prompt_sha256, sha(NATIVE_PROMPTS[i]));
   }
-  assert.equal(record.compiled_prompts!.length, 4);
-  assert.equal(record.raw_output, NATIVE_PROMPTS[0], "the raw output recorded is the one that produced the compatibility prompt");
-  assert.equal(record.envelope, undefined, "the production pipeline has no episode envelope");
-  assert.equal(record.segments!.length, 4);
-  assert.equal(record.segments![0].requested_segment_seconds, 15);
-  assert.equal(record.segments![0].planned_frames, 362);
-  assert.equal(record.segments![0].prompt_sha256, sha(NATIVE_PROMPTS[0]));
-  assert.equal(record.timeline.expected_segments, 4);
-  assert.equal(record.timeline.clip_count, 4);
-  assert.equal(record.timeline.requested_seconds, 60);
-  assert.equal(record.timeline.frame_count, 362);
-  assert.equal(record.timeline.assembled_frame_count, 1448);
-  assert.equal(record.compiled_prompt_sha256, sha(NATIVE_PROMPTS[0]));
+  assert.deepEqual(record.compiled_prompts, NATIVE_PROMPTS);
+  assert.deepEqual(record.compiled_prompt_sha256s, NATIVE_PROMPTS.map((prompt) => sha(prompt)));
   assert.equal("validation" in record, false, "no semantic validation field is produced");
   assert.equal("normalization" in record, false, "no normalization field is produced");
-
-  // A structurally invalid SuperDirector output is a technical failure before any generator call.
-  let generatorCalls2 = 0;
-  await assert.rejects(() => compileH3Prompt({
-    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362, references: [], images: [],
-    runner: { generateText: async (_app: any, values: any) => {
-      if (values.system_prompt === SUPER_DIRECTOR_SYSTEM_PROMPT) return SUPER_DIRECTOR_OUTPUT.split("<<<SEGMENT 4>>>")[0];
-      generatorCalls2 += 1;
-      return NATIVE_PROMPTS[0];
-    } } as any,
-    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 4 },
-  }), (error: unknown) => error instanceof PromptCompilationError && error.code === "PROMPT_COMPILER_INVALID");
-  assert.equal(generatorCalls2, 0, "no generator call happens for a structurally invalid SuperDirector output");
-
-  // An empty Prompt Generator response is technical; a generator failure is PROMPT_COMPILER_FAILED.
-  await assert.rejects(() => compileH3Prompt({
-    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362, references: [], images: [],
-    runner: { generateText: async (_app: any, values: any) => {
-      if (values.system_prompt === SUPER_DIRECTOR_SYSTEM_PROMPT) return SUPER_DIRECTOR_OUTPUT;
-      return "   ";
-    } } as any,
-    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 4 },
-  }), (error: unknown) => error instanceof PromptCompilationError && error.code === "PROMPT_COMPILER_INVALID");
-  await assert.rejects(() => compileH3Prompt({
-    mode: "t2va", brief: PRODUCTION_BRIEF, seconds: 60, frames: 362, references: [], images: [],
-    runner: { generateText: async (_app: any, values: any) => {
-      if (values.system_prompt === SUPER_DIRECTOR_SYSTEM_PROMPT) return SUPER_DIRECTOR_OUTPUT;
-      throw new Error("backend down");
-    } } as any,
-    production: { episodeSeconds: 60, segmentFrames: 362, segmentCount: 4 },
-  }), (error: unknown) => error instanceof PromptCompilationError && error.code === "PROMPT_COMPILER_FAILED" && /No video inference was started/.test(error.message));
-
-  // Large productions scale only the SuperDirector transport budget (V8 max 32768); the Prompt
-  // Generator keeps the unchanged V8 configuration.
-  let capturedDirector: any;
-  const eight = Array.from({ length: 8 }, (_, i) => `<<<SEGMENT ${i + 1}>>>\nSegment ${i + 1} local events.`).join("\n");
-  const scaled = await compileH3Prompt({
-    mode: "t2va", brief: "A long production.", seconds: 120, frames: 362, references: [], images: [],
-    runner: { generateText: async (_app: any, values: any) => {
-      if (values.system_prompt === SUPER_DIRECTOR_SYSTEM_PROMPT) {
-        capturedDirector = values;
-        return `<<<SHARED CONTEXT>>>\nshared direction\n${eight}`;
-      }
-      return "integrated_multimodal_description: [Shot 1] Native prompt.";
-    } } as any,
-    production: { episodeSeconds: 120, segmentFrames: 362, segmentCount: 8 },
-  });
-  assert.equal(capturedDirector.max_length, 16384);
-  assert.equal(scaled.record.super_director!.max_output_tokens, 16384);
-  assert.equal(scaled.record.model.max_output_tokens, 8192);
-  assert.equal(scaled.record.model.request_parameters.temperature, COMPILER_REQUEST_PARAMETERS.temperature);
-  assert.equal(scaled.prompts.length, 8);
+  assert.ok(record.timing.model_call_ms >= 0);
 });
 
-test("the SuperDirector system prompt enforces the storyteller production rules", () => {
-  // The shared creative context is exclusively permanent, production-wide elements.
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("EXCLUSIVELY the permanent production-wide elements"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("recurring main characters"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("common ambient sound and musical style"));
-  // Temporary characters, scene-specific props/locations, future revelations, emotional
-  // progression, future-tied music cues and camera choreography stay out of the shared context.
-  for (const forbidden of [
-    "temporary or scene-specific characters",
-    "belongs only in that segment's brief",
-    "scene-specific props",
-    "locations that are only relevant to particular scenes",
-    "future narrative events and revelations",
-    "character emotional progression across the episode",
-    "musical cues tied to future events",
-    "camera choreography or shot design",
-  ]) assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes(forbidden), forbidden);
-  // Local briefs: ordinary self-contained storytelling with explicit dialogue-or-silence.
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("ordinary, clear and self-contained description"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("silent with respect to human voices"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("write the actual plausible dialogue explicitly"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("never merely describe that a conversation occurs"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("nothing in the text may suggest or encourage conversation in it"));
-  // Literal-interpretation hazards and camera choreography are forbidden in the briefs.
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("interpret literally"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("Avoid unnecessary camera choreography"));
-  // Native H3 content stays the exclusive responsibility of the original Prompt Generator.
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("exclusively responsible for the native H3 prompt"));
-  assert.ok(SUPER_DIRECTOR_SYSTEM_PROMPT.includes("You are a storyteller, not a native video prompt writer"));
+test("the SuperPrompt production uses the workflow's own guides and the manual generation parameters", async () => {
+  // Ref2VA: the node 47 system prompt byte-for-byte + the ordered reference images; a single
+  // brief travels verbatim (no prepend/append on the single-clip path).
+  const calls: any[] = [];
+  let index = 0;
+  const runner = { generateText: async (_app: any, values: any) => {
+    calls.push({ ...values });
+    return NATIVE_PROMPTS[index++];
+  } } as any;
+  const { prompts } = await compilePromptGeneratorProduction({
+    mode: "ref2va", prepend: "", briefs: ["Solo brief"], append: "", references: REFS, images: IMAGES,
+  }, runner);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].system_prompt, H3_GUIDE_REF2VA);
+  assert.equal(calls[0].prompt, "Solo brief");
+  assert.equal(calls[0].image1, IMAGES[0]);
+  assert.equal(calls[0].image2, IMAGES[1]);
+  // The manual generation parameters, exactly as recorded (node 50 + the recovered records).
+  for (const [key, value] of Object.entries(COMPILER_PROMPT_GENERATOR_PARAMETERS))
+    assert.equal(calls[0][key], value, key);
+  assert.deepEqual(prompts, [NATIVE_PROMPTS[0]]);
 });
 
-test("the authoritative original system prompts are embedded byte-for-byte and immutable", () => {
-  // The supplied files, verbatim: never rewrite, extend, summarize, merge or modify them.
-  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, "ef6663680b21a4cdb5e54b46c5ed334ce6b041b6b4851fe482dcd79cf9f82167");
-  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, "f5958e565e2851db0ecb3ebab7249fe5eb51f6edb30799943b8da8a793a7c1ff");
-  assert.equal(sha(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA), H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256);
-  assert.equal(sha(H3_ORIGINAL_SYSTEM_PROMPT_SHARED), H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.startsWith("ref2va minimax h3 sytem prompt:\n\n"));
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.startsWith("fl2va et t2v et i2v minimax h3 sytem prompt:\n\n"));
+test("the production system prompt is the workflow-stored guide bytes, never the TXT mirrors", () => {
+  // The production path sends the workflow's own node bytes (sha-locked above); the TXT files
+  // carried an added header line, different wrapping and stale content — preserved on disk,
+  // out of the code.
+  assert.equal(H3_GUIDE_REF2VA_SHA256, "1c4948910385e7f03ce0bc108ea6fd047423af466fbb8acfdc974a03127717e0");
+  assert.equal(H3_GUIDE_T2VA_SHA256, "3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54");
+  assert.notEqual(H3_GUIDE_REF2VA_SHA256, "ef6663680b21a4cdb5e54b46c5ed334ce6b041b6b4851fe482dcd79cf9f82167");
+  assert.notEqual(H3_GUIDE_T2VA_SHA256, "f5958e565e2851db0ecb3ebab7249fe5eb51f6edb30799943b8da8a793a7c1ff");
+  assert.ok(!H3_GUIDE_REF2VA.startsWith("ref2va minimax h3 sytem prompt:"));
+  assert.ok(!H3_GUIDE_T2VA.startsWith("fl2va et t2v et i2v minimax h3 sytem prompt:"));
   // The native-prompt contract: respond only by the prompt nothing else.
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.includes("respond only by the prompt nothing else"));
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.includes("respond only by the prompt nothing else"));
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.includes("subject_definitions"));
-  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.includes("integrated_multimodal_description"));
-});
-
-test("the SuperDirector parser and the SimplePromptBatcher brief combination are exact and technical", () => {
-  const plan = parseSuperDirectorOutput(SUPER_DIRECTOR_OUTPUT, 4);
-  assert.ok(plan.sharedContext.startsWith("Hand-painted animated short"));
-  assert.equal(plan.segmentBriefs.length, 4);
-  assert.ok(plan.segmentBriefs[0].startsWith("Segment one:"));
-  // Multi-line briefs flatten to one batcher item (the V8 node treats one prompt per line).
-  const parsed = parseSuperDirectorOutput("<<<SHARED CONTEXT>>>\nshared\n<<<SEGMENT 1>>>\nline one\nline two\n<<<SEGMENT 2>>>\nbrief two", 2);
-  assert.equal(parsed.segmentBriefs[0], "line one line two");
-  // Structural failures are the only failures.
-  assert.throws(() => parseSuperDirectorOutput("no markers at all", 4), /SuperDirector output/);
-  assert.throws(() => parseSuperDirectorOutput(SUPER_DIRECTOR_OUTPUT, 3), /expected 3/);
-  assert.throws(() => parseSuperDirectorOutput(`junk line
-${SUPER_DIRECTOR_OUTPUT}`, 4), /content before/);
-  assert.throws(() => parseSuperDirectorOutput("<<<SHARED CONTEXT>>>\nshared\n<<<SEGMENT 1>>>\n<<<SEGMENT 2>>>\nbrief two", 2), /segment 1 brief is empty/);
-  // The batcher combines the identical shared context with each brief: prepend + ", " + prompt.
-  assert.deepEqual(stitchBriefsBatched("shared context", ["brief one", "brief two"]),
-    ["shared context, brief one", "shared context, brief two"]);
-  assert.deepEqual(stitchBriefsBatched("", ["brief one"]), ["brief one"]);
+  assert.ok(H3_GUIDE_REF2VA.includes("respond only by the prompt nothing else"));
+  assert.ok(H3_GUIDE_T2VA.includes("respond only by the prompt nothing else"));
 });
 
 // ---------------------------------------------------------------------------
+// Explicit Prompt Generator production (manual batcher inputs)
+// ---------------------------------------------------------------------------// ---------------------------------------------------------------------------
 // Explicit SimplePromptBatcher production (manual inputs, SuperDirector bypass)
 // ---------------------------------------------------------------------------
 
@@ -627,8 +510,9 @@ test("the explicit batcher combination follows the original SimplePromptBatcher 
   assert.deepEqual(stitchExplicitBatcherPrompts("Shared prepend", ["Scene one", "Scene two"]),
     ["Shared prepend, Scene one", "Shared prepend, Scene two"]);
   assert.deepEqual(stitchExplicitBatcherPrompts("", ["Scene one"], "Shared append"), ["Scene one, Shared append"]);
-  // Parts are trimmed; the automatic SuperDirector pipeline combination stays untouched.
-  assert.deepEqual(stitchExplicitBatcherPrompts(" P ", [" B "], " A "), ["P, B, A"]);
+  // Prepend and append are used VERBATIM (the original node does not trim them); only the
+  // scene-brief lines are stripped, and that stripping happens in the caller (parseBatchBriefs).
+  assert.deepEqual(stitchExplicitBatcherPrompts(" P ", [" B "], " A "), [" P , B,  A "]);
 });
 
 test("the explicit batcher briefs field parses one brief per line and drops empty lines", () => {
@@ -637,48 +521,20 @@ test("the explicit batcher briefs field parses one brief per line and drops empt
   assert.deepEqual(parseBatchBriefs("\n \n"), []);
 });
 
-test("the explicit batcher compilation bypasses the SuperDirector and compiles each brief independently", async () => {
-  const generatorCalls: Array<{ system: string; user: string; model: unknown }> = [];
-  let index = 0;
-  const runner = { generateText: async (_app: any, values: any) => {
-    generatorCalls.push({ system: String(values.system_prompt), user: String(values.prompt), model: values.model });
-    return NATIVE_PROMPTS[index++];
-  } } as any;
-  const { prompts, record } = await compileExplicitBatcher({
-    mode: "t2va", prepend: "The storm above the platform.",
-    briefs: ["Brief one", "Brief two", "Brief three", "Brief four"],
-    segmentFrames: 362, references: [], images: [],
-  }, runner);
-  // Exactly four independent Prompt Generator generations — no SuperDirector generation at all.
-  assert.equal(generatorCalls.length, 4);
-  assert.ok(generatorCalls.every((call) => call.system === H3_ORIGINAL_SYSTEM_PROMPT_SHARED),
-    "the authoritative unchanged shared system prompt is used verbatim");
-  assert.ok(generatorCalls.every((call) => call.model === COMPILER_MODEL));
-  for (const call of generatorCalls) {
-    // The deployed duration line and the original batcher combination lead each combined brief.
-    assert.match(call.user, /^Target video duration: 15\.083333 seconds\.\n\nThe storm above the platform\., /);
-  }
-  assert.ok(generatorCalls[0].user.endsWith("The storm above the platform., Brief one"));
-  assert.deepEqual(prompts, NATIVE_PROMPTS);
-  // Technical evidence only: exact inputs, authoritative hashes and per-segment timings.
-  assert.equal(record.schema, "riverfield-prompt-compilation-v1");
-  assert.equal(record.pipeline, "explicit-batcher-prompt-generator");
-  assert.equal(record.prompt_generator.calls, 4);
-  assert.equal(record.prompt_generator.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
-  assert.equal(record.explicit_batcher.brief_count, 4);
-  assert.equal(record.explicit_batcher.segment_frames, 362);
-  assert.equal(record.explicit_batcher.duration_line, "Target video duration: 15.083333 seconds.");
-  assert.equal(record.compiled_prompt_sha256s.length, 4);
-  assert.ok(record.timing.model_call_ms >= 0);
-});
-
-test("the explicit batcher compilation keeps technical checks only", async () => {
-  const base = { mode: "t2va" as const, prepend: "P", segmentFrames: 362, references: [], images: [] };
-  const emptyRunner = { generateText: async () => "   " } as any;
-  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: ["B1"] }, emptyRunner), PromptCompilationError);
-  const noBriefsRunner = { generateText: async () => "x" } as any;
-  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: [] }, noBriefsRunner),
-    /at least one non-empty ordered scene brief/);
-  const failingRunner = { generateText: async () => { throw new Error("backend down"); } } as any;
-  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: ["B1"] }, failingRunner), PromptCompilationError);
+test("the SuperPrompt production keeps technical checks only", async () => {
+  const base = { mode: "t2va" as const, prepend: "P", append: "", references: [], images: [] };
+  // An empty/whitespace-only brief list is a technical invalid input, before any generation.
+  await assert.rejects(() => compilePromptGeneratorProduction({ ...base, briefs: [] },
+    { generateText: async () => "x" } as any), /at least one non-empty scene brief/);
+  await assert.rejects(() => compilePromptGeneratorProduction({ ...base, briefs: ["   "] },
+    { generateText: async () => "x" } as any), /at least one non-empty scene brief/);
+  // An empty generator response is technical; a generator failure is PROMPT_COMPILER_FAILED.
+  await assert.rejects(() => compilePromptGeneratorProduction({ ...base, briefs: ["B1"] },
+    { generateText: async () => "   " } as any), PromptCompilationError);
+  await assert.rejects(() => compilePromptGeneratorProduction({ ...base, briefs: ["B1"] },
+    { generateText: async () => { throw new Error("backend down"); } } as any),
+    (error: unknown) => error instanceof PromptCompilationError && error.code === "PROMPT_COMPILER_FAILED" && /No video inference was started/.test(error.message));
+  // Ref2VA reference metadata must stay in sync with the image bytes.
+  await assert.rejects(() => compilePromptGeneratorProduction({ ...base, mode: "ref2va", briefs: ["B1"], references: REFS, images: [] },
+    { generateText: async () => "x" } as any), PromptCompilationError);
 });

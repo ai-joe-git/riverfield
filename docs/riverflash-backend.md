@@ -66,28 +66,33 @@ rejected before dispatch), a `detail` value in `[0, 1]` and a seed. Native outpu
 `input_width * factor` by `input_height * factor`; frame count, FPS and audio presence are validated
 against the input.
 
-## SuperDirector multi-segment production
+## SuperPrompt production (explicit Prompt Generator)
 
 Both H3 RiverFlash apps expose a functional `superprompt` toggle (GUI form and MCP
-`workflow_parameters`), plus `segment_duration` and the server-derived `segment_count`
-(both visible in the GUI for the SuperDirector and the explicit SimplePromptBatcher
-production modes, and never for the direct prompt path):
+`workflow_parameters`) which is their ONLY compile gate — identical in the GUI and MCP — plus the
+manual batcher inputs, `segment_duration` and the server-derived `segment_count` (all visible in
+the GUI only for SuperPrompt production, never for the direct prompt path):
 
 - `superprompt` off/absent: the supplied native H3 prompt runs directly as one clip (existing
   single-clip behavior, byte-for-byte, no compilation).
-- `superprompt` on: `duration` is the TOTAL production duration and `segment_duration` the requested
-  segment length. Riverfield derives the authoritative segment count with the exact V8 episode
-  arithmetic, then runs the SuperDirector pipeline: ONE SuperDirector generation turns the brief
-  into a shared creative context plus one ordinary creative brief per segment (never native H3
-  content); the SimplePromptBatcher combines the identical shared context with each brief; the
-  original Prompt Generator processes each combined brief independently with its authoritative,
-  completely unchanged system prompt and emits the native H3 prompt itself; RiverFlash executes
-  each native prompt verbatim as an independent job on the exact frame grid, and the ordered clips
-  are assembled losslessly with the existing Riverfield assembly. The final film is the parent
-  run's assembled output; each segment keeps its own History run, native engine receipt and
-  duration contract, and the parent receipt records the plan, every segment's requested/actual
-  durations and frames, the SuperDirector and per-segment Prompt Generator timings and the
-  assembled duration.
+- `superprompt` on: explicit Prompt Generator production — Riverfield is the execution engine, the
+  external LLM is the director. Supply the manual SimplePromptBatcher inputs: `batch_prepend`
+  (shared prepend), `batch_briefs` (ordered scene briefs, exactly one per line) and optional
+  `batch_append`; a single clip uses the `prompt` field as one scene brief. `duration` is the
+  TOTAL production duration and `segment_duration` the requested segment length; Riverfield derives
+  the authoritative segment count with the exact V8 episode arithmetic and the brief line count
+  must agree with it (`BATCHER_BRIEF_COUNT_MISMATCH`). The original SimplePromptBatcher node
+  semantics wrap every ordered scene brief with the identical shared prepend/append (used
+  VERBATIM, exactly as typed), and the original Prompt Generator processes each combined brief
+  independently: the workflow's own system prompt (guide node 47 Ref2VA with the ordered
+  reference images, node 226 for the shared modes) is sent byte-for-byte under the manual
+  generation parameters — no internal creative director, injected instructions, semantic
+  validation or repair — and emits the native H3 prompt itself; RiverFlash executes each native
+  prompt verbatim as an independent job on the exact frame grid, and the ordered clips are
+  assembled losslessly with the existing Riverfield assembly. The final film is the parent run's
+  assembled output; each segment keeps its own History run, native engine receipt and duration
+  contract, and the parent receipt records the plan, every segment's requested/actual durations
+  and frames, the per-segment Prompt Generator timings and the assembled duration.
 
 The production controls are Riverfield routing inputs: they never reach the native argv, and the
 per-segment executions use exactly the same V8 model stack, DWD adapter, attention profile and audio
@@ -95,8 +100,7 @@ path as a single-clip run. Multi-segment production is native-only; `backend: "c
 multi-segment plan is rejected (`SUPERPROMPT_PRODUCTION_NATIVE_ONLY`). See
 [`docs/superprompt-compiler.md`](superprompt-compiler.md) for the compilation contract.
 
-**GPU handoff after SuperPrompt.** The compiler model is loaded into ComfyUI by the one SuperPrompt
-compilation. As soon as the compilation finishes (success or failure), Riverfield releases ComfyUI's
+**GPU handoff after compilation.** The compiler model is loaded into ComfyUI by the compilation. As soon as the compilation finishes (success or failure), Riverfield releases ComfyUI's
 cached models through the existing gateway `/riverfield/release` and re-parks Halogen, before the
 first native segment asks for admission — the native HIP process must not wait behind the compiler
 weights on unified memory, and no manual service restart is needed. Admission safeguards are never
@@ -116,37 +120,29 @@ and audio measurements.
 
 **Progress semantics.** The parent run's progress is the overall production fraction:
 (completed segments + current segment fraction) / segment count, with stages that distinguish
-SuperPrompt compilation, waiting for GPU memory, `Segment k/N` rendering, and final assembly. A
+Prompt Generator compilation, waiting for GPU memory, `Segment k/N` rendering, and final assembly. A
 segment's internal percentage is never presented as a whole-production figure; each segment run
 keeps its own internal progress.
 
-## Explicit SimplePromptBatcher production
+## Production inputs and compile-only mode
 
-The two native RiverFlash H3 apps additionally accept the manual batcher inputs `batch_prepend`,
-`batch_briefs` (exactly one scene brief per line) and optional `batch_append`, plus the
-`compile_only` control. Supplying `batch_briefs` selects this production mode; the SuperDirector
-is bypassed completely. The original V8 SimplePromptBatcher node semantics wrap every ordered
-scene brief with the identical shared prepend/append, and the original Prompt Generator compiles
-each combined brief independently with its authoritative, completely unchanged system prompt — the
-deployed duration line derived from the V8 frame grid leads each input, exactly as in the
-SuperDirector production's stage 3. Riverfield derives the segment count with the exact V8 episode
-arithmetic; the brief line count must agree with it (`BATCHER_BRIEF_COUNT_MISMATCH`). The mode is
-mutually exclusive with `superprompt: true` (`PRODUCTION_MODE_CONFLICT`), and multi-segment runs
-are native-only (`BATCHER_PRODUCTION_NATIVE_ONLY`). The `segment_duration` and derived
-`segment_count` fields are visible for this mode in the GUI: the count box displays the live
-derived value (the exact V8 arithmetic) and flags a mismatch with the scene-brief line count
-before submission; the server stays authoritative.
+The manual batcher inputs `batch_prepend`, `batch_briefs` (exactly one scene brief per line) and
+optional `batch_append` belong to SuperPrompt production (`superprompt: true`); supplying them
+without the toggle is rejected through MCP (`BATCHER_REQUIRES_PRODUCTION`). They are Riverfield
+routing controls of the same class as the other production controls: they never reach the native
+argv, `mapToComfyUIH3` strips them when delegating to the explicit ComfyUI alternative, and the
+parent-level RiverFlash execution resolution relaxes only the native-argv prompt requirement for
+them (`promptRequired: false`) — the parent carries no native prompt in multi-segment mode; every
+segment child receives its compiled native prompt and keeps full enforcement. The compiled prompts
+then render through the existing sequential native RiverFlash executions: the same GPU handoff,
+per-segment progress, cancellation, receipts, duration contracts and lossless assembly, unchanged.
 
-The four inputs are Riverfield routing controls of the same class as the SuperPrompt controls:
-they never reach the native argv, `mapToComfyUIH3` strips them when delegating to the explicit
-ComfyUI alternative, and the parent-level RiverFlash execution resolution relaxes only the
-native-argv prompt requirement for them (`promptRequired: false`) — the parent carries no native
-prompt in this mode; every segment child receives its compiled native prompt and keeps full
-enforcement. The compiled prompts then render through the existing sequential native RiverFlash
-executions: the same GPU handoff, per-segment progress, cancellation, receipts, duration contracts
-and lossless assembly, unchanged. `compile_only: true` completes the run after compilation: the
-native prompts are recorded in the compilation receipt (`explicit-batcher-prompt-generator`) and
-one text output per segment, with no video render launched.
+`compile_only: true` completes the run after compilation: the native prompts are recorded in the
+compilation receipt (`prompt-generator-production`) and one text output per segment, with no video
+render launched; it requires `superprompt: true`. The `segment_duration` and derived
+`segment_count` fields are visible for SuperPrompt production in the GUI: the count box displays
+the live derived value (the exact V8 arithmetic) and flags a mismatch with the scene-brief line
+count before submission; the server stays authoritative.
 
 ## Configuration
 
