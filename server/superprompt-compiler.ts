@@ -9,11 +9,13 @@
 //   the external LLM supplies exactly what the manual SimplePromptBatcher node takes — shared
 //   prepend, ordered scene briefs (one per line), optional append. Riverfield combines them with
 //   the original node semantics and feeds each combined brief VERBATIM into one independent
-//   original Prompt Generator generation: the workflow's own TextGenerateV2 node with the
-//   workflow's own system prompt (node 47 "system prompt ref2va", node 226 "system prompt
-//   fl2va/i2v") sent byte-for-byte — no header, wrapper, mode text, duration instruction or
-//   normalization — under the manual generation parameters (max_length 4096). Each native H3
-//   prompt is then executed verbatim by RiverFlash and the clips assembled losslessly in order.
+//   original Prompt Generator generation with the SOLE authoritative system prompts: the exact
+//   bytes of the two supplied TXT files ("ref2va minimax h3 sytem.txt" and "fl2va et t2v et
+//   i2v minimax.txt" — header lines, whitespace and final instructions included), sent
+//   byte-for-byte — never a ComfyUI workflow node extract, no wrapper, mode text, duration
+//   instruction or normalization — under the manual generation parameters (max_length 4096).
+//   Each native H3 prompt is then executed verbatim by RiverFlash and the clips assembled
+//   losslessly in order.
 //
 // There is no semantic validation, normalization, dialogue metadata, guard/rewriter, repair or
 // retry. The generated prompts are passed through unchanged.
@@ -28,6 +30,8 @@ import { InputError } from "./input-error.ts";
 import {
   H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256, H3_GUIDE_REF2VA, H3_GUIDE_REF2VA_SHA256,
   H3_GUIDE_NODE_FL2VA_I2V, H3_GUIDE_NODE_REF2VA,
+  H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE,
+  H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE,
   H3_OUTPUT_FORMAT_SHA256,
   H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256, SUPERPROMPT_CONTRACT_SHA256,
   SUPERPROMPT_SOURCE,
@@ -538,7 +542,8 @@ export type PromptGeneratorProductionInput = {
 /** Receipt evidence of the explicit Prompt Generator production: the manual batcher inputs as
  *  supplied, one independent generator generation per combined brief (the generator input IS the
  *  combined brief, byte-for-byte — `generator_input_sha256` equals `combined_brief_sha256` by
- *  design, proving nothing was injected), and the workflow's own system prompt per mode. */
+ *  design, proving nothing was injected), and the authoritative original system prompt per mode
+ *  (the supplied TXT file bytes — never a ComfyUI workflow node extract). */
 export type PromptGeneratorProductionRecord = {
   schema: "riverfield-prompt-compilation-v1";
   compiler: {
@@ -594,9 +599,11 @@ export type PromptGeneratorProductionRecord = {
  *  workflow: the caller's shared prepend, ordered scene briefs and optional append are combined
  *  with the original SimplePromptBatcher node semantics, and each combined brief is fed
  *  VERBATIM into one independent original Prompt Generator generation. The system prompt is the
- *  workflow's own, byte-for-byte (node 47 "system prompt ref2va" for Ref2VA; node 226 "system
- *  prompt fl2va/i2v" for the shared modes) — no header, wrapper, mode text, duration
- *  instruction or normalization. The generation parameters are the manual ones
+ *  authoritative original one — the exact bytes of the supplied TXT files ("ref2va minimax h3
+ *  sytem.txt" for Ref2VA; "fl2va et t2v et i2v minimax.txt" for the shared modes), header
+ *  lines, whitespace and final instructions included — never a ComfyUI workflow node extract,
+ *  no wrapper, mode text, duration instruction or normalization. The generation parameters are
+ *  the manual ones
  *  (COMPILER_PROMPT_GENERATOR_PARAMETERS). Technical checks only: readiness, aborts, empty
  *  output, missing content, transport limits. No semantic validation, repair or retry. */
 export async function compilePromptGeneratorProduction(input: PromptGeneratorProductionInput, runner: Runner,
@@ -621,10 +628,10 @@ export async function compilePromptGeneratorProduction(input: PromptGeneratorPro
       "PROMPT_COMPILER_FAILED: the V8 Ref2VA guide supports at most 9 ordered reference images per clip.",
       [`received ${input.images.length} images`]);
   const guide = ref2va
-    ? { system: H3_GUIDE_REF2VA, sha256: H3_GUIDE_REF2VA_SHA256, node: H3_GUIDE_NODE_REF2VA,
-        source: "V8 workflow node 47 'system prompt ref2va' (pi-H3-1_5-DWD-Control-Center-v8-SequentialRelay.json), byte-for-byte" }
-    : { system: H3_GUIDE_T2VA, sha256: H3_GUIDE_T2VA_SHA256, node: H3_GUIDE_NODE_FL2VA_I2V,
-        source: "V8 workflow node 226 'system prompt fl2va/i2v' (pi-H3-1_5-DWD-Control-Center-v8-SequentialRelay.json), byte-for-byte" };
+    ? { system: H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, sha256: H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, node: H3_GUIDE_NODE_REF2VA,
+        source: `${H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE} — authoritative original system prompt, exact bytes (header lines, whitespace and final instructions included), never a ComfyUI workflow node extract` }
+    : { system: H3_ORIGINAL_SYSTEM_PROMPT_SHARED, sha256: H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, node: H3_GUIDE_NODE_FL2VA_I2V,
+        source: `${H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE} — authoritative original system prompt, exact bytes (header lines, whitespace and final instructions included), never a ComfyUI workflow node extract` };
   const combinedBriefs = stitchExplicitBatcherPrompts(input.prepend, briefs, input.append);
   if (combinedBriefs.length !== briefs.length)
     throw new PromptCompilationError("PROMPT_COMPILER_INVALID",

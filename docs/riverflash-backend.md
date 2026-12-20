@@ -84,9 +84,11 @@ the GUI only for SuperPrompt production, never for the direct prompt path):
   must agree with it (`BATCHER_BRIEF_COUNT_MISMATCH`). The original SimplePromptBatcher node
   semantics wrap every ordered scene brief with the identical shared prepend/append (used
   VERBATIM, exactly as typed), and the original Prompt Generator processes each combined brief
-  independently: the workflow's own system prompt (guide node 47 Ref2VA with the ordered
-  reference images, node 226 for the shared modes) is sent byte-for-byte under the manual
-  generation parameters — no internal creative director, injected instructions, semantic
+  independently: the authoritative original system prompt (the supplied ref2va minimax h3
+  sytem.txt for Ref2VA with the ordered reference images, or fl2va et t2v et i2v minimax.txt
+  for the shared modes — exact bytes, header lines, whitespace and final instructions included;
+  never a ComfyUI workflow node extract) is sent byte-for-byte under the manual generation
+  parameters — no internal creative director, injected instructions, semantic
   validation or repair — and emits the native H3 prompt itself; RiverFlash executes each native
   prompt verbatim as an independent job on the exact frame grid, and the ordered clips are
   assembled losslessly with the existing Riverfield assembly. The final film is the parent run's

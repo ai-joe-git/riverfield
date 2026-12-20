@@ -2541,8 +2541,10 @@ const productionCanceled = () => { const error = new Error("Canceled"); error.na
 /** Explicit Prompt Generator production for the native RiverFlash H3 apps:
  *  1. the caller's manual SimplePromptBatcher inputs (shared prepend, ordered scene briefs,
  *     optional append) are combined with the original node semantics, and each combined brief is
- *     compiled independently by the original Prompt Generator — the workflow's own system prompt
- *     byte-for-byte, no injected instructions — yielding every temporally ordered native prompt;
+ *     compiled independently by the original Prompt Generator — the authoritative original system
+ *     prompt (the supplied TXT file, exact bytes including header lines, whitespace and final
+ *     instructions; never a ComfyUI workflow node extract) sent byte-for-byte, no injected
+ *     instructions — yielding every temporally ordered native prompt;
  *  2. each segment renders as an independent native RiverFlash run (its own History entry, receipt,
  *     duration contract and output), sequentially through the existing admission/execution path;
  *  3. the ordered segments are assembled losslessly with the existing Riverfield concat assembly

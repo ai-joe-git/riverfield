@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { nativeFramesForSeconds } from "../server/riverflash-backend.ts";
-import { H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256 } from "../server/superprompt-guides.ts";
+import { H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256 } from "../server/superprompt-guides.ts";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 const MODEL_FILES = [
@@ -178,8 +178,9 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
 
 // One 60 s production with four 15 s segments through explicit Prompt Generator production: the
 // manual SimplePromptBatcher inputs (shared prepend + four ordered scene briefs + shared append),
-// FOUR independent original Prompt Generator generations with the workflow's own system prompt
-// sent byte-for-byte (node 226) under the manual generation parameters, four ordered native
+// FOUR independent original Prompt Generator generations with the authoritative original system
+// prompt (the supplied shared TXT file) sent byte-for-byte under the manual generation parameters,
+// four ordered native
 // RiverFlash executions (362 frames each on the exact V8 grid) and ONE lossless final assembly.
 const PRODUCTION_PREPEND = "Hand-painted animated short in cool rainy blue and warm amber; Elias, a tired man in a green coat, is the only character; the rainy mountain platform and the slow regional train are the environments; steady rain and a sparse restrained piano motive are the sound direction.";
 const PRODUCTION_APPEND = "Steady rain throughout; a single restrained piano motive carried across the four segments.";
@@ -345,8 +346,8 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     // brief — with the workflow's own system prompt sent byte-for-byte. No other generation.
     assert.equal(compilerSubmissions.length, 4, "one independent Prompt Generator generation per segment");
     for (const [index, submission] of compilerSubmissions.entries()) {
-      assert.equal(submission.system_prompt, H3_GUIDE_T2VA,
-        `segment ${index + 1}: the workflow's own system prompt, byte-for-byte`);
+      assert.equal(submission.system_prompt, H3_ORIGINAL_SYSTEM_PROMPT_SHARED,
+        `segment ${index + 1}: the authoritative original system prompt, byte-for-byte`);
       // The generator input IS the combined batcher brief — no duration line, no header, no wrapper.
       assert.equal(submission.user_prompt, PRODUCTION_COMBINED[index],
         `segment ${index + 1}: the SimplePromptBatcher combination reaches the generator verbatim`);
@@ -357,7 +358,7 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
     const compilation = entry.compilation as any;
     assert.equal(compilation.pipeline, "prompt-generator-production");
     assert.equal(compilation.prompt_generator.calls, 4);
-    assert.equal(compilation.prompt_generator.system_prompt_sha256, H3_GUIDE_T2VA_SHA256);
+    assert.equal(compilation.prompt_generator.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
     assert.equal(compilation.batcher_input.brief_count, 4);
     assert.deepEqual(compilation.batcher_input.brief_sha256s, PRODUCTION_SEGMENT_BRIEFS.map(sha256));
     assert.equal(compilation.batcher_input.prepend_sha256, sha256(PRODUCTION_PREPEND));

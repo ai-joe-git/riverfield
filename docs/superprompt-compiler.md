@@ -15,8 +15,9 @@ gate, with identical behavior in the GUI and MCP:
   path and it applies to MCP submissions as well.
 - **`superprompt: true`**: explicit Prompt Generator production from the manual SimplePromptBatcher
   inputs. Riverfield combines the caller's briefs with the original node semantics, compiles each
-  combined brief with the original Prompt Generator — the workflow's own TextGenerateV2 node with
-  the workflow's own system prompt sent byte-for-byte under the manual generation parameters —
+  combined brief with the original Prompt Generator — the authoritative original system prompt
+  (the supplied TXT file's exact bytes, never a workflow-node extract) sent byte-for-byte under
+  the manual generation parameters —
   and RiverFlash then executes each native H3 prompt verbatim as an independent segment; the final
   film is assembled losslessly in order.
 
@@ -58,12 +59,16 @@ guard, repair or retry loop.
 - exact `RiverfieldEpisodeJSON` parser and `SimplePromptBatcher` single-clip stitch:
   `prepend + ", " + clip + ", " + append` — the legacy flow.
 
-`server/superprompt-guides.ts` holds the exact V8 guide/format/rules bytes and SHA-256 constants;
-the `H3_GUIDE_*` strings are sha-verified equal to the workflow node 47/226 bytes and are sent
-byte-for-byte by the production path. The original TXT mirrors (`ref2va minimax h3 sytem.txt`,
-`fl2va et t2v et i2v minimax.txt`) carry an added header line, different wrapping and stale
-content; they are preserved on disk unchanged but no longer part of any production path — the
-workflow-stored node bytes are the canonical system prompt.
+The SOLE authoritative system prompts of every H3 Prompt Generator invocation are the two supplied
+TXT files — `ref2va minimax h3 sytem.txt` (SHA-256
+`ef6663680b21a4cdb5e54b46c5ed334ce6b041b6b4851fe482dcd79cf9f82167`) and `fl2va et t2v et i2v
+minimax.txt` (SHA-256 `f5958e565e2851db0ecb3ebab7249fe5eb51f6edb30799943b8da8a793a7c1ff`) —
+embedded byte-for-byte in `server/superprompt-guides.ts` as `H3_ORIGINAL_SYSTEM_PROMPT_REF2VA` /
+`H3_ORIGINAL_SYSTEM_PROMPT_SHARED`: header lines, whitespace and final instructions included.
+They are never rewritten, extended, summarized, merged, normalized or substituted, and a system
+prompt is never extracted from the ComfyUI workflow nodes 47/226 for the production path. The
+`H3_GUIDE_*` strings (sha-verified equal to the node 47/226 bytes) remain the base of the legacy
+episode-envelope flow's wrapped V8 SuperPrompt contract system — that flow is unchanged.
 
 The `server/superprompt-compiler.ts` implementation performs no semantic processing of the brief or
 generated prompt. The only failures are technical: compiler unavailable, model call failure, empty
@@ -71,10 +76,13 @@ output, missing content, transport limit, or internal reference metadata/image m
 
 ## Guide and mode routing (production)
 
-- **Ref2VA mode** (Ref2VA app, or any app with supplied reference images): the workflow's own node
-  47 system prompt sent byte-for-byte + the ordered reference images passed to the generator
-  (`image1..imageN`). No mode text, no header, no normalization.
-- **FL2VA / I2VA / L2VA / T2VA**: the node 226 system prompt byte-for-byte, and **no images**
+- **Ref2VA mode** (Ref2VA app, or any app with supplied reference images): the authoritative
+  original system prompt — the supplied `ref2va minimax h3 sytem.txt`, exact bytes (header lines,
+  whitespace and final instructions included) — sent byte-for-byte, + the ordered reference images
+  passed to the generator (`image1..imageN`). No mode text, no wrapper, no normalization; never a
+  ComfyUI workflow node extract.
+- **FL2VA / I2VA / L2VA / T2VA**: the supplied `fl2va et t2v et i2v minimax.txt` system prompt
+  byte-for-byte (exact bytes, never a workflow-node extract), and **no images**
   passed to the generator. First/last endpoint frames are video conditioning inputs, not reference
   images.
 - **No duration injection**: the manual workflow's generator input is ONLY the combined brief. The
@@ -94,10 +102,12 @@ the working manual V8 workflow:
    wrap every ordered scene brief (`prepend + ", " + brief + ", " + append`, a separator used only
    where a part is non-empty). Prepend and append are used VERBATIM — the node does not trim them.
 3. **Original Prompt Generator** — each combined brief is processed independently (ONE generation
-   per segment) with the workflow's own system prompt for the conditioning mode: node 47
-   `"system prompt ref2va"` (with the ordered reference images) or node 226 `"system prompt
-   fl2va/i2v"` (no images), embedded byte-for-byte in `server/superprompt-guides.ts`
-   (`H3_GUIDE_REF2VA` / `H3_GUIDE_T2VA`). The generator "responds only by the prompt nothing
+   per segment) with the authoritative original system prompt for the conditioning mode: the
+   supplied `ref2va minimax h3 sytem.txt` (with the ordered reference images) or `fl2va et t2v
+   et i2v minimax.txt` (no images), embedded byte-for-byte in `server/superprompt-guides.ts`
+   (`H3_ORIGINAL_SYSTEM_PROMPT_REF2VA` / `H3_ORIGINAL_SYSTEM_PROMPT_SHARED`) — exact file bytes,
+   header lines, whitespace and final instructions included; never a workflow-node extract.
+   The generator "responds only by the prompt nothing
    else": its output IS the native H3 prompt (T2VA form with `integrated_multimodal_description`/
    `overall_soundscape`/`non_diegetic_music`, or the six Ref2VA sections) and goes to RiverFlash
    verbatim — no envelope, no stitching, no rewriting, no truncation and no repair loops

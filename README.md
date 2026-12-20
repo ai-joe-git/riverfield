@@ -20,8 +20,10 @@ On, explicit Prompt Generator production runs — Riverfield is the execution en
 LLM is the director: the manual SimplePromptBatcher inputs (`batch_prepend`, ordered `batch_briefs`
 one scene brief per line, optional `batch_append`; a single clip uses the `prompt` field as one
 brief) are combined with the original batcher node semantics, each combined brief is fed VERBATIM
-into one independent original Prompt Generator generation using the workflow's own system prompt
-sent byte-for-byte (guide nodes 47/226) under the manual generation parameters — no internal
+into one independent original Prompt Generator generation using the authoritative original system
+prompt — the supplied TXT file's exact bytes (header lines, whitespace and final instructions
+included), never a workflow-node extract — sent byte-for-byte under the manual generation
+parameters — no internal
 creative director, injected instructions or semantic validation — and the resulting native H3
 prompt is executed verbatim by RiverFlash; the segments render independently through native
 RiverFlash HIP and are assembled losslessly into the final film. The brief count must agree with
@@ -73,7 +75,7 @@ engines stay on disk as `[Parked]` and hidden, so only the curated catalog appea
 | `lipsync` | LTX-2.5 image-and-audio to video: a photo speaks a voice track | LTX-2.5 22B | 162 s for 3 s, 0.4 MP |
 | `ltx-director` | LTX-2.5 **Director** timeline: several shots with their own prompts in one pass, native audio, optional **reference sheet** (Ingredients IC-LoRA held on every frame), 8-step quality or 3-step draft, latent x2, RelayVSR x2/x4, Build & Test / Production, and an optional **Qwen3.8 prompt writer** adapted to the LTX prompting guide | LTX 2.5 22B distilled int8 | 495 s for 5.16 s (2 shots) at 0.9 MP; 192 s for 2.28 s with a sheet |
 | `ltx-sequential-director` | **Sequential Director**: separate LTX 2.5 I2V / first-and-last-frame runs chained by each segment's extracted last frame, optional final keyframes, hard cuts with a new start image, approve and regenerate per segment, bounded concat, RelayVSR and the **Qwen3.8 LTX prompt writer** with previous-segment context (the old Gemma enhancer is removed) | LTX 2.5 22B distilled int8 | — |
-| `h3-ref2va-riverflash` | **Native RiverFlash HIP H3 Ref2VA** (default backend): V8 stack — FL2VA INT8 ConvRot DiT + pi-H3 1.5 2/4-step DWD adapter selected by `steps` + Qwen3.8-27B W4A8 + Plato key/token0 sink + LynnReal Light VAE, true multi-reference conditioning with up to 4 independent reference images (each passed separately), pi-Flow shift 12/3 CFG 1.0, V8 SLA + BlockSparse attention profile, native 32 kHz stereo audio, no video VAE decode, 0.5 MP / 928×544 default at 16:9, exact H3 5+17n frames, optional native **RelayVSR x2/x4** chain, **SuperPrompt production** toggle (the only compile gate: off/absent = the direct generated H3 prompt byte-for-byte; on = manual shared prepend + one scene brief per line + optional append → original batcher node semantics → each combined brief compiled independently by the original Prompt Generator with the workflow's own byte-for-byte system prompt → ordered independent native segment renders → lossless assembly; optional compile-only recording); explicit **ComfyUI** alternative delegates to `h3-piflow-r2v` | RiverFlash native HIP | 5-frame fixture and 56-frame dialogue parity verified; ASR transcript identical to ComfyUI |
+| `h3-ref2va-riverflash` | **Native RiverFlash HIP H3 Ref2VA** (default backend): V8 stack — FL2VA INT8 ConvRot DiT + pi-H3 1.5 2/4-step DWD adapter selected by `steps` + Qwen3.8-27B W4A8 + Plato key/token0 sink + LynnReal Light VAE, true multi-reference conditioning with up to 4 independent reference images (each passed separately), pi-Flow shift 12/3 CFG 1.0, V8 SLA + BlockSparse attention profile, native 32 kHz stereo audio, no video VAE decode, 0.5 MP / 928×544 default at 16:9, exact H3 5+17n frames, optional native **RelayVSR x2/x4** chain, **SuperPrompt production** toggle (the only compile gate: off/absent = the direct generated H3 prompt byte-for-byte; on = manual shared prepend + one scene brief per line + optional append → original batcher node semantics → each combined brief compiled independently by the original Prompt Generator with the authoritative original system prompt (supplied TXT file, exact bytes, never a workflow-node extract) → ordered independent native segment renders → lossless assembly; optional compile-only recording); explicit **ComfyUI** alternative delegates to `h3-piflow-r2v` | RiverFlash native HIP | 5-frame fixture and 56-frame dialogue parity verified; ASR transcript identical to ComfyUI |
 
 | `h3-r2v` | The complete H3 reference pipeline: 9 pictures, 3 clips with their sound, 3 audios, all optional, plus optional **RelayVSR x2/x4** | MiniMax H3 | 264 s for 2 s, 4 steps |
 | `h3-r2v-flex` | The official Pika H3 Flex template: reference image(s) to video, **lcm + its 6-step sigma ladder**, 9 pictures / 3 clips / 3 audios | MiniMax H3 int8 | 22 min for a 7.29 s segment at 0.7 MP |
@@ -619,9 +621,11 @@ requested segment length; Riverfield derives the segment count with the exact V8
 arithmetic (60 s at 15 s segments → 4 × 362-frame clips) and the brief count must agree with the
 derived count. The original batcher node semantics wrap every ordered brief with the identical
 shared prepend/append (used VERBATIM, exactly as typed), and the original Prompt Generator then
-processes each combined brief independently — the workflow's own system prompt (guide node 47
-Ref2VA with your ordered reference images, node 226 for the shared modes) sent byte-for-byte
-under the manual generation parameters, with no internal creative director, injected instructions,
+processes each combined brief independently — the authoritative original system prompt (the
+supplied ref2va minimax h3 sytem.txt for Ref2VA with your ordered reference images, or fl2va et
+t2v et i2v minimax.txt for the shared modes — exact bytes, header lines, whitespace and final
+instructions included; never a workflow-node extract) sent byte-for-byte under the manual
+generation parameters, with no internal creative director, injected instructions,
 semantic validation or repair — emitting the native H3 prompt itself, which RiverFlash executes
 verbatim. Each segment is an independent native RiverFlash run on the exact frame grid (its own
 receipt, duration contract and History entry), and the ordered clips are assembled losslessly with

@@ -229,9 +229,11 @@ export function promptCompilerContractForApp(app: Pick<App, "id" | "section" | "
         + "production duration) and segment_duration (requested segment length); segment_count is derived by Riverfield (a "
         + "supplied value must agree). The original batcher semantics combine the shared prepend/append with each ordered "
         + "brief, and each combined brief is fed VERBATIM into one independent original Prompt Generator generation: the "
-        + "workflow's own system prompt (guide node 47 for Ref2VA with the ordered reference images, node 226 for the shared "
-        + "modes with none) sent byte-for-byte under the manual generation parameters — no internal creative director, no "
-        + "injected instructions, no normalization. Each native H3 prompt is then executed verbatim by RiverFlash through the "
+        + "authoritative original system prompt (supplied TXT file — ref2va minimax h3 sytem.txt for Ref2VA with the ordered "
+        + "reference images, fl2va et t2v et i2v minimax.txt for the shared modes with none — exact bytes, header lines, "
+        + "whitespace and final instructions included; never a ComfyUI workflow node extract) sent byte-for-byte under the "
+        + "manual generation parameters — no internal creative director, no injected instructions, no normalization. Each "
+        + "native H3 prompt is then executed verbatim by RiverFlash through the "
         + "existing sequential segment renders and lossless ordered assembly. The brief count must agree with the derived "
         + "segment count; compile_only=true records the generated native prompts in the run's compilation receipt and text "
         + "outputs without launching any video render. "
@@ -281,7 +283,7 @@ export function promptCompilerDiscovery(): {
   return {
     h3_superprompt: compilerReadiness(),
     contracts: {
-      "h3-video": "the native RiverFlash H3 apps use the SuperPrompt toggle as their only compile gate: off/absent = the direct generated H3 prompt submitted byte-for-byte without the compiler; on = explicit Prompt Generator production where the manual SimplePromptBatcher inputs (shared prepend, ordered scene briefs one per line, optional append) are combined with the original node semantics and each combined brief is compiled independently by the original Prompt Generator with the workflow's own byte-for-byte system prompt (guide nodes 47/226) and the manual generation parameters, the native prompts are executed verbatim by RiverFlash with lossless ordered assembly, and an optional compile-only mode records the native prompts without rendering; the other H3 apps keep the mandatory legacy V8 SuperPrompt flow (guide nodes 47/226 + production envelope) via raw Qwen3.8-27B TextGenerateV2; generated prompts passed through unchanged on every path",
+      "h3-video": "the native RiverFlash H3 apps use the SuperPrompt toggle as their only compile gate: off/absent = the direct generated H3 prompt submitted byte-for-byte without the compiler; on = explicit Prompt Generator production where the manual SimplePromptBatcher inputs (shared prepend, ordered scene briefs one per line, optional append) are combined with the original node semantics and each combined brief is compiled independently by the original Prompt Generator with the authoritative original system prompt (the supplied TXT files — exact bytes, header lines, whitespace and final instructions included — never a workflow-node extract) and the manual generation parameters, the native prompts are executed verbatim by RiverFlash with lossless ordered assembly, and an optional compile-only mode records the native prompts without rendering; the other H3 apps keep the mandatory legacy V8 SuperPrompt flow (guide nodes 47/226 + production envelope) via raw Qwen3.8-27B TextGenerateV2; generated prompts passed through unchanged on every path",
       "relayvsr-upscale": "parameter validation only; no generative prompt",
       "image/audio/ltx/utility": "direct declared inputs; family-specific compiler slots reserved, not applied cross-family",
     },

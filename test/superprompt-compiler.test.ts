@@ -13,6 +13,8 @@ import {
   H3_GUIDE_FL2VA, H3_GUIDE_FL2VA_SHA256, H3_GUIDE_I2VA, H3_GUIDE_I2VA_SHA256,
   H3_GUIDE_L2VA, H3_GUIDE_L2VA_SHA256, H3_GUIDE_NODE_FL2VA_I2V, H3_GUIDE_NODE_REF2VA,
   H3_GUIDE_REF2VA, H3_GUIDE_REF2VA_SHA256, H3_GUIDE_T2VA, H3_GUIDE_T2VA_SHA256,
+  H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE,
+  H3_ORIGINAL_SYSTEM_PROMPT_SHARED, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE,
   H3_OUTPUT_FORMAT, H3_OUTPUT_FORMAT_SHA256, H3_PRODUCTION_RULES, H3_PRODUCTION_RULES_SHA256,
   SUPERPROMPT_CONTRACT_SHA256, SUPERPROMPT_SOURCE,
 } from "../server/superprompt-guides.ts";
@@ -413,8 +415,8 @@ test("the SuperPrompt production feeds each combined brief verbatim to the origi
   assert.equal(generatorCalls.length, 4);
   const combined = stitchExplicitBatcherPrompts(PRODUCTION_PREPEND, PRODUCTION_BRIEFS, PRODUCTION_APPEND);
   for (const [i, call] of generatorCalls.entries()) {
-    // The workflow's own system prompt, byte-for-byte (node 226 for the shared modes).
-    assert.equal(call.system, H3_GUIDE_T2VA);
+    // The authoritative original system prompt, byte-for-byte (the supplied shared TXT file).
+    assert.equal(call.system, H3_ORIGINAL_SYSTEM_PROMPT_SHARED);
     // The generator input IS the combined brief — no duration line, no header, no wrapper.
     assert.equal(call.user, combined[i]);
     assert.ok(!call.user.includes("Target video duration"), "no duration instruction is injected");
@@ -427,7 +429,7 @@ test("the SuperPrompt production feeds each combined brief verbatim to the origi
   // Technical evidence only.
   assert.equal(record.schema, "riverfield-prompt-compilation-v1");
   assert.equal(record.pipeline, "prompt-generator-production");
-  assert.equal(record.compiler.system_prompt_sha256, H3_GUIDE_T2VA_SHA256);
+  assert.equal(record.compiler.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
   assert.equal(record.compiler.guide_node, H3_GUIDE_NODE_FL2VA_I2V);
   assert.equal(record.batcher_input.brief_count, 4);
   assert.deepEqual(record.batcher_input.brief_sha256s, PRODUCTION_BRIEFS.map((brief) => sha(brief)));
@@ -448,9 +450,9 @@ test("the SuperPrompt production feeds each combined brief verbatim to the origi
   assert.ok(record.timing.model_call_ms >= 0);
 });
 
-test("the SuperPrompt production uses the workflow's own guides and the manual generation parameters", async () => {
-  // Ref2VA: the node 47 system prompt byte-for-byte + the ordered reference images; a single
-  // brief travels verbatim (no prepend/append on the single-clip path).
+test("the SuperPrompt production uses the authoritative original system prompts and the manual generation parameters", async () => {
+  // Ref2VA: the supplied ref2va TXT system prompt byte-for-byte + the ordered reference images;
+  // a single brief travels verbatim (no prepend/append on the single-clip path).
   const calls: any[] = [];
   let index = 0;
   const runner = { generateText: async (_app: any, values: any) => {
@@ -461,7 +463,7 @@ test("the SuperPrompt production uses the workflow's own guides and the manual g
     mode: "ref2va", prepend: "", briefs: ["Solo brief"], append: "", references: REFS, images: IMAGES,
   }, runner);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].system_prompt, H3_GUIDE_REF2VA);
+  assert.equal(calls[0].system_prompt, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA);
   assert.equal(calls[0].prompt, "Solo brief");
   assert.equal(calls[0].image1, IMAGES[0]);
   assert.equal(calls[0].image2, IMAGES[1]);
@@ -471,19 +473,27 @@ test("the SuperPrompt production uses the workflow's own guides and the manual g
   assert.deepEqual(prompts, [NATIVE_PROMPTS[0]]);
 });
 
-test("the production system prompt is the workflow-stored guide bytes, never the TXT mirrors", () => {
-  // The production path sends the workflow's own node bytes (sha-locked above); the TXT files
-  // carried an added header line, different wrapping and stale content — preserved on disk,
-  // out of the code.
-  assert.equal(H3_GUIDE_REF2VA_SHA256, "1c4948910385e7f03ce0bc108ea6fd047423af466fbb8acfdc974a03127717e0");
-  assert.equal(H3_GUIDE_T2VA_SHA256, "3e6873729798e75d500c26e4bb17475749a58a91664a80d33d4cef5fde287b54");
-  assert.notEqual(H3_GUIDE_REF2VA_SHA256, "ef6663680b21a4cdb5e54b46c5ed334ce6b041b6b4851fe482dcd79cf9f82167");
-  assert.notEqual(H3_GUIDE_T2VA_SHA256, "f5958e565e2851db0ecb3ebab7249fe5eb51f6edb30799943b8da8a793a7c1ff");
-  assert.ok(!H3_GUIDE_REF2VA.startsWith("ref2va minimax h3 sytem prompt:"));
-  assert.ok(!H3_GUIDE_T2VA.startsWith("fl2va et t2v et i2v minimax h3 sytem prompt:"));
-  // The native-prompt contract: respond only by the prompt nothing else.
-  assert.ok(H3_GUIDE_REF2VA.includes("respond only by the prompt nothing else"));
-  assert.ok(H3_GUIDE_T2VA.includes("respond only by the prompt nothing else"));
+test("the production system prompts are the supplied TXT file bytes, never a workflow-node extract", () => {
+  // The two supplied files are the SOLE authoritative system prompts of every H3 Prompt Generator
+  // invocation: exact bytes — header lines, whitespace and final instructions included.
+  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256, "ef6663680b21a4cdb5e54b46c5ed334ce6b041b6b4851fe482dcd79cf9f82167");
+  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256, "f5958e565e2851db0ecb3ebab7249fe5eb51f6edb30799943b8da8a793a7c1ff");
+  assert.equal(sha(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA), H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256);
+  assert.equal(sha(H3_ORIGINAL_SYSTEM_PROMPT_SHARED), H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
+  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE, "ref2va minimax h3 sytem.txt");
+  assert.equal(H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE, "fl2va et t2v et i2v minimax.txt");
+  // Headers and final instructions are part of the authoritative bytes — never stripped.
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.startsWith("ref2va minimax h3 sytem prompt:\n\n"));
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.startsWith("fl2va et t2v et i2v minimax h3 sytem prompt:\n\n"));
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.includes("if no image(s) input make a pure text to video prompt do not hallucinate an image"));
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.trimEnd().endsWith("</details>"));
+  // The workflow node extracts are NOT the production system prompts (they differ; nodes 47/226
+  // remain the legacy envelope flow's base only).
+  assert.notEqual(H3_GUIDE_REF2VA_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256);
+  assert.notEqual(H3_GUIDE_T2VA_SHA256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
+  // The native-prompt contract is present in both: respond only by the prompt nothing else.
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_REF2VA.includes("respond only by the prompt nothing else"));
+  assert.ok(H3_ORIGINAL_SYSTEM_PROMPT_SHARED.includes("respond only by the prompt nothing else"));
 });
 
 // ---------------------------------------------------------------------------

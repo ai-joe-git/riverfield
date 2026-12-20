@@ -20,8 +20,10 @@ explicit Prompt Generator production runs — Riverfield is the execution engine
 the director: the manual SimplePromptBatcher inputs (`batch_prepend`, ordered `batch_briefs` one
 scene brief per line, optional `batch_append`; a single clip uses the `prompt` field as one brief)
 are combined with the original batcher node semantics, each combined brief is fed VERBATIM into one
-independent original Prompt Generator generation using the workflow's own system prompt sent
-byte-for-byte (guide nodes 47/226) under the manual generation parameters — no internal creative
+independent original Prompt Generator generation using the authoritative original system prompt —
+the supplied TXT file's exact bytes (header lines, whitespace and final instructions included),
+never a workflow-node extract — sent byte-for-byte under the manual generation parameters — no
+internal creative
 director, injected instructions or semantic validation — and the resulting native H3 prompt is
 executed verbatim by RiverFlash; the segments render independently and are assembled losslessly.
 The brief count must agree with the server-derived segment count, and `compile_only: true` records
@@ -155,9 +157,11 @@ creative brief; for other workflows it is the declared workflow prompt passed di
   brief line count must agree with the derived segment count (`BATCHER_BRIEF_COUNT_MISMATCH`). The
   original SimplePromptBatcher node semantics wrap every ordered brief with the identical shared
   prepend/append (used VERBATIM, exactly as typed), and the original Prompt Generator then
-  processes each combined brief independently: the workflow's own system prompt (guide node 47 for
-  Ref2VA with the ordered reference images, node 226 for the shared modes) is sent byte-for-byte
-  under the manual generation parameters — no internal creative director, injected instructions,
+  processes each combined brief independently: the authoritative original system prompt (the
+  supplied ref2va minimax h3 sytem.txt for Ref2VA with the ordered reference images, or fl2va et
+  t2v et i2v minimax.txt for the shared modes — exact bytes, header lines, whitespace and final
+  instructions included; never a workflow-node extract) is sent byte-for-byte under the manual
+  generation parameters — no internal creative director, injected instructions,
   semantic validation or repair — and emits the native H3 prompt itself; RiverFlash executes each
   native prompt verbatim and the final film is assembled losslessly in order. The parent job
   returns immediately; `job` exposes compilation status (batcher inputs, per-segment combined-brief
