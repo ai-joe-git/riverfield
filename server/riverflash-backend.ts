@@ -299,6 +299,143 @@ export function riverFlashPlanModelFiles(plan: RiverFlashExecutionPlan): Readonl
   return files;
 }
 
+// ---------------------------------------------------------------------------
+// Native RiverFlash memory admission — the independent HIP engine's footprint model.
+//
+// The legacy ComfyUI H3 floor (gateway H3_UMA_FLOOR_MB = 101417 MiB) was calibrated from a
+// historical ComfyUI H3 render that reached 93,225 MiB of GTT plus an 8 GiB reserve: it is a
+// ComfyUI worker-process footprint, not this engine's. The native RiverFlash HIP engine is
+// independent and far lighter — a verified native T2VA render (job 20261219-154718455-9984:
+// FL2VA INT8 ConvRot DiT, 2-step DWD adapter, 864x480, 362 frames, no references, no upscale)
+// reported a 22.24 GiB peak device usage from rf_cli's own perf measurement.
+//
+// Native admission therefore estimates the ACTUAL execution configuration instead:
+//   required = host reserve + max(measured native peak, peak engine stage),
+// where each stage = declared model allocations (manifest-verified file bytes; the on-disk
+// files on gfx1151 agree within 0.1%) + the calibrated linear activation term (single-point
+// calibration: the measured peak's residual above the denoise-stage model bytes, spread over
+// the calibrated configuration's pixel-frame count, rounded up). Resolution, frames,
+// conditioning mode, DWD adapter and the optional RelayVSR stage all move the estimate; it is
+// not a global threshold and it never falls below the engine's own measured class.
+// ---------------------------------------------------------------------------
+
+/** Host/other-engine reserve — the same 8 GiB class the legacy floor uses (101417 = 93225 + 8192). */
+export const NATIVE_HOST_RESERVE_MB = 8192;
+/** rf_cli's own reported peak for the verified native configuration: 22.24 GiB (job
+ *  20261219-154718455-9984). The native estimate never drops below this engine-class floor. */
+export const NATIVE_MEASURED_PEAK_MB = 22774;
+/** Calibrated activation rate (MiB per megapixel-frame): (22774 - (20018 + 2089)) /
+ *  (0.41472 MP x 362 frames) ~= 4.44, rounded up. A single measured point; linear beyond it. */
+export const NATIVE_ACTIVATION_MB_PER_MPIXEL_FRAME = 4.5;
+/** Generous per-item adder for reference images / endpoint frames (light-VAE conditioning
+ *  encode; not separately measured). */
+export const NATIVE_CONDITIONING_ADDER_MB = 512;
+
+/** Declared model allocations (MiB): the manifest-verified GB (decimal) values, converted.
+ *  The on-disk files on gfx1151 agree within 0.1% (DiT 19998, text encoder 17069, adapter
+ *  2090, light VAE 2038, audio VAE 577, Plato 819, RelayVSR x4 4924, Flash VAE x4 121);
+ *  the declared values are the conservative canonical set. */
+const NATIVE_MODEL_ALLOCATIONS_MB: Record<string, number> = {
+  "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors": 20018,
+  "text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors": 17168,
+  "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors": 820,
+  "plato_keys/h3_qwen32b_token0_sink.safetensors": 1,
+  "vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors": 2042,
+  "vae/minimax_h3_audio_vae_fp32.safetensors": 582,
+  "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors": 2089,
+  "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors": 2089,
+  "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors": 4923,
+  "vae/relayvsr_flash_vae_x2_fp32.safetensors": 124,
+  "diffusion_models/relayvsr_x4_int8_convrot.safetensors": 4923,
+  "vae/relayvsr_flash_vae_x4_fp32.safetensors": 124,
+};
+
+export type RiverFlashNativeMemoryEstimate = {
+  /** Total host RAM the native render must be admitted against (host reserve included). */
+  required_mb: number;
+  components: {
+    host_reserve_mb: number;
+    measured_peak_mb: number;
+    activation_mb_per_mpixel_frame: number;
+    conditioning_adder_mb: number;
+    config: {
+      profile: string; width: number; height: number; megapixels: number; frames: number;
+      steps: number; mode: string; references: number; first_frame: boolean; last_frame: boolean;
+      upscale: string; output_width: number; output_height: number;
+    };
+    stages: Record<string, { model_mb: number; activation_mb: number; peak_mb: number }>;
+    peak_stage: string;
+  };
+};
+
+function nativeStage(modelFiles: ReadonlyArray<string>, activationMb: number) {
+  const model = modelFiles.reduce((sum, file) => sum + (NATIVE_MODEL_ALLOCATIONS_MB[file] ?? 0), 0);
+  const activation = Math.round(activationMb);
+  return { model_mb: model, activation_mb: activation, peak_mb: model + activation };
+}
+
+/** The configuration-based native RiverFlash admission estimate (MiB) for a resolved native
+ *  execution plan. Technical only — no validation of the render itself: the gateway compares
+ *  `required_mb` against the actual host measurements (UMA-aware) and logs the components. */
+export function riverFlashNativeMemoryEstimate(plan: RiverFlashExecutionPlan): RiverFlashNativeMemoryEstimate {
+  if (plan.backend !== "riverflash")
+    throw new InputError("riverFlashNativeMemoryEstimate: expected a native RiverFlash execution plan.");
+  const base = {
+    host_reserve_mb: NATIVE_HOST_RESERVE_MB, measured_peak_mb: NATIVE_MEASURED_PEAK_MB,
+    activation_mb_per_mpixel_frame: NATIVE_ACTIVATION_MB_PER_MPIXEL_FRAME,
+    conditioning_adder_mb: NATIVE_CONDITIONING_ADDER_MB,
+  };
+  if (plan.profile === "relayvsr-upscale") {
+    const stage = nativeStage(relayvsrModelFiles(plan.parameters.factor).map(([dir, file]) => `${dir}/${file}`), 0);
+    // Standalone RelayVSR: the plan carries no input-video dimensions, so its output-resolution
+    // activation cannot be derived — the measured native engine-class peak stays the floor.
+    return {
+      required_mb: NATIVE_HOST_RESERVE_MB + Math.max(NATIVE_MEASURED_PEAK_MB, stage.peak_mb),
+      components: {
+        ...base,
+        config: { profile: plan.profile, width: 0, height: 0, megapixels: 0, frames: 0, steps: 1,
+          mode: "upscale", references: 0, first_frame: false, last_frame: false,
+          upscale: plan.parameters.factor, output_width: 0, output_height: 0 },
+        stages: { relayvsr: stage }, peak_stage: "relayvsr",
+      },
+    };
+  }
+  const p = plan.parameters;
+  const inputMp = (p.width * p.height) / 1_000_000;
+  const outputMp = (p.output_width * p.output_height) / 1_000_000;
+  const activation = (mp: number, frames: number) => NATIVE_ACTIVATION_MB_PER_MPIXEL_FRAME * mp * frames;
+  const adapter = p.steps === 4 ? "loras/pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
+    : "loras/pi_h3_1_5_2step_dwd_adapter_int8_convrot.safetensors";
+  const conditioningItems = p.references + (p.first_frame ? 1 : 0) + (p.last_frame ? 1 : 0);
+  const stages: Record<string, { model_mb: number; activation_mb: number; peak_mb: number }> = {
+    encode: nativeStage(["text_encoders/qwen3.8_27b_uncensored_heretic_w4a8_convrot_v2.safetensors",
+      "plato_keys/minimax_h3_32b_pk_lora_vision_qwen3.8_27b.safetensors",
+      "plato_keys/h3_qwen32b_token0_sink.safetensors"],
+      NATIVE_CONDITIONING_ADDER_MB * conditioningItems),
+    denoise: nativeStage(["diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors", adapter],
+      activation(inputMp, p.frames)),
+    decode: nativeStage(["vae/minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+      "vae/minimax_h3_audio_vae_fp32.safetensors"], 0),
+  };
+  if (p.upscale !== "off")
+    stages.upscale = nativeStage(relayvsrModelFiles(p.upscale).map(([dir, file]) => `${dir}/${file}`),
+      activation(outputMp, p.frames));
+  let peakStage = "denoise";
+  for (const [name, stage] of Object.entries(stages))
+    if (stage.peak_mb > stages[peakStage].peak_mb) peakStage = name;
+  return {
+    required_mb: NATIVE_HOST_RESERVE_MB + Math.max(NATIVE_MEASURED_PEAK_MB, stages[peakStage].peak_mb),
+    components: {
+      ...base,
+      config: { profile: plan.profile, width: p.width, height: p.height, megapixels: p.megapixels,
+        frames: p.frames, steps: p.steps, mode: p.mode, references: p.references,
+        first_frame: p.first_frame, last_frame: p.last_frame, upscale: p.upscale,
+        output_width: p.output_width, output_height: p.output_height },
+      stages, peak_stage: peakStage,
+    },
+  };
+}
+
 export function checkRiverFlashExecutionAvailability(plan: RiverFlashExecutionPlan, env: NodeJS.ProcessEnv = process.env): RiverFlashAvailability {
   if (plan.backend !== "riverflash") throw new Error("checkRiverFlashExecutionAvailability requires a native RiverFlash plan");
   return checkRiverFlashAvailability(env, riverFlashPlanModelFiles(plan));

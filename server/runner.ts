@@ -447,10 +447,19 @@ export class Runner {
     return (await res.json()) as { managed?: boolean; state?: string; port?: number };
   }
 
-  async admitRender(app: string, profile?: string): Promise<void> {
+  async admitRender(app: string, profile?: string,
+    native?: { required_mb: number; components: Record<string, unknown> }): Promise<void> {
     const route = new URL("/riverfield/admission", this.baseUrl);
     route.searchParams.set("app", app);
     if (profile) route.searchParams.set("profile", profile);
+    if (native) {
+      // Native RiverFlash admission: the independent HIP engine is admitted against its own
+      // config-derived estimate (riverFlashNativeMemoryEstimate) — never the legacy ComfyUI H3
+      // memory floor. The gateway logs the estimate and its components with the decision.
+      route.searchParams.set("native", "1");
+      route.searchParams.set("native_required_mb", String(native.required_mb));
+      route.searchParams.set("native_components", JSON.stringify(native.components));
+    }
     const response = await this.doFetch(route, {
       headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
       signal: AbortSignal.timeout(200_000),

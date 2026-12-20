@@ -52,6 +52,11 @@ H3_UMA_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_UMA_FLOOR_MB", "101417"))
 # Build & Test (0.4 MP, 2 steps) measured about 48 GiB of GTT; keep 64 GiB of host RAM free for
 # the worker plus the host. Production keeps the 101 GiB class above unless explicitly overridden.
 H3_BUILD_FLOOR_MB = int(os.environ.get("RIVERFIELD_H3_BUILD_FLOOR_MB", "65536"))
+# Native RiverFlash admission: the independent HIP engine is admitted against the
+# configuration-derived estimate the server computes (its own measured 22.24 GiB engine class,
+# not the ComfyUI H3 floor above). This reserve class (8 GiB, the same one 101417 = 93225 + 8192
+# uses) is the fallback when the estimate components do not carry it.
+NATIVE_HOST_RESERVE_MB = 8192
 
 # A diagnostic run holds this lease so the app cannot submit or unload models under it.
 # The file is owned by the diagnostic process (one atomic write), the gateway only reads
@@ -465,7 +470,8 @@ async def status(request: web.Request) -> web.Response:
                                worker.get("comfyui", {}).get("reserved_bytes", IDLE_GPU_BYTES + 1) <= IDLE_GPU_BYTES)})
 
 
-async def check_admission(pantry: Pantry, app: str, profile: str | None = None) -> web.Response | None:
+async def check_admission(pantry: Pantry, app: str, profile: str | None = None,
+                          native: dict | None = None) -> web.Response | None:
     worker, stats = await worker_readback(pantry)
     if worker.get("state") == "crashed":
         return web.json_response({"code": "WORKER_CRASHED", "error": "ComfyUI exited. Restart it before resuming the Studio."}, status=409)
@@ -476,9 +482,41 @@ async def check_admission(pantry: Pantry, app: str, profile: str | None = None) 
     usable = free // MIB if isinstance(free, int) else None
     # UMA is identified by AMD's GTT accounting. CPU/remote workers keep the basic floor.
     h3_video = "h3" in app.lower() and not app.lower().startswith(("h3-image", "p-h3-image"))
+    model_rss = memory["model_server_rss_mb"]
+    if native is not None:
+        # Native RiverFlash HIP admission: the independent engine is measured against its own
+        # configuration-derived estimate (server-computed from the actual execution config and
+        # anchored to the engine's measured 22.24 GiB class) — never the legacy ComfyUI H3
+        # floor. On AMD UMA the device draws from host RAM (GTT): MemAvailable already excludes
+        # the engine's class of allocation, so RAM is counted exactly once — a separate
+        # vram_free floor would double-count the same physical pool (the 512 MiB dedicated
+        # pool on Strix Halo would block every native render forever). Discrete-GPU hosts keep
+        # a device gate for the engine's allocations plus the basic host floor. External model
+        # server protection and the operational gates (lease/queue/crash) are preserved.
+        required = native["required_mb"]
+        reserve = native.get("host_reserve_mb", NATIVE_HOST_RESERVE_MB)
+        components = native.get("components") or {}
+        uma = memory["gtt_used_mb"] is not None
+        if uma:
+            blocked = ram is None or ram < required or (h3_video and model_rss >= 2048)
+        else:
+            blocked = (ram is None or ram < MEMORY_FLOOR_MB
+                       or usable is None or usable < max(MEMORY_FLOOR_MB, required - reserve)
+                       or (h3_video and model_rss >= 2048))
+        detail = (f"native RiverFlash {app}: required={required} MiB "
+                  f"(components: {json.dumps(components, sort_keys=True)}); "
+                  f"available RAM={ram}, device={usable}, GTT used={memory['gtt_used_mb']}, "
+                  f"other model servers RSS={model_rss} MiB")
+        if blocked:
+            log.warning("native admission refused: %s", detail)
+            return web.json_response({"code": "MEMORY_PRESSURE", **memory, "vram_free_mb": usable,
+                                      "required_ram_mb": required if uma else MEMORY_FLOOR_MB,
+                                      "native_required_mb": required, "native_components": components,
+                                      "error": f"MEMORY_PRESSURE: {detail}."}, status=409)
+        log.info("native admission granted: %s", detail)
+        return None
     floor = (H3_BUILD_FLOOR_MB if profile == "build" else H3_UMA_FLOOR_MB) \
         if h3_video and memory["gtt_used_mb"] is not None else MEMORY_FLOOR_MB
-    model_rss = memory["model_server_rss_mb"]
     if ram is None or ram < floor or usable is None or usable < MEMORY_FLOOR_MB or (h3_video and model_rss >= 2048):
         return web.json_response({"code": "MEMORY_PRESSURE", **memory, "vram_free_mb": usable,
                                   "required_ram_mb": floor, "required_vram_mb": MEMORY_FLOOR_MB,
@@ -513,7 +551,21 @@ async def admission(request: web.Request) -> web.Response:
             return web.json_response({"code": "MEMORY_PRESSURE", "error": "MEMORY_PRESSURE: a Studio owns the text phase."}, status=409)
         if pantry.worker and (await pantry.worker.status())["state"] == "parked":
             await pantry.ensure_worker()
-        blocked = await check_admission(pantry, request.query.get("app", ""), request.query.get("profile"))
+        native = None
+        if request.query.get("native") == "1":
+            # A native RiverFlash admission must carry its configuration-derived estimate —
+            # malformed parameters are rejected, never silently downgraded to the legacy policy.
+            try:
+                required = int(request.query["native_required_mb"])
+                components = json.loads(request.query.get("native_components") or "{}")
+                if required <= 0 or not isinstance(components, dict):
+                    raise ValueError()
+                native = {"required_mb": required, "components": components,
+                          "host_reserve_mb": int(components.get("host_reserve_mb", NATIVE_HOST_RESERVE_MB))}
+            except (KeyError, TypeError, ValueError):
+                return web.json_response({"code": "RENDER_ADMISSION_UNAVAILABLE",
+                                          "error": "RENDER_ADMISSION_UNAVAILABLE: malformed native RiverFlash admission parameters."}, status=400)
+        blocked = await check_admission(pantry, request.query.get("app", ""), request.query.get("profile"), native)
         return blocked if blocked is not None else web.json_response({"admitted": True})
 
 

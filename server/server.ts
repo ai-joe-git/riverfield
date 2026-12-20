@@ -120,7 +120,7 @@ import { OBSERVER_PROFILES } from "./observer-profiles.ts";
 import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, buildAssetCorrectionBatch, readAssetCorrectionApplications, readAssetCorrectionDecisions, recordAssetCorrectionDecision } from "./asset-audit.ts";
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
-import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, riverFlashDetailedProbe, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
+import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, riverFlashDetailedProbe, riverFlashNativeMemoryEstimate, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan, type RiverFlashNativeMemoryEstimate} from "./riverflash-backend.ts";
 import { compileH3Prompt, compilePromptGeneratorProduction, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference, type PromptGeneratorProductionInput } from "./superprompt-compiler.ts";
 import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, h3ExplicitBatcherAvailable, h3ProductionPlan, h3SuperpromptRequested, h3SuperpromptToggleAvailable, isH3CompilerApp, parseBatchBriefs, promptCompilerContractForApp, promptCompilerDiscovery, type H3ProductionPlan } from "./prompt-compilers.ts";
 import { buildDurationContract, contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
@@ -362,7 +362,20 @@ const studio = () => studioService ??= new StudioService({
         const runner = getRunner();
         await runner.release();
         const studioProfile = productions.snapshot(context.run.productionId).productionRuns[context.run.id]?.studio?.options.profile;
-        await runner.admitRender(appId, studioProfile);
+        // Native RiverFlash renders are admitted against their own configuration-derived
+        // estimate — the independent HIP engine is not the legacy ComfyUI H3 memory policy.
+        // The release above already reclaimed reclaimable ComfyUI models before the gate.
+        let nativeEstimate: RiverFlashNativeMemoryEstimate | null = null;
+        try {
+          const plan = resolveRiverFlashExecution(app, values, (id) => byId.get(id));
+          if (plan?.backend === "riverflash") nativeEstimate = riverFlashNativeMemoryEstimate(plan);
+        } catch { /* an unresolvable plan keeps the legacy admission below */ }
+        if (nativeEstimate) {
+          console.log(`[${app.id}] Studio native RiverFlash admission estimate: required_mb=${nativeEstimate.required_mb} components=${JSON.stringify(nativeEstimate.components)}`);
+          await runner.admitRender(appId, undefined, nativeEstimate);
+        } else {
+          await runner.admitRender(appId, studioProfile);
+        }
       } catch (error) { release(); throw error; }
       studioRenderPreflight.set(context.requestKey, initialization);
       return () => { studioRenderPreflight.delete(context.requestKey); release(); };
@@ -2225,12 +2238,34 @@ async function submitWithMemoryAdmission(input: {
   const riverExecution = resolveRiverFlashExecution(input.app, input.values, (id) => byId.get(id));
   const native = riverExecution?.backend === "riverflash";
   const needsAdmission = native ? (input.admit !== false && !guard.hosted) : h3Video;
+  // Native RiverFlash is an independent HIP engine: reclaim any reclaimable ComfyUI allocations
+  // BEFORE admission — cached ComfyUI models must never block a native job whose measured
+  // engine footprint (22.24 GiB class) sits far below the legacy ComfyUI H3 memory floor.
+  // Best effort: a release conflict means real ComfyUI work is running; the admission gate
+  // (with its lease, queue and measurement checks) stays authoritative and keeps retrying.
+  if (native) {
+    try {
+      await getRunner().release(input.signal);
+    } catch (error) {
+      input.signal.throwIfAborted();
+      console.warn(`[${input.app.id}] native RiverFlash: ComfyUI release before admission failed (${(error as Error).message}); admission remains the authoritative gate.`);
+    }
+  }
   let attempt = 0;
   for (;;) {
     input.signal.throwIfAborted();
     if (needsAdmission) {
       try {
-        await getRunner().admitRender(riverExecution?.backend === "comfyui" ? riverExecution.targetAppId : input.app.id);
+        if (native && riverExecution) {
+          // The native engine is admitted against its own configuration-derived estimate —
+          // never the legacy ComfyUI H3 memory policy. The estimate and its components are
+          // logged and forwarded to the gateway for its diagnostic log.
+          const estimate = riverFlashNativeMemoryEstimate(riverExecution);
+          console.log(`[${input.app.id}] native RiverFlash admission estimate: required_mb=${estimate.required_mb} components=${JSON.stringify(estimate.components)}`);
+          await getRunner().admitRender(input.app.id, undefined, estimate);
+        } else {
+          await getRunner().admitRender(riverExecution?.backend === "comfyui" ? riverExecution.targetAppId : input.app.id);
+        }
       } catch (error) {
         if (!isMemoryAdmission(error)) throw error;
         history.setQueue(input.entry.id, 0);
@@ -2241,10 +2276,9 @@ async function submitWithMemoryAdmission(input: {
     }
     try {
       if (riverExecution?.backend === "riverflash") {
-        // The existing gateway admission has confirmed RAM/GTT headroom and no text lease.
-        // Release any cached ComfyUI models before launching the native HIP process; the
-        // one-at-a-time InferenceQueue prevents overlap with ComfyUI or text inference.
-        await getRunner().release(input.signal);
+        // The reclaiming release and (when required) the native admission already happened
+        // above; launch the native HIP job. The one-at-a-time InferenceQueue prevents overlap
+        // with ComfyUI or text inference.
         const nativeJob = await startRiverFlashJob({
           app: input.app, plan: riverExecution, values: input.values, entry: input.entry,
           outDir, signal: input.signal,
