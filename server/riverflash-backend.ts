@@ -528,7 +528,7 @@ function stageReference(workDir: string, slot: string, file: FileValue): StagedR
   return { slot, name: file.name || `${slot}${ext}`, path, sha256: sha256Bytes(file.bytes), bytes: file.bytes.byteLength };
 }
 
-function h3Parameters(values: Values, profile: RiverFlashH3ProfileId) {
+function h3Parameters(values: Values, profile: RiverFlashH3ProfileId, options?: { promptRequired?: boolean }) {
   const aspect = String(values.aspect ?? "16:9 (Widescreen)");
   const megapixels = Number(values.megapixels ?? 0.5);
   const duration = Number(values.duration ?? 10);
@@ -569,7 +569,10 @@ function h3Parameters(values: Values, profile: RiverFlashH3ProfileId) {
     }
   }
   const prompt = typeof values.prompt === "string" ? values.prompt : "";
-  if (!prompt.trim()) throw new InputError("prompt: required");
+  // The native argv always needs a prompt, except for an explicit SimplePromptBatcher parent
+  // resolution: its ordered scene briefs are the input and each compiled segment prompt arrives
+  // later as an independent native child run that keeps the full enforcement.
+  if (options?.promptRequired !== false && !prompt.trim()) throw new InputError("prompt: required");
   const upscaleRaw = String(values.upscale ?? "off").toLowerCase();
   const upscale = upscaleRaw === "" || upscaleRaw === "off" || upscaleRaw === "none" ? "off" : upscaleRaw;
   if (!["off", "x2", "x4"].includes(upscale)) throw new InputError(`upscale: expected off, x2 or x4; got ${upscaleRaw}`);
@@ -592,10 +595,15 @@ function mapToComfyUIH3(values: Values): Values {
   delete mapped.backend;
   delete mapped.upscale;
   // SuperPrompt production controls belong to the Riverfield orchestrator; the explicit
-  // ComfyUI alternative workflow does not declare them.
+  // ComfyUI alternative workflow does not declare them. The explicit SimplePromptBatcher
+  // production controls and compile_only are the same class of orchestrator input.
   delete mapped.superprompt;
   delete mapped.segment_duration;
   delete mapped.segment_count;
+  delete mapped.batch_prepend;
+  delete mapped.batch_briefs;
+  delete mapped.batch_append;
+  delete mapped.compile_only;
   const stepsRaw = Number(values.steps ?? 2);
   return {
     ...mapped,
@@ -620,7 +628,8 @@ function serializableValues(values: Values): Record<string, unknown> {
 }
 
 /** Resolve whether this Riverfield app run uses native RiverFlash or its explicit ComfyUI alternative. */
-export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: (id: string) => App | undefined): RiverFlashExecutionPlan | null {
+export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: (id: string) => App | undefined,
+  options?: { promptRequired?: boolean }): RiverFlashExecutionPlan | null {
   if (!app.riverflash) return null;
   const selected = String(values.backend ?? "riverflash").toLowerCase();
   if (selected === "comfyui") {
@@ -638,15 +647,18 @@ export function resolveRiverFlashExecution(app: App, values: Values, lookupApp: 
   if (isH3RiverFlashProfile(app.riverflash.profile)) {
     const profile = app.riverflash.profile;
     // superprompt/segment_duration/segment_count are Riverfield production control inputs:
-    // they drive the server-side multi-segment orchestrator, never the native argv.
-    const allowed = new Set(["backend", "prompt", "aspect", "megapixels", "duration", "seed", "steps", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer", "superprompt", "segment_duration", "segment_count"]);
+    // they drive the server-side multi-segment orchestrator, never the native argv. The
+    // explicit SimplePromptBatcher inputs (batch_prepend/batch_briefs/batch_append) and
+    // compile_only are the same class of production control: the server-side orchestrator
+    // consumes them and they never reach the native argv.
+    const allowed = new Set(["backend", "prompt", "aspect", "megapixels", "duration", "seed", "steps", "upscale", "upscale_detail", "last_frame_export", "prompt_enhancer", "superprompt", "segment_duration", "segment_count", "batch_prepend", "batch_briefs", "batch_append", "compile_only"]);
     if (profile === "h3-fl2va-dwd2step-v8") {
       allowed.add("first_frame"); allowed.add("last_frame");
     } else {
       for (const slot of ["image1", "image2", "image3", "image4"]) allowed.add(slot);
     }
     assertNoUnsupportedValues(values, allowed, app.id);
-    const parameters = h3Parameters(values, profile);
+    const parameters = h3Parameters(values, profile, options);
     const factor = parameters.upscale === "x2" ? 2 : parameters.upscale === "x4" ? 4 : 1;
     return { backend: "riverflash", appId: app.id, profile,
       parameters: {

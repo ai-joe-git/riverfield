@@ -673,6 +673,212 @@ export function stitchBriefsBatched(sharedContext: string, segmentBriefs: string
   return segmentBriefs.map((brief) => `${prepend}${prepend ? ", " : ""}${brief}`);
 }
 
+/** Original SimplePromptBatcher node semantics for the explicit manual production path: the
+ *  identical shared prepend and optional append wrap every ordered scene brief, comma-joined,
+ *  each brief carried in production order. Absent parts drop cleanly (no stray separators). */
+export function stitchExplicitBatcherPrompts(prepend: string, segmentBriefs: string[], append?: string): string[] {
+  const head = String(prepend ?? "").trim();
+  const tail = String(append ?? "").trim();
+  return segmentBriefs.map((brief) => [head, String(brief ?? "").trim(), tail].filter((part) => part !== "").join(", "));
+}
+
+/** Explicit SimplePromptBatcher production request: the caller's manual shared prepend, ordered
+ *  scene briefs and optional append, the authoritative per-clip frame count for the generator's
+ *  duration line, and the Ref2VA reference metadata (empty for the shared modes). */
+export type ExplicitBatcherCompilationInput = {
+  mode: H3CompilerMode;
+  prepend: string;
+  /** Ordered scene briefs, one per production segment, each non-empty. */
+  briefs: string[];
+  append?: string;
+  /** Snapped native frame count of every segment (the exact V8 frame-grid contract). */
+  segmentFrames: number;
+  references: CompilerReference[];
+  /** Ordered reference files matching references (used only in Ref2VA mode). */
+  images: FileValue[];
+};
+
+/** The explicit-batcher compilation record: the same technical evidence shape as the automatic
+ *  pipeline's Prompt Generator section, plus the exact manual batcher inputs that produced it. */
+export type ExplicitBatcherCompilationRecord = {
+  schema: "riverfield-prompt-compilation-v1";
+  compiler: {
+    id: "superprompt-h3";
+    implementation: typeof COMPILER_IMPLEMENTATION;
+    version: typeof COMPILER_VERSION;
+    source: typeof SUPERPROMPT_SOURCE;
+    guide_version: typeof COMPILER_GUIDE_VERSION;
+    mode: H3CompilerMode;
+    guide_node: typeof H3_GUIDE_NODE_REF2VA | typeof H3_GUIDE_NODE_FL2VA_I2V;
+    system_prompt_sha256: string;
+    native_guide_sha256: string;
+    system_prompt_source: string;
+  };
+  explicit_batcher: {
+    prepend_sha256: string;
+    prepend_chars: number;
+    brief_count: number;
+    brief_sha256s: string[];
+    append_sha256: string | null;
+    append_chars: number;
+    segment_frames: number;
+    segment_seconds: number;
+    duration_line: string;
+  };
+  model: {
+    id: string;
+    backend: "comfyui-prompt-enhancer-graph";
+    max_output_tokens: number;
+    request_parameters: Record<string, unknown>;
+  };
+  compiled_prompts: string[];
+  compiled_prompt_sha256s: string[];
+  /** Additive marker of the explicit manual batcher path: NO SuperDirector generation at all. */
+  pipeline: "explicit-batcher-prompt-generator";
+  prompt_generator: {
+    system_prompt_sha256: string;
+    system_prompt_source: string;
+    calls: number;
+    segments: Array<{
+      index: number;
+      combined_brief_sha256: string;
+      generator_input_sha256: string;
+      raw_output_sha256: string;
+      raw_output_chars: number;
+      compiled_prompt: string;
+      compiled_prompt_sha256: string;
+      model_call_ms: number;
+    }>;
+  };
+  timing: { model_call_ms: number };
+};
+
+/** The explicit SimplePromptBatcher production compilation. The SuperDirector is bypassed
+ *  completely: the caller's manual prepend, ordered scene briefs and optional append are combined
+ *  with the original node semantics, and each combined brief is processed independently by the
+ *  original Prompt Generator with the authoritative, completely unchanged original system prompt
+ *  for the conditioning mode, preceded by the segment's own effective clip duration as simple
+ *  factual information — the exact deployed stage-3 invocation. Technical checks only (readiness,
+ *  aborts, empty output, missing content, transport limits); no semantic validation,
+ *  normalization, guard, repair or retry. */
+export async function compileExplicitBatcher(input: ExplicitBatcherCompilationInput, runner: Runner,
+  signal?: AbortSignal): Promise<{ prompts: string[]; record: ExplicitBatcherCompilationRecord }> {
+  const readiness = compilerReadiness();
+  if (!readiness.ready) {
+    throw new PromptCompilationError("PROMPT_COMPILER_UNAVAILABLE",
+      `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
+      [readiness.reason ?? "compiler unavailable"], { readiness });
+  }
+  const briefs = input.briefs.map((brief) => String(brief ?? "").trim());
+  if (!briefs.length || briefs.some((brief) => !brief))
+    throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      "PROMPT_COMPILER_INVALID: the explicit batcher requires at least one non-empty ordered scene brief.");
+  const ref2va = input.mode === "ref2va";
+  if (ref2va && input.images.length !== input.references.length)
+    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+      "PROMPT_COMPILER_FAILED: reference metadata and image bytes are out of sync.",
+      [`${input.references.length} references, ${input.images.length} image files`]);
+  if (ref2va && input.images.length > 9)
+    throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+      "PROMPT_COMPILER_FAILED: the V8 Ref2VA guide supports at most 9 ordered reference images per clip.",
+      [`received ${input.images.length} images`]);
+  const systemPrompt = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA : H3_ORIGINAL_SYSTEM_PROMPT_SHARED;
+  const systemPromptSha256 = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256 : H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256;
+  const systemPromptSource = ref2va ? H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SOURCE_FILE : H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SOURCE_FILE;
+  const guideNode = ref2va ? H3_GUIDE_NODE_REF2VA : H3_GUIDE_NODE_FL2VA_I2V;
+  const combinedBriefs = stitchExplicitBatcherPrompts(input.prepend, briefs, input.append);
+  if (combinedBriefs.length !== briefs.length)
+    throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      "PROMPT_COMPILER_INVALID: the explicit batcher combination lost a scene brief.");
+  const durationLine = `Target video duration: ${(input.segmentFrames / COMPILER_FPS).toFixed(6)} seconds.`;
+  const app = superpromptCompilerApp();
+  const generatorParameters: Record<string, unknown> = { ...COMPILER_REQUEST_PARAMETERS };
+  const prompts: string[] = [];
+  const generatorSegments: ExplicitBatcherCompilationRecord["prompt_generator"]["segments"] = [];
+  let modelCallMs = 0;
+  for (const [index, combined] of combinedBriefs.entries()) {
+    const generatorInput = `${durationLine}\n\n${combined}`;
+    const callValues: Record<string, unknown> = {
+      system_prompt: systemPrompt,
+      prompt: generatorInput,
+      model: COMPILER_MODEL,
+      ...generatorParameters,
+    };
+    if (ref2va) for (const [i, image] of input.images.entries()) callValues[`image${i + 1}`] = image;
+    signal?.throwIfAborted();
+    const callStarted = performance.now();
+    let raw: string;
+    try {
+      raw = await runner.generateText(app, callValues, signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      const detail = (error as Error).message || String(error);
+      throw new PromptCompilationError("PROMPT_COMPILER_FAILED",
+        `PROMPT_COMPILER_FAILED: the original Prompt Generator failed for segment ${index + 1} (${detail}). No video inference was started.`,
+        [detail], { compiler_model: COMPILER_MODEL, mode: input.mode, stage: "prompt-generator", segment: index + 1 });
+    }
+    const callMs = Math.round(performance.now() - callStarted);
+    modelCallMs += callMs;
+    if (!raw?.trim()) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      `PROMPT_COMPILER_INVALID: the original Prompt Generator returned an empty response for segment ${index + 1}. No video inference was started.`);
+    const nativePrompt = unwrapOutput(raw);
+    if (!nativePrompt) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      `PROMPT_COMPILER_INVALID: the original Prompt Generator returned no prompt content for segment ${index + 1}.`);
+    if (nativePrompt.length > 200_000) throw new PromptCompilationError("PROMPT_COMPILER_INVALID",
+      "PROMPT_COMPILER_INVALID: the compiled H3 prompt exceeds transport limits.");
+    prompts.push(nativePrompt);
+    generatorSegments.push({
+      index: index + 1,
+      combined_brief_sha256: sha256(combined),
+      generator_input_sha256: sha256(generatorInput),
+      raw_output_sha256: sha256(raw), raw_output_chars: raw.length,
+      compiled_prompt: nativePrompt, compiled_prompt_sha256: sha256(nativePrompt),
+      model_call_ms: callMs,
+    });
+  }
+  const appendText = String(input.append ?? "").trim();
+  const prependText = String(input.prepend ?? "").trim();
+  const record: ExplicitBatcherCompilationRecord = {
+    schema: "riverfield-prompt-compilation-v1",
+    compiler: {
+      id: "superprompt-h3", implementation: COMPILER_IMPLEMENTATION, version: COMPILER_VERSION,
+      source: SUPERPROMPT_SOURCE, guide_version: COMPILER_GUIDE_VERSION, mode: input.mode,
+      guide_node: guideNode,
+      system_prompt_sha256: systemPromptSha256,
+      native_guide_sha256: systemPromptSha256,
+      system_prompt_source: `${systemPromptSource} (authoritative, unchanged)`,
+    },
+    explicit_batcher: {
+      prepend_sha256: sha256(prependText),
+      prepend_chars: prependText.length,
+      brief_count: briefs.length,
+      brief_sha256s: briefs.map((brief) => sha256(brief)),
+      append_sha256: appendText ? sha256(appendText) : null,
+      append_chars: appendText.length,
+      segment_frames: input.segmentFrames,
+      segment_seconds: input.segmentFrames / COMPILER_FPS,
+      duration_line: durationLine,
+    },
+    model: {
+      id: COMPILER_MODEL, backend: "comfyui-prompt-enhancer-graph",
+      max_output_tokens: COMPILER_MAX_OUTPUT_TOKENS, request_parameters: generatorParameters,
+    },
+    compiled_prompts: prompts,
+    compiled_prompt_sha256s: prompts.map((prompt) => sha256(prompt)),
+    pipeline: "explicit-batcher-prompt-generator",
+    prompt_generator: {
+      system_prompt_sha256: systemPromptSha256,
+      system_prompt_source: systemPromptSource,
+      calls: prompts.length,
+      segments: generatorSegments,
+    },
+    timing: { model_call_ms: modelCallMs },
+  };
+  return { prompts, record };
+}
+
+
+
 export type CompileH3Input = CompilationRequest & {
   runner: Runner;
   /** Ordered reference files matching input.references (used only in Ref2VA mode). */

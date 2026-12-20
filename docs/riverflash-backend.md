@@ -118,6 +118,31 @@ SuperPrompt compilation, waiting for GPU memory, `Segment k/N` rendering, and fi
 segment's internal percentage is never presented as a whole-production figure; each segment run
 keeps its own internal progress.
 
+## Explicit SimplePromptBatcher production
+
+The two native RiverFlash H3 apps additionally accept the manual batcher inputs `batch_prepend`,
+`batch_briefs` (exactly one scene brief per line) and optional `batch_append`, plus the
+`compile_only` control. Supplying `batch_briefs` selects this production mode; the SuperDirector
+is bypassed completely. The original V8 SimplePromptBatcher node semantics wrap every ordered
+scene brief with the identical shared prepend/append, and the original Prompt Generator compiles
+each combined brief independently with its authoritative, completely unchanged system prompt — the
+deployed duration line derived from the V8 frame grid leads each input, exactly as in the
+SuperDirector production's stage 3. Riverfield derives the segment count with the exact V8 episode
+arithmetic; the brief line count must agree with it (`BATCHER_BRIEF_COUNT_MISMATCH`). The mode is
+mutually exclusive with `superprompt: true` (`PRODUCTION_MODE_CONFLICT`), and multi-segment runs
+are native-only (`BATCHER_PRODUCTION_NATIVE_ONLY`).
+
+The four inputs are Riverfield routing controls of the same class as the SuperPrompt controls:
+they never reach the native argv, `mapToComfyUIH3` strips them when delegating to the explicit
+ComfyUI alternative, and the parent-level RiverFlash execution resolution relaxes only the
+native-argv prompt requirement for them (`promptRequired: false`) — the parent carries no native
+prompt in this mode; every segment child receives its compiled native prompt and keeps full
+enforcement. The compiled prompts then render through the existing sequential native RiverFlash
+executions: the same GPU handoff, per-segment progress, cancellation, receipts, duration contracts
+and lossless assembly, unchanged. `compile_only: true` completes the run after compilation: the
+native prompts are recorded in the compilation receipt (`explicit-batcher-prompt-generator`) and
+one text output per segment, with no video render launched.
+
 ## Configuration
 
 | Environment variable | Meaning |

@@ -452,6 +452,29 @@ export class History {
     return entry;
   }
 
+  /** Complete a compile-only production run: one plain `.txt` output per generated native prompt,
+   *  the same shape the existing viewer and links already render. No video is produced. */
+  completeTexts(entry: Entry, texts: string[], meta: { name?: string; node?: string } = {}): Entry {
+    const folder = join(this.dir, entry.id);
+    mkdirSync(folder, { recursive: true });
+    const base = meta.name || "native-h3-prompt";
+    entry.outputs = texts.map((text, index) => {
+      const file = `out-${String(index + 1).padStart(2, "0")}.txt`;
+      writeFileSync(join(folder, file), text, "utf8");
+      return { file, type: "text", name: `${base}-${String(index + 1).padStart(2, "0")}.txt`, node: meta.node || "prompt-generator" };
+    });
+    if (!entry.outputs.length) { this.fail(entry, "the compile-only run produced no prompts"); return entry; }
+    entry.status = "succeeded";
+    entry.started ??= new Date().toISOString();
+    entry.finished = new Date().toISOString();
+    entry.seconds = secondsBetween(entry.started, entry.finished);
+    entry.total = secondsBetween(entry.created, entry.finished);
+    entry.error = null;
+    this.save(entry);
+    this.live.delete(entry.id);
+    return entry;
+  }
+
   setProductionAssets(entry: Entry, assetIds: string[]): void {
     const current = this.read(entry.id);
     if (!current || current.status !== "succeeded") return;

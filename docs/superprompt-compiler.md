@@ -138,6 +138,37 @@ The legacy V8 episode-envelope flow (`prepareSuperPromptProductionRequest`,
 `parseProductionEnvelope`, `stitchSegmentPrompts`) remains as the canonical V8 primitive and still
 serves the legacy single-clip MCP path; the SuperDirector pipeline is the production path.
 
+## Explicit SimplePromptBatcher production (native RiverFlash)
+
+The two native RiverFlash H3 apps additionally accept the explicit manual batcher inputs — the
+proven path of the original V8 SimplePromptBatcher node — as `batch_prepend`, `batch_briefs`
+(exactly one scene brief per line) and optional `batch_append`:
+
+1. **The SuperDirector is bypassed completely.** No planning generation runs; the caller supplies
+   the shared description and the ordered scene briefs themselves.
+2. **Original node semantics** (`stitchExplicitBatcherPrompts`): the identical shared prepend and
+   optional append wrap every ordered scene brief (`prepend + ", " + brief + ", " + append`,
+   absent parts dropped cleanly), each combined brief carried in production order.
+3. **Original Prompt Generator** — each combined brief is processed independently (ONE generation
+   per segment) with the authoritative, completely unchanged original system prompt for the
+   conditioning mode (Ref2VA file with the ordered reference images, or the shared fl2va/t2v/i2v
+   file with none), preceded by that segment's own effective clip duration as simple factual
+   information — the exact deployed stage-3 invocation. Generated prompts pass through unchanged
+   (`unwrapOutput` technical layer only).
+
+The production arithmetic is preserved: `duration` is the TOTAL production duration and
+`segment_duration` the requested segment length; Riverfield derives the segment count with the
+exact V8 episode arithmetic and the brief line count must agree with it
+(`BATCHER_BRIEF_COUNT_MISMATCH`). Explicit batcher briefs and `superprompt: true` are mutually
+exclusive (`PRODUCTION_MODE_CONFLICT`), and multi-segment batcher production is native-only
+(`BATCHER_PRODUCTION_NATIVE_ONLY`). `compile_only: true` runs the batcher and the Prompt Generator
+and records the native prompts (compilation receipt `explicit-batcher-prompt-generator` plus one
+text output per segment) without launching any video render; it is also valid with `superprompt:
+true` production and rejected for direct single-clip runs. The compiled prompts then render
+through the same sequential native RiverFlash executions, receipts, progress reporting,
+cancellation and lossless assembly as the SuperDirector production. Technical checks only — no
+semantic validation, repair or retry.
+
 ## Canonical compiler model and settings
 
 The internal hidden app `superprompt-compiler` submits
@@ -208,3 +239,11 @@ the compiler is unavailable, `ready` is false and a compilation request returns
 MCP single-clip submissions), `true` runs the multi-segment production above. An explicit MCP
 `superprompt: false` never compiles; a legacy MCP submission without the field still requires the
 compiler.
+
+The two native RiverFlash apps additionally expose the explicit SimplePromptBatcher production
+inputs (`batch_prepend`, `batch_briefs`, `batch_append`, `compile_only`): supplying
+`batch_briefs` (one scene brief per line) selects the manual batcher production described above —
+the SuperDirector is bypassed, each combined brief is compiled independently by the original Prompt
+Generator, and `compile_only: true` records the native prompts without rendering. The inputs are
+hidden in the GUI whenever the `superprompt` toggle is on (the two productions are mutually
+exclusive) and exist on no other app.

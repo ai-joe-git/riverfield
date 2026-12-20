@@ -120,6 +120,21 @@ export function h3SuperpromptRequested(value: unknown): boolean {
   return value === true || value === "true" || value === "1" || value === "on";
 }
 
+/** True when this app exposes the explicit SimplePromptBatcher production inputs (the native
+ *  RiverFlash H3 apps). Like the SuperPrompt toggle these are control inputs, never ComfyUI
+ *  bindings: the caller supplies the shared prepend, the ordered scene briefs (one per line)
+ *  and the optional append, and Riverfield combines them with the original node semantics. */
+export function h3ExplicitBatcherAvailable(app: Pick<App, "id" | "inputs">): boolean {
+  return isH3CompilerApp(app) && app.inputs.some((input) => input.id === "batch_briefs");
+}
+
+/** Split the explicit batcher's ordered scene-briefs field: one brief per line, each trimmed;
+ *  empty lines carry nothing and are dropped. Technical only — agreement between the brief
+ *  count and the segment count derived by the production arithmetic is checked by the caller. */
+export function parseBatchBriefs(text: string): string[] {
+  return String(text ?? "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
+}
+
 export type H3ProductionPlan = {
   /** Total production duration exactly as the caller requested it. */
   requestedTotalSeconds: number;
@@ -209,6 +224,15 @@ export function promptCompilerContractForApp(app: Pick<App, "id" | "section" | "
         + "completely unchanged original system prompt for the conditioning mode (Ref2VA file with the ordered reference images, "
         + "or the shared fl2va/t2v/i2v file with none), emitting the native H3 prompt that RiverFlash executes verbatim; "
         + "superprompt=false (or an absent field) submits the typed prompt directly as one clip. "
+        + "Explicit SimplePromptBatcher production (native RiverFlash H3 apps only): pass batch_prepend (the shared prepend), "
+        + "batch_briefs (the ordered scene briefs, exactly one per line) and the optional batch_append; the brief count must "
+        + "agree with the segment count derived from duration/segment_duration. The SuperDirector is bypassed completely: the "
+        + "original SimplePromptBatcher semantics combine the identical shared prepend and append with each ordered brief, and "
+        + "the original Prompt Generator processes each combined brief independently with the authoritative, completely unchanged "
+        + "original system prompt for the conditioning mode, emitting the native H3 prompt that RiverFlash executes verbatim "
+        + "through the existing sequential segment renders and lossless assembly. compile_only=true records the generated native "
+        + "prompts in the run's compilation receipt and text outputs without launching any video render. Explicit batcher briefs "
+        + "and superprompt=true are mutually exclusive. "
         + "The legacy V8 SuperPrompt flow without the toggle runs the exact V8 SuperPrompt flow with the raw Qwen3.8-27B "
         + "TextGenerateV2 generator and V8 model settings, selects guide node 47 (Ref2VA) when reference images are supplied "
         + "or guide node 226 (FL2VA/I2VA/T2VA) with no images, builds the exact RiverfieldEpisodeInstructions prompt, parses "
@@ -257,7 +281,7 @@ export function promptCompilerDiscovery(): {
   return {
     h3_superprompt: compilerReadiness(),
     contracts: {
-      "h3-video": "mandatory V8 SuperPrompt flow (guide nodes 47/226 + production envelope) via raw Qwen3.8-27B TextGenerateV2; generated prompts passed through unchanged; the native RiverFlash H3 apps expose a SuperPrompt toggle: on = one brief compiled into the complete ordered segment plan for independent native segment renders plus lossless ordered assembly, off/absent = the direct generated H3 prompt submitted byte-for-byte",
+      "h3-video": "mandatory V8 SuperPrompt flow (guide nodes 47/226 + production envelope) via raw Qwen3.8-27B TextGenerateV2; generated prompts passed through unchanged; the native RiverFlash H3 apps expose a SuperPrompt toggle: on = one brief compiled into the complete ordered segment plan for independent native segment renders plus lossless ordered assembly, off/absent = the direct generated H3 prompt submitted byte-for-byte; explicit SimplePromptBatcher production on the native RiverFlash H3 apps takes a manual shared prepend, ordered scene briefs (one per line) and an optional append, bypasses the SuperDirector and compiles each combined brief independently through the original Prompt Generator, with an optional compile-only mode that records the native prompts without rendering",
       "relayvsr-upscale": "parameter validation only; no generative prompt",
       "image/audio/ltx/utility": "direct declared inputs; family-specific compiler slots reserved, not applied cross-family",
     },

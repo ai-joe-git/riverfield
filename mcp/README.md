@@ -158,6 +158,20 @@ creative brief; for other workflows it is the declared workflow prompt passed di
   explicit `false` never compiles even through MCP. Multi-segment production is native-only:
   `backend: "comfyui"` with a multi-segment plan is rejected with
   `SUPERPROMPT_PRODUCTION_NATIVE_ONLY`.
+- **Explicit SimplePromptBatcher production (native RiverFlash).** Supply `batch_prepend` (the
+  shared prepend), `batch_briefs` (the ordered scene briefs, exactly one per line) and the
+  optional `batch_append` through `workflow_parameters`. The SuperDirector is bypassed completely:
+  the original V8 SimplePromptBatcher semantics wrap every ordered brief with the identical shared
+  prepend/append, and the original Prompt Generator compiles each combined brief independently with
+  its authoritative, completely unchanged system prompt (the segment's own effective clip duration
+  leads each input). The brief line count must agree with the segment count derived from
+  `duration`/`segment_duration` (`BATCHER_BRIEF_COUNT_MISMATCH`); the mode is mutually exclusive
+  with `superprompt: true` (`PRODUCTION_MODE_CONFLICT`) and multi-segment runs are native-only.
+  `compile_only: true` records the native prompts (compilation receipt
+  `explicit-batcher-compile-only` plus one text output per segment) without launching any video
+  render. Otherwise the job behaves exactly like the SuperDirector production: the compiled prompts
+  render through sequential native RiverFlash executions with per-segment receipts, `Segment k/N`
+  progress, cancellation and lossless assembly.
 - **Manual GUI is direct.** A normal browser/API `POST /api/apps/:id/run` without the MCP marker and
   without the SuperPrompt toggle does not invoke the compiler and submits the typed H3 prompt
   byte-for-byte (no prompt guard or rewriting for RiverFlash). The app `prompt` input is therefore

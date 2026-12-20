@@ -121,8 +121,8 @@ import { P6_REFERENCE_WARNING, applyAssetCorrections, auditAssetCatalogue, build
 import {parseNativeHelp,speculativeTypes} from "./native-options.ts";
 import {productionRequestFromPreview,renderMetadataFor,renderProfileCapability} from "./render-profile.ts";
 import {checkRiverFlashExecutionAvailability, closeAllRiverFlashJobs, finalizeRiverFlashReceipt, forgetRiverFlashJob, isRiverFlashApp, nativeRiverFlashJob, resolveRiverFlashExecution, riverFlashAppReadiness, riverFlashDetailedProbe, RIVERFLASH_ADAPTER_VERSION, RIVERFLASH_PINNED_REVISION, startRiverFlashJob, type RiverFlashExecutionPlan} from "./riverflash-backend.ts";
-import { compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference } from "./superprompt-compiler.ts";
-import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, h3ProductionPlan, h3SuperpromptRequested, h3SuperpromptToggleAvailable, isH3CompilerApp, promptCompilerContractForApp, promptCompilerDiscovery, type H3ProductionPlan } from "./prompt-compilers.ts";
+import { compileExplicitBatcher, compileH3Prompt, compilerReadiness, COMPILER_IMPLEMENTATION, COMPILER_MODEL, COMPILER_VERSION, PromptCompilationError, type CompilationRequest, type CompilerReference, type ExplicitBatcherCompilationInput } from "./superprompt-compiler.ts";
+import { h3CompilerFrames, h3CompilerInput, h3CompilerMode, h3CompilerReferences, h3ExplicitBatcherAvailable, h3ProductionPlan, h3SuperpromptRequested, h3SuperpromptToggleAvailable, isH3CompilerApp, parseBatchBriefs, promptCompilerContractForApp, promptCompilerDiscovery, type H3ProductionPlan } from "./prompt-compilers.ts";
 import { buildDurationContract, contractForOutput, durationContractFailure, type DurationPolicy } from "./duration-contract.ts";
 
 const root = repoRoot();
@@ -137,6 +137,10 @@ type PendingCompilation = {
   /** Additive: present when the SuperPrompt toggle is on. The ONE compilation yields every
    *  ordered segment prompt; the orchestrator then renders each segment independently. */
   production?: H3ProductionPlan;
+  /** Additive: present for explicit SimplePromptBatcher production — the caller's manual shared
+   *  prepend, ordered scene briefs (one per line) and optional append. When present the
+   *  SuperDirector is bypassed completely and compileExplicitBatcher runs instead. */
+  explicitBatcher?: ExplicitBatcherCompilationInput;
 };
 const { apps, problems } = loadRegistry(root);
 for (const p of problems.filter((x) => x.severity === "error")) console.error(`[registry] ${p.app}: ${p.message}`);
@@ -2542,7 +2546,7 @@ const productionCanceled = () => { const error = new Error("Canceled"); error.na
 function startRiverFlashProduction(app: App, values: Values, pending: PendingCompilation, plan: H3ProductionPlan,
   preset?: string, requestKey?: string, owner?: string,
   meta?: { render?: Record<string, unknown>; lineage?: Record<string, unknown>; production?: RenderProductionScope },
-  options: { durationPolicy?: DurationPolicy } = {}) {
+  options: { durationPolicy?: DurationPolicy; compileOnly?: boolean } = {}) {
   const entry = history.start(app, values, preset, requestKey, owner, meta);
   // The server derives the segment count authoritatively; record the derived value on the run.
   history.updateValues(entry, { segment_count: plan.segmentCount });
@@ -2552,11 +2556,18 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
     const segments: RiverFlashSegmentRecord[] = [];
     try {
       controller.signal.throwIfAborted();
-      // Phase 1 — one SuperPrompt compilation for the entire production.
+      // The explicit SimplePromptBatcher path bypasses the SuperDirector completely: the ONE
+      // compilation combines the caller's manual prepend, ordered scene briefs and optional append
+      // with the original node semantics, and sends each combined brief independently through the
+      // original Prompt Generator. The automatic path keeps the SuperDirector pipeline unchanged.
+      const explicitBatcher = pending.explicitBatcher ?? null;
+      const compileLabel = explicitBatcher ? "explicit SimplePromptBatcher" : "SuperPrompt";
+      const productionMode = explicitBatcher ? "explicit-batcher-production" : "superprompt-multi-segment";
+      // Phase 1 — one compilation for the entire production.
       let prompts: string[] = [];
-      await inference.run(`${app.name} — SuperPrompt compilation`, async () => {
+      await inference.run(`${app.name} — ${compileLabel} compilation`, async () => {
         history.begin(entry);
-        history.setProgressStage(entry.id, "Compiling H3 production brief (SuperPrompt)", 0, 1);
+        history.setProgressStage(entry.id, `Compiling H3 production brief (${compileLabel})`, 0, 1);
         const compileStarted = performance.now();
         let modelMs = 0;
         try {
@@ -2564,16 +2575,18 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
           // model and the video engine never compete for unified memory.
           await native.unload();
           await halogen.parkForComfy(controller.signal);
-          const compiled = await compileH3Prompt({
-            ...pending.request,
-            production: pending.production ? {
-              episodeSeconds: pending.production.episodeSeconds,
-              segmentFrames: pending.production.segmentFrames,
-              segmentCount: pending.production.segmentCount,
-              segmentRequestedSeconds: pending.production.segmentRequestedSeconds,
-            } : undefined,
-            images: pending.images, runner: getRunner(), signal: controller.signal,
-          });
+          const compiled = explicitBatcher
+            ? await compileExplicitBatcher(explicitBatcher, getRunner(), controller.signal)
+            : await compileH3Prompt({
+              ...pending.request,
+              production: pending.production ? {
+                episodeSeconds: pending.production.episodeSeconds,
+                segmentFrames: pending.production.segmentFrames,
+                segmentCount: pending.production.segmentCount,
+                segmentRequestedSeconds: pending.production.segmentRequestedSeconds,
+              } : undefined,
+              images: pending.images, runner: getRunner(), signal: controller.signal,
+            });
           modelMs = compiled.record.timing.model_call_ms;
           history.setCompilation(entry, compiled.record as unknown as Record<string, unknown>);
           prompts = compiled.prompts;
@@ -2604,13 +2617,49 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
         }
       }, controller.signal, (position) => history.setQueue(entry.id, position));
       if (prompts.length !== plan.segmentCount)
-        throw new Error(`RIVERFLASH_PRODUCTION_INVALID: the SuperPrompt compilation returned ${prompts.length} segment prompt(s) for a ${plan.segmentCount}-segment plan. No video inference was started.`);
+        throw new Error(`RIVERFLASH_PRODUCTION_INVALID: the ${explicitBatcher ? "explicit batcher" : "SuperPrompt"} compilation returned ${prompts.length} segment prompt(s) for a ${plan.segmentCount}-segment plan. No video inference was started.`);
+      // Compile-only: record the generated native prompts (compilation receipt + one text output
+      // per segment) and complete the run without launching any video render.
+      if (options.compileOnly) {
+        history.setProgressStage(entry.id, "Compile-only production complete", 1, 1);
+        history.completeTexts(entry, prompts, {});
+        const compiledEntry = history.entry(entry.id);
+        if (compiledEntry?.status === "succeeded") {
+          const receipt: Record<string, unknown> = {
+            schema: "riverfield-generation-receipt-v1",
+            status: "succeeded",
+            production: {
+              mode: explicitBatcher ? "explicit-batcher-compile-only" : "superdirector-compile-only",
+              compilations: 1,
+              requested_total_seconds: plan.requestedTotalSeconds,
+              episode_seconds: plan.episodeSeconds,
+              segment_requested_seconds: plan.segmentRequestedSeconds,
+              segment_frames: plan.segmentFrames,
+              segment_seconds: plan.segmentDurationSeconds,
+              segment_count: plan.segmentCount,
+              final_clip_remaining_seconds: plan.finalClipRemainingSeconds,
+              assembled_frames: 0,
+              assembled_seconds: 0,
+            },
+            segments: [],
+            output: null,
+            compilation: compiledEntry.compilation ?? null,
+            timings: {
+              started_at: compiledEntry.started, finished_at: compiledEntry.finished,
+              wall_ms: compiledEntry.started && compiledEntry.finished ? Math.max(0, Math.round((new Date(compiledEntry.finished).getTime() - new Date(compiledEntry.started).getTime()) / 10) / 10) : null,
+            },
+          };
+          history.setReceipt(compiledEntry, receipt);
+        }
+        contact();
+        return;
+      }
       // The production plan/progress is published on the run as it advances, so the GUI, console
       // and MCP job tool can report the execution phase and "Segment k/N" through the existing
       // incremental interface without ever rebuilding a job.
       const productionRender = (completed: number, assembly?: Record<string, unknown>) => ({
         riverFlashProduction: {
-          mode: "superprompt-multi-segment",
+          mode: productionMode,
           requested_total_seconds: plan.requestedTotalSeconds,
           episode_seconds: plan.episodeSeconds,
           segment_requested_seconds: plan.segmentRequestedSeconds,
@@ -2755,8 +2804,8 @@ function startRiverFlashProduction(app: App, values: Values, pending: PendingCom
             engine_revision: typeof (firstReceipt as { engine_revision?: unknown } | null)?.engine_revision === "string"
               ? (firstReceipt as { engine_revision: string }).engine_revision : null,
             production: {
-              mode: "superprompt-multi-segment",
-              superprompt_compilations: 1,
+              mode: productionMode,
+              ...(explicitBatcher ? { batcher_compilations: 1 } : { superprompt_compilations: 1 }),
               requested_total_seconds: plan.requestedTotalSeconds,
               episode_seconds: plan.episodeSeconds,
               segment_requested_seconds: plan.segmentRequestedSeconds,
@@ -5259,7 +5308,30 @@ const server = createServer(async (req, res) => {
           } else if (workspaceManaged && (resolved.prompt_enhancer === true || batchAudit)) {
             throw new InputError("This managed render requires native prompt preparation before GPU dispatch.");
           }
-          const riverExecution = resolveRiverFlashExecution(app, resolved, (targetId) => byId.get(targetId));
+          // Explicit SimplePromptBatcher production detection must precede the RiverFlash
+          // execution resolution: in batch mode the parent run carries NO native prompt — the
+          // ordered scene briefs are the input — so the native-argv prompt requirement is
+          // relaxed for this parent-level resolution only.
+          const batcherAvailable = h3ExplicitBatcherAvailable(app);
+          const batchBriefs = batcherAvailable && typeof resolved.batch_briefs === "string" ? parseBatchBriefs(resolved.batch_briefs) : [];
+          const batchMode = batchBriefs.length > 0;
+          const compileOnly = resolved.compile_only === true;
+          const superpromptOn = superpromptSupplied && h3SuperpromptRequested(resolved.superprompt);
+          if (batchMode && superpromptOn)
+            throw new InputError("PRODUCTION_MODE_CONFLICT: explicit SimplePromptBatcher briefs cannot be combined with superprompt=true; choose one production mode.",
+              [{ code: "PRODUCTION_MODE_CONFLICT", field: "superprompt", message: "explicit batcher briefs and the SuperDirector toggle are mutually exclusive" }]);
+          if (compileOnly && !batchMode && !superpromptOn)
+            throw new InputError("COMPILE_ONLY_REQUIRES_PRODUCTION: compile_only applies to explicit SimplePromptBatcher production and SuperDirector production only.",
+              [{ code: "COMPILE_ONLY_REQUIRES_PRODUCTION", field: "compile_only", message: "compile_only needs a production mode" }]);
+          // The direct single-clip path keeps its required-prompt contract after the manifest made
+          // prompt optional for explicit batcher production (native RiverFlash H3 apps only).
+          if (batcherAvailable && !batchMode && !superpromptOn && !mcpCompileRequired) {
+            const directPromptInput = h3CompilerInput(app);
+            if (directPromptInput && resolved[directPromptInput] === undefined)
+              throw new InputError("prompt: required");
+          }
+          const riverExecution = resolveRiverFlashExecution(app, resolved, (targetId) => byId.get(targetId),
+            batchMode ? { promptRequired: false } : undefined);
           // Hard H3 audio invariants, whatever wrote the prompt: an ambience is always present,
           // every <d> line ends with punctuation, a wordless window says [no dialogue] and
           // "silently", and a voice reference longer than 4 s is refused before the GPU.
@@ -5305,16 +5377,94 @@ const server = createServer(async (req, res) => {
           }
           let pendingCompilation: PendingCompilation | undefined;
           let productionPlan: H3ProductionPlan | undefined;
-          const superpromptOn = superpromptSupplied && h3SuperpromptRequested(resolved.superprompt);
-          if (superpromptOn) {
+          if (superpromptOn || batchMode) {
             // The server derives the authoritative segment plan from the total duration and the
             // segment duration; a client-supplied segment_count must agree with the derivation.
             productionPlan = h3ProductionPlan(app, resolved);
             if (riverExecution?.backend === "comfyui" && productionPlan.segmentCount > 1)
-              throw new InputError("SUPERPROMPT_PRODUCTION_NATIVE_ONLY: multi-segment SuperPrompt production renders independent native RiverFlash segments. Select backend=riverflash, or a total/segment combination that resolves to one segment.",
-                [{ code: "SUPERPROMPT_PRODUCTION_NATIVE_ONLY", field: "backend", message: "multi-segment SuperPrompt production is native RiverFlash only" }]);
+              throw new InputError(batchMode
+                ? "BATCHER_PRODUCTION_NATIVE_ONLY: multi-segment explicit SimplePromptBatcher production renders independent native RiverFlash segments. Select backend=riverflash, or a total/segment combination that resolves to one segment."
+                : "SUPERPROMPT_PRODUCTION_NATIVE_ONLY: multi-segment SuperPrompt production renders independent native RiverFlash segments. Select backend=riverflash, or a total/segment combination that resolves to one segment.",
+                [{ code: batchMode ? "BATCHER_PRODUCTION_NATIVE_ONLY" : "SUPERPROMPT_PRODUCTION_NATIVE_ONLY", field: "backend",
+                  message: batchMode ? "multi-segment explicit batcher production is native RiverFlash only" : "multi-segment SuperPrompt production is native RiverFlash only" }]);
           }
-          if (mcpCompileRequired || superpromptOn) {
+          if (batchMode) {
+            // Explicit SimplePromptBatcher production — the SuperDirector is bypassed completely.
+            if (mcpCompileRequired) {
+              const forbidden = ["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "enhancer_model", "compiled_prompt", "prompt_b64", "enhance"];
+              for (const field of forbidden) {
+                if (!form.has(field)) continue;
+                throw new InputError(`MANDATORY_COMPILER_BYPASS: ${field} is not accepted for H3 video workflows through MCP. Riverfield's SuperPrompt compiler runs mandatorily.`,
+                  [{ code: "MANDATORY_COMPILER_BYPASS", field, message: `${field} is forbidden on MCP H3 execution` }]);
+              }
+              if (form.get("preset")) throw new InputError("MANDATORY_COMPILER_BYPASS: presets are not accepted for H3 video workflows through MCP.",
+                [{ code: "MANDATORY_COMPILER_BYPASS", field: "preset", message: "presets are forbidden on MCP H3 execution" }]);
+            }
+            const promptInput = h3CompilerInput(app);
+            if (!promptInput) throw new InputError("CREATIVE_BRIEF_REQUIRED: this H3 workflow has no prompt field for the compiled production.");
+            if (!productionPlan) throw new InputError("BATCHER_PRODUCTION_PLAN_MISSING: the production plan could not be derived.");
+            if (batchBriefs.length !== productionPlan.segmentCount)
+              throw new InputError(`BATCHER_BRIEF_COUNT_MISMATCH: ${batchBriefs.length} scene brief(s) were supplied, but the production arithmetic derives ${productionPlan.segmentCount} segment(s) from ${productionPlan.requestedTotalSeconds}s total at ${productionPlan.segmentRequestedSeconds}s segments. One brief per derived segment is required.`,
+                [{ code: "BATCHER_BRIEF_COUNT_MISMATCH", field: "batch_briefs", message: "the brief count must agree with the derived segment count" }]);
+            const readiness = compilerReadiness();
+            if (!readiness.ready) return send(res, 503, {
+              error: `PROMPT_COMPILER_UNAVAILABLE: ${readiness.reason ?? "the mandatory SuperPrompt compiler is unavailable"}`,
+              code: "PROMPT_COMPILER_UNAVAILABLE", retryable: false,
+              details: { compiler: "superprompt-h3", ...readiness },
+            });
+            try {
+              await getRunner().ping();
+            } catch (error) {
+              return send(res, 503, {
+                error: `PROMPT_COMPILER_UNAVAILABLE: ${(error as Error).message}`,
+                code: "PROMPT_COMPILER_UNAVAILABLE", retryable: true,
+                details: { compiler: "superprompt-h3", ...readiness },
+              });
+            }
+            const files = h3CompilerReferences(app, resolved);
+            const manifestBySlot = new Map(referenceManifest.filter((row) => typeof row.slot === "string").map((row) => [String(row.slot), row]));
+            const references: CompilerReference[] = files.map((entry, index) => {
+              const meta = manifestBySlot.get(entry.slot);
+              const bytes = entry.file.bytes;
+              const referenceSha256 = createHash("sha256").update(bytes).digest("hex");
+              if (typeof meta?.sha256 === "string" && meta.sha256 && meta.sha256 !== referenceSha256)
+                throw new InputError(`REFERENCE_MANIFEST_MISMATCH: ${entry.slot} bytes do not match the supplied reference hash.`,
+                  [{ code: "REFERENCE_MANIFEST_MISMATCH", field: entry.slot, message: "reference hash mismatch" }]);
+              return {
+                slot: entry.slot,
+                ...(typeof meta?.asset_id === "string" && meta.asset_id ? { asset_id: meta.asset_id } : {}),
+                ...(typeof meta?.production_id === "string" && meta.production_id ? { production_id: meta.production_id } : {}),
+                label: typeof meta?.label === "string" && meta.label ? meta.label : entry.file.name ?? entry.slot,
+                kind: typeof meta?.kind === "string" && meta.kind ? meta.kind : "image",
+                order: index + 1, sha256: referenceSha256, bytes: bytes.byteLength,
+              };
+            });
+            const batcherImages = files.map((entry) => entry.file as FileValue);
+            const prepend = typeof resolved.batch_prepend === "string" ? resolved.batch_prepend.trim() : "";
+            const appendText = typeof resolved.batch_append === "string" ? resolved.batch_append.trim() : "";
+            const mode = h3CompilerMode(app, resolved);
+            pendingCompilation = {
+              promptInputId: promptInput,
+              images: batcherImages,
+              production: productionPlan,
+              explicitBatcher: {
+                mode,
+                prepend,
+                briefs: batchBriefs,
+                ...(appendText ? { append: appendText } : {}),
+                segmentFrames: productionPlan.segmentFrames,
+                references,
+                images: batcherImages,
+              },
+              request: {
+                mode,
+                brief: "",
+                seconds: productionPlan.requestedTotalSeconds,
+                frames: productionPlan.segmentFrames,
+                references,
+              },
+            };
+          } else if (mcpCompileRequired || superpromptOn) {
             if (mcpCompileRequired) {
               const forbidden = ["prompt_enhancer", "prompt_mode", "writer_backend", "system_prompt", "enhancer_model", "compiled_prompt", "prompt_b64", "enhance"];
               for (const field of forbidden) {
@@ -5430,11 +5580,19 @@ const server = createServer(async (req, res) => {
           }
           const render = renderMetadataFor(app, resolved) ?? undefined;
           const renderWithBlocks = { ...(render ?? {}), ...(lockedReport?.applied ? { lockedBlocks: lockedReport } : {}), ...(planAudit ? { plan: planAudit } : {}), ...(novelIdentities ? { novelIdentities } : {}) };
-          if (superpromptOn && pendingCompilation && productionPlan && riverExecution?.backend === "riverflash") {
+          if (batchMode && pendingCompilation?.explicitBatcher && productionPlan) {
+            // Explicit SimplePromptBatcher production: NO SuperDirector — the manual prepend,
+            // ordered scene briefs and optional append are combined by the original batcher
+            // semantics and each combined brief is compiled independently by the original Prompt
+            // Generator, then the existing sequential native segment renders and lossless
+            // assembly run under this single parent job.
+            view = startRiverFlashProduction(app, resolved, pendingCompilation, productionPlan, preset, requestKey, me,
+              { production, render: renderWithBlocks }, { durationPolicy, ...(compileOnly ? { compileOnly: true } : {}) });
+          } else if (superpromptOn && pendingCompilation && productionPlan && riverExecution?.backend === "riverflash") {
             // SuperPrompt production: ONE compilation, N independent native segment renders and
             // one ordered assembly, all under this single parent job.
             view = startRiverFlashProduction(app, resolved, pendingCompilation, productionPlan, preset, requestKey, me,
-              { production, render: renderWithBlocks }, { durationPolicy });
+              { production, render: renderWithBlocks }, { durationPolicy, ...(compileOnly ? { compileOnly: true } : {}) });
           } else {
             view = startRun(app, resolved, preset, requestKey, me, { production, render: preparedAudit || batchAudit ? { ...renderWithBlocks,
               ...(preparedAudit ? { workspacePreparation: preparedAudit } : {}), ...(batchAudit ? { directorBatch: batchAudit } : {}) } : renderWithBlocks }, { pureT2V, compilation: pendingCompilation, executionOnly, durationPolicy });

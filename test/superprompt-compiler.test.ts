@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   COMPILER_GUIDE_VERSION, COMPILER_MODEL, COMPILER_REQUEST_PARAMETERS, COMPILER_VERSION,
-  PromptCompilationError, compileH3Prompt, compilerReadiness, parseProductionEnvelope,
-  prepareSuperPromptProductionRequest, prepareSuperPromptRequest, stitchProductionPrompt,
-  stitchSegmentPrompts, stitchBriefsBatched, parseSuperDirectorOutput,
-  SUPER_DIRECTOR_SYSTEM_PROMPT, superPromptEpisodePlan, superpromptCompilerApp,
-  validateCreativeBrief,
+  PromptCompilationError, compileExplicitBatcher, compileH3Prompt, compilerReadiness,
+  parseProductionEnvelope, prepareSuperPromptProductionRequest, prepareSuperPromptRequest,
+  stitchExplicitBatcherPrompts, stitchProductionPrompt, stitchSegmentPrompts, stitchBriefsBatched,
+  parseSuperDirectorOutput, SUPER_DIRECTOR_SYSTEM_PROMPT, superPromptEpisodePlan,
+  superpromptCompilerApp, validateCreativeBrief,
 } from "../server/superprompt-compiler.ts";
 import {
   H3_ORIGINAL_SYSTEM_PROMPT_REF2VA, H3_ORIGINAL_SYSTEM_PROMPT_REF2VA_SHA256,
@@ -21,7 +21,7 @@ import {
 } from "../server/superprompt-guides.ts";
 import {
   promptCompilerContractForApp, promptCompilerDiscovery, h3CompilerFrames, h3CompilerMode,
-  h3CompilerReferences, h3ProductionPlan,
+  h3CompilerReferences, h3ExplicitBatcherAvailable, h3ProductionPlan, parseBatchBriefs,
 } from "../server/prompt-compilers.ts";
 import { loadRegistry } from "../server/registry.ts";
 import { InputError } from "../server/input-error.ts";
@@ -603,4 +603,82 @@ ${SUPER_DIRECTOR_OUTPUT}`, 4), /content before/);
   assert.deepEqual(stitchBriefsBatched("shared context", ["brief one", "brief two"]),
     ["shared context, brief one", "shared context, brief two"]);
   assert.deepEqual(stitchBriefsBatched("", ["brief one"]), ["brief one"]);
+});
+
+// ---------------------------------------------------------------------------
+// Explicit SimplePromptBatcher production (manual inputs, SuperDirector bypass)
+// ---------------------------------------------------------------------------
+
+test("only the native RiverFlash H3 apps expose the explicit SimplePromptBatcher inputs", () => {
+  const { apps } = loadRegistry(process.cwd());
+  const byId = new Map(apps.map((app) => [app.id, app]));
+  for (const id of ["h3-ref2va-riverflash", "h3-fl2va-riverflash"])
+    assert.equal(h3ExplicitBatcherAvailable(byId.get(id)!), true, id);
+  for (const id of ["h3-dwd-t2v", "h3-dwd-i2v", "h3-dwd-flf2v", "h3-dwd-director", "h3-dwd-ultraframe", "h3-piflow-t2v"])
+    assert.equal(h3ExplicitBatcherAvailable(byId.get(id)!), false, id);
+});
+
+test("the explicit batcher combination follows the original SimplePromptBatcher node semantics", () => {
+  // The identical shared prepend and optional append wrap every ordered scene brief.
+  assert.deepEqual(
+    stitchExplicitBatcherPrompts("Shared prepend", ["Scene one", "Scene two", "Scene three"], "Shared append"),
+    ["Shared prepend, Scene one, Shared append", "Shared prepend, Scene two, Shared append", "Shared prepend, Scene three, Shared append"]);
+  // Absent parts drop cleanly — no stray separators.
+  assert.deepEqual(stitchExplicitBatcherPrompts("Shared prepend", ["Scene one", "Scene two"]),
+    ["Shared prepend, Scene one", "Shared prepend, Scene two"]);
+  assert.deepEqual(stitchExplicitBatcherPrompts("", ["Scene one"], "Shared append"), ["Scene one, Shared append"]);
+  // Parts are trimmed; the automatic SuperDirector pipeline combination stays untouched.
+  assert.deepEqual(stitchExplicitBatcherPrompts(" P ", [" B "], " A "), ["P, B, A"]);
+});
+
+test("the explicit batcher briefs field parses one brief per line and drops empty lines", () => {
+  assert.deepEqual(parseBatchBriefs(" first brief\r\nsecond brief\n\n   third brief  \n"), ["first brief", "second brief", "third brief"]);
+  assert.deepEqual(parseBatchBriefs(""), []);
+  assert.deepEqual(parseBatchBriefs("\n \n"), []);
+});
+
+test("the explicit batcher compilation bypasses the SuperDirector and compiles each brief independently", async () => {
+  const generatorCalls: Array<{ system: string; user: string; model: unknown }> = [];
+  let index = 0;
+  const runner = { generateText: async (_app: any, values: any) => {
+    generatorCalls.push({ system: String(values.system_prompt), user: String(values.prompt), model: values.model });
+    return NATIVE_PROMPTS[index++];
+  } } as any;
+  const { prompts, record } = await compileExplicitBatcher({
+    mode: "t2va", prepend: "The storm above the platform.",
+    briefs: ["Brief one", "Brief two", "Brief three", "Brief four"],
+    segmentFrames: 362, references: [], images: [],
+  }, runner);
+  // Exactly four independent Prompt Generator generations — no SuperDirector generation at all.
+  assert.equal(generatorCalls.length, 4);
+  assert.ok(generatorCalls.every((call) => call.system === H3_ORIGINAL_SYSTEM_PROMPT_SHARED),
+    "the authoritative unchanged shared system prompt is used verbatim");
+  assert.ok(generatorCalls.every((call) => call.model === COMPILER_MODEL));
+  for (const call of generatorCalls) {
+    // The deployed duration line and the original batcher combination lead each combined brief.
+    assert.match(call.user, /^Target video duration: 15\.083333 seconds\.\n\nThe storm above the platform\., /);
+  }
+  assert.ok(generatorCalls[0].user.endsWith("The storm above the platform., Brief one"));
+  assert.deepEqual(prompts, NATIVE_PROMPTS);
+  // Technical evidence only: exact inputs, authoritative hashes and per-segment timings.
+  assert.equal(record.schema, "riverfield-prompt-compilation-v1");
+  assert.equal(record.pipeline, "explicit-batcher-prompt-generator");
+  assert.equal(record.prompt_generator.calls, 4);
+  assert.equal(record.prompt_generator.system_prompt_sha256, H3_ORIGINAL_SYSTEM_PROMPT_SHARED_SHA256);
+  assert.equal(record.explicit_batcher.brief_count, 4);
+  assert.equal(record.explicit_batcher.segment_frames, 362);
+  assert.equal(record.explicit_batcher.duration_line, "Target video duration: 15.083333 seconds.");
+  assert.equal(record.compiled_prompt_sha256s.length, 4);
+  assert.ok(record.timing.model_call_ms >= 0);
+});
+
+test("the explicit batcher compilation keeps technical checks only", async () => {
+  const base = { mode: "t2va" as const, prepend: "P", segmentFrames: 362, references: [], images: [] };
+  const emptyRunner = { generateText: async () => "   " } as any;
+  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: ["B1"] }, emptyRunner), PromptCompilationError);
+  const noBriefsRunner = { generateText: async () => "x" } as any;
+  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: [] }, noBriefsRunner),
+    /at least one non-empty ordered scene brief/);
+  const failingRunner = { generateText: async () => { throw new Error("backend down"); } } as any;
+  await assert.rejects(() => compileExplicitBatcher({ ...base, briefs: ["B1"] }, failingRunner), PromptCompilationError);
 });

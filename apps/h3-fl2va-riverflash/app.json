@@ -20,6 +20,7 @@
         "T2VA (neither frame), I2VA (first only), L2VA (last only), FL2VA (both frames)",
         "no reference/Ref2VA images in this app",
         "SuperPrompt toggle: off = direct native clip; on = ONE V8 SuperPrompt compilation of the whole brief into every ordered segment prompt, independent native segment renders and lossless ordered assembly",
+        "Explicit SimplePromptBatcher production: a manual shared prepend, ordered scene briefs (one per line) and an optional append bypass the SuperDirector; the original batcher semantics feed each combined brief independently to the original Prompt Generator (shared guide, no reference images), with an optional compile-only mode that records the native prompts without rendering",
         "V8 attention profile (v8 SLA + BlockSparse stack)",
         "FL2VA INT8 ConvRot DiT + pi-H3 1.5 2-step/4-step DWD adapters + Qwen3.8-27B W4A8 + Plato key + Lynnreal light VAE",
         "pi-Flow steps 2 or 4, shift 12/3, CFG 1.0, native synchronized audio",
@@ -69,8 +70,8 @@
       "id": "prompt",
       "type": "textarea",
       "label": "Prompt",
-      "required": true,
-      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (T2VA/I2VA/L2VA/FL2VA guide). SuperPrompt on: one complete creative brief for the whole production — Riverfield's SuperDirector pipeline plans it (shared creative context + one ordinary brief per segment) and the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged system prompt."
+      "required": false,
+      "help": "SuperPrompt off (default): a complete native H3 prompt, submitted byte-for-byte as one clip (T2VA/I2VA/L2VA/FL2VA guide). SuperPrompt on: one complete creative brief for the whole production — Riverfield's SuperDirector pipeline plans it (shared creative context + one ordinary brief per segment) and the original Prompt Generator writes each segment's native H3 prompt from the authoritative unchanged system prompt. Explicit SimplePromptBatcher production uses batch_prepend/batch_briefs/batch_append instead; this field is then unused."
     },
     {
       "id": "first_frame",
@@ -149,7 +150,7 @@
       "label": "Duration (s)",
       "default": 10,
       "step": 0.1,
-      "help": "SuperPrompt off: the length of the single clip. SuperPrompt on: the TOTAL production duration, divided into segments by segment_duration. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
+      "help": "SuperPrompt off: the length of the single clip. SuperPrompt on or explicit batcher briefs supplied: the TOTAL production duration, divided into segments by segment_duration. 24 fps frames use the exact V8 grid formula max(5, py_round(seconds*24)) + (5 - (max(5, py_round(seconds*24)) % 17)) % 17; the requested duration and actual snapped duration/frames are recorded in the receipt."
     },
     {
       "id": "superprompt",
@@ -178,6 +179,38 @@
       "derived": true,
       "show_if": { "input": "superprompt", "equals": true },
       "help": "Calculated by Riverfield from the total duration and the segment duration with the exact V8 episode arithmetic (e.g. 60 s total at 15 s segments = 4 segments). The server is authoritative; a supplied value must agree. Display only."
+    },
+    {
+      "id": "batch_prepend",
+      "type": "textarea",
+      "label": "Batcher shared prepend",
+      "control": true,
+      "show_if": { "input": "superprompt", "not_equals": true },
+      "help": "Explicit SimplePromptBatcher production: the shared prepend — the identical shared description combined with every ordered scene brief, following the original SimplePromptBatcher node semantics. Optional; leave empty for briefs only. Used only when batch_briefs is supplied; it bypasses the SuperDirector completely and cannot be combined with superprompt=true."
+    },
+    {
+      "id": "batch_briefs",
+      "type": "textarea",
+      "label": "Batcher scene briefs (one per line)",
+      "control": true,
+      "show_if": { "input": "superprompt", "not_equals": true },
+      "help": "Explicit SimplePromptBatcher production: the ordered scene briefs, exactly one per line — each line is one segment. Supplied non-empty, this field selects the explicit batcher production mode; the SuperDirector is bypassed completely. The line count must agree with the segment count derived from duration/segment_duration (e.g. 60 s total at 15 s segments = 4 briefs). The original batcher semantics combine the shared prepend/append with each brief and the original Prompt Generator compiles each combined brief independently with its authoritative, completely unchanged system prompt."
+    },
+    {
+      "id": "batch_append",
+      "type": "textarea",
+      "label": "Batcher shared append",
+      "control": true,
+      "show_if": { "input": "superprompt", "not_equals": true },
+      "help": "Explicit SimplePromptBatcher production: the optional shared append, combined after every ordered scene brief with the same original node semantics. Leave empty for none."
+    },
+    {
+      "id": "compile_only",
+      "type": "toggle",
+      "label": "Compile only",
+      "default": false,
+      "control": true,
+      "help": "Compile only: run the batcher and the original Prompt Generator, record the generated native prompts in the run's compilation receipt and text outputs, and finish without launching any video render. Valid with explicit SimplePromptBatcher production and SuperDirector production; rejected for direct single-clip runs."
     },
     {
       "id": "steps",
