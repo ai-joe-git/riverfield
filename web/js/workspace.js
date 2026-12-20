@@ -690,6 +690,12 @@ function sideField(app, inp, f, ui, rerender) {
     if (["flex_mode", "unet_name", "model_name", "mode", "resolution_preset", "low_res_width", "low_res_height", "high_res_width", "high_res_height"].includes(inp.id))
       document.querySelectorAll(".dir").forEach(root => root.dispatchEvent(new Event("director-mode-change")));
   };
+  // Production-mode visibility: when another input's show_if references this input (the superprompt
+  // toggle and batch_briefs of the native RiverFlash H3 apps), a committed change re-evaluates the
+  // sidebar so mode-dependent fields appear and hide live. Numeric inputs additionally refresh the
+  // derived segment-count display of apps that derive a segment_count.
+  const affectsVisibility = app.inputs.some((other) => referencesInput(other.show_if, inp.id));
+  const refreshesDerivedCount = inp.type === "number" && app.inputs.some((other) => other.id === "segment_count" && other.derived);
   // an option can carry the settings that go with it (the step count of a model, say)
   const syncOption = (o) => {
     let changed = false;
@@ -703,6 +709,9 @@ function sideField(app, inp, f, ui, rerender) {
   if (inp.type === "textarea") {
     const ta = el("textarea", { class: inp.required ? "" : "short", placeholder: inp.default ? t("ws.eg", { x: inp.default }) : inp.label, value: f.values[inp.id] ?? "", "aria-label": inp.label });
     ta.addEventListener("input", () => { set(ta.value); ta.classList.remove("missing"); });
+    // A committed (blurred) edit re-evaluates production-mode visibility when some show_if
+    // references this input (batch_briefs selects the explicit SimplePromptBatcher mode).
+    if (affectsVisibility) ta.addEventListener("change", () => rerender?.());
     ui.refs[inp.id] = ta;
     return el("label", { class: "field" }, el("span", { class: "lbl" }, inp.label, inp.required ? null : el("small", {}, t("ws.optional"))), ta, help);
   }
@@ -733,7 +742,7 @@ function sideField(app, inp, f, ui, rerender) {
   if (inp.type === "slider") return el("div", { class: "field" }, rangeInput(inp, f.values[inp.id], set), help);
   if (inp.type === "toggle") {
     const box = el("input", { type: "checkbox", checked: Boolean(f.values[inp.id]), "aria-label": inp.label });
-    box.addEventListener("change", () => set(box.checked));
+    box.addEventListener("change", () => { set(box.checked); if (affectsVisibility) rerender?.(); });
     return el("label", { class: "field" }, el("span", { class: "togrow" }, el("span", { class: "t" }, el("b", { style: { fontSize: "13px" } }, inp.label),
       inp.help ? el("small", {}, inp.help) : null), el("span", { class: "switch" }, box, el("i"))));
   }
@@ -744,11 +753,25 @@ function sideField(app, inp, f, ui, rerender) {
       el("button", { class: "mini", type: "button", title: t("ws.seed.random"), style: { width: "26px", height: "26px" }, onclick: (e) => { e.preventDefault(); box.value = ""; set(-1); } }, icon("dice"))),
       box, el("p", { class: "help" }, t("ws.seed.help")));
   }
-  const box = el("input", { type: inp.type === "number" ? "number" : "text", min: inp.min, max: inp.max, step: inp.step, value: f.values[inp.id] ?? "",
+  const isDerivedSegmentCount = inp.derived && inp.id === "segment_count" && app.inputs.some((other) => other.id === "batch_briefs");
+  const derivedCount = isDerivedSegmentCount ? derivedSegmentCount(f.values) : null;
+  const box = el("input", { type: inp.type === "number" ? "number" : "text", min: inp.min, max: inp.max, step: inp.step,
+    value: isDerivedSegmentCount ? (derivedCount === null ? "" : String(derivedCount)) : f.values[inp.id] ?? "",
     placeholder: inp.derived ? "calculated by Riverfield" : inp.default !== undefined ? String(inp.default) : "", "aria-label": inp.label,
     disabled: Boolean(inp.derived) });
   if (!inp.derived) box.addEventListener("input", () => set(inp.type === "number" ? (box.value === "" ? "" : Number(box.value)) : box.value));
-  return el("label", { class: "field" }, el("span", { class: "lbl" }, inp.label, inp.required ? null : el("small", {}, t("ws.optional"))), box, help);
+  // Committing a duration edit refreshes the derived segment-count display.
+  if (!inp.derived && refreshesDerivedCount) box.addEventListener("change", () => rerender?.());
+  const field = el("label", { class: "field" }, el("span", { class: "lbl" }, inp.label, inp.required ? null : el("small", {}, t("ws.optional"))), box, help);
+  // The derived count of the native RiverFlash H3 apps shows the value the server will derive and
+  // flags a mismatch with the scene-brief line count instead of letting the run fail at submission.
+  if (isDerivedSegmentCount) {
+    const briefs = batchBriefLineCount(f.values);
+    if (derivedCount !== null && briefs > 0 && briefs !== derivedCount)
+      field.append(el("p", { class: "help", style: { color: "#c0392b" } },
+        `${briefs} scene brief${briefs === 1 ? "" : "s"} ≠ ${derivedCount} derived segment${derivedCount === 1 ? "" : "s"}: Riverfield derives the count from duration/segment_duration — align both or the run is rejected.`));
+  }
+  return field;
 }
 
 const isAdvanced = (inp) => inp.type === "seed" || /negative/.test(inp.id)
@@ -757,10 +780,45 @@ const isAdvanced = (inp) => inp.type === "seed" || /negative/.test(inp.id)
 const isShown = (inp, values) => {
   const cond = inp.show_if;
   if (!cond) return true;
+  if (Array.isArray(cond.any_of)) return cond.any_of.some((sub) => isShown({ show_if: sub }, values));
   const value = values[cond.input];
+  if ("non_empty" in cond) {
+    const nonEmpty = value !== undefined && value !== null && String(value).trim() !== "";
+    return cond.non_empty ? nonEmpty : !nonEmpty;
+  }
   if ("equals" in cond) return String(value) === String(cond.equals);
   if ("not_equals" in cond) return String(value) !== String(cond.not_equals);
   return true;
+};
+
+// The exact V8 production arithmetic mirrored from server/prompt-compilers.ts for the derived
+// segment-count display of the native RiverFlash H3 apps: display only — the server stays
+// authoritative and rejects a mismatch at submission.
+const pyRound = (x) => {
+  const fl = Math.floor(x);
+  const frac = x - fl;
+  return frac < 0.5 ? fl : frac > 0.5 ? fl + 1 : (fl % 2 === 0 ? fl : fl + 1);
+};
+const nativeFramesForSeconds = (seconds) => {
+  const n = Math.max(5, pyRound(seconds * 24));
+  return n + (5 - (n % 17)) % 17;
+};
+const derivedSegmentCount = (values) => {
+  const duration = Number(values.duration);
+  const segmentRaw = Number(values.segment_duration ?? 10);
+  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(segmentRaw) || segmentRaw <= 0) return null;
+  const episodeSeconds = Math.max(1, Math.trunc(duration));
+  const segmentFrames = nativeFramesForSeconds(segmentRaw);
+  return Math.floor((episodeSeconds * 24 + segmentFrames - 1) / segmentFrames);
+};
+const batchBriefLineCount = (values) => {
+  const raw = values.batch_briefs;
+  return typeof raw === "string" ? raw.split(/\r?\n/).filter((line) => line.trim() !== "").length : 0;
+};
+const referencesInput = (cond, id) => {
+  if (!cond) return false;
+  if (Array.isArray(cond.any_of)) return cond.any_of.some((sub) => referencesInput(sub, id));
+  return cond.input === id;
 };
 
 function presetField(app, f) {

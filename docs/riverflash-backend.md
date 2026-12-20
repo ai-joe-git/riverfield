@@ -69,7 +69,9 @@ against the input.
 ## SuperDirector multi-segment production
 
 Both H3 RiverFlash apps expose a functional `superprompt` toggle (GUI form and MCP
-`workflow_parameters`), plus `segment_duration` and the server-derived `segment_count`:
+`workflow_parameters`), plus `segment_duration` and the server-derived `segment_count`
+(both visible in the GUI for the SuperDirector and the explicit SimplePromptBatcher
+production modes, and never for the direct prompt path):
 
 - `superprompt` off/absent: the supplied native H3 prompt runs directly as one clip (existing
   single-clip behavior, byte-for-byte, no compilation).
@@ -130,7 +132,10 @@ deployed duration line derived from the V8 frame grid leads each input, exactly 
 SuperDirector production's stage 3. Riverfield derives the segment count with the exact V8 episode
 arithmetic; the brief line count must agree with it (`BATCHER_BRIEF_COUNT_MISMATCH`). The mode is
 mutually exclusive with `superprompt: true` (`PRODUCTION_MODE_CONFLICT`), and multi-segment runs
-are native-only (`BATCHER_PRODUCTION_NATIVE_ONLY`).
+are native-only (`BATCHER_PRODUCTION_NATIVE_ONLY`). The `segment_duration` and derived
+`segment_count` fields are visible for this mode in the GUI: the count box displays the live
+derived value (the exact V8 arithmetic) and flags a mismatch with the scene-brief line count
+before submission; the server stays authoritative.
 
 The four inputs are Riverfield routing controls of the same class as the SuperPrompt controls:
 they never reach the native argv, `mapToComfyUIH3` strips them when delegating to the explicit

@@ -637,7 +637,10 @@ segment's own effective clip duration. The brief count must agree with the segme
 from `duration`/`segment_duration` by the exact V8 episode arithmetic; the mode is mutually
 exclusive with `superprompt: true` and multi-segment runs are native-only. `compile_only: true`
 records the native prompts (compilation receipt `explicit-batcher-prompt-generator` plus one text
-output per segment) without launching any video render. The compiled prompts then render through
+output per segment) without launching any video render. The `segment_duration` and derived
+`segment_count` fields are visible in both production modes (batcher and SuperDirector); the GUI
+shows the derived count live and flags a mismatch with the brief line count, while the server
+remains authoritative. The compiled prompts then render through
 the same sequential native RiverFlash executions, progress reporting, cancellation and lossless
 assembly. Verified end-to-end through MCP with the recovered successful manual production inputs
 (Episode 1 "Homecoming", 4 × 362-frame segments, compile-only). See

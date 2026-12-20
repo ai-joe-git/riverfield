@@ -427,18 +427,53 @@
         "show_if": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "input"
-          ],
-          "description": "Render this input only when another input's value matches. Used by the LoRA-aware sampling controls: Steps and Sampler appear only for Custom sampling.",
+          "description": "Render this input only when another input's value matches (equals/not_equals/non_empty), or when ANY listed condition matches (any_of). Used by the LoRA-aware sampling controls (Steps and Sampler appear only for Custom sampling) and by the native RiverFlash H3 production controls (segment duration/count appear for explicit SimplePromptBatcher and automatic SuperDirector production, never for the direct prompt path).",
           "properties": {
             "input": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"
             },
             "equals": {},
-            "not_equals": {}
-          }
+            "not_equals": {},
+            "non_empty": {
+              "type": "boolean",
+              "description": "true: the referenced input must hold a non-empty value; false: it must be empty."
+            },
+            "any_of": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "input"
+                ],
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "equals": {},
+                  "not_equals": {},
+                  "non_empty": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "input"
+              ]
+            },
+            {
+              "required": [
+                "any_of"
+              ]
+            }
+          ]
         },
         "bypass": {
           "type": "array",
