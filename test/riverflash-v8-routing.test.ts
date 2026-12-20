@@ -308,6 +308,28 @@ fs.copyFileSync(process.env.FAKE_OUTPUT_FIXTURE, args[args.indexOf("-o") + 1]);
       await new Promise((resolve) => setTimeout(resolve, 25));
     assert.match(log, /riverfield on/);
 
+    // Regression: 60 s total at 15 s segments with only the single prompt field is ONE scene
+    // brief against FOUR derived segments. The server must reject it — never silently rewrite
+    // segment_duration to duration, which flattened the request into one 60 s native segment
+    // and overloaded the machine during sampling.
+    const mismatchForm = new FormData();
+    mismatchForm.append("backend", "riverflash");
+    mismatchForm.append("aspect", "16:9 (Widescreen)");
+    mismatchForm.append("megapixels", "0.5");
+    mismatchForm.append("duration", "60");
+    mismatchForm.append("superprompt", "true");
+    mismatchForm.append("segment_duration", "15");
+    mismatchForm.append("prompt", "A one-minute scene brief supplied in the single prompt field.");
+    mismatchForm.append("steps", "2");
+    mismatchForm.append("seed", "42");
+    const mismatchRes = await fetch(`${base}/api/apps/h3-fl2va-riverflash/run`, { method: "POST", body: mismatchForm });
+    const mismatchBody = await mismatchRes.json() as any;
+    assert.equal(mismatchRes.status, 400, JSON.stringify(mismatchBody));
+    assert.match(JSON.stringify(mismatchBody), /BATCHER_BRIEF_COUNT_MISMATCH/);
+    assert.match(JSON.stringify(mismatchBody), /4 segment\(s\) from 60s total at 15s segments/);
+    assert.equal(compilerSubmissions.length, 0, "the rejected mismatch never reaches the Prompt Generator");
+    assert.equal(existsSync(callsPath), false, "the rejected mismatch never starts a native render");
+
     // One production: 60 s total, 15 s segments -> exactly 4 native segments. The manual
     // SimplePromptBatcher inputs are the production's creative direction; Riverfield adds nothing.
     const form = new FormData();

@@ -5408,23 +5408,26 @@ const server = createServer(async (req, res) => {
             const promptInput = h3CompilerInput(app);
             if (!promptInput) throw new InputError("PROMPT_INPUT_MISSING: this H3 workflow has no prompt field for production.");
             let briefs: string[];
-            let plan: H3ProductionPlan;
+            // The authoritative segment plan always comes from the caller's duration and
+            // segment_duration. Never rewrite segment_duration (a 60 s / 15 s request is 4 x 15 s,
+            // never silently one 60 s segment — that flattened the production and overloaded the
+            // native engine's memory).
+            const plan = h3ProductionPlan(app, resolved);
             if (batchBriefs.length) {
               briefs = batchBriefs;
-              // The server derives the authoritative segment plan from the total duration and the
-              // segment duration; a client-supplied segment_count must agree with the derivation.
-              plan = h3ProductionPlan(app, resolved);
-              if (briefs.length !== plan.segmentCount)
-                throw new InputError(`BATCHER_BRIEF_COUNT_MISMATCH: ${briefs.length} scene brief(s) were supplied, but the production arithmetic derives ${plan.segmentCount} segment(s) from ${plan.requestedTotalSeconds}s total at ${plan.segmentRequestedSeconds}s segments. One brief per derived segment is required.`,
-                  [{ code: "BATCHER_BRIEF_COUNT_MISMATCH", field: "batch_briefs", message: "the brief count must agree with the derived segment count" }]);
             } else {
               const promptValue = typeof resolved[promptInput] === "string" ? String(resolved[promptInput]) : "";
               if (!promptValue.trim())
                 throw new InputError("PROMPT_REQUIRED_FOR_PRODUCTION: superprompt=true compiles the scene input through the original Prompt Generator. Provide the prompt for a single clip, or batch_briefs (one scene brief per line) for a multi-segment production.",
                   [{ code: "PROMPT_REQUIRED_FOR_PRODUCTION", field: "prompt", message: "a scene input is required for SuperPrompt production" }]);
               briefs = [promptValue];
-              // A single clip is exactly one segment; the exact V8 episode arithmetic derives it.
-              plan = h3ProductionPlan(app, { ...resolved, segment_duration: Number(resolved.duration) });
+            }
+            if (briefs.length !== plan.segmentCount) {
+              const mismatch = batchBriefs.length
+                ? `${briefs.length} scene brief(s) were supplied, but the production arithmetic derives ${plan.segmentCount} segment(s) from ${plan.requestedTotalSeconds}s total at ${plan.segmentRequestedSeconds}s segments. One brief per derived segment is required.`
+                : `the prompt field is one scene brief, but the production arithmetic derives ${plan.segmentCount} segment(s) from ${plan.requestedTotalSeconds}s total at ${plan.segmentRequestedSeconds}s segments. Supply ${plan.segmentCount} scene briefs (one per line) in batch_briefs for a multi-segment production, or set segment_duration to the full duration for one clip.`;
+              throw new InputError(`BATCHER_BRIEF_COUNT_MISMATCH: ${mismatch}`,
+                [{ code: "BATCHER_BRIEF_COUNT_MISMATCH", field: "batch_briefs", message: "the brief count must agree with the derived segment count" }]);
             }
             if (riverExecution?.backend === "comfyui" && plan.segmentCount > 1)
               throw new InputError("SUPERPROMPT_PRODUCTION_NATIVE_ONLY: multi-segment SuperPrompt production renders independent native RiverFlash segments. Select backend=riverflash, or a total/segment combination that resolves to one segment.",

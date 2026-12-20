@@ -767,9 +767,10 @@ function sideField(app, inp, f, ui, rerender) {
   // flags a mismatch with the scene-brief line count instead of letting the run fail at submission.
   if (isDerivedSegmentCount) {
     const briefs = batchBriefLineCount(f.values);
-    if (derivedCount !== null && briefs > 0 && briefs !== derivedCount)
-      field.append(el("p", { class: "help", style: { color: "#c0392b" } },
-        `${briefs} scene brief${briefs === 1 ? "" : "s"} ≠ ${derivedCount} derived segment${derivedCount === 1 ? "" : "s"}: Riverfield derives the count from duration/segment_duration — align both or the run is rejected.`));
+    if (derivedCount !== null && briefs !== derivedCount && (briefs > 0 || derivedCount > 1))
+      field.append(el("p", { class: "help", style: { color: "#c0392b" } }, briefs === 0
+        ? `0 scene briefs ≠ ${derivedCount} derived segments: fill batch_briefs with one scene brief per line (the prompt field is one clip only), or set segment_duration to the full duration for one clip — Riverfield rejects the mismatch.`
+        : `${briefs} scene brief${briefs === 1 ? "" : "s"} ≠ ${derivedCount} derived segment${derivedCount === 1 ? "" : "s"}: Riverfield derives the count from duration/segment_duration — align both or the run is rejected.`));
   }
   return field;
 }
