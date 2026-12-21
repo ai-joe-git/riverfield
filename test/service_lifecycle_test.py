@@ -31,11 +31,22 @@ class LocalLifecycleTest(unittest.TestCase):
             log = root / "logs"
             for folder in ("local", "infra", "server", "mcp"):
                 (root / folder).mkdir()
-            for name in ("start.sh", "stop.sh", "run-web.sh", "run-mcp.sh", "local/service-lifecycle.sh"):
+            for name in ("start.sh", "stop.sh", "run-web.sh", "run-mcp.sh", "run-console.sh", "local/service-lifecycle.sh"):
                 shutil.copy2(ROOT / name, root / name)
-            backend, web, mcp = ports(3)
+            backend, web, mcp, console = ports(4)
+            # The console lives in its own checkout; a tiny loopback server stands in for it.
+            console_root = root / "riverflash"
+            (console_root / "console").mkdir(parents=True)
+            (console_root / "console/riverflash_console.py").write_text(
+                "import http.server, sys\n"
+                "args = sys.argv[1:]\n"
+                "host = args[args.index('--host') + 1] if '--host' in args else '127.0.0.1'\n"
+                "port = int(args[args.index('--port') + 1])\n"
+                "http.server.HTTPServer((host, port), http.server.SimpleHTTPRequestHandler).serve_forever()\n")
             (root / ".env").write_text(
-                f"GATEWAY_PORT={backend}\nPORT={web}\nRIVERFIELD_MCP_PORT={mcp}\nRIVERFIELD_TOKEN=test-key\n")
+                f"GATEWAY_PORT={backend}\nPORT={web}\nRIVERFIELD_MCP_PORT={mcp}\n"
+                f"RIVERFIELD_CONSOLE_PORT={console}\nRIVERFIELD_CONSOLE_DIR={console_root}\n"
+                f"RIVERFIELD_URL=http://127.0.0.1:{web}\nRIVERFIELD_TOKEN=test-key\n")
             (root / "infra/gateway.py").write_text(
                 "import json, os\n"
                 "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
@@ -67,7 +78,7 @@ class LocalLifecycleTest(unittest.TestCase):
             try:
                 started = run("start.sh")
                 self.assertIn("ComfyUI prêt : http://127.0.0.1:8189/", started.stdout)
-                active = {name: pid(name) for name in ("backend", "web", "mcp")}
+                active = {name: pid(name) for name in ("backend", "web", "mcp", "console")}
                 for name in active:
                     (log / f"{name}.pid").write_text(str(os.getpid()))
                 reused = run("start.sh", "--on-demand")
@@ -76,7 +87,7 @@ class LocalLifecycleTest(unittest.TestCase):
                 for name in active:
                     (log / f"{name}.pid").write_text("99999999")
                 run("stop.sh")
-                for port in (backend, web, mcp):
+                for port in (backend, web, mcp, console):
                     with socket.socket() as sock:
                         self.assertNotEqual(sock.connect_ex(("127.0.0.1", port)), 0)
                 self.assertFalse(any((log / f"{name}.pid").exists() for name in active))

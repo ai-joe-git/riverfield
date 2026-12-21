@@ -9,6 +9,7 @@ RiverField runs on top of **your** ComfyUI ROCm, not on Modal.
 | Models | `ComfyUI/models` (yours) |
 | Backend | `:8189` ComfyUI · `:8190` comfy-api-proxy · `:8000` gateway (see `/tmp/opencode/riverfield/ports.env`) |
 | Web | `:3000` |
+| Console | `:8790` RiverFlash Console (`/home/zardoz/riverflash`, `RIVERFIELD_CONSOLE_DIR`, started/stopped by this checkout) |
 | Directory | `/home/zardoz/freefield` |
 
 ## Starting
@@ -169,7 +170,7 @@ left to your ComfyUI from `15_RUN_COMFYUI_ROCM101.sh`** (that script ignores its
 variable, its `exec` does not pass `--port`, so it takes 8188). The proxy follows (8190…), the gateway
 stays on 8000. The ports selected are written to `/tmp/opencode/riverfield/ports.env`.
 
-`./start.sh` waits for the gateway, the interface, the MCP and the ComfyUI worker. The direct ComfyUI
+`./start.sh` waits for the gateway, the interface, the RiverFlash console, the MCP and the ComfyUI worker. The direct ComfyUI
 URL (8189 if the port is free) is shown after startup is confirmed. Use
 `./start.sh --on-demand` if you want the studio to open with ComfyUI on demand.
 `./stop.sh` finds the services of this checkout that occupy those ports when the PID
@@ -264,7 +265,7 @@ direct access to ComfyUI.
 - all new apps (`studio-director`, `h3-r2v-flex`, `h3-image`, `h3-image-edit`) are exposed automatically;
 - Details, curl examples and the "Studio Director" example: `mcp/README.md`.
 
-Default ports: app 3000, MCP 3010, gateway 8000, ComfyUI 8189, proxy 8190.
+Default ports: app 3000, MCP 3010, RiverFlash console 8790, gateway 8000, ComfyUI 8189, proxy 8190.
 
 ## 3D: Image to 3D (TRELLIS.2 / Pixal3D)
 

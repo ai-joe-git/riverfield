@@ -57,7 +57,9 @@ class StopComfyTest(unittest.TestCase):
         self.comfy.mkdir()
         (self.comfy / "main.py").write_text(FAKE_MAIN)
         (self.root / ".env").write_text(
-            f"GATEWAY_PORT={free_port()}\nPORT={free_port()}\nRIVERFIELD_MCP_PORT={free_port()}\nRIVERFIELD_TOKEN=test-key\n")
+            f"GATEWAY_PORT={free_port()}\nPORT={free_port()}\nRIVERFIELD_MCP_PORT={free_port()}\n"
+            f"RIVERFIELD_CONSOLE_PORT={free_port()}\nRIVERFIELD_CONSOLE_DIR={self.root / 'no-console'}\n"
+            "RIVERFIELD_TOKEN=test-key\n")
         self.proc = None
 
     def tearDown(self):

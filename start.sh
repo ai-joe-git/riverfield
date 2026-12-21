@@ -79,6 +79,7 @@ fi
 
 start_service backend
 start_service web
+start_service console
 start_service mcp
 
 if [[ "$mode" != "--on-demand" ]]; then
@@ -101,4 +102,4 @@ else
     printf 'ComfyUI démarre à la demande.\n'
 fi
 
-printf 'Riverfield : http://127.0.0.1:%s/\nMCP : http://127.0.0.1:%s/mcp\n' "$(service_port web)" "$(service_port mcp)"
+printf 'Riverfield : http://127.0.0.1:%s/\nMCP : http://127.0.0.1:%s/mcp\nConsole : http://127.0.0.1:%s/\n' "$(service_port web)" "$(service_port mcp)" "$(service_port console)"

@@ -1,26 +1,36 @@
 # Shared by the local start/stop scripts. Linux /proc and ss identify only this checkout.
 RIVERFIELD_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RIVERFIELD_LOG="${RIVERFIELD_LOG:-/tmp/opencode/riverfield}"
+# The RiverFlash Console is maintained in its own checkout; the local studio starts and
+# stops it like the other services. Overridable in .env (RIVERFIELD_CONSOLE_DIR/PORT).
+RIVERFIELD_CONSOLE_DIR="${RIVERFIELD_CONSOLE_DIR:-/home/zardoz/riverflash}"
+RIVERFIELD_CONSOLE_PORT="${RIVERFIELD_CONSOLE_PORT:-8790}"
 
 service_port() {
     case "$1" in
         backend) printf '%s\n' "${GATEWAY_PORT:-8000}" ;;
         web) printf '%s\n' "${PORT:-3000}" ;;
         mcp) printf '%s\n' "${RIVERFIELD_MCP_PORT:-3010}" ;;
+        console) printf '%s\n' "$RIVERFIELD_CONSOLE_PORT" ;;
     esac
 }
 
 service_pid_matches() {
-    local service="$1" pid="$2" root executable entry arg
+    local service="$1" pid="$2" root expected executable entry arg
     [[ "$pid" =~ ^[1-9][0-9]*$ && -O "/proc/$pid" ]] || return 1
+    expected="$RIVERFIELD_ROOT"
+    if [[ "$service" == console ]]; then
+        expected=$(readlink -e "$RIVERFIELD_CONSOLE_DIR") || return 1
+    fi
     root=$(readlink -e "/proc/$pid/cwd") || return 1
-    [[ "$root" == "$RIVERFIELD_ROOT" ]] || return 1
+    [[ "$root" == "$expected" ]] || return 1
     executable=$(readlink -e "/proc/$pid/exe") || return 1
     case "$service:${executable##*/}" in
         backend:bash) entry=run-backend.sh ;;
         gateway:python|gateway:python[0-9]*) entry=infra/gateway.py ;;
         web:node|web:nodejs) entry=server/server.ts ;;
         mcp:node|mcp:nodejs) entry=mcp/server.ts ;;
+        console:python|console:python[0-9]*) entry=console/riverflash_console.py ;;
         *) return 1 ;;
     esac
     # Script tokens are compared exactly even when Node changes its process name.
@@ -67,7 +77,10 @@ saved_service_pid() {
 }
 
 service_health_path() {
-    [[ "$1" == web ]] && printf '/' || printf '/health'
+    case "$1" in
+        web|console) printf '/' ;;
+        *) printf '/health' ;;
+    esac
 }
 
 service_lock() {

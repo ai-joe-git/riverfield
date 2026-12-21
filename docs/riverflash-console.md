@@ -7,6 +7,13 @@ never exposed by the public MCP endpoint.
 
 ## Running
 
+`./start.sh` in the Riverfield checkout starts the console together with the backend, web UI and
+MCP server, and `./stop.sh` stops it (`run-console.sh`). It runs from its own checkout
+(`RIVERFIELD_CONSOLE_DIR`, default `/home/zardoz/riverflash`) on loopback
+`RIVERFIELD_CONSOLE_PORT` (default `8790`).
+
+Standalone:
+
 ```bash
 cd /home/zardoz/riverflash
 python3 console/riverflash_console.py --riverfield http://127.0.0.1:3100 --port 8790

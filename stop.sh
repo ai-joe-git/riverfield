@@ -13,7 +13,7 @@ service_lock || { printf 'Une autre commande Riverfield est encore en cours.\n' 
 
 declare -A stopping=()
 failed=0
-for name in mcp web backend; do
+for name in console mcp web backend; do
     port=$(service_port "$name")
     rows=$(listener_rows "$port") || { failed=1; continue; }
     if pid=$(listener_pid "$name" "$rows") || pid=$(saved_service_pid "$name"); then
@@ -27,7 +27,7 @@ for name in mcp web backend; do
 done
 
 deadline=$((SECONDS + 30))
-for name in mcp web backend; do
+for name in console mcp web backend; do
     pid=${stopping[$name]:-}
     [[ -n "$pid" ]] || continue
     while service_pid_matches "$name" "$pid" || { [[ "$name" == backend ]] && service_pid_matches gateway "$pid"; }; do
